@@ -4,13 +4,13 @@ import { Button } from '../../ui/Button';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
 import { columns, csvExport, describeSchema, jsonType, parseFixture, renameColumn, setCell, type Json, type Row, type SchemaNode } from './dataset-values';
-import type { State } from './datasets';
+import type { State, DatasetUsage } from './datasets';
 
 interface Props {
   state:State;editable:boolean;busy:boolean;pendingRetry:boolean;
   select(id:string):void;reload():void;retryCommand():void;
   create(name:string,csv:boolean,content:string):void;replace(csv:boolean,content:string):void;
-  remove():void;duplicate():void;change(text:string):void;discard():void;save():void;
+  remove():void;rename():void;duplicate():void;openUsage(usage:DatasetUsage):void;change(text:string):void;discard():void;save():void;
 }
 type Tab='table'|'json'|'schema'|'usages';
 function download(name:string,data:string,type:string){
@@ -133,12 +133,13 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
     <InlineError>{error}</InlineError><div className="dataset-toolbar"><Button onClick={close}>Отмена</Button><Button type="submit" disabled={busy}>{creating?'Создать датасет':'Заменить фикстуру'}</Button></div>
   </form></dialog>;
 }
-function Editor({props}:{props:Props}){
+function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:number}|null}){
   const {state,editable,busy,change,save,discard}=props;
   const text=state.draft?.text??state.detail?.fixture??'';
   const parsed=useMemo(()=>parseFixture(text),[text]);
   const [tab,setTab]=useState<Tab>(()=>parsed.valid&&parsed.rows?'table':'json');
   const [importOpen,setImportOpen]=useState(false);
+  useEffect(()=>{if(requestedTab)setTab(requestedTab.tab);},[requestedTab]);
   const canEdit=editable&&!busy&&!!state.detail&&!state.draft?.conflict;
   const canSave=canEdit&&!!state.draft&&parsed.valid;
   const view=tab==='table'&&(!parsed.valid||!parsed.rows)?'json':tab;
@@ -167,7 +168,10 @@ function Editor({props}:{props:Props}){
     {view==='table'&&parsed.valid&&parsed.rows&&<TableEditor rows={parsed.rows} editable={canEdit} change={rows=>change(JSON.stringify(rows))}/>}
     {view==='json'&&<JsonEditor text={text} editable={canEdit} change={change}/>}
     {view==='schema'&&(parsed.valid?<div className="dataset-schema"><ul><SchemaTree node={describeSchema([parsed.value])}/></ul></div>:<p>Исправьте JSON для анализа структуры.</p>)}
-    {view==='usages'&&<p className="dataset-empty">Зависимости пока недоступны.</p>}
+    {view==='usages'&&<section className="dataset-schema"><h3>Использования ({state.usages.length})</h3>
+      {state.usageError?<InlineError>{state.usageError}</InlineError>:!state.usagesLoaded?<p>Загрузка связей…</p>:!state.usages.length?<p>Датасет не используется.</p>:<ul>{state.usages.map((usage,index)=><li key={usage.nodeId+':'+index}><strong>{usage.nodeName}</strong> · {usage.kind}{usage.property?' · '+usage.property:''}<br/><small>{[usage.pageName,usage.screenName,usage.ownerComponentName].filter(Boolean).join(' / ')}</small>
+        {usage.diagnostic&&<p role="status">{usage.diagnostic.message}</p>}
+        <Button disabled={!usage.pageId||!usage.screenId||busy} onClick={()=>props.openUsage(usage)}>Перейти к элементу</Button></li>)}</ul>}</section>}
     <footer className="dataset-footer"><span role="status">{!parsed.valid?parsed.error:state.draft?'Несохранённые изменения':'Данные валидны'}</span><small>{new TextEncoder().encode(text).length} Б</small>
       {state.draft&&!state.draft.conflict&&<Button disabled={busy} onClick={()=>{if(confirm('Отказаться от изменений?'))discard();}}>Отменить изменения</Button>}</footer>
     {importOpen&&<ImportDialog creating={false} busy={busy} close={()=>setImportOpen(false)} submit={(_name,csv,content)=>csv?props.replace(true,content):change(content)}/>}
@@ -176,6 +180,9 @@ function Editor({props}:{props:Props}){
 export function DatasetWorkspace(props:Props){
   const {state,editable,busy,select}=props;
   const [query,setQuery]=useState(''),[createOpen,setCreateOpen]=useState(false);
+  const [requestedTab,setRequestedTab]=useState<{tab:Tab;intent:number}|null>(null);
+  useEffect(()=>{setQuery('');setCreateOpen(false);setRequestedTab(null);},[state.formKey]);
+  function usages(){setRequestedTab(prev=>({tab:'usages',intent:(prev?.intent??0)+1}));}
   const list=useMemo(()=>state.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})||a.id.localeCompare(b.id)),[state.items,query]);
   function listKeys(e:KeyboardEvent<HTMLUListElement>){
     if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
@@ -188,8 +195,8 @@ export function DatasetWorkspace(props:Props){
     <aside className="dataset-explorer"><header><h2 id="datasets-title">Датасеты <small>{state.total}</small></h2><Button aria-label="Новый датасет" title="Новый датасет" disabled={!editable||busy} onClick={()=>setCreateOpen(true)}><Plus size={16}/></Button></header>
       <TextInput aria-label="Поиск датасетов" placeholder="Поиск датасетов…" value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
       <ul id="datasets-list" aria-label="Датасеты документа" onKeyDown={listKeys}>{list.map(item=><li key={item.id}>
-        <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>select(item.id)}><Database size={16} aria-hidden="true"/><span><strong>{item.name}</strong><small>{item.connectorId?'Remote · ':''}{item.fixtureBytes} Б</small></span></Button>
-        {state.selection===item.id&&<details className="dataset-context-menu"><summary aria-label={'Операции: '+item.name}><Ellipsis size={18}/></summary><Button disabled={!editable||busy||!state.detail} onClick={props.duplicate}>Дублировать</Button><Button disabled={!editable||busy||!state.detail} onClick={props.remove}>Удалить датасет</Button></details>}
+        <Button className="dataset-select" aria-pressed={state.selection===item.id} disabled={busy} onClick={()=>{setRequestedTab(null);select(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}</strong><small>{item.connectorId?'Remote · ':''}{item.itemCount!==null?item.itemCount+(item.rootKind==='Array'?' записей · ':' полей · '):''}{item.fixtureBytes} Б</small></span></Button>
+        {state.selection===item.id&&<details className="dataset-context-menu"><summary aria-label={'Операции: '+item.name}><Ellipsis size={18}/></summary><Button disabled={!editable||busy||!state.detail} onClick={props.rename}>Переименовать</Button><Button disabled={busy||!state.detail} onClick={usages}>Использования</Button><Button disabled={!editable||busy||!state.detail} onClick={props.duplicate}>Дублировать</Button><Button disabled={!editable||busy||!state.detail} onClick={()=>{if(!state.usagesLoaded||state.usages.length)usages();else props.remove();}}>Удалить датасет</Button></details>}
       </li>)}</ul>
       {!list.length&&<p className="dataset-empty">{query?'Нет результатов поиска.':'Датасетов пока нет.'}</p>}
       <StatusMessage id="datasets-status">{state.status}</StatusMessage><InlineError id="datasets-error">{state.error}</InlineError>
@@ -197,7 +204,7 @@ export function DatasetWorkspace(props:Props){
       <Button id="dataset-command-retry" hidden={!props.pendingRetry} onClick={props.retryCommand}>Повторить операцию с датасетом</Button>
       {editable&&<small className="dataset-session-note">Черновики сохраняются при переключении в текущей сессии.</small>}
     </aside>
-    {state.selection&&(state.detail||state.draft)?<Editor key={state.selection} props={props}/>:<main className="dataset-empty-area"><Database size={36}/><h2>{state.total?'Выберите датасет':'Создайте первый датасет'}</h2>{!state.total&&editable&&<Button disabled={busy} onClick={()=>setCreateOpen(true)}>Создать датасет</Button>}</main>}
+    {state.selection&&(state.detail||state.draft)?<Editor key={state.selection} props={props} requestedTab={requestedTab}/>:<main className="dataset-empty-area"><Database size={36}/><h2>{state.total?'Выберите датасет':'Создайте первый датасет'}</h2>{!state.total&&editable&&<Button disabled={busy} onClick={()=>setCreateOpen(true)}>Создать датасет</Button>}</main>}
     {createOpen&&<ImportDialog creating busy={busy} close={()=>setCreateOpen(false)} submit={props.create}/>}
   </div>;
 }

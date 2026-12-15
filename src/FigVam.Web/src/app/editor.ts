@@ -214,7 +214,7 @@ const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVari
   }
 });
 const datasets: ReturnType<typeof createDatasets> = createDatasets({
-  model: views.datasets, request, pageSize, isActive:()=>editorShell.mode.getSnapshot()==='datasets',
+  model: views.datasets, request, pageSize, openUsage:usage=>{void navigateToComponentUsage(usage);}, isActive:()=>editorShell.mode.getSnapshot()==='datasets',
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, catalogRevision: revisions.catalogRevision, token: sessionState.token, generation: sessionState.navigationEpoch, navigationEpoch: sessionState.navigationEpoch }),
   startRequest: startSynchronization,
   synchronizeConfirmation: (signal, revision, current) => synchronizeConfirmation(signal, revision, current),
@@ -807,7 +807,7 @@ async function leaveComponentAuthoring(){
     layers.selectCommandResult(previous.selection);renderCanvas();canvasViewport.restore(previous.viewport);
   });
 }
-async function navigateToComponentUsage(usage:import('../features/components/catalog').Usage):Promise<void>{
+async function navigateToComponentUsage(usage:import('../features/components/catalog').Usage|import('../features/datasets/datasets').DatasetUsage):Promise<void>{
   if(!usage.pageId||!usage.screenId||visualNodeEditor.editPending)return;
   if(!scenarios.requestLeave(()=>{void navigateToComponentUsage(usage);}))return;
   const id=workspace.documentId,revision=revisions.revision,page=usage.pageId,screen=usage.screenId;
@@ -843,12 +843,12 @@ async function navigateToComponentUsage(usage:import('../features/components/cat
     const nav=selectionState.navigationSignal,active=()=>current()&&!nav.aborted&&workspace.documentId===id;
     const synced=await documentSync.refreshForegroundWorkspace(signal,0,active,ancestors);
     if(!synced||!active()||!layers.findLayer(usage.nodeId))return;
-    usageReturn=previous;
+    usageReturn='usageKey' in usage?previous:null;
     if(root&&layers.findLayer(root)){
       authoringRoot=root;layers.setAuthoringRoot(root);
       canvasChrome.patch({authoring:{rootId:root,name:usage.ownerComponentName??'Компонент',depth:authoringStack.length}});
     }
-    usageTarget=usage;layers.selectCommandResult([usage.nodeId]);editorShell.showEditor();editorShell.rightTab.publish('design');
+    usageTarget='usageKey' in usage?usage:null;layers.selectCommandResult([usage.nodeId]);editorShell.showEditor();editorShell.rightTab.publish('design');
     usageFocus=usage.nodeId;renderCanvas();
     const bounds=visualScreens.designModel?.boxes.get(usage.nodeId)?.bounds;
     if(bounds){usageFocus=null;canvasViewport.focusBounds(bounds);}

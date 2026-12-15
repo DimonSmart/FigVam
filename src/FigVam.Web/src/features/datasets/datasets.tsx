@@ -12,22 +12,24 @@ type DatasetCommand =
   | {command:'add-csv-dataset';body:Schemas['AddCsvDatasetRequest']}
   | {command:'replace-dataset-fixture';body:Schemas['ReplaceDatasetFixtureRequest']}
   | {command:'replace-dataset-fixture-from-csv';body:Schemas['ReplaceDatasetFixtureFromCsvRequest']}
+  | {command:'rename-dataset';body:Schemas['RenameDatasetRequest']}
   | {command:'delete-dataset';body:Schemas['DeleteDatasetRequest']};
 type Operation={mutation:DocumentCommandOperation;selection:string|null;selectionEpoch:number;busy:boolean;clearDraft?:string};
-export type Summary={id:string;name:string;fixtureBytes:number;connectorId:string|null};
+export type DatasetUsage=Schemas['DatasetUsage'];
+export type Summary={id:string;name:string;fixtureBytes:number;connectorId:string|null;rootKind:string|null;itemCount:number|null};
 export type Draft={base:string;text:string;revision:number;conflict:boolean};
-export interface State {items:Summary[];selection:string|null;detail:{name:string;fixture:string;revision:number;connectorId:string|null}|null;total:number;status:string;error:string;retry:boolean;formKey:number;draft:Draft|null}
+export interface State {items:Summary[];selection:string|null;detail:{name:string;fixture:string;revision:number;connectorId:string|null}|null;usages:DatasetUsage[];usageError:string;usagesLoaded:boolean;total:number;status:string;error:string;retry:boolean;formKey:number;draft:Draft|null}
 interface Context {documentId:string|null;documentRole:string|null;revision:number|null;catalogRevision:number|null;token:string|null;generation:number;navigationEpoch:number}
 interface Options {
-  model:ReturnType<typeof createDatasetsModel>;request:ApiClient;getContext():Context;pageSize:number;isActive():boolean;
+  model:ReturnType<typeof createDatasetsModel>;request:ApiClient;getContext():Context;pageSize:number;isActive():boolean;openUsage(usage:DatasetUsage):void;
   startRequest():{signal:AbortSignal;current:number};
   synchronizeConfirmation(signal:AbortSignal, revision:number, current:()=>boolean):Promise<unknown>;
   refreshWorkspace(signal:AbortSignal,current:()=>boolean):Promise<unknown>;
   run(action:()=>Promise<unknown>,work:(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>):Promise<unknown>;
 }
-const initial=():State=>({items:[],selection:null,detail:null,total:0,status:'',error:'',retry:false,formKey:0,draft:null});
+const initial=():State=>({items:[],selection:null,detail:null,usages:[],usageError:'',usagesLoaded:false,total:0,status:'',error:'',retry:false,formKey:0,draft:null});
 export function createDatasetsModel(){return createViewModel(DatasetWorkspace);}
-export function createDatasets({model,request,getContext,isActive,startRequest,synchronizeConfirmation,refreshWorkspace,run}:Options){
+export function createDatasets({model,request,getContext,isActive,openUsage,startRequest,synchronizeConfirmation,refreshWorkspace,run}:Options){
   const operations=new Map<string,Operation>();
   const drafts=new Map<string,Map<string,Draft>>();
   let state=initial(),generation=0,selectionEpoch=0,catalogRevision:number|null=null;
@@ -45,17 +47,17 @@ export function createDatasets({model,request,getContext,isActive,startRequest,s
     const draft:Draft={base:previous?.base??detail.fixture,text,revision:previous?.revision??detail.revision,conflict:previous?.conflict??false};
     setDraft(id,text===detail.fixture?null:draft);render();
   }
-  function discard(){if(state.selection){setDraft(state.selection,null);render({error:''});}}
+  function discard(){if(state.selection){setDraft(state.selection,null);render({error:''});void load();}}
   function select(id:string){
-    if(id===state.selection&&state.detail)return;
-    selectionEpoch++;render({selection:id,detail:null,error:''});void load();
+    if(operations.has(getContext().documentId??'')||(id===state.selection&&state.detail))return;
+    selectionEpoch++;render({selection:id,detail:null,usages:[],usagesLoaded:false,usageError:'',error:''});void load();
   }
   function render(patch:Partial<State>={}){
     state={...state,...patch,draft:getDraft(patch.selection===undefined?state.selection:patch.selection)};
     const doc=getContext().documentId,op=doc?operations.get(doc):undefined;
     model.publish({state,editable:editable(),busy:!!op,pendingRetry:!!op&&!op.busy,select,
       reload:()=>{catalogRevision=null;if(getContext().documentId){const refresh=()=>run(refresh,refreshWorkspace);void refresh();}},
-      retryCommand:()=>{if(op)void command(op);},create,replace,remove,duplicate,change,discard,save});
+      retryCommand:()=>{if(op)void command(op);},create,replace,remove,rename,duplicate,change,discard,save,openUsage});
   }
   function reset(){readController?.abort();readController=null;generation++;selectionEpoch++;catalogRevision=null;state={...initial(),formKey:state.formKey+1};render();}
   async function load():Promise<void>{
@@ -72,7 +74,7 @@ export function createDatasets({model,request,getContext,isActive,startRequest,s
         do {
           const response=await request(base+'?revision='+revision+'&offset='+items.length+'&limit=100',{},controller.signal,valid);
           if(!valid())return;
-          const result=page(response,item=>{const i=requiredRecord(item);return{id:text(i.id),name:text(i.name),fixtureBytes:typeof i.fixtureBytes==='number'?i.fixtureBytes:0,connectorId:typeof i.connectorId==='string'?i.connectorId:null};});
+          const result=page(response,item=>{const i=requiredRecord(item);return{id:text(i.id),name:text(i.name),fixtureBytes:typeof i.fixtureBytes==='number'?i.fixtureBytes:0,connectorId:typeof i.connectorId==='string'?i.connectorId:null,rootKind:typeof i.rootKind==='string'?i.rootKind:null,itemCount:typeof i.itemCount==='number'?i.itemCount:null};});
           total=result.total;
           if(!result.items.length&&items.length<total)throw Error('Неполный каталог датасетов.');
           items.push(...result.items);
@@ -88,7 +90,7 @@ export function createDatasets({model,request,getContext,isActive,startRequest,s
         const id=state.selection,item=state.items.find(i=>i.id===id);
         if(!item){
           const draft=getDraft(id);
-          if(draft){setDraft(id,{...draft,conflict:true});render({error:'Датасет удалён. Скопируйте локальный черновик.',status:''});}
+          if(draft){setDraft(id,{...draft,conflict:true});render({detail:null,usages:[],usagesLoaded:false,error:'Датасет удалён. Скопируйте локальный черновик.',status:''});}
           return;
         }
         const fixture=await request(base+'/'+encodeURIComponent(id)+'/fixture?revision='+revision,{},controller.signal,valid);
@@ -100,7 +102,19 @@ export function createDatasets({model,request,getContext,isActive,startRequest,s
           else if(draft.base===saved)setDraft(id,{...draft,revision,conflict:false});
           else setDraft(id,{...draft,conflict:true});
         }
-        render({detail:{name:item.name,fixture:saved,revision,connectorId:item.connectorId}});
+        render({detail:{name:item.name,fixture:saved,revision,connectorId:item.connectorId},usages:[],usagesLoaded:false,usageError:''});
+        try {
+          const usages:DatasetUsage[]=[];let total=0;
+          do {
+            const response=await request(base+'/'+encodeURIComponent(id)+'/usages?revision='+revision+'&offset='+usages.length+'&limit=100',{},controller.signal,valid);
+            if(!valid()||state.selection!==id)return;
+            const result=page(response,item=>requiredRecord(item) as unknown as DatasetUsage);
+            total=result.total;
+            if(!result.items.length&&usages.length<total)throw Error('Неполный список связей.');
+            usages.push(...result.items);
+          }while(usages.length<total);
+          render({usages,usagesLoaded:true});
+        }catch(error){if(valid()&&!aborted(error))render({usageError:errorMessage(error),usagesLoaded:false});}
       }
       const pending=operations.get(doc);
       render({status:state.total?'Датасетов: '+state.total:'Датасетов пока нет.'});
@@ -117,7 +131,7 @@ export function createDatasets({model,request,getContext,isActive,startRequest,s
       const result=await op.mutation.execute({request,isCurrent:active,synchronize:async confirmation=>{
         const {signal,current}=startRequest();
         const selectionChanged=selectionEpoch===op.selectionEpoch&&state.selection!==op.selection;
-        if(selectionChanged)state.selection=op.selection;
+        if(selectionChanged)render({selection:op.selection,detail:null,usages:[],usagesLoaded:false,usageError:''});
         const previousRead=generation;
         const refreshed=await synchronizeConfirmation(signal, confirmation.revision, active);
         if(active()&&!signal.aborted&&refreshed===true&&selectionChanged&&generation===previousRead)void load();
@@ -157,8 +171,13 @@ export function createDatasets({model,request,getContext,isActive,startRequest,s
     const base={commandId:crypto.randomUUID(),datasetId,expectedRevision:revision};
     submit(csv?{command:'replace-dataset-fixture-from-csv',body:{...base,csv:content}}:{command:'replace-dataset-fixture',body:{...base,fixtureJson:content}},datasetId,datasetId);
   }
+  function rename(){
+    const revision=state.detail?.revision,datasetId=state.selection;if(revision===undefined||!datasetId)return;
+    const name=prompt('Имя датасета',state.detail?.name??'')?.trim();
+    if(name&&name!==state.detail?.name)submit({command:'rename-dataset',body:{commandId:crypto.randomUUID(),datasetId,expectedRevision:revision,name}},datasetId);
+  }
   function remove(){
-    const revision=state.detail?.revision,datasetId=state.selection;if(revision===undefined||!datasetId||!confirm('Удалить датасет «'+(state.detail?.name??'')+'»?'))return;
+    const revision=state.detail?.revision,datasetId=state.selection;if(revision===undefined||!datasetId||state.usages.length||!state.usagesLoaded||!confirm('Удалить датасет «'+(state.detail?.name??'')+'»?'))return;
     submit({command:'delete-dataset',body:{commandId:crypto.randomUUID(),datasetId,expectedRevision:revision}},null,datasetId);
   }
   function duplicate(){
@@ -172,6 +191,6 @@ export function createDatasets({model,request,getContext,isActive,startRequest,s
   }
   render();return{reset,load,select,hasDirtyDraft:()=>drafts.size>0,
     clearCommands:()=>{operations.clear();drafts.clear();},
-    discardDocument:(doc:string,keepDraft=false)=>{operations.delete(doc);if(!keepDraft)drafts.delete(doc);},
+    discardDocument:(doc:string,keepDraft=false)=>{if(!keepDraft){operations.delete(doc);drafts.delete(doc);}},
     refreshAccess:()=>render()};
 }
