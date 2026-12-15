@@ -60,11 +60,12 @@ export async function createComponentBindingDemo(url, bearer) {
   click(cancel,[set(draft,variable(original)),reset(input)]);
   click(save,[{type:'collectionAction',repeaterId:owner,operation:'UpdateItem',target:'ExplicitKey',expression:variable(selected),changes:[{path:[{type:'property',name:'title'}],expression:{type:'controlValue',nodeId:input}}]},set(original,{type:'controlValue',nodeId:input}),set(draft,variable(original)),reset(input)]);
   await flush();
-  return {documentId,screen,componentId,owner,anchor,titleParam,excerptParam,input,choose,save,cancel,revision};
+  return {documentId,screen,componentId,owner,anchor,titleParam,excerptParam,title,excerpt,input,choose,save,cancel,revision,mcp};
 }
 
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const [url,bearer]=process.argv.slice(2);
   if(!url||!bearer)throw Error('Usage: node docs/examples/create-component-binding-demo.mjs <server-url> <bearer>');
-  console.log(JSON.stringify(await createComponentBindingDemo(url,bearer),null,2));
+  const {mcp,...result}=await createComponentBindingDemo(url,bearer);
+  console.log(JSON.stringify(result,null,2));
 }

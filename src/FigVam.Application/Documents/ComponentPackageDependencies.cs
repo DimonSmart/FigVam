@@ -196,7 +196,15 @@ public static class ComponentPackageDependencies
                 foreach (var (name, value) in node.Properties) Property(name, value);
                 foreach (var binding in node.DataBindings.Values) Dataset(binding.DatasetId);
                 foreach (var (property, binding) in node.PrototypeBindings)
-                    Behavior(id, binding, ComponentParameterDataBindings.IsParameter(property));
+                {
+                    bool parameter = ComponentParameterDataBindings.IsParameter(property);
+                    Behavior(id, binding, parameter);
+                    if (parameter && ComponentParameterDataBindings.TryParse(property, out var parameterId) &&
+                        instances.TryGetValue(id, out var boundInstance) &&
+                        definitions[boundInstance.DefinitionId].Parameters.Any(p => p.Id == parameterId && p.Type == ComponentParameterType.Asset))
+                        Error("PACKAGE_PARAMETER_ASSET_BINDING", id, parameterId,
+                            "Export cannot preserve asset references in dynamically bound parameter fixtures. Remove the binding before packaging.");
+                }
                 if (node.Repeater is { } repeater)
                 {
                     Dataset(repeater.DatasetId);

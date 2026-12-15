@@ -327,7 +327,7 @@ public static class PreviewTreeProjection
                             if (BoundParameter(sourceId, id, occurrence, binding.ParameterId, null) is not { } bound) continue;
                             boundMember = boundMember with { Properties = boundMember.Properties.SetItem(binding.Property, bound) };
                             var key = (id, binding.NodeId, binding.Property);
-                            componentPropertyOrigins[key] = componentPropertyOrigins[key] with { Detail = "resolution=binding; instance=" + sourceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(binding.ParameterId) };
+                            componentPropertyOrigins[key] = componentPropertyOrigins[key] with { Detail = "resolution=binding; instance=" + sourceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(binding.ParameterId) + "; expression=" + System.Text.Json.JsonSerializer.Serialize<BehaviorExpression>(source.PrototypeBindings[ComponentParameterDataBindings.Key(binding.ParameterId)]) };
                         }
                         context = context.SetItem(member.Id, boundMember);
                     }
@@ -1506,7 +1506,7 @@ public static class PreviewTreeProjection
                                     id, parameterId, itemContext) is { } bound)
                             {
                                 node = node with { Properties = node.Properties.SetItem(entry.Property, bound) };
-                                origins.Add(entry.Origin with { Detail = "resolution=binding; instance=" + entry.InstanceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(parameterId) });
+                                origins.Add(entry.Origin with { Detail = "resolution=binding; instance=" + entry.InstanceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(parameterId) + "; expression=" + System.Text.Json.JsonSerializer.Serialize<BehaviorExpression>(original[entry.InstanceId].PrototypeBindings[ComponentParameterDataBindings.Key(parameterId)]) + "; itemKey=" + itemContext.Key });
                             }
                             else origins.Add(temporary?.Contains(entry.Origin.ParameterId.GetValueOrDefault()) == true
                                 ? entry.Origin with { Detail = (entry.Origin.Detail ?? "").Replace("override=saved", "override=temporary", StringComparison.Ordinal) }
