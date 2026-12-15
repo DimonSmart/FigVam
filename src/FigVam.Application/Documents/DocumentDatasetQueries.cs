@@ -11,7 +11,7 @@ public sealed record DatasetResponse(Guid DocumentId, long Revision, DatasetSumm
 public sealed record DatasetFixtureResponse(Guid DocumentId, long Revision, Guid DatasetId, string FixtureJson);
 public sealed record DatasetUsage(string Kind, Guid NodeId, string NodeName, Guid? PageId, string? PageName,
     Guid? ScreenId, string? ScreenName, Guid? OwnerComponentId, string? OwnerComponentName,
-    string? Property = null, Guid? ScenarioId = null, DataBinding? Binding = null, DataDiagnostic? Diagnostic = null);
+    string? Property = null, Guid? ScenarioId = null, DataBinding? Binding = null, DataDiagnostic? Diagnostic = null, DataBinding? ItemSource = null);
 public sealed record DatasetUsagesResponse(Guid DocumentId, long Revision, Guid DatasetId, IReadOnlyList<DatasetUsage> Items, int Offset, int Limit, int Total);
 public sealed record DatasetQueryResult<T>(string Code, T? Response = default) where T : class;
 
@@ -92,12 +92,32 @@ public sealed class DocumentDatasetQueries(IDocumentAuthorization authorization,
                 if (components.TryGetValue(cursor, out component)) break;
                 if (!model.ParentByNodeId.TryGetValue(cursor, out cursor)) break;
             }
-            var diagnostic = reference.Binding is { } binding ? DataBindingEvaluator.Evaluate(json.RootElement, binding).Diagnostic : null;
+            var diagnostic = Diagnose(json.RootElement, reference);
+            
             usages.Add(new(reference.Kind, node.Id, string.IsNullOrEmpty(node.Name) ? node.Kind : node.Name,
                 page?.Id, page?.Name, screen?.Id, screen?.Name, component?.Id, component?.Name,
-                reference.Property, reference.ScenarioId, reference.Binding, diagnostic));
+                reference.Property, reference.ScenarioId, reference.Binding, diagnostic, reference.ItemSource));
         }
         return new("OK", new(documentId, state.Revision, datasetId, usages, offset, limit, references.Length));
+    }
+
+    private static DataDiagnostic? Diagnose(JsonElement root, DatasetReference reference)
+    {
+        if (reference.Binding is not { } binding) return null;
+        if (reference.ItemSource is not { } source) return DataBindingEvaluator.Evaluate(root, binding).Diagnostic;
+        var array = DataBindingEvaluator.Evaluate(root, source);
+        if (array.Diagnostic is { } error) return error;
+        var items = array.Value!.Value;
+        if (items.GetArrayLength() > DataBindingEvaluator.MaxRepeaterItems)
+            return new("repeater-limit", "Collection exceeds the record limit.");
+        var index = 0;
+        foreach (var item in items.EnumerateArray())
+        {
+            if (DataBindingEvaluator.Evaluate(item, binding).Diagnostic is { } itemError)
+                return new(itemError.Code, $"Record {index + 1}: {itemError.Message}");
+            index++;
+        }
+        return null;
     }
 
     public async Task<DatasetQueryResult<DatasetFixtureResponse>> ReadFixtureAsync(Guid documentId, Guid datasetId, long? revision, DocumentActor actor, CancellationToken ct = default)

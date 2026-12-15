@@ -106,3 +106,39 @@ export function valueAt(value:Json,path:unknown):Json|undefined{
   }
   return next;
 }
+
+export type BindingShape={path:readonly ({type?:string;name?:string;index?:number|string})[];operation?:number;expectedType?:number};
+export function bindingIssue(root:Json,binding:BindingShape):string|null{
+  let value:Json|undefined=root;
+  for(const segment of binding.path){
+    if(segment.type==='property'){
+      if(value===undefined)break;
+      if(!object(value))return 'Путь требует объект.';
+      value=typeof segment.name==='string'&&Object.hasOwn(value,segment.name)?value[segment.name]:undefined;
+    }else if(segment.type==='index'){
+      if(value===undefined)break;
+      if(!Array.isArray(value))return 'Путь требует массив.';
+      value=value[Number(segment.index)];
+    }else return 'Неизвестный сегмент пути.';
+  }
+  const op=binding.operation??0;
+  if(op===3)return null; // IsPresent intentionally accepts missing.
+  if(value===undefined)return 'Отсутствует значение.';
+  if(op===4)return null; // IsNull accepts any present type.
+  if(op===1||op===2)return Array.isArray(value)?null:'Операция требует массив.';
+  const expected=['any','string','number','boolean','object','array'][binding.expectedType??0];
+  return expected==='any'||jsonType(value)===expected?null:'Несовместимый тип значения.';
+}
+export function usageIssue(root:Json,binding:BindingShape,source?:BindingShape|null):string|null{
+  if(!source)return bindingIssue(root,binding);
+  const error=bindingIssue(root,source);
+  if(error)return error;
+  const rows=valueAt(root,source.path);
+  if(!Array.isArray(rows))return 'Источник коллекции должен быть массивом.';
+  if(rows.length>1000)return 'Коллекция превышает лимит записей.';
+  for(let i=0;i<rows.length;i++){
+    const issue=bindingIssue(rows[i]!,binding);
+    if(issue)return 'Запись '+(i+1)+': '+issue;
+  }
+  return null;
+}

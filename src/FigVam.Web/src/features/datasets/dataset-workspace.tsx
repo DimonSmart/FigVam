@@ -3,7 +3,7 @@ import { Database, Plus, Ellipsis } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
-import { columns, csvExport, describeSchema, jsonType, parseFixture, renameColumn, setCell, type Json, type Row, type SchemaNode } from './dataset-values';
+import { columns, csvExport, describeSchema, jsonType, parseFixture, renameColumn, setCell, usageIssue, type Json, type Row, type SchemaNode } from './dataset-values';
 import type { State, DatasetUsage } from './datasets';
 
 interface Props {
@@ -130,6 +130,7 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
   const dialog=useRef<HTMLDialogElement>(null),[name,setName]=useState(''),[format,setFormat]=useState(creating?'table':'json'),[content,setContent]=useState(''),[error,setError]=useState('');
   useEffect(()=>{dialog.current?.showModal();},[]);
   const fixture=format==='table'?'[]':format==='object'?'{}':content;
+  const preview=useMemo(()=>format==='csv'?null:parseFixture(fixture),[format,fixture]);
   function onSubmit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const parsed=format==='csv'?null:parseFixture(fixture);
     if(parsed&&!parsed.valid){setError(parsed.error);return;}
@@ -149,6 +150,8 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
       if(file.size>65536){setError('Файл превышает 64 КиБ.');return;}
       try{setContent(await file.text());setError('');}catch{setError('Не удалось прочитать файл.');}
     }}/><label>{creating?'Содержимое нового снимка':'Содержимое замены'}<textarea required value={content} onChange={e=>setContent(e.currentTarget.value)}/></label></>}
+    {preview?.valid&&<small>JSON валиден · {Array.isArray(preview.value)?preview.value.length+' записей':jsonType(preview.value)} · {new TextEncoder().encode(fixture).length} Б</small>}
+    {preview&&!preview.valid&&content&&<small role="status">{preview.error}</small>}
     <InlineError>{error}</InlineError><div className="dataset-toolbar"><Button onClick={close}>Отмена</Button><Button type="submit" disabled={busy}>{creating?'Создать датасет':'Заменить фикстуру'}</Button></div>
   </form></dialog>;
 }
@@ -157,7 +160,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:n
   const text=state.draft?.text??state.detail?.fixture??'';
   const parsed=useMemo(()=>parseFixture(text),[text]);
   const [history,setHistory]=useState<{past:string[];future:string[]}>({past:[],future:[]});
-  useEffect(()=>{if(!state.draft)setHistory({past:[],future:[]});},[!!state.draft]);
+  useEffect(()=>{setHistory({past:[],future:[]});},[state.detail?.fixture]);
   function change(next:string){if(next===text)return;setHistory(h=>({past:[...h.past.slice(-49),text],future:[]}));props.change(next);}
   function undo(){const last=history.past.at(-1);if(last===undefined)return;setHistory(h=>({past:h.past.slice(0,-1),future:[text,...h.future]}));props.change(last);}
   function redo(){const next=history.future[0];if(next===undefined)return;setHistory(h=>({past:[...h.past,text],future:h.future.slice(1)}));props.change(next);}
@@ -192,12 +195,12 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab;intent:n
     {parsed.valid&&parsed.rows&&<div className="dataset-view-panel" hidden={view!=='table'}><TableEditor rows={parsed.rows} editable={canEdit} change={rows=>change(JSON.stringify(rows))}/></div>}
     <div className="dataset-view-panel" hidden={view!=='json'}><JsonEditor text={text} editable={canEdit} change={change}/></div>
     {view==='schema'&&(parsed.valid?<div className="dataset-schema"><ul><SchemaTree node={describeSchema([parsed.value])}/></ul></div>:<p>Исправьте JSON для анализа структуры.</p>)}
-    {view==='usages'&&<section className="dataset-schema"><h3>Использования ({state.usages.length})</h3>
+    {view==='usages'&&<section className="dataset-schema"><h3>Использования ({state.usages.length})</h3>{state.draft&&<p>Проверка путей по локальному черновику.</p>}
       {state.usageError?<InlineError>{state.usageError}</InlineError>:!state.usagesLoaded?<p>Загрузка связей…</p>:!state.usages.length?<p>Датасет не используется.</p>:<ul>{state.usages.map((usage,index)=><li key={usage.nodeId+':'+index}><strong>{usage.nodeName}</strong> · {usage.kind}{usage.property?' · '+usage.property:''}<br/><small>{[usage.pageName,usage.screenName,usage.ownerComponentName].filter(Boolean).join(' / ')}</small>
-        {usage.diagnostic&&<p role="status">{usage.diagnostic.message}</p>}
+        {state.draft&&parsed.valid&&usage.binding?<p role="status">{usageIssue(parsed.value,usage.binding,usage.itemSource)??'Привязка совместима с черновиком.'}</p>:usage.diagnostic&&<p role="status">{usage.diagnostic.message}</p>}
         <Button disabled={!usage.pageId||!usage.screenId||busy} onClick={()=>props.openUsage(usage)}>Перейти к элементу</Button></li>)}</ul>}</section>}
     <footer className="dataset-footer"><span role="status">{!parsed.valid?parsed.error:state.draft?'Несохранённые изменения':'Данные валидны'}</span><small>{new TextEncoder().encode(text).length} Б</small>
-      {state.draft&&!state.draft.conflict&&<Button disabled={busy} onClick={()=>{if(confirm('Отказаться от изменений?'))discard();}}>Отменить изменения</Button>}</footer>
+      {state.draft&&!state.draft.conflict&&<Button disabled={busy} onClick={()=>{if(confirm('Отказаться от изменений?')){discard();setHistory({past:[],future:[]});}}}>Отменить изменения</Button>}</footer>
     {importOpen&&<ImportDialog creating={false} busy={busy} close={()=>setImportOpen(false)} submit={(_name,csv,content)=>csv?props.replace(true,content):change(content)}/>}
   </main>;
 }

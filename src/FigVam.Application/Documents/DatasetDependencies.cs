@@ -3,7 +3,7 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record DatasetReference(Guid NodeId, string Kind, string? Property = null, Guid? ScenarioId = null, DataBinding? Binding = null);
+public sealed record DatasetReference(Guid NodeId, string Kind, string? Property = null, Guid? ScenarioId = null, DataBinding? Binding = null, DataBinding? ItemSource = null);
 
 // One authored-reference inventory serves both discovery and destructive-command guards.
 public static class DatasetDependencies
@@ -17,10 +17,26 @@ public static class DatasetDependencies
             foreach (var (property, binding) in node.DataBindings)
                 if (binding.DatasetId == datasetId) yield return new(node.Id, "DataBinding", property, Binding: binding.Binding);
             if (node.Repeater is { } repeater && repeater.DatasetId == datasetId)
-                yield return new(node.Id, "Collection", Binding: repeater.UseParentItem ? null : repeater.Items with { ExpectedType = DataExpectedType.Array });
+            {
+                var source = repeater.UseParentItem ? null : repeater.Items with { ExpectedType = DataExpectedType.Array };
+                yield return new(node.Id, "Collection", Binding: source);
+                foreach (var binding in repeater.Bindings)
+                    yield return new(binding.NodeId, "ItemBinding", binding.Property, Binding: source is null ? null : binding.Binding, ItemSource: source);
+                if (repeater.ItemKey is { } key)
+                    yield return new(node.Id, "ItemKey", key, Binding: source is null ? null : new DataBinding([new DataProperty(key)]), ItemSource: source);
+                if (repeater.View is { } view)
+                {
+                    foreach (var binding in view.SearchFields)
+                        yield return new(node.Id, "SearchField", Binding: source is null ? null : binding, ItemSource: source);
+                    foreach (var sort in view.Sort)
+                        yield return new(node.Id, "SortField", Binding: source is null ? null : sort.Binding, ItemSource: source);
+                    if (view.GroupBy is { } group)
+                        yield return new(node.Id, "GroupField", Binding: source is null ? null : group, ItemSource: source);
+                }
+            }
             foreach (var (property, expression) in node.PrototypeBindings)
                 foreach (var binding in Reads(expression))
-                    yield return new(node.Id, "PrototypeBinding", property, Binding: binding);
+                    yield return new(node.Id, FigVam.Domain.Components.ComponentParameterDataBindings.IsParameter(property) ? "ComponentParameterBinding" : "PrototypeBinding", property, Binding: binding);
             if (node.Repeater?.View?.Filter is { } filter)
                 foreach (var binding in Reads(filter))
                     yield return new(node.Id, "CollectionFilter", Binding: binding);
