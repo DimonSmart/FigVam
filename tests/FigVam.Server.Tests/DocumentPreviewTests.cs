@@ -1432,36 +1432,45 @@ public sealed class DocumentPreviewTests
     public async Task ComponentPlaygroundSlotsCanBeEditedReorderedAndRestoredWithoutPersistingNodes()
     {
         var page = Guid.NewGuid(); var screen = Guid.NewGuid(); var root = Guid.NewGuid(); var other = Guid.NewGuid();
-        var slot = Guid.NewGuid(); var component = Guid.NewGuid(); var nested = Guid.NewGuid();
+        var slot = Guid.NewGuid(); var component = Guid.NewGuid(); var nested = Guid.NewGuid(); var assetId = Guid.NewGuid();
         var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
         source = DocumentStructureEditor.AddNode(source, screen, root, "Frame");
         source = DocumentStructureEditor.AddNode(source, screen, other, "Text");
-        source = source with { ComponentDefinitions = [
-            new(component, "Slot card", "", root, [], [new(slot, "Content", root)], []),
-            new(nested, "Nested text", "", other, [], [], [])] };
+        source = source with
+        {
+            Assets = [new(assetId, "image/png", new string('a', 64), 100, 40, 40)],
+            ComponentDefinitions = [
+                new(component, "Slot card", "", root, [], [new(slot, "Content", root)], []),
+                new(nested, "Nested text", "", other, [], [], [])]
+        };
         var before = JsonSerializer.Serialize(source);
         var text = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Text", Text: "Temporary");
         var frame = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Frame", Width: 50, Height: 20);
         var child = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Component", DefinitionId: nested);
+        var image = new ComponentPlaygroundSlotItem(Guid.NewGuid(), "Image", AssetId: assetId);
         var initial = new ComponentPlaygroundStart(component, null, TokenTheme.Light, new(640, 480),
-            Slots: new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, frame, child] });
+            Slots: new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, frame, child, image] });
         var factory = new DocumentPreviewFactory(new Authorization(), new Reader(source), new VisualNodeProfile(), new NoRemoteReader());
         var result = await factory.CreateComponentAsync(source.Id, 7, initial, new("viewer"));
         Assert.Equal("OK", result.Code);
         var preview = result.Preview!;
         var anchor = preview.PlaygroundAnchorId!.Value;
         var ids = preview.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor).SlotContent[slot];
-        Assert.Equal(3, ids.Count);
+        Assert.Equal(4, ids.Count);
         Assert.Contains(preview.Data.RuntimeDocument.ComponentInstances, i => i.NodeId == ids[2] && i.DefinitionId == nested);
+        Assert.Equal(new NodeAssetValue(assetId), preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == ids[3]).Properties["asset"]);
         var reordered = await factory.ReconfigureComponentAsync(preview, initial with
-        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child, text with { Text = "Edited" }, frame] } }, new("viewer"));
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child, text with { Text = "Edited" }, image, frame] } }, new("viewer"));
         Assert.Equal("OK", reordered.Code);
         var next = reordered.Preview!.Data.RuntimeDocument.ComponentInstances.Single(i => i.NodeId == anchor);
-        Assert.Equal(new[] { ids[2], ids[0], ids[1] }, next.SlotContent[slot]);
+        Assert.Equal(new[] { ids[2], ids[0], ids[3], ids[1] }, next.SlotContent[slot]);
         Assert.Equal("Edited", ((NodeStringValue)reordered.Preview.Data.RuntimeDocument.Nodes.Single(n => n.Id == ids[0]).Properties["text"]).Value);
         var duplicate = await factory.ReconfigureComponentAsync(preview, initial with
         { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [text, text] } }, new("viewer"));
         Assert.Equal("INVALID_PLAYGROUND_SLOT", duplicate.Code);
+        var foreignAsset = await factory.ReconfigureComponentAsync(preview, initial with
+        { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [image with { AssetId = Guid.NewGuid() }] } }, new("viewer"));
+        Assert.Equal("INVALID_PLAYGROUND_SLOT", foreignAsset.Code);
         var recursive = await factory.ReconfigureComponentAsync(preview, initial with
         { Slots = new Dictionary<Guid, IReadOnlyList<ComponentPlaygroundSlotItem>> { [slot] = [child with { DefinitionId = component }] } }, new("viewer"));
         Assert.Equal("INVALID_PLAYGROUND_SLOT", recursive.Code);

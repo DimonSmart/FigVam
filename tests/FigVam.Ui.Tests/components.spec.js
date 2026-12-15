@@ -245,6 +245,7 @@ test('Playground slot content is temporary and can be cleared', async ({page,req
 // The published generator must execute on an isolated real server, not a mock.
 test('Component Playground Gallery generator creates eight usable demo screens', async ({server,request,page},testInfo)=>{
   test.setTimeout(180000);
+  page.setDefaultTimeout(10000);
   const {createComponentPlaygroundGallery}=await import('../../docs/examples/create-component-playground-gallery.mjs');
   const gallery=await createComponentPlaygroundGallery(server.url,bearer);
   expect(Object.keys(gallery.screens)).toHaveLength(8);
@@ -271,6 +272,60 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   await page.goto('/documents/'+gallery.documentId);
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'components');
+
+  // Open every generated demo screen in the real editor canvas. The API
+  // assertions above cover each rendered layout and its instructions; these
+  // browser checks also confirm the editor can select and display each one.
+  await show(page,'layers');
+  await expect(page.locator('#screens')).toBeVisible();
+  for(const [name,screenId] of Object.entries(gallery.screens)){
+    const screen=page.locator(`#screens .screen-select[data-screen-id="${screenId}"]`);
+    await screen.scrollIntoViewIfNeeded();
+    await screen.click();
+    await expect(screen).toHaveAttribute('aria-pressed','true');
+    await expect(page.locator('#canvas-empty')).toBeHidden();
+    await page.locator('#editor-view').screenshot({path:testInfo.outputPath(`playground-gallery-${name}.png`),animations:'disabled'});
+  }
+
+  // Verify direct entry from a saved instance and from the actual control and
+  // TabControl inspectors as well as the component catalog entry below.
+  const selectLayer=async(screenId,nodeId,parentName)=>{
+    await page.locator(`#screens .screen-select[data-screen-id="${screenId}"]`).click();
+    if(parentName){
+      const parent=page.getByRole('treeitem',{name:new RegExp('^'+parentName+', Frame')});
+      await parent.focus();
+      await page.keyboard.press('ArrowRight');
+    }
+    const node=page.locator(`#layers [role="treeitem"][data-id="${nodeId}"]`);
+    await expect(node).toBeVisible();
+    await node.locator('.layer-label').click();
+  };
+  await selectLayer(gallery.screens.ordinary,gallery.first,'Cards');
+  const instanceInspector=page.getByRole('region',{name:'Экземпляр компонента'});
+  await expect(instanceInspector).toBeVisible();
+  await instanceInspector.getByRole('button',{name:'Открыть Playground',exact:true}).click();
+  await expect(page.locator('#preview-title')).toContainText('Gallery / Card');
+  await page.locator('#close-preview').click();
+  await show(page,'layers');
+  await instanceInspector.getByRole('button',{name:'Перейти к исходному компоненту',exact:true}).click();
+  const sourcePlayground=page.getByRole('button',{name:'Открыть Playground',exact:true});
+  await expect(sourcePlayground).toBeVisible();
+  await sourcePlayground.click();
+  await expect(page.locator('#preview-title')).toContainText('Gallery / Card');
+  await page.locator('#close-preview').click();
+  await show(page,'layers');
+
+  await selectLayer(gallery.screens.numeric,gallery.controls.numericId);
+  await page.locator('#visual-inspector').getByRole('button',{name:'Открыть Playground: Increment',exact:true}).first().click();
+  await expect(page.locator('#preview-title')).toContainText('Gallery / Increment part');
+  await page.locator('#close-preview').click();
+  await show(page,'layers');
+
+  await selectLayer(gallery.screens.controls,gallery.controls.tabsId);
+  await page.getByRole('button',{name:'Открыть Playground: общий заголовок',exact:true}).click();
+  await expect(page.locator('#preview-title')).toContainText('Component Playground');
+  await page.locator('#close-preview').click();
   await show(page,'components');
 
   // Change each public parameter type in a real Playground session. The
@@ -316,6 +371,35 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   await page.locator('#close-preview').click();
   await expect(cardPanel).toHaveCount(0);
   expect(await (await request.get(base+'/components/'+gallery.source,{headers})).json()).toEqual(component);
+
+  // Exercise the theme controls against the generated token-backed layout in
+  // the real Playground session.
+  await page.getByLabel('Поиск компонентов',{exact:true}).fill('Gallery / Responsive card');
+  await page.getByRole('button',{name:'Gallery / Responsive card',exact:true}).click();
+  await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
+  const responsivePanel=page.getByRole('complementary',{name:'Конфигурация Playground'}),responsiveViewport=page.locator('#preview-viewport');
+  await expect(responsiveViewport).toContainText('Fixed');
+  await expect(responsiveViewport).toContainText('Grid A');
+  const responsiveSession=await responsiveViewport.getAttribute('data-preview-session-id');
+  const responsiveTheme=page.locator('#preview-theme');
+  const darkTheme=responsiveTheme.getByRole('button',{name:'Тёмная тема',exact:true});
+  await darkTheme.click();
+  await expect(darkTheme).toHaveAttribute('aria-pressed','true');
+  await expect(responsiveViewport).toBeVisible();
+  await responsiveTheme.getByRole('button',{name:'Светлая тема',exact:true}).click();
+  await expect(responsiveTheme.getByRole('button',{name:'Светлая тема',exact:true})).toHaveAttribute('aria-pressed','true');
+  const containerSize=responsivePanel.getByLabel('Стандартный размер Playground');
+  await containerSize.selectOption('320×240');
+  await expect(responsivePanel.getByLabel('Ширина Playground')).toHaveValue('320');
+  await expect(responsivePanel.getByLabel('Высота Playground')).toHaveValue('240');
+  const zoom=responsivePanel.getByLabel('Масштаб Playground');
+  await zoom.selectOption('100');
+  await expect(zoom).toHaveValue('100');
+  const background=responsivePanel.getByLabel('Фон Playground');
+  await background.selectOption('Checker');
+  await expect(background).toHaveValue('Checker');
+  await expect(responsiveViewport).toHaveAttribute('data-preview-session-id',responsiveSession);
+  await page.locator('#close-preview').click();
 
   // Exercise an actual part template from the generated document, not a mock.
   await page.getByLabel('Поиск компонентов',{exact:true}).fill('Gallery / Increment part');
