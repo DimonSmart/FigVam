@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Database, Plus, Ellipsis, Copy, Check, ChevronDown, ChevronRight, Table2 } from 'lucide-react';
+import { Database, Plus, Ellipsis, Copy, Check, ChevronDown, ChevronRight, Table2, Pencil, Link2, Upload, Download, Trash2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { Menu } from '@base-ui/react/menu';
 import { IconButton } from '../../ui/IconButton';
@@ -163,8 +163,8 @@ function Cell({value,editable,change,label,allowMissing=true}:{value:Json|undefi
     {dialog&&<CellDialog value={value} label={label} editable={editable} allowMissing={allowMissing} change={change} close={close}/>}
   </div>;
 }
-function GridMenu({label,children}:{label:string;children:React.ReactNode}){
-  return <Menu.Root><Menu.Trigger className="dataset-grid-menu-trigger" aria-label={label} title={label}><Ellipsis size={15}/></Menu.Trigger>
+function GridMenu({label,children,triggerClass="dataset-grid-menu-trigger"}:{label:string;children:React.ReactNode;triggerClass?:string}){
+  return <Menu.Root><Menu.Trigger className={triggerClass} aria-label={label} title={label}><Ellipsis size={15}/></Menu.Trigger>
     <Menu.Portal><Menu.Positioner className="dataset-grid-menu-positioner" sideOffset={4} align="end"><Menu.Popup className="dataset-grid-menu">{children}</Menu.Popup></Menu.Positioner></Menu.Portal>
   </Menu.Root>;
 }
@@ -370,6 +370,7 @@ export function DatasetWorkspace(props:Props){
     if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
     const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.dataset-select'));
     const index=buttons.indexOf(document.activeElement as HTMLButtonElement);
+    if(index<0)return;
     const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:index+(e.key==='ArrowDown'?1:-1);
     if(buttons[next]){e.preventDefault();buttons[next]?.focus();}
   }
@@ -378,7 +379,16 @@ export function DatasetWorkspace(props:Props){
       <TextInput aria-label="Поиск датасетов" placeholder="Поиск датасетов…" value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
       <ul id="datasets-list" aria-label="Датасеты документа" onKeyDown={listKeys}>{list.map(item=><li key={item.id}>
         <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>{setRequestedTab(null);select(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}{state.dirtyIds.includes(item.id)?' •':''}</strong><small>{item.connectorId?'Remote · ':''}{item.itemCount!==null?item.itemCount+(item.rootKind==='Array'?' записей · ':' полей · '):''}{item.fixtureBytes} Б</small></span></Button>
-        {state.selection===item.id&&<details className="dataset-context-menu" onClick={event=>{if(event.target instanceof Element&&event.target.closest("button"))event.currentTarget.open=false;}}><summary aria-label={'Операции: '+item.name}><Ellipsis size={18}/></summary><Button disabled={!editable||busy||!state.detail} onClick={props.rename}>Переименовать</Button><Button disabled={busy||!state.detail} onClick={usages}>Использования</Button><Button disabled={!editable||busy||!state.detail} onClick={props.duplicate}>Дублировать</Button><Button disabled={!editable||busy||!state.detail||!!state.draft?.conflict} onClick={()=>setRequestedTab(prev=>({tab:'import',intent:(prev?.intent??0)+1}))}>Импортировать</Button><Button disabled={!state.detail||!parseFixture(state.draft?.text??state.detail.fixture).valid} onClick={()=>download(item.name+'.json',state.draft?.text??state.detail!.fixture,'application/json')}>Экспортировать JSON</Button><Button disabled={!editable||busy||!state.detail} onClick={()=>{if(!state.usagesLoaded||state.usages.length)usages();else props.remove();}}>Удалить датасет</Button></details>}
+        {state.selection===item.id&&<GridMenu label={'Операции: '+item.name} triggerClass="dataset-context-trigger">
+          <Menu.Item disabled={!editable||busy||!state.detail} onClick={props.rename}><Pencil size={15} aria-hidden="true"/>Переименовать</Menu.Item>
+          <Menu.Item disabled={busy||!state.detail} onClick={usages}><Link2 size={15} aria-hidden="true"/>Использования</Menu.Item>
+          <Menu.Item disabled={!editable||busy||!state.detail} onClick={props.duplicate}><Copy size={15} aria-hidden="true"/>Дублировать</Menu.Item>
+          <Menu.Separator className="dataset-menu-separator"/>
+          <Menu.Item disabled={!editable||busy||!state.detail||!!state.draft?.conflict} onClick={()=>setRequestedTab(prev=>({tab:'import',intent:(prev?.intent??0)+1}))}><Upload size={15} aria-hidden="true"/>Импортировать</Menu.Item>
+          <Menu.Item disabled={!state.detail||!parseFixture(state.draft?.text??state.detail.fixture).valid} onClick={()=>download(item.name+'.json',state.draft?.text??state.detail!.fixture,'application/json')}><Download size={15} aria-hidden="true"/>Экспортировать JSON</Menu.Item>
+          <Menu.Separator className="dataset-menu-separator"/>
+          <Menu.Item className="dataset-menu-destructive" disabled={!editable||busy||!state.detail} onClick={()=>{if(!state.usagesLoaded||state.usages.length)usages();else props.remove();}}><Trash2 size={15} aria-hidden="true"/>Удалить датасет</Menu.Item>
+        </GridMenu>}
       </li>)}{state.orphanDrafts.filter(d=>d.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(d=><li key={d.id}><Button className="dataset-select" aria-pressed={state.selection===d.id} onClick={()=>select(d.id)}><Database size={16}/><span><strong>{d.name} •</strong><small>Удалённый датасет · локальный черновик</small></span></Button></li>)}</ul>
       {!list.length&&<p className="dataset-empty">{query?'Нет результатов поиска.':'Датасетов пока нет.'}</p>}
       <StatusMessage id="datasets-status">{state.status}</StatusMessage><InlineError id="datasets-error">{state.error}</InlineError>
