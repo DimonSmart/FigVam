@@ -18038,7 +18038,22 @@ export interface components {
             /** Format: uuid */
             assetId: string;
             complete: boolean;
+            targets: components["schemas"]["ImageAssetUsageTarget"][];
             usages: components["schemas"]["DesignResourceUse"][];
+        };
+        ImageAssetUsageTarget: {
+            /** Format: uuid */
+            componentId: null | string;
+            /** Format: uuid */
+            datasetId: null | string;
+            /** Format: uuid */
+            nodeId: null | string;
+            /** Format: uuid */
+            pageId: null | string;
+            /** Format: uuid */
+            screenId: null | string;
+            /** Format: uuid */
+            variantId: null | string;
         };
         ImportImageRequest: {
             /** Format: uuid */

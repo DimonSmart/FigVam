@@ -43,10 +43,10 @@ interface ShellActions {
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
   const signoutLabel=createPanelStore('Выйти');
-  const componentLibraryIntent=createPanelStore(0);
+  const componentLibraryIntent=createPanelStore(0),datasetLibraryIntent=createPanelStore(0);
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
   const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
-  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, assetContext, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'),
+  return {...actions, componentLibraryIntent, datasetLibraryIntent, drawingTools, signoutLabel, assetContext, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -124,6 +124,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   useEffect(()=>{if(authoring)setLeftTab('layers');},[authoring?.rootId]);
   const libraryIntent=useSyncExternalStore(shell.componentLibraryIntent.subscribe,shell.componentLibraryIntent.getSnapshot);
   useEffect(()=>{if(libraryIntent)setLeftTab('components');},[libraryIntent]);
+  const datasetIntent=useSyncExternalStore(shell.datasetLibraryIntent.subscribe,shell.datasetLibraryIntent.getSnapshot);
+  useEffect(()=>{if(datasetIntent){setLeftTab('assets');setLeftCollapsed(false);}},[datasetIntent]);
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
   const mode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);

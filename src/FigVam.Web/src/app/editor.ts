@@ -648,7 +648,7 @@ function renderRevision() {
   const id=workspace.documentId, revision=revisions.revision;
   if(id&&revision!==null) editorShell.assetContext.publish({
     documentId:id, revision, scope:id+':'+sessionState.navigationEpoch, signal:workspace.signal, request,
-    synchronize:next=>synchronizeWorkspace(next),editable:()=>workspace.documentId===id&&canEditDocument(getDocumentRole())
+    synchronize:next=>synchronizeWorkspace(next),editable:()=>workspace.documentId===id&&canEditDocument(getDocumentRole()),navigateUsage:target=>{if(workspace.documentId!==id||revisions.revision!==revision)return;if(target.datasetId){editorShell.showEditor();editorShell.datasetLibraryIntent.publish(editorShell.datasetLibraryIntent.getSnapshot()+1);datasets.select(target.datasetId);return;}if(!target.nodeId||!target.pageId||!target.screenId)return;void navigateToComponentUsage({chain:[],collectionId:null,collectionName:null,definitionId:target.componentId??target.nodeId,kind:'imageAsset',nodeId:target.nodeId,nodeName:'Изображение',ownerComponentId:target.componentId,ownerComponentName:null,pageId:target.pageId,pageName:null,screenId:target.screenId,screenName:null,targetKey:null,targetName:null,usageKey:target.nodeId,variantId:target.variantId,variantName:null});}
   });
   documentShell.patch({ revisionLabel: `Общий черновик · ревизия ${revisions.revision}` });
   documentExport.render();
