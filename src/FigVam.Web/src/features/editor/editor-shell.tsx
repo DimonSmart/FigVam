@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan } from 'lucide-react';
 import { IconButton } from '../../ui/IconButton';
+import { DockingSurface } from '../../ui/DockableToolbar';
 import type { GuideAxis, GridSettings } from '../../canvas/visual-geometry';
 import { createEditorMenu, type MenuId } from '../../app/editor-menu';
 import { createPanelStore } from '../../app/panel-store';
@@ -127,7 +128,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const [split,setSplit]=useState(42);
   const dragging=useRef(false),layersPage=useRef<HTMLDivElement>(null);
   const screenWidth=useRef<HTMLInputElement>(null);
-  const screenMenu=useRef<HTMLDetailsElement>(null),screenMenuBody=useRef<HTMLDivElement>(null),navigatorToolbar=useRef<HTMLDivElement>(null),paletteMenu=useRef<HTMLDetailsElement>(null);
+  const [palettePosition,setPalettePosition]=useState<{left:number;top:number;maxHeight:number}>();
+  const screenMenu=useRef<HTMLDetailsElement>(null),screenMenuBody=useRef<HTMLDivElement>(null),navigatorToolbar=useRef<HTMLDivElement>(null),paletteMenu=useRef<HTMLDetailsElement>(null),palettePopup=useRef<HTMLDivElement>(null);
   function focusTab(key:string){requestAnimationFrame(()=>document.getElementById('tab-'+key)?.focus());}
   function selectLeft(key:LeftTab,focus=false){setLeftTab(key);if(focus)focusTab(key);}
   function selectRight(key:RightTab,focus=false){
@@ -163,8 +165,29 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     setLeftTab('layers');setLeftCollapsed(false);shell.menu.publish('screen-create');
     requestAnimationFrame(()=>{positionNavigatorMenu();screenWidth.current?.focus();});
   }
+  function positionPalette(){
+    const menu=paletteMenu.current, popup=palettePopup.current, trigger=menu?.querySelector('summary');
+    if(!menu||!popup||!trigger)return;
+    if(!menu.open||!trigger.getClientRects().length){if(popup.matches(':popover-open'))popup.hidePopover();return;}
+    if(!popup.matches(':popover-open'))popup.showPopover();
+    const anchor=trigger.getBoundingClientRect(),margin=8,gap=6;
+    const below=Math.max(0,innerHeight-anchor.bottom-gap-margin),above=Math.max(0,anchor.top-gap-margin);
+    const naturalHeight=popup.scrollHeight+popup.offsetHeight-popup.clientHeight;
+    const openAbove=naturalHeight>below&&above>below;
+    const maxHeight=openAbove?above:below;
+    const left=Math.max(margin,Math.min(anchor.left,innerWidth-popup.offsetWidth-margin));
+    const top=openAbove?anchor.top-gap-Math.min(naturalHeight,maxHeight):anchor.bottom+gap;
+    setPalettePosition(previous=>previous?.left===left&&previous.top===top&&previous.maxHeight===maxHeight?previous:{left,top,maxHeight});
+  }
+  useEffect(()=>{
+    positionPalette();
+    if(activeMenu!=='palette')return;
+    window.addEventListener('resize',positionPalette);
+    window.addEventListener('scroll',positionPalette,true);
+    return()=>{window.removeEventListener('resize',positionPalette);window.removeEventListener('scroll',positionPalette,true);};
+  },[activeMenu]);
   function addFromToolbar(kind:DrawingToolKind){
-    if(!shell.addTool(kind)&&paletteMenu.current){shell.menu.publish('palette');requestAnimationFrame(()=>paletteMenu.current?.querySelector<HTMLElement>('#visual-required-properties input, #visual-required-properties select, #visual-required-properties textarea')?.focus());}
+    if(!shell.addTool(kind)&&paletteMenu.current){shell.menu.publish('palette');requestAnimationFrame(()=>{positionPalette();paletteMenu.current?.querySelector<HTMLElement>('#visual-required-properties input, #visual-required-properties select, #visual-required-properties textarea')?.focus();});}
   }
   useEffect(()=>{
     const compact=matchMedia('(max-width: 1050px)');
@@ -340,20 +363,22 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         </aside>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
           {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>Components / {authoring.name}</strong> <small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small></div>}
-          <div className="drawing-toolbar">
-            <div className="drawing-tools">
-            <DrawingTools available={availableTools} onSelect={()=>document.getElementById('viewport')?.focus()} onAdd={addFromToolbar}/>
-            <details className="editor-menu palette-options" ref={paletteMenu} data-editor-menu="palette" open={activeMenu==='palette'}>
-              <summary className="menu-trigger" onClick={menuClick('palette')}>{"Параметры добавления"}</summary>
-              <views.propertyFields.palette.Component/>
-            </details>
-            </div>
-            <div className="drawing-theme-slot"><ThemeSwitch id="design-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/></div>
-          </div>
           <h2 id="canvas-title" className="visually-hidden">{"Холст"}</h2>
-          <CanvasCaption shell={shell}/>
+          <div className="canvas-caption-row"><CanvasCaption shell={shell}/><div className="drawing-theme-slot"><ThemeSwitch id="design-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/></div></div>
           <p id="canvas-help" className="visually-hidden">{"Перетащите слой для перемещения или его нижний правый угол для изменения размера. Стрелки перемещают выбранный слой, Shift со стрелками меняет размер, Delete удаляет. Для панорамирования перетащите фон, удерживайте Alt или нажмите среднюю кнопку мыши. Alt со стрелками панорамирует с клавиатуры. Колесо меняет масштаб. Shift при изменении размера сохраняет пропорции. Ctrl или Command временно отключает привязку."}</p>
           <RenderFeedback model={shell.previewChrome.design} mode="design" retry={shell.retryRender}/>
+          <DockingSurface toolbars={[
+            {id:'drawing-tools',label:'Панель рисования',initialPlacement:{mode:'docked',edge:'top'},toolbar:<div className="drawing-toolbar">
+            <div className="drawing-tools">
+              <DrawingTools available={availableTools} onSelect={()=>document.getElementById('viewport')?.focus()} onAdd={addFromToolbar}/>
+              <details className="editor-menu palette-options" ref={paletteMenu} data-editor-menu="palette" open={activeMenu==='palette'} onToggle={positionPalette}>
+                <summary className="menu-trigger" onClick={menuClick('palette')}>{"Параметры добавления"}</summary>
+                <div ref={palettePopup} className="drawing-palette-popup" popover="manual" style={palettePosition}><views.propertyFields.palette.Component/></div>
+              </details>
+            </div>
+          </div>},
+            {id:'canvas-controls',label:'Панель управления холстом',toolbar:<CanvasToolbar shell={shell}/>}
+          ]}>
           <div className="canvas-blank" id="canvas-empty" hidden={state.hasScreen || state.structureLoading}>
             <h2>{state.hasPage?"На странице нет экранов":"В документе нет страниц"}</h2>
             <p>{state.hasPage?"Создайте экран, чтобы начать работу.":"Создайте первую страницу, затем добавьте экран."}</p>
@@ -365,7 +390,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           </div>
           <CanvasHint shell={shell}/>
           <views.propertyFields.canvasFeedback.Component/>
-          <CanvasToolbar shell={shell}/>
+          </DockingSurface>
         </section>
         <aside className="properties-sidebar" aria-labelledby="inspector-title">
           <TabBar entries={rightTabs} label="Разделы инспектора" selected={rightTab} select={selectRight}/>

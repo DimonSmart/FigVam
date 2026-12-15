@@ -1288,3 +1288,104 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 
 /* Highlight the projected slot container, including an empty slot. */
 .playground-mode .playground-slot-highlight { outline: 2px dashed #0d9488; outline-offset: -2px; }
+
+/* Toolbars dock in grid tracks; the graphics engine retains the same viewport node. */
+.app-shell .toolbar-docking-surface {
+  position: relative; flex: 1 1 0; min-width: 0; min-height: 0;
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.app-shell .toolbar-docking-content {
+  position: relative; display: flex; flex-direction: column;
+  min-width: 0; min-height: 0;
+}
+.app-shell .dockable-toolbar {
+  position: relative; z-index: 7;
+  display: flex; align-items: center; gap: 4px; justify-self: end; align-self: start;
+  max-width: 100%; max-height: 100%; min-width: 0; min-height: 0;
+  padding: 4px; background: var(--ui-surface); color: var(--ui-text);
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  overflow: auto;
+}
+.app-shell .dockable-toolbar[data-placement="floating"] {
+  position: absolute; max-width: calc(100% - 16px); max-height: calc(100% - 16px);
+  box-shadow: 0 2px 10px var(--ui-shadow-color); width: max-content;
+}
+.app-shell .dockable-toolbar[data-dragging="true"] { z-index: 12; box-shadow: 0 2px 12px var(--ui-shadow-color); }
+.app-shell .dockable-toolbar-handle { display: flex; flex: 0 0 auto; align-items: center; gap: 1px; }
+.app-shell .dockable-toolbar-handle button {
+  display: grid; place-items: center; width: var(--ui-control); height: var(--ui-control);
+  min-height: var(--ui-control); padding: 0; border-color: transparent; background: transparent;
+}
+.app-shell .toolbar-grip { cursor: grab; touch-action: none; }
+.app-shell .toolbar-grip:active { cursor: grabbing; }
+.app-shell .dockable-toolbar .viewport-controls {
+  position: static; max-width: 100%; min-width: 0; padding: 0;
+  border: 0; border-radius: 0; box-shadow: none; background: transparent;
+}
+.app-shell .dockable-toolbar[data-placement="left"],
+.app-shell .dockable-toolbar[data-placement="right"] {
+  flex-direction: column; align-items: stretch; justify-self: stretch; align-self: start;
+  max-width: min(96px, 30vw);
+}
+.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) .viewport-controls,
+.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) :is(.canvas-zoom-controls, .canvas-zoom-segments, .canvas-snap-group, .canvas-snapping-controls) {
+  flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: flex-start;
+}
+.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) #zoom-level {
+  border-inline: 0; border-block: 1px solid var(--ui-border);
+  min-width: 0; padding: 3px 4px;
+}
+.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) .canvas-snapping-controls::before {
+  width: 22px; height: 1px;
+}
+.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) .viewport-controls > label {
+  display: flex; flex-direction: column; align-items: center; font-size: 10px;
+}
+.app-shell .toolbar-dock-target {
+  position: absolute; z-index: 10; pointer-events: none; opacity: 0;
+  border: 1px dashed var(--ui-accent); border-radius: var(--ui-radius);
+  background: color-mix(in srgb, var(--ui-accent) 15%, transparent);
+}
+.app-shell .toolbar-dock-target[data-edge="top"] { top: 0; left: 28px; right: 28px; height: 28px; }
+.app-shell .toolbar-dock-target[data-edge="bottom"] { bottom: 0; left: 28px; right: 28px; height: 28px; }
+.app-shell .toolbar-dock-target[data-edge="left"] { left: 0; top: 0; bottom: 0; width: 28px; }
+.app-shell .toolbar-dock-target[data-edge="right"] { right: 0; top: 0; bottom: 0; width: 28px; }
+.app-shell .toolbar-dock-target[data-active="true"] { opacity: 1; }
+.app-shell .toolbar-dock-target[data-active="true"][data-over="true"] {
+  border-style: solid; background: color-mix(in srgb, var(--ui-accent) 36%, transparent);
+}
+
+/* The document theme is not part of either movable toolbar. */
+.app-shell .canvas-caption-row {
+  display: flex; align-items: center; flex: 0 0 auto; min-width: 0;
+  background: var(--ui-panel-surface);
+}
+.app-shell .canvas-caption-row .canvas-caption { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-shell .canvas-caption-row .drawing-theme-slot { flex: 0 0 auto; padding: 2px 6px; }
+.app-shell .dockable-toolbar .drawing-toolbar {
+  min-height: 0; min-width: 0; flex: 0 1 auto; padding: 0; border: 0; background: transparent;
+}
+.app-shell .dockable-toolbar .drawing-toolbar::before { display: none; }
+.app-shell .dockable-toolbar .drawing-tools { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; }
+.app-shell .dockable-toolbar[data-placement="top"],
+.app-shell .dockable-toolbar[data-placement="bottom"] { max-height: 25vh; }
+.app-shell .dockable-toolbar[data-toolbar-id="drawing-tools"]:is([data-placement="top"],[data-placement="bottom"]) { justify-self: start; }
+.app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .drawing-tools {
+  flex-direction: column; flex-wrap: nowrap; align-items: center;
+}
+.app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .drawing-label { display: none; }
+.app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .palette-options > summary {
+  font-size: 0; padding: 4px 8px;
+}
+.app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .palette-options > summary::after { content: '⋯'; font-size: 16px; }
+.app-shell .dockable-toolbar .palette-options[open] { padding: 0; border: 0; background: transparent; }
+.app-shell .drawing-palette-popup {
+  position: fixed; inset: auto; margin: 0; padding: 0;
+  width: min(305px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto;
+  border: 1px solid var(--ui-border); border-radius: 7px; background: var(--ui-surface); color: var(--ui-text);
+  box-shadow: 0 4px 18px var(--ui-shadow-color);
+}
+.app-shell .drawing-toolbar .palette-options #visual-palette {
+  position: static; width: auto; max-height: none; overflow: visible;
+  border: 0; box-shadow: none;
+}
