@@ -4,7 +4,7 @@ import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, useDr
 import { Menu } from '@base-ui/react/menu';
 import { Grip, ChevronDown, Check } from 'lucide-react';
 import { dockEdges, isDockEdge, defaultToolbarPlacement, parseToolbarPlacement,
-  floatingOffset, floatingPlacement, type DockEdge, type ToolbarPlacement } from './toolbar-placement';
+  floatingOffset, floatingPlacement, dockingGrid, type DockEdge, type ToolbarPlacement } from './toolbar-placement';
 
 const edgeNames: Record<DockEdge, string> = { top: 'Сверху', bottom: 'Снизу', left: 'Слева', right: 'Справа' };
 function DockTarget({ edge, active }: { edge: DockEdge; active: boolean }) {
@@ -13,17 +13,19 @@ function DockTarget({ edge, active }: { edge: DockEdge; active: boolean }) {
     data-active={active} data-over={isOver} aria-hidden="true"/>;
 }
 
-function DockableToolbar({ id, placement, offset, onPlace, children }: {
-  id: string; placement: ToolbarPlacement; offset: { x: number; y: number };
+function DockableToolbar({ id, label, placement, defaultPlacement, offset, gridPosition, onPlace, children }: {
+  id: string; label: string; placement: ToolbarPlacement; defaultPlacement: ToolbarPlacement;
+  offset: { x: number; y: number }; gridPosition: CSSProperties;
   onPlace: (placement: ToolbarPlacement) => void; children: ReactNode;
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, isDragging } = useDraggable({ id });
   const position = placement.mode === 'floating' ? 'floating' : placement.edge;
   const style: CSSProperties = {
+    ...gridPosition,
     ...(placement.mode === 'floating' ? { left: offset.x, top: offset.y } : {}),
     transform: transform ? `translate3d(${transform.x}px, ${transform.y}px, 0)` : undefined
   };
-  return <div ref={setNodeRef} className="dockable-toolbar" data-placement={position} data-dragging={isDragging} style={style}>
+  return <div ref={setNodeRef} className="dockable-toolbar" data-toolbar-id={id} role="group" aria-label={label} data-placement={position} data-dragging={isDragging} style={style}>
     <div className="dockable-toolbar-handle">
       <button type="button" className="toolbar-grip" ref={setActivatorNodeRef} {...attributes} {...listeners}
         aria-label="Переместить панель инструментов" title="Перетащите панель к границе холста или в свободное место">
@@ -39,10 +41,10 @@ function DockableToolbar({ id, placement, offset, onPlace, children }: {
               {dockEdges.map(edge => <Menu.Item key={edge} onClick={() => onPlace({ mode: 'docked', edge })}>
                 {position === edge && <Check size={14} aria-hidden="true"/>}{edgeNames[edge]}
               </Menu.Item>)}
-              <Menu.Item onClick={() => onPlace(defaultToolbarPlacement)}>
+              <Menu.Item onClick={() => onPlace(defaultPlacement.mode === 'floating' ? defaultPlacement : { mode: 'floating', x: 0.5, y: 0 })}>
                 {position === 'floating' && <Check size={14} aria-hidden="true"/>}Плавающая
               </Menu.Item>
-              <Menu.Item onClick={() => onPlace(defaultToolbarPlacement)}>Сбросить положение</Menu.Item>
+              <Menu.Item onClick={() => onPlace(defaultPlacement)}>Сбросить положение</Menu.Item>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
@@ -52,59 +54,73 @@ function DockableToolbar({ id, placement, offset, onPlace, children }: {
   </div>;
 }
 
-/** A stable content host with a single independently movable toolbar.
- * Docking changes the grid tracks, never the identity of the content subtree.
- */
-export function DockingSurface({ id, toolbar, children }: { id: string; toolbar: ReactNode; children: ReactNode }) {
-  const key = `figvam.toolbar.${id}.v1`;
-  const [placement, setPlacement] = useState<ToolbarPlacement>(() => {
-    try { return parseToolbarPlacement(localStorage.getItem(key)); }
-    catch { return defaultToolbarPlacement; }
-  });
+type ToolbarDefinition = { id: string; label: string; toolbar: ReactNode; initialPlacement?: ToolbarPlacement };
+const storageKey = (id: string) => `figvam.toolbar.${id}.v1`;
+function loadPlacement(tool: ToolbarDefinition): ToolbarPlacement {
+  const fallback = tool.initialPlacement ?? defaultToolbarPlacement;
+  try { return parseToolbarPlacement(localStorage.getItem(storageKey(tool.id)), fallback); }
+  catch { return fallback; }
+}
+type Size = { width: number; height: number };
+const sizeOf = (element: HTMLElement): Size => ({ width: element.clientWidth, height: element.clientHeight });
+const zeroSize: Size = { width: 0, height: 0 };
+
+/** Multiple independent toolbars share one DndContext and stable canvas subtree. */
+export function DockingSurface({ toolbars, children }: { toolbars: readonly ToolbarDefinition[]; children: ReactNode }) {
+  const [placements, setPlacements] = useState<Record<string, ToolbarPlacement>>(() =>
+    Object.fromEntries(toolbars.map(tool => [tool.id, loadPlacement(tool)])));
   const [dragging, setDragging] = useState(false);
   const surfaceRef = useRef<HTMLDivElement>(null);
-  const [sizes, setSizes] = useState({ surface: { width: 0, height: 0 }, panel: { width: 0, height: 0 } });
+  const contentRef = useRef<HTMLDivElement>(null);
+  const [sizes, setSizes] = useState<{ content: Size; panels: Record<string, Size> }>({ content: zeroSize, panels: {} });
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
+  const tools = toolbars.map(tool => ({ ...tool, placement: placements[tool.id] ?? tool.initialPlacement ?? defaultToolbarPlacement }));
+  const grid = dockingGrid(tools);
   useLayoutEffect(() => {
-    const surface = surfaceRef.current;
-    const panel = surface?.querySelector<HTMLElement>(':scope > .dockable-toolbar');
-    if (!surface || !panel) return;
+    const surface = surfaceRef.current, content = contentRef.current;
+    if (!surface || !content) return;
+    const panels = Array.from(surface.querySelectorAll<HTMLElement>(':scope > [data-toolbar-id]'));
     const measure = () => {
-      const next = { surface: { width: surface.clientWidth, height: surface.clientHeight },
-        panel: { width: panel.offsetWidth, height: panel.offsetHeight } };
-      setSizes(current => current.surface.width === next.surface.width && current.surface.height === next.surface.height &&
-        current.panel.width === next.panel.width && current.panel.height === next.panel.height ? current : next);
+      const next = { content: sizeOf(content), panels: Object.fromEntries(panels.map(panel =>
+        [panel.dataset.toolbarId ?? '', { width: panel.offsetWidth, height: panel.offsetHeight }])) };
+      setSizes(current => current.content.width === next.content.width && current.content.height === next.content.height &&
+        Object.keys(current.panels).length === panels.length && Object.entries(next.panels).every(([id, size]) =>
+          current.panels[id]?.width === size.width && current.panels[id]?.height === size.height) ? current : next);
     };
     measure();
     const observer = new ResizeObserver(measure);
-    observer.observe(surface);
-    observer.observe(panel);
+    observer.observe(content);
+    panels.forEach(panel => observer.observe(panel));
     return () => observer.disconnect();
   }, []);
-  const place = (next: ToolbarPlacement) => {
-    setPlacement(next);
-    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* Storage can be disabled. */ }
+  const place = (id: string, next: ToolbarPlacement) => {
+    setPlacements(current => ({ ...current, [id]: next }));
+    try { localStorage.setItem(storageKey(id), JSON.stringify(next)); } catch { /* Storage can be disabled. */ }
   };
   const finish = (event: DragEndEvent) => {
     setDragging(false);
+    const id = String(event.active.id);
+    if (!tools.some(tool => tool.id === id)) return;
     if (isDockEdge(event.over?.id)) {
-      place({ mode: 'docked', edge: event.over.id });
+      place(id, { mode: 'docked', edge: event.over.id });
       return;
     }
-    const surface = surfaceRef.current;
-    const rect = event.active.rect.current.translated;
-    if (!surface || !rect) return;
-    const bounds = surface.getBoundingClientRect();
-    place(floatingPlacement({ x: rect.left - bounds.left, y: rect.top - bounds.top },
-      { width: surface.clientWidth, height: surface.clientHeight }, { width: rect.width, height: rect.height }));
+    const content = contentRef.current, rect = event.active.rect.current.translated;
+    if (!content || !rect) return;
+    const bounds = content.getBoundingClientRect();
+    place(id, floatingPlacement({ x: rect.left - bounds.left, y: rect.top - bounds.top },
+      sizeOf(content), { width: rect.width, height: rect.height }));
   };
-  const offset = placement.mode === 'floating' ? floatingOffset(placement, sizes.surface, sizes.panel) : { x: 0, y: 0 };
   return <DndContext sensors={sensors}
     collisionDetection={args => args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args)}
     onDragStart={() => setDragging(true)} onDragCancel={() => setDragging(false)} onDragEnd={finish}>
-    <div ref={surfaceRef} className="toolbar-docking-surface" data-placement={placement.mode === 'floating' ? 'floating' : placement.edge}>
-      <div className="toolbar-docking-content">{children}</div>
-      <DockableToolbar id={id} placement={placement} offset={offset} onPlace={place}>{toolbar}</DockableToolbar>
+    <div ref={surfaceRef} className="toolbar-docking-surface" style={{ gridTemplateRows: grid.rows, gridTemplateColumns: grid.columns }}>
+      <div ref={contentRef} className="toolbar-docking-content" style={grid.content}>{children}</div>
+      {tools.map(tool => <DockableToolbar key={tool.id} id={tool.id} label={tool.label} placement={tool.placement}
+        defaultPlacement={tool.initialPlacement ?? defaultToolbarPlacement}
+        gridPosition={grid.positions.get(tool.id) ?? { ...grid.content, gridRowEnd: grid.content.gridRow + 1, gridColumnEnd: grid.content.gridColumn + 1 }}
+        offset={tool.placement.mode === 'floating' ? floatingOffset(tool.placement, sizes.content, sizes.panels[tool.id] ?? zeroSize) : { x: 0, y: 0 }}
+        onPlace={next => place(tool.id, next)}>{tool.toolbar}</DockableToolbar>)}
       {dockEdges.map(edge => <DockTarget key={edge} edge={edge} active={dragging}/>)}
     </div>
   </DndContext>;
