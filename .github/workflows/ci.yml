@@ -37,7 +37,8 @@ on:
         required: false
   # Ready PRs compile only. Draft PRs skip automatic builds.
   # Existing ci:playwright:<file.spec.js> labels opt into focused browser testing.
-  # Full regression is explicitly dispatched with suite=all, or runs on v* tags.
+  # Opt-in ci:server:<VSTest filter> and ci:all labels also select verification on the next PR update.
+  # Full regression is explicitly dispatched with suite=all, selected by ci:all, or runs on v* tags.
   pull_request:
     branches: [main]
     types: [opened, reopened, synchronize, ready_for_review]
@@ -57,7 +58,9 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.suite == 'build') ||
       (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
-      !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))
+      !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:') &&
+      !contains(join(github.event.pull_request.labels.*.name, ','), 'ci:server:') &&
+      !contains(github.event.pull_request.labels.*.name, 'ci:all'))
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -112,19 +115,33 @@ jobs:
         run: npm test -- $env:TEST_FILTER
 
   server-focused:
-    if: github.event_name == 'workflow_dispatch' && inputs.suite == 'server-focused'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.suite == 'server-focused') ||
+      (github.event_name == 'pull_request' && !github.event.pull_request.draft &&
+      contains(join(github.event.pull_request.labels.*.name, ','), 'ci:server:') &&
+      !contains(github.event.pull_request.labels.*.name, 'ci:all'))
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - name: Validate selection
+        id: selection
         env:
           TEST_FILTER: ${{ inputs.server_filter }}
+          PR_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         shell: pwsh
         run: |
-          if ([string]::IsNullOrWhiteSpace($env:TEST_FILTER) -or $env:TEST_FILTER.StartsWith('-') -or $env:TEST_FILTER -match "[`r`n]") {
+          $filter = $env:TEST_FILTER
+          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') {
+            $filters = @($env:PR_LABELS | ConvertFrom-Json | Where-Object { $_ -clike 'ci:server:*' } |
+              ForEach-Object { $_.Substring('ci:server:'.Length) })
+            if ($filters.Count -ne 1) { throw 'Select exactly one ci:server:<VSTest filter> label.' }
+            $filter = $filters[0]
+          }
+          if ([string]::IsNullOrWhiteSpace($filter) -or $filter.StartsWith('-') -or $filter -match "[`r`n]") {
             throw 'Provide a nonempty VSTest filter.'
           }
+          "filter=$filter" >> $env:GITHUB_OUTPUT
       - uses: actions/setup-dotnet@v4
         with:
           global-json-file: global.json
@@ -143,7 +160,7 @@ jobs:
         run: pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
       - name: Focused server tests
         env:
-          TEST_FILTER: ${{ inputs.server_filter }}
+          TEST_FILTER: ${{ steps.selection.outputs.filter }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -163,7 +180,7 @@ jobs:
           retention-days: 7
 
   frontend:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'frontend'))
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'frontend')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci:all'))
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -185,7 +202,7 @@ jobs:
         run: npm test
 
   server:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'server'))
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'server')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci:all'))
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -243,7 +260,7 @@ jobs:
           retention-days: 7
 
   playwright:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'playwright'))
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'playwright')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci:all'))
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -335,7 +352,7 @@ jobs:
           retention-days: 7
 
   aspire-tunnel:
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'aspire-tunnel'))
+    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'aspire-tunnel')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci:all'))
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -370,7 +387,8 @@ jobs:
     if: >-
       (github.event_name == 'workflow_dispatch' && inputs.suite == 'playwright-focused') ||
       (github.event_name == 'pull_request' &&
-      contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:'))
+      contains(join(github.event.pull_request.labels.*.name, ','), 'ci:playwright:') &&
+      !contains(github.event.pull_request.labels.*.name, 'ci:all'))
     runs-on: windows-latest
     timeout-minutes: 30
     steps:

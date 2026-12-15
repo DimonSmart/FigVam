@@ -15,14 +15,14 @@ const panel={backgroundColor:'#F7F9FC',borderColor:'#CBD5E1',borderWidth:1,corne
 const titleProps={fontSize:24,fontWeight:'Bold',textColor:'#172033'};
 const commonRow={layout:'Horizontal',gap:12,paddingLeft:12,paddingRight:12,crossAlignment:'Center',...panel};
 
-export async function connection(url,bearer,documentId,name='Collection & Complex UI Gallery'){
+export async function connection(url,bearer,documentId,name='Collection & Complex UI Gallery',create=true){
   const headers={Authorization:'Bearer '+bearer,'Content-Type':'application/json'};
   async function send(path,method,body){
     const res=await fetch(new URL(path,url),{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
     if(!res.ok)throw Error(method+' '+path+' '+res.status+': '+await res.text());
     return res.json();
   }
-  await send('/api/v1/documents','POST',{documentId,name});
+  if(create)await send('/api/v1/documents','POST',{documentId,name});
   const access=await send('/api/v1/documents/'+documentId+'/mcp-access','POST');
   const endpoint=new URL(access.endpoint);
   // Never send a locally supplied bearer or grant to a different origin.

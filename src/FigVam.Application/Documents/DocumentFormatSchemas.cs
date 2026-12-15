@@ -37,4 +37,19 @@ public static class DocumentFormatSchemas
                "sha256":{"type":"string","pattern":"^[0-9a-f]{64}$"}}}}}}
         """)!;
 
+    public static JsonNode CreateComponentPackageManifestFormat()
+    {
+        var schema = CreateManifestFormat();
+        schema["$id"] = "urn:figvam:component-package-manifest:1";
+        schema["required"]!.AsArray().Add("package");
+        schema["properties"]!["package"] = JsonNode.Parse("""
+            {"type":"object","additionalProperties":false,
+             "required":["formatVersion","name","rootComponentIds"],
+             "properties":{"formatVersion":{"const":1},"name":{"type":"string","minLength":1,"maxLength":256},
+             "description":{"type":["string","null"],"maxLength":4096},
+             "rootComponentIds":{"type":"array","minItems":1,"maxItems":1000,"uniqueItems":true,
+                "items":{"type":"string","format":"uuid"}}}}
+            """);
+        return schema;
+    }
 }

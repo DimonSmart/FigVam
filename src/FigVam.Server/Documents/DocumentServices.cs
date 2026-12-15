@@ -59,6 +59,8 @@ public static class DocumentServices
         builder.Services.AddSingleton<IDocumentJsonExporter, DocumentJsonExporter>();
         builder.Services.AddSingleton<IDocumentContainerExporter, DocumentContainerExporter>();
         builder.Services.AddSingleton<IDocumentFileReader, DocumentFileReader>();
+        builder.Services.AddSingleton<ComponentPackageExporter>();
+        builder.Services.AddSingleton<ComponentPackageImporter>();
         builder.Services.AddSingleton<IDocumentImportStore>(journal);
         builder.Services.AddSingleton<IDocumentFileImporter, DocumentFileImporter>();
         builder.Services.AddSingleton<IDocumentComponentQueries, DocumentComponentQueries>();
