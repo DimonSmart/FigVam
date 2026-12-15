@@ -65,6 +65,27 @@ internal sealed partial class DocumentCommandOperations
             return new(Result("ACCEPTED", next.Revision), next, @event);
         }, ct, authorize: async () => await authorization.CanEditAsync(actor, documentId, ct) ? null : Result("FORBIDDEN"));
     }
+    public async Task<CommandResult> HandleAsync(RenameDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(actor);
+        CommandResult Result(string code, long? revision = null) => new(command.DocumentId, command.CommandId, code, revision, actor.Id, null,
+            DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [command.DatasetId] : null) { Source = actor.Source };
+        if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
+        if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.DatasetId == Guid.Empty) return Result("INVALID_ID");
+        return await execution.ExecuteAsync(command.DocumentId, command.CommandId, (state, _, _) =>
+        {
+            if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
+            if (command.ExpectedRevision < 0) return new(Result("INVALID_REVISION"), null);
+            if (!state.Document.Datasets.Any(d => d.Id == command.DatasetId)) return new(Result("DATASET_NOT_FOUND"), null);
+            if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT", state.Revision), null);
+            if (!DatasetValidator.IsValidName(command.Name)) return new(Result("INVALID_DATASET"), null);
+            var @event = new DatasetRenamed(command.DatasetId, command.Name);
+            var next = new DocumentState(eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false), checked(state.Revision + 1));
+            return new(Result("ACCEPTED", next.Revision), next, @event);
+        }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
+    }
+
     public async Task<CommandResult> HandleAsync(DeleteDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         CommandResult Result(string code, long? revision = null) => new(command.DocumentId, command.CommandId, code, revision, actor.Id, null,

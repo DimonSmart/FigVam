@@ -18,6 +18,7 @@ public sealed record BindNodeDataCommand(Guid DocumentId, Guid CommandId, Guid N
 public sealed record UnbindNodeDataCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property);
 public sealed record SetDatasetConnectorCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string ConnectorId);
 public sealed record RemoveDatasetConnectorCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision);
+public sealed record RenameDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string Name);
 public sealed record DeleteDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision);
 public sealed record AddCsvDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, string Name, string Csv);
 public sealed record ReplaceDatasetFixtureFromCsvCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string Csv);
@@ -124,6 +125,7 @@ public interface IDocumentAuthorization
 [System.Text.Json.Serialization.JsonDerivedType(typeof(NodeRepeaterSet), "NODE_REPEATER_SET")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(NodeDataBindingSet), "NODE_DATA_BINDING_SET")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(DatasetConnectorSet), "DATASET_CONNECTOR_SET")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(DatasetRenamed), "DATASET_RENAMED")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(DatasetDeleted), "DATASET_DELETED")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(DatasetAdded), "DATASET_ADDED")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(DatasetFixtureReplaced), "DATASET_FIXTURE_REPLACED")]
@@ -177,6 +179,7 @@ public sealed record TokenRenamed(Guid TokenId, string Name) : DocumentEvent;
 public sealed record NodeRepeaterSet(Guid NodeId, NodeRepeater? Repeater) : DocumentEvent;
 public sealed record NodeDataBindingSet(Guid NodeId, string Property, NodeDataBinding? Binding) : DocumentEvent;
 public sealed record DatasetConnectorSet(Guid DatasetId, string? ConnectorId) : DocumentEvent;
+public sealed record DatasetRenamed(Guid DatasetId, string Name) : DocumentEvent;
 public sealed record DatasetDeleted(Guid DatasetId) : DocumentEvent;
 public sealed record DatasetAdded(DocumentDataset Dataset) : DocumentEvent;
 public sealed record DatasetFixtureReplaced(Guid DatasetId, string FixtureJson) : DocumentEvent;
@@ -250,6 +253,7 @@ public interface IDocumentCommandHandler
     Task<CommandResult> HandleAsync(UnbindNodeDataCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(SetDatasetConnectorCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(RemoveDatasetConnectorCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
+    Task<CommandResult> HandleAsync(RenameDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(DeleteDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(AddCsvDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(ReplaceDatasetFixtureFromCsvCommand command, DocumentActor actor, CancellationToken cancellationToken = default);

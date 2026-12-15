@@ -361,6 +361,15 @@ public sealed class UnbindNodeDataRequest
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class RenameDatasetRequest
+{
+    public required Guid CommandId { get; init; }
+    public required Guid DatasetId { get; init; }
+    [Range(0, long.MaxValue)] public required long ExpectedRevision { get; init; }
+    [Required, StringLength(256, MinimumLength = 1)] public required string Name { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class DeleteDatasetRequest
 {
     public required Guid CommandId { get; init; }
