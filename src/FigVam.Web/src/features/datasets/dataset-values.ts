@@ -1,0 +1,87 @@
+export type Json = null | boolean | number | string | Json[] | { [key:string]: Json };
+export type Row = { [key:string]:Json };
+export type Parsed = {valid:true;value:Json;rows:Row[]|null;lossless:boolean}|{valid:false;error:string};
+const object = (v:Json):v is Row => v!==null && typeof v==='object' && !Array.isArray(v);
+const tokens = /"(?:\\.|[^"\\])*"|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?|[{}\[\],:]/g;
+
+// Compare decimal values rather than binary floating-point approximations.
+function decimal(s:string):string {
+  const match=/^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(s)!;
+  const fraction=match[3]??'';
+  let digits=(match[2]!+fraction).replace(/^0+/,'');
+  if(!digits)return '0';
+  const trailing=digits.length-digits.replace(/0+$/,'').length;
+  digits=digits.replace(/0+$/,'');
+  return match[1]+digits+'e'+(BigInt(match[4]??'0')-BigInt(fraction.length)+BigInt(trailing));
+}
+function inspect(text:string) {
+  const parts=text.match(tokens)??[];
+  let properties=0,depth=0,maxDepth=0;
+  const numbers:string[]=[];
+  for(let i=0;i<parts.length;i++){
+    const t=parts[i]!;
+    if(t==='{'||t==='['){depth++;maxDepth=Math.max(maxDepth,depth);}
+    else if(t==='}'||t===']')depth--;
+    else if(t.startsWith('"')){if(parts[i+1]===':')properties++;}
+    else if(/^[-\d]/.test(t))numbers.push(decimal(t));
+  }
+  return {properties,maxDepth,numbers:numbers.sort()};
+}
+function countProperties(value:Json):number {
+  if(Array.isArray(value))return value.reduce<number>((n,v)=>n+countProperties(v),0);
+  if(object(value))return Object.values(value).reduce<number>((n,v)=>n+countProperties(v),Object.keys(value).length);
+  return 0;
+}
+export function parseFixture(text:string):Parsed {
+  if(new TextEncoder().encode(text).length>65536)return {valid:false,error:'Максимальный размер JSON — 64 КиБ.'};
+  try{
+    const value=JSON.parse(text) as Json;
+    const source=inspect(text);
+    if(source.maxDepth>32)return {valid:false,error:'Максимальная глубина JSON — 32.'};
+    if(source.properties!==countProperties(value))return {valid:false,error:'JSON содержит повторяющиеся ключи.'};
+    const result=inspect(JSON.stringify(value));
+    const lossless=JSON.stringify(source.numbers)===JSON.stringify(result.numbers);
+    return {valid:true,value,lossless,rows:lossless&&Array.isArray(value)&&value.every(object)?value:null};
+  }catch(error){return {valid:false,error:error instanceof Error?error.message:String(error)};}
+}
+export function columns(rows:readonly Row[]):string[]{
+  return [...new Set(rows.flatMap(row=>Object.keys(row)))];
+}
+export function setCell(rows:readonly Row[],index:number,key:string,value:Json|undefined):Row[]{
+  return rows.map((row,i)=>{
+    if(i!==index)return row;
+    const next={...row};
+    if(value===undefined)delete next[key];
+    else Object.defineProperty(next,key,{value,enumerable:true,writable:true,configurable:true});
+    return next;
+  });
+}
+export function renameColumn(rows:readonly Row[],oldKey:string,newKey:string):Row[]{
+  if(oldKey===newKey)return [...rows];
+  if(columns(rows).includes(newKey))throw new Error('Поле с таким именем уже существует.');
+  return rows.map(row=>Object.fromEntries(Object.entries(row).map(([key,value])=>[key===oldKey?newKey:key,value])));
+}
+export const jsonType=(v:Json|undefined)=>v===undefined?'missing':v===null?'null':Array.isArray(v)?'array':typeof v;
+export type Segment={type:'property';name:string}|{type:'index';index:number};
+export interface SchemaNode {label:string;types:string[];optional:boolean;examples:string[];path:Segment[]|null;children:SchemaNode[]}
+export function describeSchema(values:readonly Json[],label='$',optional=false,path:Segment[]|null=[]):SchemaNode {
+  const records=values.filter(object);
+  const arrays=values.filter((v):v is Json[]=>Array.isArray(v));
+  const fields=columns(records).map(key=>describeSchema(records.filter(row=>Object.hasOwn(row,key)).map(row=>row[key]!),key,
+    records.some(row=>!Object.hasOwn(row,key)),path&&key.length>0&&key.length<=256&&!/[\x00-\x1f\x7f]/.test(key)?[...path,{type:'property',name:key}]:null));
+  // An aggregate item is not an executable index path.
+  if(arrays.length)fields.push(describeSchema(arrays.flat(),'[*]',false,null));
+  return {label,types:[...new Set(values.map(jsonType))],optional,examples:[...new Set(values.filter(v=>v===null||typeof v!=='object').map(v=>JSON.stringify(v)))].slice(0,3),path,children:fields};
+}
+export function csvExport(rows:readonly Row[]):{text:string;lossy:boolean}|null {
+  const keys=columns(rows);
+  if(!keys.length||keys.some(k=>!k.trim()))return null;
+  const quote=(s:string)=>'"'+s.replaceAll('"','""')+'"';
+  let lossy=false;
+  const lines=rows.map(row=>keys.map(key=>{
+    const v=Object.hasOwn(row,key)?row[key]:undefined;
+    if(typeof v!=='string')lossy=true;
+    return quote(v===undefined||v===null?'':typeof v==='string'?v:JSON.stringify(v));
+  }).join(','));
+  return {text:[keys.map(quote).join(','),...lines].join('\r\n'),lossy};
+}

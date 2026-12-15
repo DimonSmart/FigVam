@@ -1,0 +1,31 @@
+import { describe, expect, it } from 'vitest';
+import { columns, csvExport, describeSchema, parseFixture, renameColumn, setCell } from '../src/features/datasets/dataset-values';
+describe('dataset values',()=>{
+  it('distinguishes missing, null, false, zero and empty strings',()=>{
+    const parsed=parseFixture('[{"a":null,"b":false,"c":0,"d":""},{}]');
+    if(!parsed.valid||!parsed.rows)throw Error('expected table');
+    expect(columns(parsed.rows)).toEqual(['a','b','c','d']);
+    expect(setCell(parsed.rows,0,'a',undefined)).toEqual([{b:false,c:0,d:''},{}]);
+    expect(setCell(parsed.rows,1,'a',null)).toEqual([{a:null,b:false,c:0,d:''},{a:null}]);
+    expect(renameColumn(parsed.rows,'a','x')).toEqual([{x:null,b:false,c:0,d:''},{}]);
+    expect(csvExport(parsed.rows)?.lossy).toBe(true);
+    expect(describeSchema(parsed.rows,'items').children.find(x=>x.label==='a')?.optional).toBe(true);
+  });
+  it('does not silently round numbers or discard duplicate keys',()=>{
+    expect(parseFixture('[{"n":9007199254740993}]')).toMatchObject({valid:true,rows:null,lossless:false});
+    expect(parseFixture('[{"n":1.00}]')).toMatchObject({valid:true,lossless:true});
+    expect(parseFixture('{"x":1,"x":2}')).toMatchObject({valid:false});
+    expect(parseFixture('[1,{}]')).toMatchObject({valid:true,rows:null});
+    expect(parseFixture('[]')).toMatchObject({valid:true,rows:[]});
+  });
+  it('treats special property names as ordinary data',()=>{
+    const rows=setCell([{}],0,'__proto__',null);
+    expect(JSON.stringify(rows)).toBe('[{"__proto__":null}]');
+    expect(Object.getPrototypeOf(rows[0])).toBe(Object.prototype);
+  });
+  it('does not advertise aggregate array paths as binding expressions',()=>{
+    const schema=describeSchema([[{name:'a'},{other:true}]]);
+    expect(schema.children[0]?.children[0]?.path).toBeNull();
+    expect(schema.children[0]?.children[0]?.optional).toBe(true);
+  });
+});
