@@ -73,6 +73,35 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.NotEqual(true, runtimeCapture.IsError);
         Assert.Single(runtimeCapture.Content.OfType<ImageContentBlock>());
 
+        var responsiveScreen = (await Call("create_screen", new { pageId, width = 1440, height = 900, name = "Viewport capture" }))
+            .StructuredContent!.Value.GetProperty("screenId").GetGuid();
+        var responsiveRevision = (await Call("get_document")).StructuredContent!.Value.GetProperty("revision").GetInt64();
+        var responsiveSession = (await Call("simulate_preview", new { screenId = responsiveScreen, revision = responsiveRevision, events = Array.Empty<object>() }))
+            .StructuredContent!.Value;
+        var responsiveSessionId = responsiveSession.GetProperty("sessionId").GetGuid();
+        var responsiveVersion = responsiveSession.GetProperty("sessionVersion").GetInt64();
+        foreach (var (w, h) in new[] { (800, 600), (1280, 800), (1440, 900), (1920, 1080) })
+        {
+            var changed = await Call("manage_preview_session", new { sessionId = responsiveSessionId, sessionVersion = responsiveVersion,
+                operationId = Guid.NewGuid(), operation = "SetPresentation", theme = "Light", width = w, height = h });
+            Assert.NotEqual(true, changed.IsError);
+            responsiveVersion = changed.StructuredContent!.Value.GetProperty("sessionVersion").GetInt64();
+            var captured = await Call("render_screen", new { screenId = responsiveScreen, revision = responsiveRevision,
+                previewSessionId = responsiveSessionId, previewSessionVersion = responsiveVersion });
+            Assert.NotEqual(true, captured.IsError);
+            var decoded = FigVam.Server.Mcp.ScreenCaptureResult.FromPng(Assert.Single(captured.Content.OfType<ImageContentBlock>()).DecodedData.ToArray());
+            Assert.Equal("OK", decoded.Code);
+            Assert.Equal(w, decoded.Width);
+            Assert.Equal(h, decoded.Height);
+        }
+        var tooLarge = await Call("manage_preview_session", new { sessionId = responsiveSessionId, sessionVersion = responsiveVersion,
+            operationId = Guid.NewGuid(), operation = "SetPresentation", theme = "Light", width = 4096, height = 4096 });
+        Assert.NotEqual(true, tooLarge.IsError);
+        responsiveVersion = tooLarge.StructuredContent!.Value.GetProperty("sessionVersion").GetInt64();
+        Assert.Equal("IMAGE_TOO_LARGE", Code(await Call("render_screen", new { screenId = responsiveScreen, revision = responsiveRevision,
+            previewSessionId = responsiveSessionId, previewSessionVersion = responsiveVersion })));
+        await Call("manage_preview_session", new { sessionId = responsiveSessionId, operation = "Close" });
+
         var imageScreen = (await Call("create_screen", new { pageId, width = 300, height = 100, name = "Animated images" }))
             .StructuredContent!.Value.GetProperty("screenId").GetGuid();
         var imageX = 0;
