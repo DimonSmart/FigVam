@@ -15850,6 +15850,9 @@ export interface components {
             nodeId: string;
             /** Format: int64 */
             revision: number | string;
+            supportedParameters?: {
+                [key: string]: components["schemas"]["ComponentParameter"];
+            };
             supportedProperties: {
                 [key: string]: components["schemas"]["PrototypeValueType"];
             };

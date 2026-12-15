@@ -39,6 +39,7 @@ public static class ComponentPackageDependencies
         var selectedAssets = new HashSet<Guid>();
         var selectedFonts = new HashSet<Guid>();
         var selectedDatasets = new HashSet<Guid>();
+        var parameterDatasetReferences = new HashSet<(Guid Owner, Guid Dataset)>();
         var selectedVariables = new HashSet<Guid>();
         var selectedScenarios = new HashSet<Guid>();
         var nodeReferences = new HashSet<(Guid Owner, Guid Target)>();
@@ -115,14 +116,17 @@ public static class ComponentPackageDependencies
                     Font(text.Value); break;
             }
         }
-        void Behavior(Guid owner, BehaviorExpression? expression)
+        void Behavior(Guid owner, BehaviorExpression? expression, bool parameter = false)
         {
             if (expression is null) return;
             foreach (var part in BehaviorExpressions.Descendants(expression))
                 switch (part)
                 {
                     case BehaviorVariableReference variable: Variable(variable.VariableId); break;
-                    case BehaviorDatasetReference dataset: Dataset(dataset.DatasetId); break;
+                    case BehaviorDatasetReference dataset:
+                        if (parameter) parameterDatasetReferences.Add((owner, dataset.DatasetId));
+                        else Dataset(dataset.DatasetId);
+                        break;
                     case BehaviorControlReference control: NodeReference(owner, control.NodeId); break;
                     case BehaviorCollectionReference collection: NodeReference(owner, collection.RepeaterId); break;
                 }
@@ -191,7 +195,8 @@ public static class ComponentPackageDependencies
                 foreach (var child in node.ChildIds) pendingNodes.Enqueue(child);
                 foreach (var (name, value) in node.Properties) Property(name, value);
                 foreach (var binding in node.DataBindings.Values) Dataset(binding.DatasetId);
-                foreach (var binding in node.PrototypeBindings.Values) Behavior(id, binding);
+                foreach (var (property, binding) in node.PrototypeBindings)
+                    Behavior(id, binding, ComponentParameterDataBindings.IsParameter(property));
                 if (node.Repeater is { } repeater)
                 {
                     Dataset(repeater.DatasetId);
@@ -220,6 +225,11 @@ public static class ComponentPackageDependencies
                 foreach (var scenario in scenarios[id]) Scenario(scenario);
             }
         }
+
+        foreach (var (owner, dataset) in parameterDatasetReferences)
+            if (!selectedDatasets.Contains(dataset))
+                Error("PACKAGE_EXTERNAL_PARAMETER_DATASET", owner, dataset,
+                    "A public parameter depends on a dataset outside the package dependency closure. Remove or rebind the parameter before export.");
 
         if (diagnostics.Count == 0)
         {

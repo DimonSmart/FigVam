@@ -44,7 +44,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             return McpReadTools.Result("OK", new BehaviorUsagesResponse(state.Revision, usages.Skip(offset).Take(limit).ToArray(), usages.Count, offset, limit));
         }, ct);
 
-    [McpServerTool(Name = "get_property_binding", ReadOnly = true), Description("Read a node's saved prototype bindings and supported property types. includeSources pages eligible same-screen control-value sources without exposing protected values.")]
+    [McpServerTool(Name = "get_property_binding", ReadOnly = true), Description("Read saved prototype bindings, supported property types and supported public instance parameters. Parameter targets use parameter:<parameterId> as the property address. Asset parameters accept typed object-valued dataset/item references. includeSources pages eligible same-screen control-value sources without exposing protected values.")]
     public Task<CallToolResult> GetPropertyBinding(Guid nodeId, long? revision = null, bool includeSources = false,
         int sourceOffset = 0, int sourceLimit = 50, CancellationToken ct = default)
         => Read(revision, state =>
@@ -54,7 +54,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
                 return McpReadTools.Result("NODE_NOT_FOUND", null);
             if (!includeSources) return McpReadTools.Result("OK", binding);
             var sources = DocumentBehaviorQueries.ControlSources(state.Document, nodeId);
-            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties,
+            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties, binding.SupportedParameters,
                 controlSources = sources.Skip(sourceOffset).Take(sourceLimit).ToArray(), sourceTotal = sources.Count, sourceOffset, sourceLimit });
         }, ct);
 

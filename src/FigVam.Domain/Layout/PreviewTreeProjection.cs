@@ -320,16 +320,16 @@ public static class PreviewTreeProjection
                 foreach (var member in component.Nodes)
                     if (members.Contains(member.Id))
                     {
-                        var projected = member;
+                        var boundMember = member;
                         foreach (var binding in definition.Bindings.Where(b => b.NodeId == member.Id))
                         {
                             var occurrence = member.Id == definition.RootNodeId ? id : Derived(id, member.Id, 0);
                             if (BoundParameter(sourceId, id, occurrence, binding.ParameterId, null) is not { } bound) continue;
-                            projected = projected with { Properties = projected.Properties.SetItem(binding.Property, bound) };
+                            boundMember = boundMember with { Properties = boundMember.Properties.SetItem(binding.Property, bound) };
                             var key = (id, binding.NodeId, binding.Property);
-                            componentPropertyOrigins[key] = componentPropertyOrigins[key] with { Detail = "resolution=binding" };
+                            componentPropertyOrigins[key] = componentPropertyOrigins[key] with { Detail = "resolution=binding; instance=" + sourceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(binding.ParameterId) };
                         }
-                        context = context.SetItem(member.Id, projected);
+                        context = context.SetItem(member.Id, boundMember);
                     }
                 var supplied = instance.SlotContent.Values.SelectMany(ids => ids).ToHashSet();
                 var root = Source(definition.RootNodeId, context);
@@ -1506,7 +1506,7 @@ public static class PreviewTreeProjection
                                     id, parameterId, itemContext) is { } bound)
                             {
                                 node = node with { Properties = node.Properties.SetItem(entry.Property, bound) };
-                                origins.Add(entry.Origin with { Detail = "resolution=binding" });
+                                origins.Add(entry.Origin with { Detail = "resolution=binding; instance=" + entry.InstanceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(parameterId) });
                             }
                             else origins.Add(temporary?.Contains(entry.Origin.ParameterId.GetValueOrDefault()) == true
                                 ? entry.Origin with { Detail = (entry.Origin.Detail ?? "").Replace("override=saved", "override=temporary", StringComparison.Ordinal) }
