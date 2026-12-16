@@ -95,7 +95,7 @@ function CanvasToolbar({shell}:{shell:EditorShellController}){const state=useSyn
     <Button id="actual-size" type="button" title="Исходный масштаб (100%)" disabled={!state.available} onClick={shell.actualSize}>100%</Button>
   </div>
   <IconButton id="grid-visible" icon={Grid3X3} label="Показать сетку" aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
-  <label>Шаг сетки <select id="grid-step" aria-label="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select></label>
+  <select id="grid-step" aria-label="Шаг сетки" title="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select>
   <div className="canvas-snapping-controls">
     <div className="canvas-snap-group" role="group" aria-label="Привязка">
       <IconButton id="snap-objects" icon={Magnet} label="Привязка к объектам" aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>

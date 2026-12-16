@@ -400,6 +400,12 @@ test('drawing tools dock independently and preserve the addition options', async
   const viewport = page.locator('#viewport');
   await expect(drawing).toHaveAttribute('data-placement', 'top');
   await expect(canvas).toHaveAttribute('data-placement', 'floating');
+  await expect(drawing.getByText('Инструменты', { exact: true })).toHaveCount(0);
+  await expect(drawing.getByRole('button', { name: 'Выбор и перемещение' })).toHaveAttribute('title', 'Выбор и перемещение');
+  await expect(canvas.getByText('Шаг сетки', { exact: true })).toHaveCount(0);
+  await expect(canvas.getByRole('combobox', { name: 'Шаг сетки' })).toBeVisible();
+  await expect(canvas.getByRole('combobox', { name: 'Шаг сетки' })).toHaveAttribute('title', 'Шаг сетки');
+  await expect(canvas.getByRole('button', { name: 'Показать сетку' })).toHaveAttribute('title', 'Показать сетку');
   async function dock(toolbar, label) {
     await toolbar.getByRole('button', { name: 'Положение панели инструментов' }).click();
     await page.getByRole('menuitem', { name: label, exact: true }).click();
