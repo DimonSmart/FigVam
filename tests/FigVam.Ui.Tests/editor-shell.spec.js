@@ -475,3 +475,34 @@ test('horizontal toolbars share a row, wrap on resize and return to one row', as
       d.x + d.width <= c.x + 1 && v.y + v.height <= d.y + 1;
   }).toBe(true);
 });
+
+test('dock target thickness matches the dragged toolbar in its current orientation', async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 900 });
+  await openEditor(page);
+  const toolbar = page.locator('[data-toolbar-id="canvas-controls"]');
+  const grip = toolbar.getByRole('button', { name: 'Переместить панель инструментов' });
+  const surface = page.locator('.toolbar-docking-surface');
+  for (const [label, placement, edges, dimension] of [
+    ['Сверху', 'top', ['top', 'bottom'], 'height'],
+    ['Слева', 'left', ['left', 'right'], 'width'],
+  ]) {
+    await toolbar.getByRole('button', { name: 'Положение панели инструментов' }).click();
+    await page.getByRole('menuitem', { name: label, exact: true }).click();
+    await expect(toolbar).toHaveAttribute('data-placement', placement);
+    const from = await grip.boundingBox(), bounds = await surface.boundingBox();
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2, { steps: 10 });
+    await expect(toolbar).toHaveAttribute('data-dragging', 'true');
+    for (const edge of edges) {
+      const target = page.locator(`.toolbar-dock-target[data-edge="${edge}"]`);
+      await expect(target).toHaveAttribute('data-active', 'true');
+      await expect.poll(async () => Math.abs((await target.boundingBox())[dimension] -
+        (await toolbar.boundingBox())[dimension])).toBeLessThanOrEqual(1);
+    }
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    await expect(toolbar).toHaveAttribute('data-dragging', 'false');
+    await expect(page.locator('.toolbar-dock-target[data-active="true"]')).toHaveCount(0);
+  }
+});
