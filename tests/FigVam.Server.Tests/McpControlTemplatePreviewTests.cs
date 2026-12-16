@@ -880,7 +880,14 @@ public sealed class McpControlTemplatePreviewTests
             Assert.True(inserted.IsSuccessStatusCode, await inserted.Content.ReadAsStringAsync());
         }
         pinned = await Revision();
-        var occurrences = (await Sim(occurrencesScreen)).GetProperty("functionalParts").EnumerateArray()
+        var sourceInput = await Create(reusableRoot, "TextInput", new { width = 140, height = 30 });
+        pinned = await Revision();
+        var discoveredParts = await Sim(occurrencesScreen);
+        var inputs = discoveredParts.GetProperty("functionalParts").EnumerateArray()
+            .Where(p => p.GetProperty("role").GetString() == "InputEditor").Select(p => p.GetProperty("nodeId").GetGuid()).ToArray();
+        Assert.Equal(2, inputs.Length);
+        Assert.DoesNotContain(sourceInput, inputs);
+        var occurrences = discoveredParts.GetProperty("functionalParts").EnumerateArray()
             .Where(p => p.GetProperty("role").GetString() == "ClickSurface").Select(p => p.GetProperty("nodeId").GetGuid()).ToArray();
         Assert.Equal(2, occurrences.Length);
         Assert.DoesNotContain(sourceButton, occurrences);

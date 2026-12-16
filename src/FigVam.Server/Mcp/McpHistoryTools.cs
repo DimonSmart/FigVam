@@ -17,7 +17,7 @@ public sealed class McpHistoryTools(IHttpContextAccessor accessor, IDocumentVers
     public async Task<CallToolResult> ListVersions(int limit = 50, long? beforeRevision = null, CancellationToken ct = default)
     {
         var result = await versions.ListAsync(Grant.DocumentId, Actor, limit, beforeRevision, ct);
-        return result.Code == "OK" ? McpReadTools.Result(result.Code, result) : McpReadTools.Result(result.Code, null);
+        return result.Code == "VERSIONS" ? McpReadTools.Result(result.Code, result) : McpReadTools.Result(result.Code, null);
     }
 
     [McpServerTool(Name = "undo_document"),

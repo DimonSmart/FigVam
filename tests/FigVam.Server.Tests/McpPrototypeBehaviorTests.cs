@@ -111,6 +111,9 @@ public sealed class McpPrototypeBehaviorTests
         Assert.Equal(label, subtree.GetProperty("items")[0].GetProperty("id").GetGuid());
         var sessionId = result.GetProperty("sessionId").GetGuid();
         var version = result.GetProperty("sessionVersion").GetInt64();
+        var wrongOperation = await Call("manage_preview_session", new { sessionId, action = "Back" }, true);
+        Assert.Equal("INVALID_PREVIEW_REQUEST", wrongOperation.GetProperty("code").GetString());
+        Assert.Contains("operation", wrongOperation.GetProperty("message").GetString());
         var inspect = await Call("manage_preview_session", new { sessionId });
         Assert.Equal(version, inspect.GetProperty("sessionVersion").GetInt64());
         Assert.True(inspect.GetProperty("canGoBack").GetBoolean());
