@@ -8,6 +8,8 @@ const mime='application/x-figvam-resource';
 let activeDrag:DragData|null=null;
 export function startResourceDrag(event:DragEvent,data:DragData,label:string){
   activeDrag=data;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData(mime,JSON.stringify(data));event.dataTransfer.setData('text/plain',label);
+  const preview=document.createElement('span');preview.className='resource-drag-preview';preview.textContent=label;document.body.append(preview);
+  event.dataTransfer.setDragImage(preview,12,12);requestAnimationFrame(()=>preview.remove());
 }
 export function endResourceDrag(){activeDrag=null;}
 export interface ResourceFolderTreeProps {

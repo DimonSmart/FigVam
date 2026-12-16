@@ -340,6 +340,12 @@ public sealed class McpProtocolTests
         Assert.Equal(useRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
         var renamed = await Call("rename_token", new { tokenId = colorTokenId, name = "login.renamed", expectedRevision = useRevision });
         Assert.Equal(colorTokenId, renamed.GetProperty("tokenId").GetGuid());
+        var folderRevision = renamed.GetProperty("revision").GetInt64();
+        var folderCreated = await Call("edit_resource_folders", new { kind = "tokens", action = "create", destination = "Palette", expectedRevision = folderRevision });
+        var folderMoved = await Call("edit_resource_folders", new { kind = "tokens", action = "move-resources", destination = "Palette", resourceIds = new[] { colorTokenId }, expectedRevision = folderCreated.GetProperty("revision").GetInt64() });
+        var folderRead = await Call("get_resource_folders", new { kind = "tokens", revision = folderMoved.GetProperty("revision").GetInt64() });
+        Assert.Contains(folderRead.GetProperty("explicitPaths").EnumerateArray(), p => p.GetString() == "Palette");
+        Assert.Equal("Palette.renamed", (await Call("list_tokens")).GetProperty("items").EnumerateArray().Single(t => t.GetProperty("id").GetGuid() == colorTokenId).GetProperty("name").GetString());
         var storedProperties = (await Call("get_node", new { nodeId })).GetProperty("items")[0].GetProperty("properties");
         Assert.Equal(255, storedProperties.GetProperty("shadow").GetProperty("color").GetProperty("alpha").GetInt32());
         Assert.Equal(colorTokenId, storedProperties.GetProperty("backgroundColor").GetProperty("tokenId").GetGuid());
@@ -1105,7 +1111,7 @@ public sealed class McpProtocolTests
             {
                 var schema = category is null ? definition.GetProperty("valueSchema") : definition.GetProperty("valueSchemaByCategory").GetProperty(category);
                 Assert.True(Valid(schema, example), $"{type}/{category}");
-                var tokenId = (await Call("create_token", new { name = type + "." + category, type, category, light = example, dark = example })).GetProperty("tokenId").GetGuid();
+                var tokenId = (await Call("create_token", new { name = type + "." + (category ?? "default"), type, category, light = example, dark = example })).GetProperty("tokenId").GetGuid();
                 ids.Add(type + category, tokenId);
                 await Call("set_token_value", new { tokenId, theme = "Dark", value = example });
             }
@@ -1291,6 +1297,13 @@ public sealed class McpProtocolTests
             properties = new { asset = new { assetId }, fit = "Contain", altText = "Uploaded" } })).GetProperty("nodeId").GetGuid();
         var node = await Call("get_node", new { nodeId });
         Assert.Equal(assetId, node.GetProperty("items")[0].GetProperty("properties").GetProperty("asset").GetProperty("assetId").GetGuid());
+        var imageFolderRevision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        var imageFolder = await Call("edit_resource_folders", new { kind = "images", action = "create", destination = "Gallery", expectedRevision = imageFolderRevision });
+        var imageMove = await Call("edit_resource_folders", new { kind = "images", action = "move-resources", destination = "Gallery", resourceIds = new[] { assetId }, expectedRevision = imageFolder.GetProperty("revision").GetInt64() });
+        var imageFolders = await Call("get_resource_folders", new { kind = "images", revision = imageMove.GetProperty("revision").GetInt64() });
+        Assert.Contains(imageFolders.GetProperty("explicitPaths").EnumerateArray(), p => p.GetString() == "Gallery");
+        Assert.StartsWith("Gallery/", (await Call("get_asset_info", new { assetId })).GetProperty("asset").GetProperty("name").GetString());
+        Assert.Equal(assetId, (await Call("get_node", new { nodeId })).GetProperty("items")[0].GetProperty("properties").GetProperty("asset").GetProperty("assetId").GetGuid());
         var savedAssets = new Dictionary<Guid, byte[]> { [assetId] = png };
         var staticWebp = Convert.FromBase64String("UklGRhwAAABXRUJQVlA4TA8AAAAvAUAAAAcQ/Y/+ByKi/wEA");
         var imageCases = images.Append(new object[] { "image/webp", ".webp", staticWebp });

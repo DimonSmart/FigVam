@@ -1579,3 +1579,4 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .resource-folder-tree .token-group-row[data-drop-target=true] { background:var(--ui-selected); }
 .resource-folder-tree form { display:flex; flex-wrap:wrap; gap:4px; margin-block:4px; }
 .resource-folder-tree form input { flex:1 1 100%; min-width:0; }
+.resource-drag-preview { position:fixed; left:-1000px; top:0; max-width:280px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:6px 12px; background:var(--ui-selected); border:1px solid var(--ui-border); color:var(--ui-text); border-radius:4px; }

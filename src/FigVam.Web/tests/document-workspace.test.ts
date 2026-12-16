@@ -167,7 +167,7 @@ describe('document synchronization', () => {
         navigationEpoch: 1, selectionSignal: selection.navigationSignal, revision: 6, catalogRevision: 6 }),
       shouldReportFailure: () => false, queries: api,
       layers: { readSnapshot: vi.fn(async () => ({ documentId: 'doc', screen: 'screen', revision: 7, nodes: [], reveal: [] })) },
-      tokens: { read: async () => ({ items: [], selection: null, usages: [] }), readSelectedUsages: vi.fn() },
+      tokens: { read: async () => ({ items: [], folders: [], selection: null, usages: [] }), readSelectedUsages: vi.fn() },
       styles: { read: async () => [] }, applyNodeEdit: vi.fn(), applyStructure, startScreen: vi.fn(), applyScreen: vi.fn(),
     });
     expect(await sync.readPages(new AbortController().signal, 0, 7)).toBe(true);
@@ -192,7 +192,7 @@ describe('document synchronization', () => {
           return { documentId, screen, revision: requested, nodes: [], reveal };
         },
       },
-      tokens: { read: async () => ({ items: [], selection: null, usages: [] }), readSelectedUsages: vi.fn() },
+      tokens: { read: async () => ({ items: [], folders: [], selection: null, usages: [] }), readSelectedUsages: vi.fn() },
       styles: { read: async () => [] },
       applyNodeEdit: vi.fn(),
       applyStructure,
@@ -209,7 +209,7 @@ describe('document synchronization', () => {
       readSnapshot: vi.fn(async () => ({ documentId: 'doc', screen: 'screen', revision: 7, nodes: [], reveal: [] })),
     };
     const tokens = {
-      read: vi.fn(async () => ({ items: [], selection: null, usages: [] })),
+      read: vi.fn(async () => ({ items: [], folders: [], selection: null, usages: [] })),
       readSelectedUsages: vi.fn(async () => ({ selection: null, usages: [] }))
     };
     const styles = { read: vi.fn(async () => []) };
@@ -441,7 +441,7 @@ describe('incremental confirmed event synchronization', () => {
     const previous = { documentId: 'doc', screen: 'screen', revision: 6, nodes: [], reveal: [] };
     const layers = { readSnapshot: vi.fn<Parameters<typeof createDocumentSync>[0]['layers']['readSnapshot']>(
       async ({ screen, revision }) => ({ ...previous, screen, revision })) };
-    const tokens = { read: vi.fn(async () => ({ items: [], selection: null, usages: [] })),
+    const tokens = { read: vi.fn(async () => ({ items: [], folders: [], selection: null, usages: [] })),
       readSelectedUsages: vi.fn(async () => ({ selection: null, usages: [] })) };
     const styles = { read: vi.fn(async () => []) };
     const api = queries();
