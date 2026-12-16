@@ -403,6 +403,15 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     const wrapper = document.createElement('div');
     wrapper.className = 'visual-node';
     wrapper.dataset.visualNode = id;
+    if(!options.preview&&node.designCollection){
+      const c=node.designCollection;
+      wrapper.dataset.designCollection=c.datasetName+' · '+c.visibleCount+' items'+(c.displayedCount<c.visibleCount?' · showing first '+c.displayedCount:'');
+      wrapper.dataset.designCollectionTemplate=c.templateNodeId;
+    }
+    if(!options.preview&&node.designOccurrence){
+      wrapper.dataset.designOccurrence=node.designOccurrence.repeaterId;
+      if(node.parentId===node.designOccurrence.repeaterId)wrapper.dataset.designOccurrenceRoot='true';
+    }
     wrapper.dataset.semanticRole = role;
     if(node.disclosureOwner){
       wrapper.dataset.controlOwner=node.disclosureOwner.controlId;wrapper.dataset.disclosureKind=node.disclosureOwner.kind;
@@ -1065,6 +1074,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         bindPreviewSplitter(handle,{box,horizontal:splitHorizontal,savedRatio:finite(stored)?stored:0.5,change:ratio=>change(id,ratio),commit:ratio=>options.commitSplit?.(id,ratio)});
       }
       wrapper.append(handle);
+    }
+    if(!options.preview&&node.designOccurrence){
+      // Do not disable authored visuals or change their opacity. Only block input.
+      wrapper.tabIndex=-1;
+      for(const child of wrapper.querySelectorAll<HTMLElement>('input,button,select,textarea,[tabindex],[data-splitter]'))child.tabIndex=-1;
     }
     elements.set(id, childHost ?? wrapper);
   }

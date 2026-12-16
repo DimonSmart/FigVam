@@ -6,7 +6,7 @@ const num=(value:number)=>({type:'number' as const,value});
 const auto={type:'enum' as const,value:'Auto'};
 const contains=(bounds:Bounds,x:number,y:number)=>x>=bounds.x&&y>=bounds.y&&x<=bounds.x+bounds.width&&y<=bounds.y+bounds.height;
 const children=(model:CanvasModel,parentId:string)=>model.orderedNodes.filter(n=>n.parentId===parentId&&!n.templateVisual&&!n.tabHeaderPanel);
-const canContain=(model:CanvasModel,node:CanvasNode)=>!node.templateVisual&&!node.tabHeaderPanel&&
+const canContain=(model:CanvasModel,node:CanvasNode)=>!node.templateVisual&&!node.tabHeaderPanel&&!node.designOccurrence&&!node.designCollection&&!node.repeater&&
   (node.canContainChildren??model.kinds.get(node.kind)?.canContainChildren)===true&&!inheritedLock(model,node.id);
 export function planComponentPlacement(model:CanvasModel,parentId:string,x?:number,y?:number):ComponentPlacement|null {
   const parent=model.nodes.get(parentId),bounds=model.boxes.get(parentId)?.bounds;
@@ -60,6 +60,7 @@ export function planComponentDrop(model:CanvasModel,x:number,y:number):Component
     const b=model.boxes.get(node.id);
     return b&&!node.templateVisual&&!node.tabHeaderPanel&&contains(b.bounds,x,y)&&(!b.clip||contains(b.clip,x,y));
   });
+  if(hit?.designOccurrence||hit?.designCollection||hit?.repeater)return null;
   for(let node=hit;node;node=model.nodes.get(node.parentId)){
     if(inheritedLock(model,node.id))return null;
     if(canContain(model,node))return planComponentPlacement(model,node.id,x,y);

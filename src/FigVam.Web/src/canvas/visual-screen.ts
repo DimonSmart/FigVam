@@ -174,7 +174,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!target||!ctx||!baseline||isPreview)return;
     const active=splitDesignRequest=new AbortController();
     try {
-      const parameters:LayoutParameters={theme:activeTheme,splitRatios:JSON.stringify({[target.id]:target.ratio}),...(ctx.authoringRoot?{authoringRootId:ctx.authoringRoot,...(ctx.authoringVariant?{authoringVariantId:ctx.authoringVariant}:{})}:{})};
+      const parameters:LayoutParameters={theme:activeTheme,splitRatios:JSON.stringify({[target.id]:target.ratio}),...(!ctx.authoringRoot&&showDataPreview?{designDataPreview:true}:{}),...(ctx.authoringRoot?{authoringRootId:ctx.authoringRoot,...(ctx.authoringVariant?{authoringVariantId:ctx.authoringVariant}:{})}:{})};
       if(ctx.variantId)parameters.variantId=ctx.variantId;
       const model=await readScreen(ctx.screen.id,parameters,activeTheme,active.signal);
       if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;
@@ -668,6 +668,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     return { width: Math.min(width, bounds.width), height: Math.min(height, bounds.height) };
   }
 
+  let showDataPreview=true;
+  function setShowDataPreview(next:boolean){
+    if(showDataPreview===next)return;
+    showDataPreview=next;
+    if(!isPreview){cancelDesignSplit();cancelView(design);design.model=null;onDesignChange();renderActive();}
+  }
   function renderActive() {
     if (!context) return;
     if (isPreview) {
@@ -681,7 +687,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const parameters:LayoutParameters = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
       if (selection?.datasetId) parameters.datasetId = selection.datasetId;
       loadView(preview, playback?.surfaces.length ? playback.surfaces.map(s=>s.screenId) : [selection?.screenId ?? context.screen.id, ...(playback?.overlays ?? [])], parameters, selection ? selection.variantId : context.variantId);
-    } else loadView(design, [context.screen.id], { theme: activeTheme,...(context.authoringRoot?{authoringRootId:context.authoringRoot,...(context.authoringVariant?{authoringVariantId:context.authoringVariant}:{})}:{}) }, context.variantId);
+    } else loadView(design, [context.screen.id], { theme: activeTheme,...(!context.authoringRoot&&showDataPreview?{designDataPreview:true}:{}),...(context.authoringRoot?{authoringRootId:context.authoringRoot,...(context.authoringVariant?{authoringVariantId:context.authoringVariant}:{})}:{}) }, context.variantId);
   }
 
   async function loadView(view:View, screens:string[], parameters:LayoutParameters|null, variantId:string|null) {
@@ -770,7 +776,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
           numericDrafts.size === 0 && model.nodes.size <= 1000;
         const renderDiagnostics: string[] = [];
         const options: RenderOptions = {
-          preview: previewMode, trigger: (id, event, role, value, partKey) => {
+          preview: previewMode, staticPresentation:!previewMode&&model.orderedNodes.some(n=>!!n.designCollection), trigger: (id, event, role, value, partKey) => {
             if(acceptsInteraction()) trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget,partKey);
           },
           triggerNumeric:(id,event,role,value)=>{if(acceptsInteraction())trigger(id,event,role,value,presentation?.instanceId??emptyOverlayTarget);},
@@ -814,6 +820,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
               void executePreview(0,{nodeId:id,event:'Click',role:'Header',tabId:tab,targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:false});
               return;
             }
+            if(model.nodes.get(id)?.designOccurrence)return;
             const values=designTabs;
             if(values.get(id)===tab||values.size>=64&&!values.has(id))return;
             values.set(id,tab);renderActive();
@@ -1808,5 +1815,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { setShowDataPreview, decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

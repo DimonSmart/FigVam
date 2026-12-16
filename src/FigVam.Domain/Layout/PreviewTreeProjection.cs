@@ -53,7 +53,7 @@ public static class PreviewTreeProjection
         document = BindingContexts.Compile(document, profile);
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
-            (designCollectionLimit is null && (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null)))))
+            ((!expandComponents || document.ComponentInstances.Count == 0) && !document.Nodes.Any(n => n.Repeater is not null) || !expandComponents && designCollectionLimit is null))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
         var sourceNodes = new ComponentNodeIndex(document.Nodes);

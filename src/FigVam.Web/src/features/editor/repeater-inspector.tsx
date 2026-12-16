@@ -7,7 +7,7 @@ import type { components } from '../../api/schema.generated';
 import type { CanvasKind,CanvasNode } from '../../canvas/canvas-model';
 import type { NodeEdit } from './node-command';
 type S=components['schemas'];type Repeater=S['NodeRepeater'];type Binding=S['DataBinding'];type View=S['CollectionView'];
-export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;openDataset?(id:string):void;apply(operations:NodeEdit[]):boolean}
+export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;openDataset?(id:string):void;openTemplate?(id:string):void;apply(operations:NodeEdit[]):boolean}
 const pathText=(binding?:Binding|null)=>JSON.stringify(binding?.path??[]);
 function path(value:string,type:number):Binding{
   const path=JSON.parse(value);
@@ -17,7 +17,7 @@ function path(value:string,type:number):Binding{
 export function RepeaterInspector(p:RepeaterInspectorProps){
   const children=[...p.nodes.values()].filter(n=>n.parentId===p.node.id);
   const old=p.node.repeater;
-  const [opened,setOpened]=useState(false);
+  const [opened,setOpened]=useState(false),[bindingsOpened,setBindingsOpened]=useState(false);
   const [datasets,setDatasets]=useState<{id:string;name:string}[]>([]),[error,setError]=useState('');
   const [dataset,setDataset]=useState(old?.datasetId??''),[template,setTemplate]=useState(old?.templateNodeId??children[0]?.id??''),[empty,setEmpty]=useState(old?.emptyViewNodeId??children[1]?.id??'');
   const [groupHeader,setGroupHeader]=useState(old?.groupHeaderTemplateNodeId??(children.length===3?children[2]?.id??'':''));
@@ -91,7 +91,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       setError('');
     }catch(e){setError(errorMessage(e));}
   };
-  return <details onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<>{p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}<fieldset disabled={p.blocked}>
+  return <div>{old&&<div className="design-collection-actions"><Button onClick={()=>p.openTemplate?.(old.templateNodeId)} disabled={!p.openTemplate}>Edit template</Button><Button onClick={()=>p.openDataset?.(old.datasetId)} disabled={!p.openDataset}>Edit data</Button><Button onClick={()=>{setOpened(true);setBindingsOpened(true);}}>Edit bindings</Button></div>}<details open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<>{!old&&p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}<fieldset disabled={p.blocked}>
     <label>Dataset <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Choose dataset</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/> Read array from parent record</label>
     <label>Array path <input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
@@ -100,7 +100,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     <label>Template <select value={template} onChange={e=>setTemplate(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
     <label>Empty view <select value={empty} onChange={e=>setEmpty(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
     <label>Group header template <select value={groupHeader} onChange={e=>setGroupHeader(e.target.value)}><option value="">None</option>{children.map(n=><option key={n.id} value={n.id} disabled={n.id===template||n.id===empty}>{n.name??n.kind}</option>)}</select></label>
-    <details><summary>Item bindings</summary>
+    <details open={bindingsOpened} onToggle={e=>setBindingsOpened(e.currentTarget.open)}><summary>Item bindings</summary>
       <label>Target node <select value={selectedNode?.id??''} onChange={e=>{setTargetId(e.target.value);setTargetProperty('');setExpected(null);}}>
         {templateNodes.map(n=><option key={n.id} value={n.id}>{n.name??n.kind} · {n.kind}</option>)}
       </select></label>
@@ -130,5 +130,5 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>Record <input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.max(0,Number(e.target.value)-1))}/></label><pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[],diagnostics:evaluation.itemDiagnostics??[]},null,2)}</pre></>}
     </details>}
     {error&&<p role="alert">{error}</p>}
-  </fieldset></>}</details>;
+  </fieldset></>}</details></div>;
 }

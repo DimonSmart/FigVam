@@ -227,7 +227,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             if (query.AuthoringRootId is Guid rootId)
             {
                 var definition = document.ComponentDefinitions.FirstOrDefault(d => d.RootNodeId == rootId);
-                if (definition is null || query.AuthoringVariantId is Guid variantId && !definition.Variants.Any(v => v.Id == variantId))
+                var isCollectionTemplate = document.Nodes.Any(n => n.Repeater is { } config &&
+                    (config.TemplateNodeId == rootId || config.EmptyViewNodeId == rootId || config.GroupHeaderTemplateNodeId == rootId));
+                if (definition is null && !isCollectionTemplate || query.AuthoringVariantId is Guid variantId && (definition is null || !definition.Variants.Any(v => v.Id == variantId)))
                     return new("INVALID_QUERY");
                 var byId = document.Nodes.ToDictionary(n => n.Id);
                 var pending = new Stack<Guid>(screen.ChildIds);
@@ -236,8 +238,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     if (visited.Add(id) && byId.TryGetValue(id, out var item))
                         foreach (var child in item.ChildIds) pending.Push(child);
                 if (!visited.Contains(rootId)) return new("INVALID_QUERY");
-                foreach (var (id, fields) in ComponentContractEditing.EffectiveProperties(definition, query.AuthoringVariantId))
-                    overrides[id] = fields;
+                if (definition is not null)
+                    foreach (var (id, fields) in ComponentContractEditing.EffectiveProperties(definition, query.AuthoringVariantId))
+                        overrides[id] = fields;
             }
             document = ScreenLayoutPreview.Project(document, screen, variant, query.DatasetId, selected!, overrides, diagnostics, query.Theme);
         }

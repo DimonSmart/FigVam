@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan } from 'lucide-react';
+import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan } from 'lucide-react';
 import { ImageLibrary, type ImageLibraryContext } from '../assets/image-library';
 import { IconButton } from '../../ui/IconButton';
 import { DockingSurface } from '../../ui/DockableToolbar';
@@ -24,7 +24,7 @@ import { History, Settings, Pencil, Download, LogOut, X, ChevronDown, UserRound 
 export type DocumentMode = 'editor' | 'tokens' | 'datasets' | 'images';
 interface ShellActions {
   previewChrome:PreviewChrome;
-  canvasChrome:CanvasChrome;zoomIn():void;zoomOut():void;fitCanvas():void;actualSize():void;setGrid(next:Partial<GridSettings>):void;addGuide(axis:GuideAxis):void;
+  canvasChrome:CanvasChrome;zoomIn():void;zoomOut():void;fitCanvas():void;actualSize():void;setGrid(next:Partial<GridSettings>):void;setShowDataPreview?(next:boolean):void;addGuide(axis:GuideAxis):void;
   openPreview():void;closePreview():void;openDataset?(id:string):void;configurePlayground?(patch:Partial<import('../../api/schema.generated').components['schemas']['ComponentPlaygroundStart']>):void;restorePlayground?():void;refreshPlaygroundSource?():void;loadPlaygroundChoices?(kind:'components'|'datasets'):void;loadPlaygroundFixture?(datasetId:string):Promise<string>;clearPlaygroundJournal?():void;duplicatePlayground?():void;activateComparison?():void;closeComparison?():void;changePlaygroundEnvironment?(patch:{zoom?:number|'Fit';background?:string}):void;setPlaygroundVariable?(id:string,value:import('../../api/schema.generated').components['schemas']['PrototypeValue'],item?:import('../../api/schema.generated').components['schemas']['PreviewCollectionAddress'],surface?:string):void;setPlaygroundInspectState?(states:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride'][]|null,control?:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride']|null,variant?:string|null):void;selectPlaygroundRuntimeTarget?(id:string):void;selectPlaygroundSlot?(id:string):void;inspectPreview(open:boolean,surface?:string,offset?:number):void;inspectCollections(open:boolean,repeater?:string,item?:string,offset?:number):void;changeCollection(repeater:string,event:'SetCollectionView'|'SelectCollectionItem'|'SelectAllCollectionItems',value:string|null):void;changePreviewTheme(theme:Theme):void;resetPreview():void;previewBack():void;retryRender():void;
   beforePrototypeLeave(resume:()=>void):boolean;
   addTool(kind:DrawingToolKind):boolean;
@@ -94,6 +94,7 @@ function CanvasToolbar({shell}:{shell:EditorShellController}){const state=useSyn
     <IconButton id="fit-screen" icon={Scan} label="Вместить экран" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}/>
     <Button id="actual-size" type="button" title="Исходный масштаб (100%)" disabled={!state.available} onClick={shell.actualSize}>100%</Button>
   </div>
+  <IconButton id="show-data-preview" icon={Database} label="Show data preview" aria-pressed={state.showDataPreview!==false} disabled={!state.available||!!state.authoring} onClick={()=>shell.setShowDataPreview?.(state.showDataPreview===false)}/>
   <IconButton id="grid-visible" icon={Grid3X3} label="Показать сетку" aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
   <label>Шаг сетки <select id="grid-step" aria-label="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select></label>
   <div className="canvas-snapping-controls">

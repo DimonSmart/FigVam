@@ -2,7 +2,7 @@ import type { components } from '../api/schema.generated';
 import type { Theme } from '../core/tokens/token-model';
 
 import type { GridSettings } from './visual-geometry';
-export interface CanvasChromeState {authoring?:{rootId:string;name:string;depth:number;variantName?:string};caption:string;zoomPercent:number;available:boolean;canEditGuides?:boolean;hint:string;grid:GridSettings}
+export interface CanvasChromeState {authoring?:{rootId:string;name:string;depth:number;variantName?:string};caption:string;zoomPercent:number;available:boolean;canEditGuides?:boolean;hint:string;grid:GridSettings;showDataPreview?:boolean}
 export interface FeedbackState {status:string;diagnostics:readonly string[];canRetry:boolean}
 export interface PlaygroundTemplateSource {
   nodeId:string;role:string;tabId?:string;
