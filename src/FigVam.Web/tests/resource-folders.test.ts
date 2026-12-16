@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
-import {buildResourceFolders,findResourceFolder,movedResourceName,relativeResourceName,resourceNameError,resourceNameDiagnostics,resourceInFolder,selectResource,folderKey,type ResourceKind} from '../src/core/resource-folders';
+import {buildResourceFolders,findResourceFolder,movedResourceName,relativeResourceName,resourceNameError,resourceNameDiagnostics,resourceInFolder,selectResource,folderKey} from '../src/core/resource-folders';
 
-describe.each<ResourceKind>(['tokens','images'])('shared %s folder semantics',kind=>{
+describe.each(['tokens','images'] as const)('shared %s folder semantics',kind=>{
   const sep=kind==='tokens'?'.':'/';
   const name=(...parts:string[])=>parts.join(sep);
   const items=[{id:'one',name:name('Products','Equipment','Kettle')},{id:'two',name:name('products','Accessories','Mug')},{id:'three',name:'Root'}];

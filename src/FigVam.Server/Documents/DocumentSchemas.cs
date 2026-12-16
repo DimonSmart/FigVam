@@ -27,6 +27,8 @@ public static class DocumentSchemas
         [nameof(DeleteScenarioRequest)] = typeof(DeleteScenarioRequest),
         [nameof(FigVam.Domain.Preview.PreviewScenario)] = typeof(FigVam.Domain.Preview.PreviewScenario),
         [nameof(FigVam.Application.Documents.ScenariosResponse)] = typeof(FigVam.Application.Documents.ScenariosResponse),
+        [nameof(EditResourceFoldersRequest)] = typeof(EditResourceFoldersRequest),
+        [nameof(FigVam.Application.Documents.ResourceFolderTreeResponse)] = typeof(FigVam.Application.Documents.ResourceFolderTreeResponse),
         [nameof(EditScreenGuidesRequest)] = typeof(EditScreenGuidesRequest),
         [nameof(FigVam.Domain.Documents.ScreenGuide)] = typeof(FigVam.Domain.Documents.ScreenGuide),
         [nameof(AddScreenVariantRequest)] = typeof(AddScreenVariantRequest),
