@@ -594,7 +594,7 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
   }
 });
 const canvasNodes: ReturnType<typeof createCanvasNodeEditor> = createCanvasNodeEditor({
-  element, getContext: () => ({ documentRole: getDocumentRole(), revision: revisions.revision, selection: layers.selection,selectedIds:layers.selectedIds }),
+  element, getContext: () => ({authoringRoot, documentRole: getDocumentRole(), revision: revisions.revision, selection: layers.selection,selectedIds:layers.selectedIds }),
   getModel: () => visualScreens.designModel, getScale: () => canvasViewport.scale,getGrid:()=>canvasViewport.grid,
   selectLayer: (node,_nodes,mode)=>layers.selectFromCanvas(node.id,mode),
   selectRegion:(items,_nodes,add)=>layers.selectRegion(items.map(node=>node.id),add), editGeometry: visualNodeEditor.editGeometry,

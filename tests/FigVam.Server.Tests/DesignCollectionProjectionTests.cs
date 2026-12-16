@@ -1,5 +1,6 @@
 using FigVam.Domain.Documents;
 using FigVam.Domain.Layout;
+using FigVam.Domain.Preview;
 using System.Text.Json;
 
 namespace FigVam.Server.Tests;
@@ -44,6 +45,21 @@ public sealed partial class NodeRepeaterTests
         Assert.Equal(template, Assert.Single(sample.Nodes.Single(n => n.Id == owner).ChildIds));
         Assert.Equal(new NodeStringValue("Bob"), sample.Nodes.Single(n => n.Id == template).Properties["text"]);
         Assert.False(document.Nodes.Single(n => n.Id == template).Properties.ContainsKey("text"));
+    }
+
+    [Fact]
+    public void InitialVariableAndCollectionBindingsUseSavedValues()
+    {
+        var variable = Guid.NewGuid();
+        var document = Document("""{"rows":[{"person":{"name":"Alice"}}]}""");
+        document = document with { PrototypeVariables = [new(variable, "Title", PrototypeValueType.String, PrototypeValue.From("Initial"))],
+            Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = Config() with { Bindings = [] } } : n.Id == template
+                ? n with { PrototypeBindings = n.PrototypeBindings.SetItem("text", new BehaviorVariableReference(variable)) } : n).ToArray() };
+        var diagnostics = new List<LayoutDiagnostic>();
+        var projected = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics, expandComponents: false, designCollectionLimit: 20);
+        var item = Assert.Single(projected.Nodes.Single(n => n.Id == owner).ChildIds);
+        Assert.Equal(new NodeStringValue("Initial"), projected.Nodes.Single(n => n.Id == item).Properties["text"]);
+        Assert.Empty(diagnostics);
     }
 
     [Fact]

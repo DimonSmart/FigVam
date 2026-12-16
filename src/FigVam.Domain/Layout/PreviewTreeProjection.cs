@@ -71,6 +71,7 @@ public static class PreviewTreeProjection
         var occurrencePropertyOrigins = new Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>();
         var dynamicParameters = new Dictionary<(Guid Scope, Guid Parameter), NodePropertyValue?>();
         var componentAddresses = new Dictionary<Guid, (Guid Source, Guid Occurrence)>();
+        var designOccurrences = new HashSet<Guid>();
         var designItems = new Dictionary<Guid, RepeaterItemContext>();
         var designGroups = new Dictionary<Guid, RepeaterGroupContext>();
         var designInfos = new Dictionary<Guid, RepeaterCollectionInfo>();
@@ -192,7 +193,8 @@ public static class PreviewTreeProjection
                 if (!evaluated.TryGetValue(source.Id, out var evaluation))
                 {
                     evaluated[source.Id] = evaluation = NodeRepeaterEvaluator.Evaluate(document, source, config, profile,
-                        budget: DataBindingEvaluator.MaxRepeaterWork - collectionWork, displayLimit: designCollectionLimit ?? 20);
+                        budget: DataBindingEvaluator.MaxRepeaterWork - collectionWork, displayLimit: designCollectionLimit ?? 20,
+                        sampleIndex: config.TemplateNodeId == designSampleTemplate ? designSampleIndex : null);
                     ChargeCollection(evaluation);
                 }
                 info = RepeaterCollectionInfo.From(source.Id, config, evaluation);
@@ -376,6 +378,7 @@ public static class PreviewTreeProjection
                 foreach (var (property, expression) in node.PrototypeBindings)
                 {
                     if (ComponentParameterDataBindings.IsParameter(property)) continue;
+                    if (!designOccurrences.Contains(occurrenceId) && !BehaviorExpressions.Descendants(expression).Any(reference => reference is BehaviorCollectionReference)) continue;
                     try
                     {
                         var evaluated = InitialExpression(expression, designItems.GetValueOrDefault(occurrenceId), designGroups.GetValueOrDefault(occurrenceId));
@@ -1667,6 +1670,7 @@ public static class PreviewTreeProjection
                 var expanded = byId[occurrence];
                 var source = original[expanded.SourceNodeId];
                 var id = ids[occurrence];
+                if (IsDesign()) designOccurrences.Add(id);
                 var childIds = expanded.ChildIds.Select(child => ids[child]).ToArray();
                 var occurrenceScope = ComponentScope(expanded.InstancePath);
                 var node = source with

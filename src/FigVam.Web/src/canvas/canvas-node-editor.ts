@@ -13,7 +13,7 @@ type GeometryStyle = 'left' | 'top' | 'width' | 'height';
 interface GeometryCommand { nodeId: string; expectedParentId: string; expectedRevision: number; properties: Geometry }
 interface NodeEditorOptions {
   element(id: string): HTMLElement;
-  getContext(): { documentRole: string | null; revision: number | null; selection?: { id: string } | null;selectedIds?:readonly string[] };
+  getContext(): { authoringRoot?:string|null;documentRole: string | null; revision: number | null; selection?: { id: string } | null;selectedIds?:readonly string[] };
   getModel(): CanvasModel | null;
   getScale(): number;
   getGrid(): GridSettings;
@@ -492,6 +492,11 @@ export function createCanvasNodeEditor({
     let node=wrapper?.dataset.visualNode?model.nodes.get(wrapper.dataset.visualNode):undefined;
     // Nested projected repeaters are not authored independently in this screen.
     if(!node?.designOccurrence&&!node?.designCollection)return null;
+    const root=getContext().authoringRoot;
+    if(root&&node.designOccurrence){
+      const target=model.nodes.get(root),owner=model.nodes.get(node.designOccurrence.repeaterId);
+      if(target&&owner?.designCollection)return {model,node:target,collection:{...owner.designCollection,templateNodeId:root}};
+    }
     while(node?.designOccurrence)node=model.nodes.get(node.designOccurrence.repeaterId);
     return node?.designCollection?{model,node,collection:node.designCollection}:null;
   }
