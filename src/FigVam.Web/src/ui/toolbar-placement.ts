@@ -52,11 +52,12 @@ function horizontalRows(toolbars: readonly PositionedToolbar[], width: number, p
   for (const toolbar of toolbars) {
     const panelWidth = panelWidths[toolbar.id] || Infinity;
     const left = used + horizontalToolbarGap;
-    if (!rows.length || left + panelWidth > width) {
+    const row = rows.at(-1);
+    if (!row || left + panelWidth > width) {
       rows.push([{ id: toolbar.id, left: 0 }]);
       used = panelWidth;
     } else {
-      rows[rows.length - 1].push({ id: toolbar.id, left });
+      row.push({ id: toolbar.id, left });
       used = left + panelWidth;
     }
   }
