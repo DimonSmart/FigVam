@@ -296,7 +296,7 @@ public sealed class PreviewRuntimeProjection
                 {
                     ["sources"] = pair.Value.ToArray(), ["effectiveSource"] = pair.Value.LastOrDefault()
                 }, StringComparer.Ordinal);
-            var address = runtimeAddresses.GetValueOrDefault(node.Id) as IDictionary<string, object?> ?? new Dictionary<string, object?>
+            var address = runtimeAddresses.GetValueOrDefault(ownerNode.Id) as IDictionary<string, object?> ?? new Dictionary<string, object?>
             {
                 ["sourceNodeId"] = visualSourceId, ["occurrenceId"] = node.Id, ["surfaceId"] = surfaceId
             };
@@ -507,10 +507,11 @@ public sealed class PreviewRuntimeProjection
                 pair => (IReadOnlyList<PreviewPropertyOrigin>)pair.Value),
             temporaryParameterOverrides: temporaryParameterOverrides,
             evaluateParameter: session.EvaluateComponentParameter,
-            runtimeAddress: (nodeId, sourceNodeId, scopeId, repeaterId, itemKey) =>
+            runtimeAddress: (nodeId, sourceNodeId, scopeId, repeaterId, itemKey, componentSourceId, componentOccurrenceId) =>
             {
                 if (runtimeAddresses is null) return;
-                var instance = document.ComponentInstances.FirstOrDefault(item => item.NodeId == scopeId);
+                var instance = componentSourceId is Guid anchorId
+                    ? document.ComponentInstances.FirstOrDefault(item => item.NodeId == anchorId) : null;
                 var controlOwnerId = scopeId == Guid.Empty ? sourceNodeId : scopeId;
                 var controlOwner = document.Nodes.FirstOrDefault(item => item.Id == controlOwnerId);
                 var controlRole = scopeId == playgroundAnchorId ? playgroundConfiguration?.TemplateRole ?? "Full" : "Full";
@@ -521,8 +522,8 @@ public sealed class PreviewRuntimeProjection
                 {
                     ["sourceNodeId"] = session.SourceNodeId(sourceNodeId),
                     ["occurrenceId"] = nodeId,
-                    ["componentInstanceId"] = instance is null ? null : scopeId,
-                    ["sourceComponentInstanceId"] = instance is null ? null : session.SourceNodeId(scopeId),
+                    ["componentInstanceId"] = componentOccurrenceId,
+                    ["sourceComponentInstanceId"] = componentSourceId is Guid componentSource ? session.SourceNodeId(componentSource) : null,
                     ["componentDefinitionId"] = instance?.DefinitionId,
                     ["controlId"] = session.SourceNodeId(controlOwnerId),
                     ["controlTemplateDefinitionId"] = controlUse?.Assignment.DefinitionId,

@@ -45,7 +45,7 @@ public static class PreviewTreeProjection
         Action<Guid, string, PreviewPropertyOrigin>? propertyOrigin = null,
         IReadOnlyDictionary<(Guid NodeId, string Property), IReadOnlyList<PreviewPropertyOrigin>>? sourcePropertyOrigins = null,
         IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? temporaryParameterOverrides = null,
-        Action<Guid, Guid, Guid, Guid?, string?>? runtimeAddress = null,
+        Action<Guid, Guid, Guid, Guid?, string?, Guid?, Guid?>? runtimeAddress = null,
         Func<BehaviorExpression, Guid, RepeaterItemContext?, PrototypeValue>? evaluateParameter = null,
         Action<PreviewInteractionOccurrence>? runtimeInteraction = null)
     {
@@ -69,6 +69,7 @@ public static class PreviewTreeProjection
         var componentPropertyOrigins = new Dictionary<(Guid InstanceId, Guid NodeId, string Property), PreviewPropertyOrigin>();
         var occurrencePropertyOrigins = new Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>();
         var dynamicParameters = new Dictionary<(Guid Scope, Guid Parameter), NodePropertyValue?>();
+        var componentAddresses = new Dictionary<Guid, (Guid Source, Guid Occurrence)>();
         NodePropertyValue? BoundParameter(Guid anchor, Guid scope, Guid occurrence, Guid parameterId, RepeaterItemContext? item)
         {
             if (!original[anchor].PrototypeBindings.TryGetValue(ComponentParameterDataBindings.Key(parameterId), out var expression))
@@ -300,7 +301,10 @@ public static class PreviewTreeProjection
                 return sourceId;
             var source = Source(sourceId, context);
             var id = map(sourceId);
-            runtimeAddress?.Invoke(id, sourceId, scope, null, null);
+            var componentAddress = componentAddresses.GetValueOrDefault(scope);
+            runtimeAddress?.Invoke(id, sourceId, scope, null, null,
+                componentAddress.Source == Guid.Empty ? null : componentAddress.Source,
+                componentAddress.Occurrence == Guid.Empty ? null : componentAddress.Occurrence);
             if (scope != Guid.Empty)
                 foreach (var ((instanceId, nodeId, property), origin) in componentPropertyOrigins)
                     if (instanceId == scope && nodeId == sourceId)
@@ -346,6 +350,7 @@ public static class PreviewTreeProjection
                         !definition.Bindings.Any(binding => binding.NodeId == root.Id && binding.Property == property.Key)))
                 });
                 Guid InstanceMap(Guid child) => child == root.Id ? id : members.Contains(child) ? Derived(id, child, 0) : map(child);
+                if (runtimeAddress is not null) componentAddresses[id] = (sourceId, id);
                 var projectedRoot = Visit(root.Id, context, InstanceMap, depth + 1, forceExpand, id);
                 if (runtimeInteraction is not null)
                     foreach (var point in definition.InteractionPoints ?? [])
@@ -1467,7 +1472,7 @@ public static class PreviewTreeProjection
             var ids = nodes.ToDictionary(n => n.Id, n => itemKey is null
                 ? Derived(scope, n.SourceNodeId, n.Id)
                 : Derived(ComponentScope(n.InstancePath), n.SourceNodeId, 82));
-            if (runtimeInteraction is not null)
+            if (runtimeAddress is not null || runtimeInteraction is not null)
                 foreach (var expanded in nodes)
                 {
                     var anchor = expanded.InstancePath.LastOrDefault();
@@ -1475,6 +1480,9 @@ public static class PreviewTreeProjection
                         !instances.TryGetValue(anchor, out var instance)) continue;
                     var definition = definitions[instance.DefinitionId];
                     if (definition.RootNodeId != expanded.SourceNodeId) continue;
+                    if (runtimeAddress is not null)
+                        componentAddresses[ComponentScope(expanded.InstancePath)] = (anchor, ids[expanded.Id]);
+                    if (runtimeInteraction is null) continue;
                     foreach (var point in definition.InteractionPoints ?? [])
                     {
                         var trigger = nodes.FirstOrDefault(n => n.SourceNodeId == point.NodeId && n.InstancePath.SequenceEqual(expanded.InstancePath));
@@ -1538,8 +1546,11 @@ public static class PreviewTreeProjection
                                 ? entry.Origin with { Detail = (entry.Origin.Detail ?? "").Replace("override=saved", "override=temporary", StringComparison.Ordinal) }
                                 : entry.Origin);
                         }
+                var componentAddress = componentAddresses.GetValueOrDefault(occurrenceScope);
                 runtimeAddress?.Invoke(id, expanded.SourceNodeId, occurrenceScope,
-                    itemContext?.RepeaterId, itemKey);
+                    itemContext?.RepeaterId, itemKey,
+                    componentAddress.Source == Guid.Empty ? null : componentAddress.Source,
+                    componentAddress.Occurrence == Guid.Empty ? null : componentAddress.Occurrence);
                 visualOccurrence?.Invoke(expanded.SourceNodeId, id);
                 if (itemContext is not null) runtimeItem?.Invoke(id, itemContext);
                 if (groupContext is not null) runtimeGroup?.Invoke(id, groupContext);

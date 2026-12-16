@@ -299,7 +299,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.DisclosurePart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
                 if (!full && effectiveNodeIds is { Count: > 0 })
                     parts = parts.Where(n => FunctionalOwner(n) is Guid id && effectiveNodeIds.Contains(id)).ToArray();
-                if (!full && !targeted)
+                if (!full && !targeted && includeFunctionalParts != true)
                 {
                     var repeated = session.CollectionIds(previewSurfaceId ?? Guid.Empty)
                         .SelectMany(id => session.CollectionOccurrences(previewSurfaceId ?? Guid.Empty, id))
