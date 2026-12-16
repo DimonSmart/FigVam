@@ -36,6 +36,17 @@ public sealed partial class NodeRepeaterTests
     }
 
     [Fact]
+    public void SampleUsesAuthoringIdentityAndDoesNotPersistBoundValue()
+    {
+        var document = Document("""{"rows":[{"person":{"name":"Alice"}},{"person":{"name":"Bob"}}]}""");
+        document = document with { Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = Config() } : n).ToArray() };
+        var sample = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, [], expandComponents: false, designSampleTemplate: template, designSampleIndex: 1);
+        Assert.Equal(template, Assert.Single(sample.Nodes.Single(n => n.Id == owner).ChildIds));
+        Assert.Equal(new NodeStringValue("Bob"), sample.Nodes.Single(n => n.Id == template).Properties["text"]);
+        Assert.False(document.Nodes.Single(n => n.Id == template).Properties.ContainsKey("text"));
+    }
+
+    [Fact]
     public void EmptyDesignCollectionUsesEmptyTemplate()
     {
         var document = Document("""{"rows":[]}""");

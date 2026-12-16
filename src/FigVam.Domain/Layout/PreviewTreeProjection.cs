@@ -434,7 +434,7 @@ public static class PreviewTreeProjection
             // Only authored templates or explicit capture/simulation overrides
             // need to publish a server-controlled visual state to the renderer.
             var publishState = source.ControlTemplate is not null || requestedState.HasValue;
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var designState))
                 state |= designState & ControlTemplateContracts.Button.States;
             if (!((ComponentBool)values["Enabled"]).Value) state = ControlVisualState.Disabled;
@@ -580,7 +580,7 @@ public static class PreviewTreeProjection
                 s.MatchesRole(contract, "ClickSurface") && s.TabId is null)?.Flags
                 ?? (controlPartStates?.TryGetValue(id, out var nativeFlags) == true ? nativeFlags : (ControlVisualState?)null)
                 ?? controlPartStates?.GetValueOrDefault(stateKey) ?? ControlVisualState.Default;
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var authored))
                 requested |= authored;
             var state = occurrence.ResolveState(requested);
@@ -800,7 +800,7 @@ public static class PreviewTreeProjection
                 ?? (role == "InputEditor" && controlPartStates?.TryGetValue(id, out var f) == true ? f : (ControlVisualState?)null)
                 ?? controlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default;
             var requested = Flags("InputEditor");
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var authored))
                 requested |= authored;
             var state = occurrence.ResolveState(requested);
@@ -898,7 +898,7 @@ public static class PreviewTreeProjection
                 s.MatchesRole(contract, role) && s.TabId is null)?.Flags
                 ?? (controlPartStates?.TryGetValue(id, out var flags) == true ? flags : (ControlVisualState?)null)
                 ?? controlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default : ControlVisualState.Default;
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var authored))
                 requested |= authored;
             var state = occurrence.ResolveState(requested);
@@ -1027,7 +1027,7 @@ public static class PreviewTreeProjection
             var invalid = ((ComponentBool)values["Invalid"]).Value;
             var placeholder = ((ComponentText)values["Placeholder"]).Value;
             var ownerState = enabled ? ControlVisualState.Default : ControlVisualState.Disabled;
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var designState))
                 ownerState |= designState & ControlTemplateContracts.NumericInput.States;
             Guid PartId(string role) => Derived(id, id, role switch
@@ -1571,7 +1571,7 @@ public static class PreviewTreeProjection
                 var componentAddress = componentAddresses.GetValueOrDefault(occurrenceScope, componentAddresses.GetValueOrDefault(owner));
                 if (runtimeAddress is not null && componentAddress.Source != Guid.Empty) componentAddresses[id] = componentAddress;
                 runtimeAddress?.Invoke(id, expanded.SourceNodeId, occurrenceScope,
-                    itemContext?.RepeaterId, itemKey,
+                    itemContext?.RepeaterId, designCollectionLimit is not null || authoringSampleRoot is not null ? itemContext?.Key ?? itemKey : itemKey,
                     componentAddress.Source == Guid.Empty ? null : componentAddress.Source,
                     componentAddress.Occurrence == Guid.Empty ? null : componentAddress.Occurrence);
                 visualOccurrence?.Invoke(expanded.SourceNodeId, id);
