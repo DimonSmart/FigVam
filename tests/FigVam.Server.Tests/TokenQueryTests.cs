@@ -119,7 +119,7 @@ public sealed class TokenQueryTests
         Assert.Equal(201, (int)(await client.PostAsJsonAsync("/api/v1/documents", new { documentId = doc })).StatusCode);
         object Literal() => new { expression = "literal", value = new { type = "spacing", value = 8 } };
         object Alias() => new { expression = "alias", tokenId };
-        async Task Add(Guid id, object value) => Assert.Equal(200, (int)(await client.PostAsJsonAsync($"/api/v1/documents/{doc}/commands/add-token", new { commandId = Guid.NewGuid(), tokenId = id, name = "space", type = 1, values = new { Light = value, Dark = value } })).StatusCode);
+        async Task Add(Guid id, object value) => Assert.Equal(200, (int)(await client.PostAsJsonAsync($"/api/v1/documents/{doc}/commands/add-token", new { commandId = Guid.NewGuid(), tokenId = id, name = id == tokenId ? "space" : "alias", type = 1, values = new { Light = value, Dark = value } })).StatusCode);
         await Add(tokenId, Literal()); await Add(aliasId, Alias());
         foreach (var (path, schemaName) in new[] { (route + "?limit=1", "TokenListResponse"), (route + "/" + tokenId + "?revision=1", "TokenResponse"), (route + "/" + tokenId + "/usages?limit=1", "TokenUsagesResponse") })
         {

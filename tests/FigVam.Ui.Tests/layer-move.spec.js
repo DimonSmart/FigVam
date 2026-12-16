@@ -27,7 +27,7 @@ async function setup(page, request, anotherScreen = false) {
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await page.locator('#screens button.screen-select').first().click();
-  await expect(page.locator('[role=treeitem]')).toHaveCount(3);
+  await expect(page.locator('#layers [role=treeitem]')).toHaveCount(3);
   return { base, screenId, frameId, firstId, secondId, command, otherScreenId, otherNodeId };
 }
 
