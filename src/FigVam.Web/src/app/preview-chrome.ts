@@ -7,7 +7,7 @@ function createRenderFeedback() {
 }
 export type RenderFeedback=ReturnType<typeof createRenderFeedback>;
 export function createPreviewChrome(){
-  const store=createPanelStore<ChromeState>({active:false,available:false,theme:'Light',canGoBack:false});
+  const store=createPanelStore<ChromeState>({active:false,available:false,theme:'Light',canGoBack:false,presentationMode:'fit'});
   return {...store,design:createRenderFeedback(),preview:createRenderFeedback(),patch(next:Partial<ChromeState>){
     const current=store.getSnapshot();
     if(Object.entries(next).some(([key,value])=>current[key as keyof ChromeState]!==value))store.publish({...current,...next});

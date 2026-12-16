@@ -12,7 +12,7 @@ const visual = id => `[data-visual-node="${id}"]`;
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DA8J8BAAf/Af8Bf4mnAAAAAElFTkSuQmCC', 'base64');
 const plainText = '<strong>Обычный текст</strong>';
 
-async function seed(request, minimal = false) {
+async function seed(request, minimal = false, dimensions = { width: 500, height: 360 }) {
   const documentId = randomUUID(), pageId = randomUUID(), screen = randomUUID(), other = randomUUID();
   const base = `/api/v1/documents/${documentId}`;
   const headers = { Authorization: `Bearer ${bearer}` };
@@ -36,7 +36,7 @@ async function seed(request, minimal = false) {
   await post('/api/v1/documents', { documentId, name: 'Визуальные компоненты' });
   await command('add-page', { pageId });
   for (const screenId of [screen, other])
-    await command('add-screen', { pageId, screenId, dimensions: { width: 500, height: 360 } });
+    await command('add-screen', { pageId, screenId, dimensions });
   const assetId = randomUUID();
   const uploaded = await request.put(`${base}/assets/${assetId}?commandId=${randomUUID()}`, {
     headers: { ...headers, 'Content-Type': 'image/png' }, data: png
@@ -342,6 +342,7 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
   const originalInput = await preview.locator(`${visual(textarea)} textarea`).elementHandle();
   // A concurrent Preview session update can make the first resize request stale
   // (409). Wait for the successful request that uses the latest confirmed version.
+  await page.getByLabel('Режим Preview').selectOption('responsive');
   const resized = page.waitForResponse(response => response.status() === 200 &&
     response.url().includes('/layout?') && new URL(response.url()).searchParams.get('previewWidth') === '302');
   await page.setViewportSize({ width: 302, height: 900 });
@@ -734,4 +735,58 @@ test('Grid Advanced drags spanning cells, rejects an occupied area and resizes F
   await expectLayout(page,'#screen-boundary',layout);
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   await expectLayout(page,`#preview-viewport [data-preview-screen="${screen}"]`,layout);
+});
+
+
+test('Preview fits an oversized screen without clipping and Actual size scrolls without changing runtime state', async ({ page, request }) => {
+  const { documentId, screen, command, read } = await seed(request, true, { width: 1440, height: 1080 });
+  const frame = randomUUID(), field = randomUUID();
+  await command('add-node', { nodeId: frame, parentId: screen, kind: 'Frame', properties: geometry(0, 0, 1440, 1080) });
+  await command('add-node', { nodeId: field, parentId: frame, kind: 'TextInput', properties: {
+    ...geometry(1180, 1012, 200, 36), value: text('Initial'), placeholder: text('Bottom field')
+  } });
+  const revision = (await read('pages')).revision;
+  await page.setViewportSize({ width: 1000, height: 800 });
+  await openScreen(page, documentId);
+  const presentations = [];
+  page.on('request', req => {
+    if (req.method() === 'POST' && req.url().endsWith('/interact') && req.postDataJSON().operation === 4)
+      presentations.push(req.postDataJSON().presentation);
+  });
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const mode = page.getByLabel('Режим Preview'), host = page.locator('#preview-presentation');
+  const viewport = page.locator('#preview-viewport'), root = viewport.locator('[data-preview-screen]');
+  const bottom = viewport.locator(visual(field)).getByRole('textbox');
+  await expect(mode).toHaveValue('fit');
+  await expect(root).toHaveCSS('height', '1080px');
+  await expect(root).toHaveCSS('width', '1440px');
+  await expect(bottom).toBeInViewport({ ratio: 1 });
+  const sessionId = await viewport.getAttribute('data-preview-session-id');
+  expect(sessionId).toBeTruthy();
+  await bottom.fill('Preserved');
+  await mode.focus();
+  await page.setViewportSize({ width: 900, height: 700 });
+  await expect.poll(async () => host.evaluate(el => {
+    const screen = el.querySelector('.preview-screen').getBoundingClientRect(), available = el.getBoundingClientRect();
+    return screen.width <= available.width + 1 && screen.height <= available.height + 1 &&
+      screen.height < 1080 && screen.width < 1440;
+  })).toBe(true);
+  await expect(bottom).toBeInViewport({ ratio: 1 });
+  await mode.selectOption('actual');
+  await expect(root).toHaveCSS('height', '1080px');
+  await expect.poll(async () => host.evaluate(el => [el.scrollWidth > el.clientWidth, el.scrollHeight > el.clientHeight])).toEqual([true, true]);
+  await bottom.scrollIntoViewIfNeeded();
+  await expect(bottom).toBeInViewport({ ratio: 1 });
+  await expect(bottom).toHaveValue('Preserved');
+  expect(presentations).toHaveLength(0);
+  await mode.selectOption('responsive');
+  await expect.poll(async () => root.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(1080);
+  await expect(root).toHaveCSS('width', '900px');
+  await expect.poll(async () => host.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  await mode.selectOption('fit');
+  await expect(root).toHaveCSS('height', '1080px');
+  await expect(bottom).toBeInViewport({ ratio: 1 });
+  await expect(bottom).toHaveValue('Preserved');
+  await expect(viewport).toHaveAttribute('data-preview-session-id', sessionId);
+  expect((await read('pages')).revision).toBe(revision);
 });
