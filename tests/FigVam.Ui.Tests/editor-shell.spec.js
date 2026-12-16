@@ -210,8 +210,8 @@ test('document toolbar keeps all actions inside narrow viewports', async ({ page
   await openEditor(page);
   for (const width of [320, 361, 375, 390, 414, 480, 481, 640]) {
     await page.setViewportSize({ width, height: 844 });
-    await expect.poll(() => page.locator('.app-toolbar').evaluate(toolbar => {
-      const actions = toolbar.querySelectorAll('.app-header-actions > button, .app-header-actions > details > summary, #file-menu-trigger');
+    await expect.poll(() => page.locator('#editor-design').evaluate(editor => {
+      const actions = editor.querySelectorAll('.app-header-actions > button, .app-header-actions > details > summary, #file-menu-trigger, .document-mode-switch > button');
       const outside = [...actions].filter(action => action.getClientRects().length > 0).flatMap(action => {
         const rect = action.getBoundingClientRect();
         return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth ? [] : [{
@@ -219,8 +219,23 @@ test('document toolbar keeps all actions inside narrow viewports', async ({ page
           left: rect.left, right: rect.right, width: rect.width
         }];
       });
-      return { overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth), outside };
-    }), { message: 'Document toolbar at viewport width ' + width }).toEqual({ overflow: 0, outside: [] });
+      const overflow = Math.max(0, document.documentElement.scrollWidth - innerWidth);
+      const overflowingElements = overflow === 0 ? [] : [...document.querySelectorAll('body *')].filter(element => {
+        if (!element.getClientRects().length) return false;
+        const rect = element.getBoundingClientRect();
+        if (rect.right <= innerWidth || rect.width <= 0) return false;
+        // Descendants of locally clipped/scrollable containers cannot cause page overflow.
+        for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+          if (getComputedStyle(parent).overflowX !== 'visible') return false;
+        }
+        return true;
+      }).slice(0, 20).map(element => ({
+        element: element.tagName + (element.id ? '#' + element.id : ''),
+        className: element.getAttribute('class'),
+        right: element.getBoundingClientRect().right
+      }));
+      return { overflow, outside, overflowingElements };
+    }), { message: 'Document toolbar and mode tabs at viewport width ' + width }).toEqual({ overflow: 0, outside: [], overflowingElements: [] });
     await page.locator('#file-menu-trigger').click();
     await expect(page.getByRole('menuitem', { name: 'Закрыть документ' })).toBeVisible();
     await page.keyboard.press('Escape');
