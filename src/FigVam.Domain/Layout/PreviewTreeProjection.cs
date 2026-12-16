@@ -47,12 +47,13 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? temporaryParameterOverrides = null,
         Action<Guid, Guid, Guid, Guid?, string?, Guid?, Guid?>? runtimeAddress = null,
         Func<BehaviorExpression, Guid, RepeaterItemContext?, PrototypeValue>? evaluateParameter = null,
-        Action<PreviewInteractionOccurrence>? runtimeInteraction = null)
+        Action<PreviewInteractionOccurrence>? runtimeInteraction = null,
+        int? designCollectionLimit = null)
     {
         document = BindingContexts.Compile(document, profile);
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
-            (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
+            (designCollectionLimit is null && (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null)))))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
         var sourceNodes = new ComponentNodeIndex(document.Nodes);
@@ -377,7 +378,7 @@ public static class PreviewTreeProjection
                 return ProjectDisclosure(source, id, context, depth);
 
             IReadOnlyList<Guid> children;
-            if ((expandComponents || forceExpand) && source.Repeater is { } config)
+            if ((expandComponents || forceExpand || designCollectionLimit is not null) && source.Repeater is { } config)
             {
                 changed = true;
                 if (datasetId is { } selected) config = config with { DatasetId = selected };
@@ -391,7 +392,9 @@ public static class PreviewTreeProjection
                 if (evaluation.Diagnostic is { } diagnostic)
                 {
                     diagnostics.Add(new(diagnostic.Code, id, "repeater", diagnostic.Message));
-                    children = [];
+                    children = designCollectionLimit is not null
+                        ? source.ChildIds.Where(original.ContainsKey).Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray()
+                        : [];
                 }
                 else if (evaluation.EmptyViewNodeId is not null)
                     children = [CopyOccurrence(id, sourceId, 0, evaluation.EmptyViewNodes, [], depth + 1)];
@@ -1438,7 +1441,11 @@ public static class PreviewTreeProjection
             var resultIds = new List<Guid>();
             var groups = collection.Groups.ToDictionary(group => group.Key, StringComparer.Ordinal);
             var headers = new HashSet<string>(StringComparer.Ordinal);
-            for (var index = 0; index < evaluation.ItemContexts.Count; index++)
+            var count = Math.Min(evaluation.ItemContexts.Count, designCollectionLimit ?? int.MaxValue);
+            if (count < evaluation.ItemContexts.Count)
+                diagnostics.Add(new("DESIGN_COLLECTION_TRUNCATED", owner, "repeater",
+                    $"Showing first {count} of {evaluation.ItemContexts.Count} page items; content-sized layout represents only the displayed records."));
+            for (var index = 0; index < count; index++)
             {
                 var item = evaluation.ItemContexts[index];
                 var group = item.GroupKey is { } key ? groups.GetValueOrDefault(key) : null;

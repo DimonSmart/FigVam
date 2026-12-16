@@ -66,7 +66,11 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] RangePartOccurrence? RangePart = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosurePartOccurrence? DisclosurePart = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosureVisualPartOccurrence? DisclosureVisualPart = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosureControlPartOccurrence? DisclosureOwner = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosureControlPartOccurrence? DisclosureOwner = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignCollectionInfo? DesignCollection = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignCollectionOccurrence? DesignOccurrence = null);
+public sealed record DesignCollectionInfo(Guid DatasetId, string DatasetName, Guid TemplateNodeId, int SourceCount, int VisibleCount, int DisplayedCount);
+public sealed record DesignCollectionOccurrence(Guid RepeaterId, Guid TemplateNodeId, Guid SourceNodeId, string? ItemKey, Guid OccurrenceId);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
     int Offset, int Limit, int Total);
 public sealed record StructureQueryResult(string Code, StructureResponse? Response = null);
@@ -91,6 +95,7 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     public Guid? AuthoringRootId { get; init; }
     public Guid? AuthoringVariantId { get; init; }
     public bool IncludeRenderNodes { get; init; } = true;
+    public bool DesignDataPreview { get; init; }
 }
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
@@ -124,6 +129,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (query.AuthoringRootId == Guid.Empty || query.AuthoringVariantId == Guid.Empty ||
             query.AuthoringVariantId is not null && query.AuthoringRootId is null ||
             query.AuthoringRootId is not null && (query.Viewport is not null || query.VariantId is not null || query.PreviewSession is not null)) return new("INVALID_QUERY");
+        if (query.DesignDataPreview && (query.Viewport is not null || query.PreviewSession is not null || query.DatasetId is not null || query.AuthoringRootId is not null || query.NumericValues is not null || query.ToggleValues is not null || query.TextValues is not null || query.SemanticPartStates is not null || query.ControlPartStates is not null))
+            return new("INVALID_QUERY");
         if (query.PreviewSurfaceId == Guid.Empty || query.PreviewSurfaceId is not null && query.PreviewSession is null)
             return new("INVALID_QUERY");
         if (query.Offset < 0 || query.Limit is < 1 or > 100 || query.NodeId == Guid.Empty || !Enum.IsDefined(query.Theme) ||
@@ -237,7 +244,11 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;
         var needsControlProjection = true;
-        if (query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
+        var designCollections = new Dictionary<Guid, DesignCollectionInfo>();
+        var designAddresses = new Dictionary<Guid, (Guid Source, Guid? Owner, string? Key)>();
+        var designSources = query.DesignDataPreview ? document.Nodes.ToDictionary(n => n.Id) : null;
+        const int designLimit = 20;
+        if (query.DesignDataPreview || query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
         {
             var semantic = query.PreviewSession is null ? query.SemanticPartStates : query.SemanticPartStates?.Where(s => s.PartKey is null).ToArray();
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
@@ -254,7 +265,15 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                  collectionVariable: query.PreviewSession is { } variableSession ? id => variableSession.VariableValues[id] : null,
                  groupExpanded: query.PreviewSession is { } groupSession ? (id, key) => groupSession.IsGroupExpanded(groupSession.RuntimeSurfaceId ?? Guid.Empty, id, key) : null,
                  visualOccurrence: visualOccurrence,
-                 evaluateParameter: query.PreviewSession is { } parameterSession ? parameterSession.EvaluateComponentParameter : null);
+                 evaluateParameter: query.PreviewSession is { } parameterSession ? parameterSession.EvaluateComponentParameter : null,
+                 designCollectionLimit: query.DesignDataPreview ? designLimit : null,
+                 runtimeAddress: !query.DesignDataPreview ? null : (id, sourceId, scope, owner, key, componentSource, componentOccurrence) => designAddresses[id] = (sourceId, owner, key),
+                 runtimeCollection: !query.DesignDataPreview ? null : (id, info) =>
+                 {
+                     var config = designSources![info.SourceNodeId].Repeater!;
+                     designCollections[id] = new(config.DatasetId, document.Datasets.FirstOrDefault(d => d.Id == config.DatasetId)?.Name ?? "Dataset unavailable",
+                         config.TemplateNodeId, info.SourceCount, info.VisibleCount, Math.Min(info.VisibleCount, designLimit));
+                 });
             }
             catch (BehaviorEvaluationException error)
             {
@@ -289,6 +308,11 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                         return new(error.Code, StateDiagnostic: new(error.Code, address.NodeId, address.Role, address.TabId, error.Message));
                     }
                 }
+            }
+            if (query.DesignDataPreview && diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
+            {
+                designCollections.Clear();
+                designAddresses.Clear();
             }
             if (!ReferenceEquals(projected, document))
             {
@@ -354,6 +378,22 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             collapseBehaviorHidden: query.Viewport is not null || query.PreviewSession is not null);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
         var runtimeBoxes = query.PreviewSession is { } session ? PreviewScrollGeometry.Project(layout.Boxes, document.Nodes, query.ScreenId, profile, session.ScrollOffsetsForSurface()) : layout.Boxes;
+        DesignCollectionOccurrence? DesignOccurrence(Guid id)
+        {
+            if (!query.DesignDataPreview || designSources!.ContainsKey(id) || renderParents is null) return null;
+            var current = id;
+            while (renderParents.TryGetValue(current, out var parent))
+            {
+                if (designCollections.TryGetValue(parent, out var collection))
+                {
+                    var address = designAddresses.GetValueOrDefault(id, designAddresses.GetValueOrDefault(current));
+                    return new(parent, collection.TemplateNodeId, address.Source == Guid.Empty ? collection.TemplateNodeId : address.Source,
+                        address.Key ?? designAddresses.GetValueOrDefault(current).Key, id);
+                }
+                current = parent;
+            }
+            return null;
+        }
         var rows = runtimeBoxes.Select(box =>
         {
             var nodeId = box.ObjectId;
@@ -373,7 +413,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     NumericTemplateOwner: node.NumericTemplateOwner ? true : null, ButtonState: node.ButtonState, ButtonUsesNativeState: node.ButtonUsesNativeState, TogglePart: node.TogglePart, TextInputPart: node.TextInputPart,
                     RangePart: node.RangePart ?? (node.RangeOwner is { Kind: "ProgressBar" } progress ? progress : null),
                     DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
-                    DisclosureOwner: node.DisclosureOwner);
+                    DisclosureOwner: node.DisclosureOwner,
+                    DesignCollection: designCollections.GetValueOrDefault(nodeId), DesignOccurrence: DesignOccurrence(nodeId));
             }
             return new ScreenLayoutRow(box with
             {
