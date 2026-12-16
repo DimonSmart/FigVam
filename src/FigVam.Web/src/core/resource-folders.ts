@@ -6,6 +6,9 @@ export const splitResourceName=(name:string,kind:ResourceKind)=>String(name).spl
 export const folderKey=(parts:readonly string[])=>JSON.stringify(parts.map(p=>p.toLowerCase()));
 export const pathSegments=(path:string)=>path?path.split('/'):[];
 export const folderPath=(parts:readonly string[])=>parts.join('/');
+export const resourceParent=(name:string,kind:ResourceKind)=>splitResourceName(name,kind).slice(0,-1);
+export const resourceLeaf=(name:string,kind:ResourceKind)=>splitResourceName(name,kind).at(-1)??'';
+export const movedResourceName=(name:string,kind:ResourceKind,destination:readonly string[])=>[...destination,resourceLeaf(name,kind)].join(kind==='tokens'&&!name.includes('/')?'.':'/');
 export const sameFolder=(a:readonly string[],b:readonly string[])=>folderKey(a)===folderKey(b);
 export const within=(parts:readonly string[],parent:readonly string[])=>parent.length<=parts.length&&parent.every((p,i)=>p.toLowerCase()===parts[i]?.toLowerCase());
 export const resourceInFolder=(name:string,kind:ResourceKind,parts:readonly string[])=>within(splitResourceName(name,kind).slice(0,-1),parts);

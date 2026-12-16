@@ -37,7 +37,7 @@ public static class ResourceFolders
     public static bool ValidState(ResourceFolderState? state) => state is null ||
         ValidPaths(state.Tokens, Tokens) && ValidPaths(state.Images, Images);
     private static bool ValidPaths(IReadOnlyList<string>? paths, string kind) =>
-        paths is not null && paths.All(path => ValidFolder(path, kind)) &&
+        paths is { Count: <= 4096 } && paths.All(path => ValidFolder(path, kind)) &&
         paths.Distinct(Comparer).Count() == paths.Count;
 
     private static Dictionary<Guid, string> Names(DocumentStructure document, string kind) => kind == Tokens
@@ -100,11 +100,11 @@ public static class ResourceFolders
         var folders = Paths(names.Values, explicitPaths, kind);
         var changed = new Dictionary<Guid, string>();
         bool Exists(string? path) => path is not null && (path == "" || ValidFolder(path, kind) && folders.Contains(path));
-        bool Rename(Guid id, string canonical)
+        bool Rename(Guid id, string canonical, string? originalSuffix = null)
         {
             var original = names[id];
             var separator = kind == Tokens && !original.Contains('/') ? '.' : '/';
-            var name = canonical.Replace('/', separator);
+            var name = canonical.Replace('/', separator) + (originalSuffix ?? "");
             if (!ValidName(name, kind)) return false;
             if (name != original) changed[id] = name;
             return true;
@@ -115,7 +115,12 @@ public static class ResourceFolders
             foreach (var item in names)
             {
                 var path = Canonical(item.Value, kind);
-                if (Below(path, oldPath) && !Rename(item.Key, NewPath(path))) return false;
+                if (Below(path, oldPath))
+                {
+                    var suffix = item.Value[oldPath.Length..];
+                    if (target.Length == 0) suffix = suffix[1..];
+                    if (!Rename(item.Key, target, suffix)) return false;
+                }
             }
             explicitPaths = explicitPaths.Where(p => !AtOrBelow(p, oldPath))
                 .Concat(explicitPaths.Where(p => AtOrBelow(p, oldPath)).Select(NewPath).Where(p => p.Length != 0)).ToList();
@@ -157,6 +162,7 @@ public static class ResourceFolders
                     target = Join(destination!, Leaf(source));
                 }
                 if (source == target) return Reject("RESOURCE_FOLDER_NO_CHANGE");
+                if (!ValidFolder(target, kind)) return Reject("INVALID_RESOURCE_PATH");
                 if (folders.Contains(target) && !Comparer.Equals(source, target)) return Reject("RESOURCE_FOLDER_CONFLICT");
                 if (!Rebase(source, target)) return Reject("INVALID_RESOURCE_PATH");
                 break;

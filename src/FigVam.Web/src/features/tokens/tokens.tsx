@@ -338,7 +338,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
   }
   function renderTokens(refreshDetail = true, refreshEditor = true) {
     const filtered = filteredTokens(tokenItems, search, selectedTypes, typeOf);
-    const tree = buildTokenGroups(tokenItems,folderPaths);
+    const tree = buildTokenGroups(filtered,folderPaths);
     const active=findResourceFolder(tree,group);
     if(!active)group=[];
     const displayed=tokensInGroup(filtered,group);
