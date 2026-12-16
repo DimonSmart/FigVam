@@ -69,7 +69,7 @@ const zeroSize: Size = { width: 0, height: 0 };
 export function DockingSurface({ toolbars, children }: { toolbars: readonly ToolbarDefinition[]; children: ReactNode }) {
   const [placements, setPlacements] = useState<Record<string, ToolbarPlacement>>(() =>
     Object.fromEntries(toolbars.map(tool => [tool.id, loadPlacement(tool)])));
-  const [dragging, setDragging] = useState(false);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [sizes, setSizes] = useState<{ content: Size; panels: Record<string, Size> }>({ content: zeroSize, panels: {} });
@@ -77,6 +77,23 @@ export function DockingSurface({ toolbars, children }: { toolbars: readonly Tool
   const tools = toolbars.map(tool => ({ ...tool, placement: placements[tool.id] ?? tool.initialPlacement ?? defaultToolbarPlacement }));
   const grid = dockingGrid(tools, sizes.content.width,
     Object.fromEntries(Object.entries(sizes.panels).map(([id, size]) => [id, size.width])));
+  const isVertical = (placement: ToolbarPlacement) =>
+    placement.mode === 'docked' && (placement.edge === 'left' || placement.edge === 'right');
+  const dockThickness = (vertical: boolean): number | undefined => {
+    const active = tools.find(tool => tool.id === draggingId);
+    const dimension = vertical ? 'width' : 'height';
+    if (active && isVertical(active.placement) === vertical && sizes.panels[active.id]?.[dimension])
+      return sizes.panels[active.id][dimension];
+    // Use the thickest measured toolbar of the destination orientation when available.
+    return Math.max(0, ...tools.filter(tool => isVertical(tool.placement) === vertical)
+      .map(tool => sizes.panels[tool.id]?.[dimension] ?? 0)) || undefined;
+  };
+  const horizontalThickness = dockThickness(false), verticalThickness = dockThickness(true);
+  const surfaceStyle: CSSProperties = {
+    gridTemplateRows: grid.rows, gridTemplateColumns: grid.columns,
+    ...(horizontalThickness ? { '--toolbar-dock-horizontal-size': `${horizontalThickness}px` } : {}),
+    ...(verticalThickness ? { '--toolbar-dock-vertical-size': `${verticalThickness}px` } : {})
+  };
   useLayoutEffect(() => {
     const surface = surfaceRef.current, content = contentRef.current;
     if (!surface || !content) return;
@@ -99,7 +116,7 @@ export function DockingSurface({ toolbars, children }: { toolbars: readonly Tool
     try { localStorage.setItem(storageKey(id), JSON.stringify(next)); } catch { /* Storage can be disabled. */ }
   };
   const finish = (event: DragEndEvent) => {
-    setDragging(false);
+    setDraggingId(null);
     const id = String(event.active.id);
     if (!tools.some(tool => tool.id === id)) return;
     if (isDockEdge(event.over?.id)) {
@@ -114,15 +131,15 @@ export function DockingSurface({ toolbars, children }: { toolbars: readonly Tool
   };
   return <DndContext sensors={sensors}
     collisionDetection={args => args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args)}
-    onDragStart={() => setDragging(true)} onDragCancel={() => setDragging(false)} onDragEnd={finish}>
-    <div ref={surfaceRef} className="toolbar-docking-surface" style={{ gridTemplateRows: grid.rows, gridTemplateColumns: grid.columns }}>
+    onDragStart={event => setDraggingId(String(event.active.id))} onDragCancel={() => setDraggingId(null)} onDragEnd={finish}>
+    <div ref={surfaceRef} className="toolbar-docking-surface" style={surfaceStyle}>
       <div ref={contentRef} className="toolbar-docking-content" style={grid.content}>{children}</div>
       {tools.map(tool => <DockableToolbar key={tool.id} id={tool.id} label={tool.label} placement={tool.placement}
         defaultPlacement={tool.initialPlacement ?? defaultToolbarPlacement}
         gridPosition={grid.positions.get(tool.id) ?? { ...grid.content, gridRowEnd: grid.content.gridRow + 1, gridColumnEnd: grid.content.gridColumn + 1 }}
         offset={tool.placement.mode === 'floating' ? floatingOffset(tool.placement, sizes.content, sizes.panels[tool.id] ?? zeroSize) : { x: 0, y: 0 }}
         onPlace={next => place(tool.id, next)}>{tool.toolbar}</DockableToolbar>)}
-      {dockEdges.map(edge => <DockTarget key={edge} edge={edge} active={dragging}/>)}
+      {dockEdges.map(edge => <DockTarget key={edge} edge={edge} active={draggingId !== null}/>)}
     </div>
   </DndContext>;
 }
