@@ -70,6 +70,14 @@ public sealed class ResourceFolderTests
                 foreach (var (asset, name) in new[] { (first, "Primary"), (second, "Secondary"), (third, "Target/Primary") })
                     Assert.True((await Handler().HandleAsync(new UploadDocumentAssetCommand(id, Guid.NewGuid(), asset, "image/png", png, Name: name), owner)).Accepted);
             }
+            // The same namespace can receive independent changes by different editors.
+            Assert.True((await Edit("create", destination: "OwnerFolder")).Accepted);
+            Assert.True((await Edit("create", destination: "EditorFolder", actor: editor)).Accepted);
+            Assert.True((await Handler().HandleAsync(new UndoDocumentCommand(id, Guid.NewGuid()), owner)).Accepted);
+            Assert.DoesNotContain("OwnerFolder", ResourceFolders.Explicit((await Read()).Document, kind));
+            Assert.Contains("EditorFolder", ResourceFolders.Explicit((await Read()).Document, kind));
+            Assert.True((await Handler().HandleAsync(new RedoDocumentCommand(id, Guid.NewGuid()), owner)).Accepted);
+            Assert.Contains("OwnerFolder", ResourceFolders.Explicit((await Read()).Document, kind));
             var before = await Read();
             Assert.Equal("RESOURCE_FOLDER_CONFLICT", (await Edit("move-resources", destination: "Target", ids: [first, second])).Code);
             Assert.Equal(before.Revision, (await Read()).Revision);

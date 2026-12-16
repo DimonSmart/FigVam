@@ -134,8 +134,24 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         if (Name is not null && current.Name != Name.Before) return null;
         foreach (var change in FolderChanges ?? [])
         {
-            if (!ResourceFolders.IsKind(change.Kind) || !ResourceFolders.Explicit(current, change.Kind).SequenceEqual(change.Before)) return null;
-            current = ResourceFolders.SetExplicit(current, change.Kind, change.After);
+            if (!ResourceFolders.IsKind(change.Kind)) return null;
+            var paths = ResourceFolders.Explicit(current, change.Kind);
+            if (paths.SequenceEqual(change.Before))
+            {
+                current = ResourceFolders.SetExplicit(current, change.Kind, change.After);
+                continue;
+            }
+            // Compensation retains independent edits in the same namespace. Exact
+            // preconditions on touched paths prevent overwriting a collaborator's work.
+            var removed = change.Before.Except(change.After, StringComparer.Ordinal).ToArray();
+            var added = change.After.Except(change.Before, StringComparer.Ordinal).ToArray();
+            var existing = paths.ToHashSet(StringComparer.Ordinal);
+            if (removed.Any(path => !existing.Contains(path))) return null;
+            existing.ExceptWith(removed);
+            var occupied = existing.ToHashSet(StringComparer.OrdinalIgnoreCase);
+            if (added.Any(path => !occupied.Add(path))) return null;
+            existing.UnionWith(added);
+            current = ResourceFolders.SetExplicit(current, change.Kind, existing.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).ToArray());
         }
         var assets = Apply(current.Assets, Assets, a => a.Id);
         var fonts = Apply(current.Fonts, Fonts, f => f.Id);

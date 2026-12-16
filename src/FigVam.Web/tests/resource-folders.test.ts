@@ -35,6 +35,7 @@ describe.each(['tokens','images'] as const)('shared %s folder semantics',kind=>{
   });
 });
 it('preserves both existing token name conventions',()=>{
+  expect(relativeResourceName('Colors.Brand/Primary','tokens',['Colors'])).toBe('Brand/Primary');
   expect(movedResourceName('Brand.Primary','tokens',['Colors'])).toBe('Colors.Primary');
   expect(movedResourceName('Brand/Primary','tokens',['Colors'])).toBe('Colors/Primary');
   expect(findResourceFolder(buildResourceFolders([{id:'1',name:'Brand.Primary'},{id:'2',name:'Brand/Secondary'}],'tokens'),['Brand'])?.count).toBe(2);

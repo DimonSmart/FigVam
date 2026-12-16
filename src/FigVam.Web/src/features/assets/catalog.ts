@@ -1,4 +1,4 @@
-import {buildResourceFolders,resourceInFolder,splitResourceName,selectResource,type ResourceFolderNode} from '../../core/resource-folders';
+import {buildResourceFolders,resourceInFolder,resourceParent,resourceLeaf,folderPath,pathSegments,selectResource,type ResourceFolderNode} from '../../core/resource-folders';
 import type { components } from '../../api/schema.generated';
 export type Asset = components['schemas']['DocumentAsset'];
 export const maxDocumentBytes=64*1024*1024;
@@ -18,12 +18,12 @@ export function visibleAssets(items:Asset[],search:string,format:string,sort:Sor
 export const selectAsset=selectResource;
 export function formatBytes(n:number):string{return n<1024?n+' Б':n<1024*1024?(n/1024).toFixed(1)+' КиБ':(n/(1024*1024)).toFixed(1)+' МиБ';}
 
-export function groupOf(a:Asset):string{return splitResourceName(assetName(a),'images').slice(0,-1).join('/');}
-export function leafName(a:Asset):string{return splitResourceName(assetName(a),'images').at(-1)!;}
+export function groupOf(a:Asset):string{return folderPath(resourceParent(assetName(a),'images'));}
+export function leafName(a:Asset):string{return resourceLeaf(assetName(a),'images');}
 export function imageGroups(items:Asset[]):{path:string;count:number}[]{
   const groups:{path:string;count:number}[]=[];
   function walk(node:ResourceFolderNode){if(node.segments.length)groups.push({path:node.segments.join('/'),count:node.count});for(const child of node.children.values())walk(child);}
   walk(buildResourceFolders(imageAssets(items).map(a=>({id:a.id,name:assetName(a)})),'images'));
   return groups.sort((a,b)=>a.path.localeCompare(b.path));
 }
-export function inGroup(a:Asset,group:string):boolean{return resourceInFolder(assetName(a),'images',group?group.split('/'):[]);}
+export function inGroup(a:Asset,group:string):boolean{return resourceInFolder(assetName(a),'images',pathSegments(group));}

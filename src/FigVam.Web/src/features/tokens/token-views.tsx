@@ -41,7 +41,7 @@ function TokenTable({tokenItems,displayed,group,search,selectedToken,usagesReady
           }}><CornerDownRight size={12} aria-hidden="true"/>{nameOf(expression.tokenId)}</Button>{' · '+value}</>:value}
         </td>;
       });
-      return <tr key={item.id} data-selected={String(selectedIds.has(item.id))} draggable={!readOnly} onDragStart={event=>{const ids=selectedIds.has(item.id)?[...selectedIds]:[item.id];startResourceDrag(event,{scope,kind:'tokens',ids},ids.length===1?item.name:ids.length+' токенов');}} onDragEnd={endResourceDrag}>
+      return <tr key={item.id} data-selected={String(selectedIds.has(item.id))} draggable={!readOnly} onDragStart={event=>{const ids=selectedIds.has(item.id)?[...selectedIds]:[item.id];startResourceDrag(event,{scope,kind:'tokens',ids},ids.length===1?item.name:ids.length+' токенов');}} onDragEnd={endResourceDrag} onClick={event=>{if(!(event.target as HTMLElement).closest('button,input,select,textarea,a'))selectToken(item.id,event.shiftKey,event.ctrlKey||event.metaKey);}}>
         <td><Button title={item.name} aria-pressed={selectedIds.has(item.id)} onClick={event=>selectToken(item.id,event.shiftKey,event.ctrlKey||event.metaKey)}>{shortTokenName(item.name,search.trim()?[]:group)}</Button></td>
         <td>{category?type+'.'+category:type}</td>{cells}
         <td>{sources[0]===sources[1]?(sources[0]??''):'mixed'}</td>

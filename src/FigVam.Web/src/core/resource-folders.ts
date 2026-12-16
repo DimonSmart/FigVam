@@ -11,8 +11,12 @@ export const resourceLeaf=(name:string,kind:ResourceKind)=>splitResourceName(nam
 export const movedResourceName=(name:string,kind:ResourceKind,destination:readonly string[])=>[...destination,resourceLeaf(name,kind)].join(kind==='tokens'&&!name.includes('/')?'.':'/');
 export const sameFolder=(a:readonly string[],b:readonly string[])=>folderKey(a)===folderKey(b);
 export const within=(parts:readonly string[],parent:readonly string[])=>parent.length<=parts.length&&parent.every((p,i)=>p.toLowerCase()===parts[i]?.toLowerCase());
-export const resourceInFolder=(name:string,kind:ResourceKind,parts:readonly string[])=>within(splitResourceName(name,kind).slice(0,-1),parts);
-export const relativeResourceName=(name:string,kind:ResourceKind,parts:readonly string[])=>parts.length?splitResourceName(name,kind).slice(parts.length).join(kind==='tokens'&&!name.includes('/')?'.':'/'):name;
+export const resourceInFolder=(name:string,kind:ResourceKind,parts:readonly string[])=>within(resourceParent(name,kind),parts);
+export function relativeResourceName(name:string,kind:ResourceKind,parts:readonly string[]):string{
+  if(!parts.length||!resourceInFolder(name,kind,parts))return name;
+  // Retain original separators in mixed token paths rather than normalizing display.
+  return name.slice(parts.join('/').length+1);
+}
 export function findResourceFolder(root:ResourceFolderNode,parts:readonly string[]):ResourceFolderNode|undefined{
   let node:ResourceFolderNode|undefined=root;
   for(const part of parts)node=node&&[...node.children.values()].find(c=>c.segments.at(-1)?.toLowerCase()===part.toLowerCase());
