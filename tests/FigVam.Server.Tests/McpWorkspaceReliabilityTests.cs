@@ -81,11 +81,24 @@ public sealed class McpWorkspaceReliabilityTests
         var exported = await Call(mcp, "export_component_package", new { targetDocumentId = source, package, revision });
         Assert.False(exported.GetProperty("hasMore").GetBoolean());
         var packageBase64 = exported.GetProperty("chunkBase64").GetString();
-        var analysis = await Call(mcp, "analyze_component_package_import", new { targetDocumentId = target, packageBase64 });
+        var bytes = Convert.FromBase64String(packageBase64!);
+        var uploadId = Guid.NewGuid();
+        var sha256 = exported.GetProperty("sha256").GetString();
+        var first = bytes.Length / 2;
+        var staged = await Call(mcp, "put_component_package_chunk", new { targetDocumentId = target, uploadId, offset = 0,
+            totalBytes = bytes.Length, sha256, chunkBase64 = Convert.ToBase64String(bytes, 0, first) });
+        Assert.False(staged.GetProperty("complete").GetBoolean());
+        await Call(mcp, "analyze_component_package_import", new { targetDocumentId = target, uploadId }, true);
+        staged = await Call(mcp, "put_component_package_chunk", new { targetDocumentId = target, uploadId, offset = first,
+            totalBytes = bytes.Length, sha256, chunkBase64 = Convert.ToBase64String(bytes, first, bytes.Length - first) });
+        Assert.True(staged.GetProperty("complete").GetBoolean());
+        await Call(mcp, "analyze_component_package_import", new { targetDocumentId = copy, uploadId }, true);
+        var analysis = await Call(mcp, "analyze_component_package_import", new { targetDocumentId = target, uploadId });
         Assert.Equal("OK", analysis.GetProperty("code").GetString());
         Assert.Equal(0, await Revision(target));
         var commandId = Guid.NewGuid();
-        await Call(mcp, "import_component_package", new { targetDocumentId = target, documentId = target, commandId, expectedRevision = 0, packageBase64 });
+        await Call(mcp, "import_component_package", new { targetDocumentId = target, documentId = target, commandId, expectedRevision = 0, uploadId });
+        await Call(mcp, "discard_component_package_upload", new { targetDocumentId = target, uploadId });
         var map = await Call(mcp, "get_component_package_import_result", new { targetDocumentId = target, commandId });
         var rootMapping = map.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("sourceId").GetGuid() == componentId);
         Assert.NotEqual(componentId, rootMapping.GetProperty("targetId").GetGuid());

@@ -24,9 +24,11 @@ public sealed class McpDocumentGrant
         DocumentId = documentId; UserId = origin.UserId; WorkspaceAccess = origin.WorkspaceAccess;
         Token = origin.Token; CreatedAt = origin.CreatedAt; PreviewScope = origin.PreviewScope;
         captureRevocation = origin.captureRevocation;
+        PackageUpload = origin.PackageUpload;
     }
     internal McpDocumentGrant ForDocument(Guid documentId) => documentId == DocumentId ? this :
         WorkspaceAccess ? new(this, documentId) : throw new InvalidOperationException("Document scope mismatch.");
+    internal McpPackageUpload PackageUpload { get; } = new();
     public bool WorkspaceAccess { get; }
     public Guid DocumentId { get; }
     public string UserId { get; }
@@ -114,7 +116,7 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
 
     // Membership changes revoke both kinds of access. The direct UI uses RevokeDirectAsync.
     public Task RevokeAsync(Guid documentId, string userId, CancellationToken ct) =>
-        RevokeMatchingAsync(g => g.DocumentId == documentId && g.UserId == userId, ct);
+        RevokeMatchingAsync(g => g.UserId == userId && (g.DocumentId == documentId || g.WorkspaceAccess), ct);
 
     public async Task RevokeDirectAsync(Guid documentId, string userId, CancellationToken ct)
     {
@@ -171,6 +173,7 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
         grant.CancelCapture();
         // No operation with this grant can register a new session after the lease drains.
         sessions?.ReleaseScope(grant.PreviewScope);
+        grant.PackageUpload.Clear();
         lock (sync)
         {
             if (ReferenceEquals(tunnelGrant, grant))
