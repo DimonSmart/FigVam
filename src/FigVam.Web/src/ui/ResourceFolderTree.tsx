@@ -36,13 +36,13 @@ export function ResourceFolderTree(p:ResourceFolderTreeProps){
     if(current&&!(editing.mode==='rename'&&sameFolder(parts,editing.parts))){setError('Папка с таким именем уже существует.');return;}
     if(p.items.some(item=>sameFolder(item.name.split(p.kind==='tokens'?/[./]/:/\//),parts))){setError('Конфликт имени ресурса и папки.');return;}
     if(editing.mode==='create')p.edit({action:'create',destination:folderPath(parts)});
-    else if(folderPath(parts)!==folderPath(editing.parts))p.edit({action:'rename',path:folderPath(editing.parts),destination:folderPath(parts)});
+    else if(folderPath(parts)!==folderPath(editing.parts))p.edit({action:'rename',source:folderPath(editing.parts),destination:folderPath(parts)});
     setEditing(null);setError('');
   }
   function remove(parts:string[]){
     setMenu(null);setError('');
     const node=findResourceFolder(p.tree,parts);
-    if(node&&(node.count||node.children.size))setDeleting(parts);else p.edit({action:'delete',path:folderPath(parts)});
+    if(node&&(node.count||node.children.size))setDeleting(parts);else p.edit({action:'delete',source:folderPath(parts)});
   }
   function dragAllowed(data:DragData|null,parts:string[]){
     return !!data&&data.scope===p.scope&&data.kind===p.kind&&(!('path'in data)||!within(parts,pathSegments(data.path)));
@@ -62,7 +62,7 @@ export function ResourceFolderTree(p:ResourceFolderTreeProps){
     event.preventDefault();event.stopPropagation();
     let data:DragData;try{data=JSON.parse(raw) as DragData;}catch{return;}
     if(!dragAllowed(data,node.segments)){setError('Нельзя переместить папку в себя или её потомка.');return;}
-    if('path'in data){const source=pathSegments(data.path);if(sameFolder(source.slice(0,-1),node.segments))return;const target=[...node.segments,source.at(-1)!];if(findResourceFolder(p.tree,target)){setError('Папка с таким именем уже существует.');return;}p.edit({action:'move-folder',path:data.path,destination:folderPath(node.segments)});}
+    if('path'in data){const source=pathSegments(data.path);if(sameFolder(source.slice(0,-1),node.segments))return;const target=[...node.segments,source.at(-1)!];if(findResourceFolder(p.tree,target)){setError('Папка с таким именем уже существует.');return;}p.edit({action:'move-folder',source:data.path,destination:folderPath(node.segments)});}
     else if(Array.isArray(data.ids)&&data.ids.length){
       const ids=new Set(data.ids),moving=p.items.filter(i=>ids.has(i.id)),others=p.items.filter(i=>!ids.has(i.id)),names:NamedResource[]=[...others];
       for(const item of moving){const sep=p.kind==='tokens'&&!item.name.includes('/')?'.':'/',name=[...node.segments,item.name.split(p.kind==='tokens'?/[./]/:/\//).at(-1)!].join(sep);const conflict=resourceNameError(name,names,p.kind,null,p.explicitPaths);if(conflict){setError(conflict);return;}names.push({id:item.id,name});}
@@ -106,7 +106,7 @@ export function ResourceFolderTree(p:ResourceFolderTreeProps){
       </div>
       {menu===key&&!p.readOnly&&<div role="group" aria-label="Действия папки"><Button onClick={()=>begin('create',node.segments)}>Новая папка</Button>{!isRoot&&<><Button onClick={()=>begin('rename',node.segments)}>Переименовать</Button><Button onClick={()=>remove(node.segments)}>Удалить</Button></>}<Button onClick={()=>setMenu(null)}>Закрыть</Button></div>}
       {editing?.mode==='rename'&&sameFolder(editing.parts,node.segments)&&editor()}
-      {deleting&&sameFolder(deleting,node.segments)&&<div role="alertdialog" aria-label="Удалить папку"><p>Переместить содержимое в родительскую папку и удалить папку?</p><Button onClick={()=>{p.edit({action:'delete',path:folderPath(deleting),promote:true});setDeleting(null);}}>Удалить папку</Button><Button onClick={()=>setDeleting(null)}>Отмена</Button></div>}
+      {deleting&&sameFolder(deleting,node.segments)&&<div role="alertdialog" aria-label="Удалить папку"><p>Переместить содержимое в родительскую папку и удалить папку?</p><Button onClick={()=>{p.edit({action:'delete',source:folderPath(deleting),promote:true});setDeleting(null);}}>Удалить папку</Button><Button onClick={()=>setDeleting(null)}>Отмена</Button></div>}
       {expanded&&<div role="group" className="token-group-children">{editing?.mode==='create'&&sameFolder(editing.parts,node.segments)&&editor()}{[...node.children.values()].sort((a,b)=>(a.segments.at(-1)??'').localeCompare(b.segments.at(-1)??'')).map(draw)}</div>}
     </div>;
   }

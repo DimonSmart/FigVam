@@ -1,7 +1,7 @@
 export type ResourceKind='tokens'|'images';
 export interface NamedResource {id:string;name:string}
 export interface ResourceFolderNode {segments:string[];count:number;children:Map<string,ResourceFolderNode>}
-export interface FolderEdit {action:'create'|'rename'|'move-folder'|'delete'|'move-resources';path?:string;destination?:string;resourceIds?:string[];promote?:boolean}
+export interface FolderEdit {action:'create'|'rename'|'move-folder'|'delete'|'move-resources';source?:string;destination?:string;resourceIds?:string[];promote?:boolean}
 export const splitResourceName=(name:string,kind:ResourceKind)=>String(name).split(kind==='tokens'?/[./]/:/\//);
 export const folderKey=(parts:readonly string[])=>JSON.stringify(parts.map(p=>p.toLowerCase()));
 export const pathSegments=(path:string)=>path?path.split('/'):[];
