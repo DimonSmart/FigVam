@@ -1,13 +1,16 @@
-import { useEffect, useRef, useState, type MouseEvent, type KeyboardEvent } from 'react';
+import {ResourceFolderTree,startResourceDrag,endResourceDrag} from '../../ui/ResourceFolderTree';
+import {buildResourceFolders,folderPath,pathSegments,findResourceFolder,relativeResourceName,type FolderEdit} from '../../core/resource-folders';
+import {readResourceFolders} from '../../api/resource-folders';
+import { useEffect, useRef, useState, type MouseEvent, type KeyboardEvent, type DragEvent } from 'react';
 import { Button } from '../../ui/Button';
 import type { components } from '../../api/schema.generated';
 import { TextInput } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
-import { prepareAssetUpload, prepareAssetImport, prepareAssetMetadata, prepareAssetDeletion, prepareAssetReplacement, type AssetUploadOperation } from '../../api/document-commands';
-import { assetName, imageFormat, imageAssets, visibleAssets, selectAsset, formatBytes, maxAssets, maxDocumentBytes, groupOf, leafName, imageGroups, inGroup, type Asset, type SortKey } from './catalog';
+import { createDocumentCommand, prepareAssetUpload, prepareAssetImport, prepareAssetMetadata, prepareAssetDeletion, prepareAssetReplacement, type AssetUploadOperation } from '../../api/document-commands';
+import { assetName, imageFormat, imageAssets, visibleAssets, selectAsset, formatBytes, maxAssets, maxDocumentBytes, groupOf, leafName, inGroup, type Asset, type SortKey } from './catalog';
 export interface ImageLibraryContext {documentId:string;revision:number;scope:string;signal:AbortSignal;request:ApiClient;synchronize(revision:number):Promise<boolean>;editable?():boolean;navigateUsage?(target:components['schemas']['ImageAssetUsageTarget']):void}
 type UsageReport=components['schemas']['ImageAssetUsageReport'];
-type Mutation=ReturnType<typeof prepareAssetMetadata>;
+type Mutation=ReturnType<typeof prepareAssetMetadata>|ReturnType<typeof createDocumentCommand>;
 type Item={name:string;assetId:string;operation:AssetUploadOperation;state:'ready'|'pending'|'done'|'retry'|'error';message?:string};
 const assetPath=(c:ImageLibraryContext,a?:Asset)=>'/api/v1/documents/'+encodeURIComponent(c.documentId)+'/assets'+(a?'/'+encodeURIComponent(a.id):'')+'?revision='+c.revision;
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -123,6 +126,7 @@ function ImagePreview({asset,context,close}:{asset:Asset;context:ImageLibraryCon
 export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInsert=false}:{context:ImageLibraryContext;active:boolean;canEdit:boolean;pick?:(id:string)=>void;allowed?:ReadonlySet<string>;insert?:(id:string)=>boolean;canInsert?:boolean}){
   const [items,setItems]=useState<Asset[]>([]),[loading,setLoading]=useState(false),[error,setError]=useState(''),[retry,setRetry]=useState(0);
   const [search,setSearch]=useState(''),[format,setFormat]=useState(''),[sort,setSort]=useState<SortKey>('added'),[descending,setDescending]=useState(false),[list,setList]=useState(false),[size,setSize]=useState(160);
+  const [folderPaths,setFolderPaths]=useState<string[]>([]);
   const [group,setGroup]=useState(''),[collapsed,setCollapsed]=useState<Set<string>>(new Set()),[usageFilter,setUsageFilter]=useState<'all'|'used'|'unused'>('all');
   const [reports,setReports]=useState<Record<string,UsageReport>>({}),[usageBusy,setUsageBusy]=useState(false),[showUsages,setShowUsages]=useState(false);
   const [editRetry,setEditRetry]=useState<Mutation>(),[editBusy,setEditBusy]=useState(false),[editError,setEditError]=useState('');
@@ -140,15 +144,15 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
     if(!active)return;
     const controller=new AbortController(),signal=AbortSignal.any([controller.signal,context.signal]);
     setLoading(true);setError('');
-    void readImageManifest(context).then(assets=>{
+    void Promise.all([readImageManifest(context),readResourceFolders(context.request,'/api/v1/documents/'+encodeURIComponent(context.documentId),context.revision,'images',signal)]).then(([assets,folders])=>{
       if(signal.aborted)return;
-      setItems(assets);const ids=new Set(assets.map(a=>a.id));
+      setItems(assets);setFolderPaths(folders);setGroup(old=>findResourceFolder(buildResourceFolders(imageAssets(assets).map(a=>({id:a.id,name:assetName(a)})),'images',folders),pathSegments(old))?old:'');const ids=new Set(assets.map(a=>a.id));
       setSelection(old=>new Set([...old].filter(id=>ids.has(id))));
     }).catch(e=>{if(!signal.aborted)setError(errorText(e));}).finally(()=>{if(!signal.aborted)setLoading(false);});
     return()=>controller.abort();
   },[active,context.scope,context.revision,retry]);
   useEffect(()=>{if(importOpen&&active&&canEdit)importDialog.current?.showModal();else importDialog.current?.close();},[importOpen,active,canEdit]);
-  const images=imageAssets(items),groups=imageGroups(items),visible=visibleAssets(items,search,format,sort,descending)
+  const images=imageAssets(items),namedImages=images.map(a=>({id:a.id,name:assetName(a)})),tree=buildResourceFolders(namedImages,'images',folderPaths),visible=visibleAssets(items,search,format,sort,descending)
     .filter(a=>inGroup(a,group)&&(usageFilter==='all'||(usageFilter==='used'?(reports[a.id]?.usages.length??0)>0:reports[a.id]?.complete===true&&!reports[a.id]?.usages.length))),ids=visible.map(a=>a.id),selected=images.filter(a=>selection.has(a.id)),single=selected.length===1?selected[0]:undefined;
   const singleReport=single?reports[single.id]:undefined;
   useEffect(()=>{setReports({});setShowUsages(false);setUsageFilter('all');},[context.revision]);
@@ -178,14 +182,13 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
     if(!Object.keys(names).length||!canEdit||editRetry)return;
     void mutate(prepareAssetMetadata(context.documentId,context.revision,names));
   }
-  function move(ids:string[],destination:string){
-    const target=destination.trim().replace(/\/+$/,'');
-    rename(Object.fromEntries(images.filter(a=>ids.includes(a.id)).map(a=>[a.id,(target?target+'/':'')+leafName(a)])));
+  function editFolder(operation:FolderEdit){
+    if(!canEdit||editBusy||busy||editRetry)return;
+    void mutate(createDocumentCommand(context.documentId,'edit-resource-folders',{...operation,kind:'images',expectedRevision:context.revision}));
   }
-  function renameGroup(){
-    if(!group||!canEdit)return;
-    const destination=prompt('Новое имя или путь группы',group)?.trim();if(!destination||destination===group)return;
-    const affected=images.filter(a=>inGroup(a,group));rename(Object.fromEntries(affected.map(a=>[a.id,destination+assetName(a).slice(group.length)])));setGroup(destination);
+  function dragAsset(event:DragEvent,a:Asset){
+    const dragged=selection.has(a.id)?[...selection]:[a.id];
+    startResourceDrag(event,{scope:context.scope,kind:'images',ids:dragged},dragged.length===1?assetName(a):dragged.length+' изображений');
   }
   async function removeSelected(){
     if(!canEdit||editBusy||busy||editRetry||preparing.current||!selected.length)return;
@@ -237,7 +240,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
   async function files(files:FileList|File[],destination=targetGroup){
     if(!canEdit||busy||editBusy||editRetry||preparing.current||!files.length)return;
     preparing.current=true;
-    setImportOpen(true);setMode('Files');
+    setImportOpen(true);setMode('Files');setTargetGroup(destination);
     try{
     const next:Item[]=[];const known=new Map(images.map(a=>[a.sha256.toLowerCase(),a.id]));
     for(const file of Array.from(files)){
@@ -265,7 +268,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
       link.href=url;link.download=leafName(a)+'.'+(a.contentType==='image/jpeg'?'jpg':imageFormat(a).toLowerCase());link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch(e){if(!context.signal.aborted)setError(errorText(e));}
   }
-  const info=(a:Asset)=><><strong>{assetName(a)}</strong><small>{imageFormat(a)} · {a.width} × {a.height}{a.isAnimated?' · Animation':''}</small></>;
+  const info=(a:Asset)=><><strong title={assetName(a)}>{relativeResourceName(assetName(a),'images',pathSegments(group))}</strong><small>{imageFormat(a)} · {a.width} × {a.height}{a.isAnimated?' · Animation':''}</small></>;
   return <section id={pick?undefined:"image-workspace"} className="token-workspace image-workspace" aria-label="Изображения" hidden={!active} onKeyDown={keys}
     onPaste={e=>{if(!(e.target as HTMLElement).closest('input,textarea,[contenteditable=true]')&&canEdit&&!busy&&e.clipboardData.files.length){e.preventDefault();void files(e.clipboardData.files,group);}}}>
     <header className="asset-toolbar"><h2>Изображения</h2><span>{images.length} · {items.length}/{maxAssets} ресурсов · {formatBytes(bytes)} / 64 МиБ</span><meter aria-label="Квота ресурсов" max={maxDocumentBytes} value={bytes}/>
@@ -280,14 +283,18 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
     {editError&&<p role="alert">{editError} {editRetry&&<Button disabled={editBusy||!canEdit} onClick={()=>void mutate(editRetry)}>Повторить</Button>}</p>}{error&&<p role="alert">{error} <Button onClick={()=>setRetry(v=>v+1)}>Повторить</Button></p>}{loading&&<small role="status">Обновление каталога…</small>}
     <div className="token-workspace-grid">
       <aside className="asset-side"><strong>Коллекция</strong><Button aria-pressed={!group&&usageFilter==='all'} onClick={()=>{setGroup('');setUsageFilter('all');setSearch('');setFormat('');setSort('added');setDescending(false);}}>Все изображения · {images.length}</Button><Button onClick={()=>{setGroup('');setUsageFilter('all');setSort('added');setDescending(true);}}>Недавно добавленные</Button><Button disabled={usageBusy} aria-pressed={usageFilter==='used'} onClick={()=>{setGroup('');void filterUsages('used');}}>Используемые</Button><Button disabled={usageBusy} aria-pressed={usageFilter==='unused'} onClick={()=>{setGroup('');void filterUsages('unused');}}>Неиспользуемые</Button>
-      <strong>Группы</strong>{groups.filter(g=>![...collapsed].some(p=>g.path.startsWith(p+'/'))).map(g=><div key={g.path} className="asset-group-row" style={{paddingInlineStart:Math.min(64,(g.path.split('/').length-1)*12)}} onDragOver={e=>{if(canEdit&&e.dataTransfer.types.includes('application/x-figvam-assets'))e.preventDefault();}} onDrop={e=>{if(!canEdit)return;const value=e.dataTransfer.getData('application/x-figvam-assets');if(!value)return;e.preventDefault();try{const drag=JSON.parse(value) as {scope:string;ids:string[]};if(drag.scope===context.scope)move(drag.ids,g.path);}catch{}}}>
-        <Button aria-label={collapsed.has(g.path)?'Раскрыть группу':'Свернуть группу'} onClick={()=>setCollapsed(old=>{const next=new Set(old);if(next.has(g.path))next.delete(g.path);else next.add(g.path);return next;})}>{collapsed.has(g.path)?'▸':'▾'}</Button><Button aria-pressed={group===g.path} onClick={()=>{setGroup(g.path);setUsageFilter('all');}}>{g.path.split('/').at(-1)} · {g.count}</Button></div>)}{group&&canEdit&&<Button disabled={editBusy||!!editRetry} onClick={renameGroup}>Переименовать группу</Button>}</aside>
+      <ResourceFolderTree tree={tree} group={pathSegments(group)} collapsed={collapsed}
+        toggle={key=>setCollapsed(old=>{const next=new Set(old);if(next.has(key))next.delete(key);else next.add(key);return next;})}
+        select={parts=>{setGroup(folderPath(parts));setUsageFilter('all');setSelection(new Set());anchor.current=null;}}
+        rootLabel="Все изображения" kind="images" scope={context.scope} readOnly={!canEdit||busy||editBusy||!!editRetry}
+        items={namedImages} explicitPaths={folderPaths} edit={editFolder}
+        importFiles={(incoming,parts)=>void files(incoming,folderPath(parts))}/></aside>
       <div className="asset-gallery" tabIndex={0} aria-label="Галерея изображений" onDragOver={e=>{if(canEdit&&!busy&&e.dataTransfer.types.includes('Files'))e.preventDefault();}} onDrop={e=>{if(canEdit&&!busy&&e.dataTransfer.files.length){e.preventDefault();files(e.dataTransfer.files,group);}}}>
         {!visible.length&&!loading?<div className="asset-empty"><strong>{images.length?'Изображения не найдены':'В документе ещё нет изображений'}</strong>{canEdit&&!images.length&&<Button onClick={()=>setImportOpen(true)}>Импортировать или перетащить файлы сюда</Button>}</div>:
-        list?<table className="asset-list"><thead><tr>{['Миниатюра','Имя','Группа','Формат','Размеры','Размер файла'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{visible.map(a=><tr key={a.id} aria-selected={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><td><Thumbnail asset={a} context={context} cache={thumbnails}/></td><td><button type="button" onClick={e=>{e.stopPropagation();choose(e,a.id);}}>{assetName(a)}</button></td><td>{groupOf(a)||'—'}</td><td>{imageFormat(a)}</td><td>{a.width} × {a.height}</td><td>{formatBytes(Number(a.byteLength))}</td></tr>)}</tbody></table>:
-        <div className="asset-grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax('+size+'px,1fr))'}}>{visible.map(a=><button type="button" key={a.id} className="asset-card" data-asset-id={a.id} draggable={canEdit&&!editBusy} onDragStart={e=>e.dataTransfer.setData('application/x-figvam-assets',JSON.stringify({scope:context.scope,ids:selection.has(a.id)?[...selection]:[a.id]}))} aria-pressed={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><Thumbnail asset={a} context={context} cache={thumbnails}/>{info(a)}</button>)}</div>}
+        list?<table className="asset-list"><thead><tr>{['Миниатюра','Имя','Папка','Формат','Размеры','Размер файла'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{visible.map(a=><tr key={a.id} draggable={canEdit&&!editBusy&&!busy&&!editRetry} onDragStart={e=>dragAsset(e,a)} onDragEnd={endResourceDrag} aria-selected={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><td><Thumbnail asset={a} context={context} cache={thumbnails}/></td><td><button type="button" onClick={e=>{e.stopPropagation();choose(e,a.id);}}>{relativeResourceName(assetName(a),'images',pathSegments(group))}</button></td><td>{groupOf(a)||'—'}</td><td>{imageFormat(a)}</td><td>{a.width} × {a.height}</td><td>{formatBytes(Number(a.byteLength))}</td></tr>)}</tbody></table>:
+        <div className="asset-grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax('+size+'px,1fr))'}}>{visible.map(a=><button type="button" key={a.id} className="asset-card" data-asset-id={a.id} draggable={canEdit&&!editBusy&&!busy&&!editRetry} onDragStart={e=>dragAsset(e,a)} onDragEnd={endResourceDrag} aria-pressed={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><Thumbnail asset={a} context={context} cache={thumbnails}/>{info(a)}</button>)}</div>}
       </div>
-      <aside className="asset-side" aria-label="Свойства изображения"><strong>Свойства</strong>{single?<><dl><dt>Имя</dt><dd>{canEdit?<TextInput key={single.id+assetName(single)} defaultValue={assetName(single)} disabled={editBusy||!!editRetry} onBlur={e=>{const next=e.currentTarget.value.trim();if(next&&next!==assetName(single))rename({[single.id]:next});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=assetName(single);e.currentTarget.blur();}}}/>:assetName(single)}</dd><dt>Группа</dt><dd>{groupOf(single)||'—'}</dd><dt>Формат</dt><dd>{imageFormat(single)}</dd><dt>Ширина</dt><dd>{single.width}</dd><dt>Высота</dt><dd>{single.height}</dd><dt>Размер файла</dt><dd>{formatBytes(Number(single.byteLength))}</dd><dt>Анимация</dt><dd>{single.isAnimated?'Да':single.isAnimated===false?'Нет':'Не определена'}</dd><dt>Использования</dt><dd>{singleReport?singleReport.usages.length+(singleReport.complete?'':'+'):'…'}</dd></dl><Button onClick={()=>setPreview(single.id)}>Открыть изображение</Button>{pick&&<Button disabled={!!allowed&&!allowed.has(single.id)} onClick={()=>pick(single.id)}>Выбрать изображение</Button>}{!pick&&insert&&canEdit&&<Button disabled={!canInsert||busy||editBusy||!!editRetry} onClick={()=>{if(!insert(single.id))setEditError('Выберите редактируемый экран для вставки изображения.');}}>Вставить на холст</Button>}<Button onClick={()=>setShowUsages(v=>!v)}>Найти использования</Button>{showUsages&&singleReport&&<><small>{singleReport.complete?'Сохранённые ссылки':'Неполный список: возможны динамические ссылки'}</small><ul>{singleReport.usages.map((u,i)=><li key={i}>{u.label} · {u.kind} {u.property} {singleReport.targets?.[i]&&(singleReport.targets[i]?.nodeId||singleReport.targets[i]?.datasetId)&&!pick&&<Button onClick={()=>context.navigateUsage?.(singleReport.targets[i]!)}>Перейти</Button>}</li>)}</ul></>}<Button onClick={()=>void download(single)}>Скачать оригинал</Button>{canEdit&&<label>Заменить содержимое<input disabled={editBusy||busy||!!editRetry} type="file" accept="image/*,.apng,.svg" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void replace(single,file);e.currentTarget.value='';}}/></label>}<Button onClick={()=>void navigator.clipboard.writeText(single.id)}>Копировать Asset ID</Button></>:selected.length?<p>{selected.length} изображений · {formatBytes(selected.reduce((sum,a)=>sum+Number(a.byteLength),0))}</p>:<p>Выберите изображение</p>}{selected.length>0&&canEdit&&<><Button disabled={editBusy||busy||!!editRetry} onClick={()=>{const target=prompt('Целевая группа (пусто — корень)',group);if(target!==null)move([...selection],target);}}>Переместить в группу</Button><Button disabled={editBusy||busy||!!editRetry} onClick={()=>void removeSelected()}>Удалить</Button></>}</aside>
+      <aside className="asset-side" aria-label="Свойства изображения"><strong>Свойства</strong>{single?<><dl><dt>Имя</dt><dd>{canEdit?<TextInput key={single.id+assetName(single)} defaultValue={assetName(single)} disabled={editBusy||!!editRetry} onBlur={e=>{const next=e.currentTarget.value.trim();if(next&&next!==assetName(single))rename({[single.id]:next});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=assetName(single);e.currentTarget.blur();}}}/>:assetName(single)}</dd><dt>Папка</dt><dd>{groupOf(single)||'—'}</dd><dt>Формат</dt><dd>{imageFormat(single)}</dd><dt>Ширина</dt><dd>{single.width}</dd><dt>Высота</dt><dd>{single.height}</dd><dt>Размер файла</dt><dd>{formatBytes(Number(single.byteLength))}</dd><dt>Анимация</dt><dd>{single.isAnimated?'Да':single.isAnimated===false?'Нет':'Не определена'}</dd><dt>Использования</dt><dd>{singleReport?singleReport.usages.length+(singleReport.complete?'':'+'):'…'}</dd></dl><Button onClick={()=>setPreview(single.id)}>Открыть изображение</Button>{pick&&<Button disabled={!!allowed&&!allowed.has(single.id)} onClick={()=>pick(single.id)}>Выбрать изображение</Button>}{!pick&&insert&&canEdit&&<Button disabled={!canInsert||busy||editBusy||!!editRetry} onClick={()=>{if(!insert(single.id))setEditError('Выберите редактируемый экран для вставки изображения.');}}>Вставить на холст</Button>}<Button onClick={()=>setShowUsages(v=>!v)}>Найти использования</Button>{showUsages&&singleReport&&<><small>{singleReport.complete?'Сохранённые ссылки':'Неполный список: возможны динамические ссылки'}</small><ul>{singleReport.usages.map((u,i)=><li key={i}>{u.label} · {u.kind} {u.property} {singleReport.targets?.[i]&&(singleReport.targets[i]?.nodeId||singleReport.targets[i]?.datasetId)&&!pick&&<Button onClick={()=>context.navigateUsage?.(singleReport.targets[i]!)}>Перейти</Button>}</li>)}</ul></>}<Button onClick={()=>void download(single)}>Скачать оригинал</Button>{canEdit&&<label>Заменить содержимое<input disabled={editBusy||busy||!!editRetry} type="file" accept="image/*,.apng,.svg" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void replace(single,file);e.currentTarget.value='';}}/></label>}<Button onClick={()=>void navigator.clipboard.writeText(single.id)}>Копировать Asset ID</Button></>:selected.length?<p>{selected.length} изображений · {formatBytes(selected.reduce((sum,a)=>sum+Number(a.byteLength),0))}</p>:<p>Выберите изображение</p>}{selected.length>0&&canEdit&&<><Button disabled={editBusy||busy||!!editRetry} onClick={()=>void removeSelected()}>Удалить</Button></>}</aside>
     </div>
     <dialog ref={importDialog} className="asset-import-dialog" onCancel={e=>{e.preventDefault();setImportOpen(false);}}>
       <header className="asset-toolbar"><h2>Импорт изображений</h2><Button onClick={()=>setImportOpen(false)}>Закрыть</Button>{busy&&<Button onClick={()=>importController.current?.abort()}>Отменить загрузку</Button>}</header>
