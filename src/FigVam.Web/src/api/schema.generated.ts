@@ -18541,6 +18541,11 @@ export interface components {
             /** Format: date-time */
             lastModified?: null | string;
         };
+        FolderChange: {
+            after: string[];
+            before: string[];
+            kind: string;
+        };
         GroupStateField: number;
         HistoryCommandRequest: {
             /** Format: uuid */
