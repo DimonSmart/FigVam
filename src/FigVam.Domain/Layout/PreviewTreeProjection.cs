@@ -48,12 +48,12 @@ public static class PreviewTreeProjection
         Action<Guid, Guid, Guid, Guid?, string?, Guid?, Guid?>? runtimeAddress = null,
         Func<BehaviorExpression, Guid, RepeaterItemContext?, PrototypeValue>? evaluateParameter = null,
         Action<PreviewInteractionOccurrence>? runtimeInteraction = null,
-        int? designCollectionLimit = null)
+        int? designCollectionLimit = null, Guid? designSampleTemplate = null, int designSampleIndex = 0)
     {
         document = BindingContexts.Compile(document, profile);
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
-            ((!expandComponents || document.ComponentInstances.Count == 0) && !document.Nodes.Any(n => n.Repeater is not null) || !expandComponents && designCollectionLimit is null))
+            ((!expandComponents || document.ComponentInstances.Count == 0) && !document.Nodes.Any(n => n.Repeater is not null) || !expandComponents && designCollectionLimit is null && designSampleTemplate is null))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
         var sourceNodes = new ComponentNodeIndex(document.Nodes);
@@ -378,18 +378,30 @@ public static class PreviewTreeProjection
                 return ProjectDisclosure(source, id, context, depth);
 
             IReadOnlyList<Guid> children;
-            if ((expandComponents || forceExpand || designCollectionLimit is not null) && source.Repeater is { } config)
+            if (source.Repeater is { } config && (expandComponents || forceExpand || designCollectionLimit is not null || config.TemplateNodeId == designSampleTemplate))
             {
                 changed = true;
                 if (datasetId is { } selected) config = config with { DatasetId = selected };
                 if (collectionView is not null) config = config with { View = collectionView(id, config.View) };
                 if (!evaluated.TryGetValue(id, out var evaluation))
                     evaluated[id] = evaluation = NodeRepeaterEvaluator.Evaluate(document, original[sourceId], config, profile,
-                        collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, displayLimit: designCollectionLimit);
+                        collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, displayLimit: designCollectionLimit,
+                         sampleIndex: config.TemplateNodeId == designSampleTemplate ? designSampleIndex : null);
                 ChargeCollection(evaluation);
                 var collection = RepeaterCollectionInfo.From(sourceId, config, evaluation, key => groupExpanded?.Invoke(id, key) != false);
                 runtimeCollection?.Invoke(id, collection);
-                if (evaluation.Diagnostic is { } diagnostic)
+                if (config.TemplateNodeId == designSampleTemplate && evaluation.Diagnostic is null && evaluation.ItemContexts.Count > 0)
+                {
+                    var item = evaluation.ItemContexts[0];
+                    children = [CopyOccurrence(id, sourceId, 0, evaluation.TemplateNodes, evaluation.Items![0], depth + 1,
+                        evaluation.ItemKeys.Count == 0 ? null : evaluation.ItemKeys[0], item, authoringSampleRoot: config.TemplateNodeId)];
+                }
+                else if (config.TemplateNodeId == designSampleTemplate)
+                {
+                    if (evaluation.Diagnostic is { } sampleError) diagnostics.Add(new(sampleError.Code, id, "repeater", sampleError.Message));
+                    children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
+                }
+                else if (evaluation.Diagnostic is { } diagnostic)
                 {
                     diagnostics.Add(new(diagnostic.Code, id, "repeater", diagnostic.Message));
                     children = designCollectionLimit is not null
@@ -1465,7 +1477,7 @@ public static class PreviewTreeProjection
 
         Guid CopyOccurrence(Guid owner, Guid sourceOwner, int index, IReadOnlyList<ExpandedRepeaterNode> nodes,
             IReadOnlyList<RepeaterPropertyValue> bindings, int depth, string? itemKey = null, RepeaterItemContext? itemContext = null,
-            RepeaterGroupContext? groupContext = null, bool groupHeader = false)
+            RepeaterGroupContext? groupContext = null, bool groupHeader = false, Guid? authoringSampleRoot = null)
         {
             if (itemContext is not null) itemContext = itemContext with { RepeaterId = owner };
             var byId = nodes.ToDictionary(n => n.Id);
@@ -1477,8 +1489,10 @@ public static class PreviewTreeProjection
                 return current;
             }
             // Keyed occurrences also survive insertion or reordering of sibling template nodes.
-            var ids = nodes.ToDictionary(n => n.Id, n => itemKey is null
-                ? Derived(scope, n.SourceNodeId, n.Id)
+            var ids = nodes.ToDictionary(n => n.Id, n => authoringSampleRoot is Guid root && n.Id == nodes[0].Id ? root
+                : authoringSampleRoot is not null && n.InstancePath.Count == 0 ? n.SourceNodeId
+                : authoringSampleRoot is not null && n.InstancePath.Count == 1 && n.BindingNodeId is Guid anchor ? anchor
+                : itemKey is null ? Derived(scope, n.SourceNodeId, n.Id)
                 : Derived(ComponentScope(n.InstancePath), n.SourceNodeId, 82));
             if (runtimeAddress is not null || runtimeInteraction is not null)
                 foreach (var expanded in nodes)

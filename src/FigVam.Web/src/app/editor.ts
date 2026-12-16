@@ -90,6 +90,7 @@ const workspace = createDocumentWorkspace(sessionState, resetWorkspaceViews, {
 const { selection: selectionState, revisions } = workspace;
 let selectionIntent = 0;
 let authoringRoot:string|null=null,authoringVariant:string|null=null;
+const authoringSamples=new Map<string,number>();
 function selectAuthoringVariant(id:string|null,name:string){if(!authoringRoot||visualNodeEditor.editPending)return;authoringVariant=id;const state=canvasChrome.getSnapshot().authoring;if(state)canvasChrome.patch({authoring:{...state,variantName:name}});layers.refreshMoveAvailability();renderCanvas();}
 const authoringStack:{root:string|null;variant:string|null;variantName?:string;page:string|null;screen:string|null;selection:string[];viewport:{scale:number;x:number;y:number}}[]=[];
 let authoringFit=false;
@@ -563,7 +564,7 @@ const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreen
   chrome:previewChrome,publishMode:active=>{if(previewChrome.getSnapshot().active!==active)flushSync(()=>previewChrome.patch({active}));},
   element, request, closeInaccessibleDocument, onDesignChange: () => {if(usageFocus){const bounds=visualScreens.designModel?.boxes.get(usageFocus)?.bounds;if(bounds){usageFocus=null;canvasViewport.focusBounds(bounds);}}if(authoringFit&&authoringRoot&&visualScreens.designModel?.boxes.has(authoringRoot)){authoringFit=false;canvasViewport.scheduleFit();}canvasNodes.sync();visualNodeEditor.refresh();components.refreshView();},
   getContext: () => ({ documentId: workspace.documentId, revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch, screen: selectionState.activeScreen,
-    authoringRoot, authoringVariant, sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
+    authoringRoot, authoringVariant, authoringSample:authoringRoot?authoringSamples.get(authoringRoot):undefined, sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
     selection: layers.selection, selectedIds:layers.selectedIds,tokens: tokens.items, styles: styles.items, variantId: screenVariants.selectedVariantId })
 });
 function openComponentPlayground(id:string,variant:string|null,templateKind:string|null,sourceInstanceId?:string,sourceTemplate?:import('../canvas/chrome-contracts').PlaygroundTemplateSource){
@@ -579,7 +580,7 @@ const visualNodeEditor: ReturnType<typeof createVisualNodeEditor> = createVisual
   previewProperties: visualScreens.setPropertyPreview,
   onDrawingToolsChanged: editorShell.setDrawingTools,
   removeSelection:()=>layers.deleteNode(),
-  openTemplate:rootId=>{void openTemplateSource(rootId);}, findComponentUsages:(id,mode)=>{components.findUsages(id,mode);editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, createSelectionComponent:()=>{components.startCreateFromSelection();editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, selectAuthoringVariant, decorateAuthoring:visualScreens.decorateAuthoring,decorateInstanceSlot:visualScreens.decorateInstanceSlot,
+  openTemplate:(rootId,sample)=>{void openTemplateSource(rootId,sample);}, findComponentUsages:(id,mode)=>{components.findUsages(id,mode);editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, createSelectionComponent:()=>{components.startCreateFromSelection();editorShell.componentLibraryIntent.publish(editorShell.componentLibraryIntent.getSnapshot()+1);}, selectAuthoringVariant, decorateAuthoring:visualScreens.decorateAuthoring,decorateInstanceSlot:visualScreens.decorateInstanceSlot,
   getContext: () => ({ documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, screen: selectionState.selectedScreen,
     authoringRoot, authoringVariant, usageTarget:usageTarget?.nodeId===layers.selection?.id?usageTarget:undefined, variantId: screenVariants.selectedVariantId, selection: layers.selection, selectedIds:layers.selectedIds,selectionIntent,navigationEpoch: sessionState.navigationEpoch, token: sessionState.token, theme:visualScreens.currentTheme }),
   selectCommandResult: layers.selectCommandResult,
@@ -599,7 +600,7 @@ const canvasNodes: ReturnType<typeof createCanvasNodeEditor> = createCanvasNodeE
   selectRegion:(items,_nodes,add)=>layers.selectRegion(items.map(node=>node.id),add), editGeometry: visualNodeEditor.editGeometry,
   editBatch: (operations,revision,settle)=>visualNodeEditor.editBatch(operations.map(op=>op.action==='set'&&screenVariants.selectedVariantId&&selectionState.selectedScreen?{...op,screenId:selectionState.selectedScreen,variantId:screenVariants.selectedVariantId}:op),revision,settle),
   isEditPending: () => visualNodeEditor.editPending,previewSplit:visualScreens.setDesignSplitPreview,
-  setHint:hint=>canvasChrome.patch({hint}),deleteSelected:layers.deleteNode,editCollectionTemplate:root=>{void openTemplateSource(root);},
+  setHint:hint=>canvasChrome.patch({hint}),deleteSelected:layers.deleteNode,editCollectionTemplate:root=>{void openTemplateSource(root,0);},
   componentDrag:components.getDrag,finishComponentDrag:components.endDrag,
   insertComponent:(id,placement,revision)=>componentEditorContext().canEdit&&visualNodeEditor.insertComponent(id,placement,revision)
 });
@@ -870,14 +871,14 @@ async function returnFromComponentUsage(){
   await leaveComponentAuthoring();
   components.refreshView();
 }
-async function openTemplateSource(rootId:string):Promise<void>{
-  if(authoringRoot===rootId){layers.selectById(rootId);return;}
+async function openTemplateSource(rootId:string,sample?:number):Promise<void>{
+  if(authoringRoot===rootId){if(sample!==undefined){authoringSamples.set(rootId,sample);renderCanvas();}layers.selectById(rootId);return;}
   const previous={root:authoringRoot,variant:authoringVariant,variantName:canvasChrome.getSnapshot().authoring?.variantName,page:selectionState.selectedPage,screen:selectionState.selectedScreen,selection:[...layers.selectedIds],viewport:canvasViewport.capture()};
-  if(!scenarios.requestLeave(()=>{void openTemplateSource(rootId);}))return;
+  if(!scenarios.requestLeave(()=>{void openTemplateSource(rootId,sample);}))return;
   const id=workspace.documentId,revision=revisions.revision;
   if(!id||revision===null)return;
   selectionIntent++;
-  await run(()=>openTemplateSource(rootId),async(signal,current)=>{
+  await run(()=>openTemplateSource(rootId,sample),async(signal,current)=>{
     const originalSelection=selectionState.navigationSignal;
     const valid=()=>current()&&!originalSelection.aborted&&workspace.documentId===id&&revisions.revision===revision;
     const pages=await documentQueries.readPages(id,signal,valid,revision);
@@ -911,6 +912,7 @@ async function openTemplateSource(rootId:string):Promise<void>{
     const synced=await documentSync.refreshForegroundWorkspace(signal,0,active,ancestors);
     if(synced&&active()&&selectionState.selectedScreen===cursor&&layers.findLayer(rootId)){
       authoringStack.push(previous);authoringRoot=rootId;authoringVariant=null;authoringFit=true;
+      if(sample!==undefined)authoringSamples.set(rootId,sample);else authoringSamples.delete(rootId);
       canvasChrome.patch({authoring:{rootId,name:layers.findLayer(rootId)?.name||'Компонент',depth:authoringStack.length}});
       layers.setAuthoringRoot(rootId);layers.selectById(rootId);editorShell.showEditor();editorShell.rightTab.publish('design');renderCanvas();
     }

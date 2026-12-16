@@ -15413,6 +15413,8 @@ export interface paths {
                     controlPartStates?: string;
                     datasetId?: string;
                     designDataPreview?: boolean;
+                    /** Format: int32 */
+                    designSampleIndex?: number | string;
                     limit?: number | string;
                     numericValues?: string;
                     offset?: number | string;

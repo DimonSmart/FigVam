@@ -96,6 +96,7 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
     public Guid? AuthoringVariantId { get; init; }
     public bool IncludeRenderNodes { get; init; } = true;
     public bool DesignDataPreview { get; init; }
+    public int? DesignSampleIndex { get; init; }
 }
 public sealed record ScreenLayoutOverride(Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties);
 public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid ScreenId,
@@ -129,6 +130,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (query.AuthoringRootId == Guid.Empty || query.AuthoringVariantId == Guid.Empty ||
             query.AuthoringVariantId is not null && query.AuthoringRootId is null ||
             query.AuthoringRootId is not null && (query.Viewport is not null || query.VariantId is not null || query.PreviewSession is not null)) return new("INVALID_QUERY");
+        if (query.DesignSampleIndex is < 0 or >= DataBindingEvaluator.MaxRepeaterItems || query.DesignSampleIndex is not null && query.AuthoringRootId is null) return new("INVALID_QUERY");
         if (query.DesignDataPreview && (query.Viewport is not null || query.PreviewSession is not null || query.DatasetId is not null || query.AuthoringRootId is not null || query.NumericValues is not null || query.ToggleValues is not null || query.TextValues is not null || query.SemanticPartStates is not null || query.ControlPartStates is not null))
             return new("INVALID_QUERY");
         if (query.PreviewSurfaceId == Guid.Empty || query.PreviewSurfaceId is not null && query.PreviewSession is null)
@@ -249,9 +251,11 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         var needsControlProjection = true;
         var designCollections = new Dictionary<Guid, DesignCollectionInfo>();
         var designAddresses = new Dictionary<Guid, (Guid Source, Guid? Owner, string? Key)>();
-        var designSources = query.DesignDataPreview ? document.Nodes.ToDictionary(n => n.Id) : null;
+        var designSampleTemplate = query.DesignSampleIndex is not null && document.Nodes.Any(n => n.Repeater?.TemplateNodeId == query.AuthoringRootId) ? query.AuthoringRootId : null;
+        var designProjection = query.DesignDataPreview || designSampleTemplate is not null;
+        var designSources = designProjection ? document.Nodes.ToDictionary(n => n.Id) : null;
         const int designLimit = 20;
-        if (query.DesignDataPreview || query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
+        if (designProjection || query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
         {
             var semantic = query.PreviewSession is null ? query.SemanticPartStates : query.SemanticPartStates?.Where(s => s.PartKey is null).ToArray();
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
@@ -270,8 +274,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                  visualOccurrence: visualOccurrence,
                  evaluateParameter: query.PreviewSession is { } parameterSession ? parameterSession.EvaluateComponentParameter : null,
                  designCollectionLimit: query.DesignDataPreview ? designLimit : null,
-                 runtimeAddress: !query.DesignDataPreview ? null : (id, sourceId, scope, owner, key, componentSource, componentOccurrence) => designAddresses[id] = (sourceId, owner, key),
-                 runtimeCollection: !query.DesignDataPreview ? null : (id, info) =>
+                 designSampleTemplate: designSampleTemplate, designSampleIndex: query.DesignSampleIndex ?? 0,
+                 runtimeAddress: !designProjection ? null : (id, sourceId, scope, owner, key, componentSource, componentOccurrence) => designAddresses[id] = (sourceId, owner, key),
+                 runtimeCollection: !designProjection ? null : (id, info) =>
                  {
                      var config = designSources![info.SourceNodeId].Repeater!;
                      designCollections[id] = new(config.DatasetId, document.Datasets.FirstOrDefault(d => d.Id == config.DatasetId)?.Name ?? "Dataset unavailable",
@@ -312,7 +317,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     }
                 }
             }
-            if (query.DesignDataPreview && diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
+            if (designProjection && diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             {
                 designCollections.Clear();
                 designAddresses.Clear();
@@ -383,7 +388,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         var runtimeBoxes = query.PreviewSession is { } session ? PreviewScrollGeometry.Project(layout.Boxes, document.Nodes, query.ScreenId, profile, session.ScrollOffsetsForSurface()) : layout.Boxes;
         DesignCollectionOccurrence? DesignOccurrence(Guid id)
         {
-            if (!query.DesignDataPreview || designSources!.ContainsKey(id) || renderParents is null) return null;
+            if (!designProjection || designSources!.ContainsKey(id) || renderParents is null) return null;
             var current = id;
             while (renderParents.TryGetValue(current, out var parent))
             {

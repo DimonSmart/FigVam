@@ -7,7 +7,7 @@ import type { components } from '../../api/schema.generated';
 import type { CanvasKind,CanvasNode } from '../../canvas/canvas-model';
 import type { NodeEdit } from './node-command';
 type S=components['schemas'];type Repeater=S['NodeRepeater'];type Binding=S['DataBinding'];type View=S['CollectionView'];
-export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;openDataset?(id:string):void;openTemplate?(id:string):void;apply(operations:NodeEdit[]):boolean}
+export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;openDataset?(id:string):void;openTemplate?(id:string,sample?:number):void;apply(operations:NodeEdit[]):boolean}
 const pathText=(binding?:Binding|null)=>JSON.stringify(binding?.path??[]);
 function path(value:string,type:number):Binding{
   const path=JSON.parse(value);
@@ -91,7 +91,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       setError('');
     }catch(e){setError(errorMessage(e));}
   };
-  return <div>{old&&<div className="design-collection-actions"><Button onClick={()=>p.openTemplate?.(old.templateNodeId)} disabled={!p.openTemplate}>Edit template</Button><Button onClick={()=>p.openDataset?.(old.datasetId)} disabled={!p.openDataset}>Edit data</Button><Button onClick={()=>{setOpened(true);setBindingsOpened(true);}}>Edit bindings</Button></div>}<details open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<>{!old&&p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}<fieldset disabled={p.blocked}>
+  return <div>{old&&<div className="design-collection-actions"><Button onClick={()=>p.openTemplate?.(old.templateNodeId, sample)} disabled={!p.openTemplate}>Edit template</Button><Button onClick={()=>p.openDataset?.(old.datasetId)} disabled={!p.openDataset}>Edit data</Button><Button onClick={()=>{setOpened(true);setBindingsOpened(true);}}>Edit bindings</Button></div>}<details open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<>{!old&&p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}<fieldset disabled={p.blocked}>
     <label>Dataset <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Choose dataset</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/> Read array from parent record</label>
     <label>Array path <input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
@@ -127,7 +127,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     <label>Sort descriptors <textarea rows={3} value={sort} onChange={e=>setSort(e.target.value)}/></label><label>Group binding <textarea rows={2} value={group} onChange={e=>setGroup(e.target.value)}/></label></details></>}
     <Button type="button" onClick={()=>save()}>Apply collection</Button>{old&&<Button type="button" onClick={()=>save(true)}>Remove collection</Button>}
     {evaluation&&<details><summary>Design record · {Number(evaluation.total)} visible / {String(evaluation.filteredCount??evaluation.total)} filtered</summary>
-      {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>Record <input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.max(0,Number(e.target.value)-1))}/></label><pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[],diagnostics:evaluation.itemDiagnostics??[]},null,2)}</pre></>}
+      {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>Record <input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label><Button onClick={()=>p.openTemplate?.(old.templateNodeId,sample)} disabled={!p.openTemplate}>Preview record in template</Button><pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[],diagnostics:evaluation.itemDiagnostics??[]},null,2)}</pre></>}
     </details>}
     {error&&<p role="alert">{error}</p>}
   </fieldset></>}</details></div>;
