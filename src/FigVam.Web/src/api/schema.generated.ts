@@ -12712,7 +12712,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    workspaceAccess?: boolean;
+                };
                 header?: never;
                 path: {
                     documentId: string;
@@ -12766,7 +12768,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    workspaceAccess?: boolean;
+                };
                 header?: never;
                 path: {
                     documentId: string;

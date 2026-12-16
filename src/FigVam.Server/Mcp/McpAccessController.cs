@@ -9,10 +9,10 @@ namespace FigVam.Server.Mcp;
 public sealed class McpAccessController(McpAccessRegistry registry) : ControllerBase
 {
     [HttpGet]
-    public Task<IActionResult> Status(Guid documentId, CancellationToken ct) => Access(documentId, false, ct);
+    public Task<IActionResult> Status(Guid documentId, CancellationToken ct) => Access(documentId, false, false, ct);
 
     [HttpPost]
-    public Task<IActionResult> Grant(Guid documentId, CancellationToken ct) => Access(documentId, true, ct);
+    public Task<IActionResult> Grant(Guid documentId, CancellationToken ct, [FromQuery] bool workspaceAccess = false) => Access(documentId, true, workspaceAccess, ct);
 
     [HttpDelete]
     public async Task<IActionResult> Revoke(Guid documentId, CancellationToken ct)
@@ -25,14 +25,14 @@ public sealed class McpAccessController(McpAccessRegistry registry) : Controller
     }
 
     [HttpPost("tunnel")]
-    public async Task<IActionResult> GrantTunnel(Guid documentId, CancellationToken ct)
+    public async Task<IActionResult> GrantTunnel(Guid documentId, CancellationToken ct, [FromQuery] bool workspaceAccess = false)
     {
         Response.Headers.CacheControl = "no-store";
         var userId = User.GetDocumentActor().Id;
         if (!await McpServiceRegistration.CanEditAsync(HttpContext.RequestServices, documentId, userId, ct))
             return StatusCode(403, ApiErrors.Create(403, "FORBIDDEN"));
         if (!TunnelConfigured()) return StatusCode(503, new { code = "MCP_TUNNEL_NOT_CONFIGURED" });
-        var grant = registry.GrantTunnel(documentId, userId);
+        var grant = registry.GrantTunnel(documentId, userId, workspaceAccess);
         if (grant is null) return Conflict(new { code = "MCP_TUNNEL_IN_USE" });
         if (!await McpServiceRegistration.CanEditAsync(HttpContext.RequestServices, documentId, userId, ct))
         {
@@ -59,10 +59,10 @@ public sealed class McpAccessController(McpAccessRegistry registry) : Controller
         var configured = TunnelConfigured();
         var grant = configured ? registry.GetTunnelGrant() : null;
         var enabled = grant is not null && !grant.Revoking && grant.DocumentId == documentId && grant.UserId == userId;
-        return new { configured, enabled, occupied = grant is not null && !enabled };
+        return new { configured, enabled, occupied = grant is not null && !enabled, workspaceAccess = enabled && grant!.WorkspaceAccess };
     }
 
-    private async Task<IActionResult> Access(Guid documentId, bool create, CancellationToken ct)
+    private async Task<IActionResult> Access(Guid documentId, bool create, bool workspaceAccess, CancellationToken ct)
     {
         Response.Headers.CacheControl = "no-store";
         var userId = User.GetDocumentActor().Id;
@@ -75,10 +75,12 @@ public sealed class McpAccessController(McpAccessRegistry registry) : Controller
         var endpoint = McpServiceRegistration.PublicEndpoint(HttpContext.RequestServices);
         if (endpoint is null) return StatusCode(503, new { code = "MCP_ENDPOINT_NOT_CONFIGURED" });
 
-        var grant = create ? registry.Grant(documentId, userId) : registry.GetStatus(documentId, userId);
+        var grant = create ? registry.Grant(documentId, userId, workspaceAccess) : registry.GetStatus(documentId, userId);
+        if (create && grant is not null && grant.WorkspaceAccess != workspaceAccess)
+            return Conflict(new { code = "MCP_SCOPE_CHANGE_REQUIRES_REVOKE" });
         var tunnel = TunnelStatus(documentId, userId);
         if (grant is null) return Ok(new { enabled = false, tunnel });
         if (grant.Revoking) return Conflict(new { code = "MCP_ACCESS_REVOKING" });
-        return Ok(new { enabled = true, endpoint = endpoint.AbsoluteUri, token = grant.Token, createdAt = grant.CreatedAt, tunnel });
+        return Ok(new { enabled = true, endpoint = endpoint.AbsoluteUri, token = grant.Token, createdAt = grant.CreatedAt, workspaceAccess = grant.WorkspaceAccess, tunnel });
     }
 }

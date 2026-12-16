@@ -35,13 +35,35 @@ public static class McpServiceRegistration
             {
                 // The gateway may discover static tool schemas without a document. No tool may run without an admitted grant.
                 var http = context.Services?.GetService<IHttpContextAccessor>()?.HttpContext;
-                if (http?.Items[GrantKey] is not McpDocumentGrant)
+                if (http?.Items[GrantKey] is not McpDocumentGrant grant)
                 {
                     var data = JsonSerializer.SerializeToElement(new { status = "REJECTED", code = "MCP_TUNNEL_ACCESS_REQUIRED",
                         message = "Open the intended document in FigVam and explicitly allow ChatGPT tunnel access." });
                     return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
                 }
-                return await next(context, ct);
+                var name = context.Params.Name;
+                var arguments = context.Params.Arguments;
+                if (name == "manage_preview_session" && arguments?.ContainsKey("action") == true)
+                    return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null, "Use operation, not action.");
+                var management = name is "list_documents" or "create_document" or "open_document" or "duplicate_document";
+                if (management && !grant.WorkspaceAccess)
+                    return McpReadTools.Result("MCP_WORKSPACE_ACCESS_REQUIRED", null, "Explicitly grant workspace access in the FigVam editor; existing document grants cannot be expanded by MCP.");
+                var global = name is "list_documents" or "create_document" or "get_server_info";
+                if (arguments?.TryGetValue("targetDocumentId", out var target) == true)
+                {
+                    if (target.ValueKind != JsonValueKind.String || !target.TryGetGuid(out var documentId) || documentId == Guid.Empty || global)
+                        return McpReadTools.Result("INVALID_DOCUMENT_TARGET", null);
+                    if (documentId != grant.DocumentId && !grant.WorkspaceAccess)
+                        return McpReadTools.Result("DOCUMENT_SCOPE_MISMATCH", null);
+                    if (!await CanEditAsync(http.RequestServices, documentId, grant.UserId, ct))
+                        return McpReadTools.Result("FORBIDDEN", null);
+                    // The scope is bound to this call only; no mutable current-document state.
+                    http.Items[GrantKey] = grant.ForDocument(documentId);
+                }
+                else if (grant.WorkspaceAccess && !global)
+                    return McpReadTools.Result("DOCUMENT_TARGET_REQUIRED", null, "Workspace calls require an explicit targetDocumentId, including reads and writes.");
+                try { return await next(context, ct); }
+                finally { http.Items[GrantKey] = grant; }
             }))
             .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
             {
@@ -112,6 +134,18 @@ public static class McpServiceRegistration
                 foreach (var tool in result.Tools)
                     if (McpBatchTools.StandaloneSchema(tool.Name) is { } commandSchema)
                         tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);
+                foreach (var tool in result.Tools.Where(t => t.Name is not ("list_documents" or "create_document" or "get_server_info")))
+                {
+                    var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+                    schema["properties"]!["targetDocumentId"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","format":"uuid","description":"Required for workspace access. Explicit request-local document target; ordinary document grants may omit it."}""");
+                    if (tool.Name is "open_document" or "duplicate_document")
+                    {
+                        var required = schema["required"] as System.Text.Json.Nodes.JsonArray;
+                        if (required is null) schema["required"] = required = new System.Text.Json.Nodes.JsonArray();
+                        required.Add("targetDocumentId");
+                    }
+                    tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+                }
                 return result;
             }))
             .WithTools<McpServerInfoTools>()
@@ -121,6 +155,7 @@ public static class McpServiceRegistration
             .WithTools<McpAssetTools>()
             .WithTools<McpPackageTools>()
             .WithTools<McpHistoryTools>()
+            .WithTools<McpDocumentTools>()
             .WithTools<McpRenderTools>()
             .WithTools<McpPreviewTools>()
             .WithTools<McpWriteTools>()
