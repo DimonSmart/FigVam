@@ -318,6 +318,27 @@ public sealed class PreviewRuntimeProjection
         return result;
     }
 
+    public static IReadOnlyList<object> InspectInteractionPoints(DocumentStructure document, INodeProfile profile, PreviewSession session, Guid anchorId,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+    {
+        var instance = document.ComponentInstances.FirstOrDefault(item => item.NodeId == anchorId);
+        var definition = instance is null ? null : document.ComponentDefinitions.FirstOrDefault(item => item.Id == instance.DefinitionId);
+        if (definition?.InteractionPoints is not { Count: > 0 } points) return [];
+        var occurrences = new List<PreviewInteractionOccurrence>();
+        var scoped = session.ForSurface(Guid.Empty);
+        var projection = ProjectScreen(document, profile, scoped, scoped.Selection.ScreenId,
+            ControlPartStateOverride.ForSurface(partStates, Guid.Empty), interactionOccurrences: occurrences);
+        return points.Select(point =>
+        {
+            var occurrence = occurrences.FirstOrDefault(item => item.ConsumerId == anchorId && item.PointId == point.Id);
+            var node = occurrence is null ? null : projection.Nodes.FirstOrDefault(item => item.Id == occurrence.TriggerId);
+            var available = node is not null && node.Properties.GetValueOrDefault("enabled") is not NodeBooleanValue { Value: false };
+            return (object)new { interactionPointId = point.Id, point.Name, point.Event, sourceNodeId = point.NodeId,
+                occurrenceId = occurrence?.TriggerId, consumerOccurrenceId = anchorId, surfaceId = Guid.Empty, available,
+                externalReactions = false };
+        }).ToArray();
+    }
+
     public static PreviewRuntimeProjection Create(DocumentStructure document, INodeProfile profile, PreviewSession session,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {
@@ -458,7 +479,8 @@ public sealed class PreviewRuntimeProjection
         PreviewSession session, Guid screenId, IReadOnlyList<ControlPartStateOverride>? partStates,
         Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>? propertyOrigins = null,
         Dictionary<Guid, object>? runtimeAddresses = null,
-        ComponentPlaygroundStart? playgroundConfiguration = null, Guid? playgroundAnchorId = null)
+        ComponentPlaygroundStart? playgroundConfiguration = null, Guid? playgroundAnchorId = null,
+        List<PreviewInteractionOccurrence>? interactionOccurrences = null)
     {
         var selection = session.Selection;
         var screen = document.Screens.Single(s => s.Id == screenId);
@@ -507,6 +529,7 @@ public sealed class PreviewRuntimeProjection
                 pair => (IReadOnlyList<PreviewPropertyOrigin>)pair.Value),
             temporaryParameterOverrides: temporaryParameterOverrides,
             evaluateParameter: session.EvaluateComponentParameter,
+            runtimeInteraction: interactionOccurrences is null ? null : interactionOccurrences.Add,
             runtimeAddress: (nodeId, sourceNodeId, scopeId, repeaterId, itemKey, componentSourceId, componentOccurrenceId) =>
             {
                 if (runtimeAddresses is null) return;

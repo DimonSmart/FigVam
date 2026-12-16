@@ -166,6 +166,10 @@ public sealed class DocumentPreviewData
     [System.Text.Json.Serialization.JsonIgnore]
     public DocumentStructure RuntimeDocument => document;
 
+    public IReadOnlyList<object> InspectPlaygroundInteractionPoints(PreviewSession session,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null) => playgroundAnchorId is Guid anchor
+        ? PreviewRuntimeProjection.InspectInteractionPoints(document, profile, session, anchor, partStates) : [];
+
     public ScreenLayoutQueryResult ReadSessionLayout(PreviewSession session, long revision,
         Guid screenId, Guid? surfaceId, int offset, int limit,
         IReadOnlyList<ControlPartStateOverride>? partStates = null, Guid? nodeId = null, bool includeRenderNodes = true)

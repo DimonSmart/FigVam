@@ -57,6 +57,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             anchorId = snapshot.Preview.PlaygroundAnchorId, theme, width, height,
             controlContext = snapshot.Preview.PlaygroundContext, contextBindings = snapshot.Preview.PlaygroundContextBindings,
             templateContract = snapshot.Preview.PlaygroundTemplateContract, templateRole = snapshot.Preview.PlaygroundTemplateRole, sizeFields = snapshot.Preview.PlaygroundSizeFields, datasets = snapshot.Preview.PlaygroundDatasets,
+            interactionPoints = snapshot.Preview.Data.InspectPlaygroundInteractionPoints(snapshot.Preview.Session, snapshot.PartStates),
             diagnostics = snapshot.Preview.PlaygroundDiagnostics, visualOnly = snapshot.Preview.PlaygroundDiagnostics is { Count: > 0 }
         });
     }
@@ -561,6 +562,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             inspectControl = snapshot.PlaygroundInspectControl, inspectVariant = snapshot.PlaygroundInspectVariant,
             controlContext = snapshot.Preview.PlaygroundContext, contextBindings = snapshot.Preview.PlaygroundContextBindings,
             templateContract = snapshot.Preview.PlaygroundTemplateContract, templateRole = snapshot.Preview.PlaygroundTemplateRole, sizeFields = snapshot.Preview.PlaygroundSizeFields,
+            interactionPoints = snapshot.Preview.Data.InspectPlaygroundInteractionPoints(session, snapshot.PartStates),
             diagnostics = snapshot.Preview.PlaygroundDiagnostics,
             availableOperations = snapshot.Preview.PlaygroundAnchorId is not null
                 ? new[] { "Inspect", "Back", "Restart", "SetTheme", "SetPresentation", "ConfigureComponent", "RestoreComponent", "InspectJournal", "ClearJournal", "InspectState", "SetPlaygroundVariable", "Close" }
