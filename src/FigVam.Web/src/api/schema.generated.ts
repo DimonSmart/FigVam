@@ -14791,8 +14791,8 @@ export interface paths {
         /** Read the virtual resource folder tree at a revision */
         get: {
             parameters: {
-                query: {
-                    kind: string;
+                query?: {
+                    kind?: string;
                     revision?: number | string;
                 };
                 header?: never;
