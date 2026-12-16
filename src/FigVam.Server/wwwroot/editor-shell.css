@@ -184,18 +184,22 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell > .app-toolbar {
   flex: 0 0 52px; min-height: 52px; padding: 0 15px; border: 0;
   border-bottom: 1px solid var(--ui-border); background: var(--ui-surface);
-  display: flex; flex-wrap: nowrap; gap: 11px; align-items: center; justify-content: flex-start;
+  display: grid; grid-template-columns: max-content minmax(0, 1fr) max-content;
+  grid-template-areas: "modes identity actions"; gap: 8px; align-items: center;
+}
+.document-identity {
+  grid-area: identity; display: flex; align-items: center; justify-content: center; gap: 8px; min-width: 0;
 }
 .editor-brand { font-size: 16px; font-weight: 800; letter-spacing: -.5px; color: var(--ui-selected-text); }
-.app-toolbar > a { font-size: 12px; text-decoration: none; white-space: nowrap; color: var(--ui-muted); }
+.document-identity > a { flex: 0 0 auto; font-size: 12px; text-decoration: none; white-space: nowrap; color: var(--ui-muted); }
 .app-toolbar #document-title {
-  font-size: 14px; font-weight: 700; min-width: 80px; max-width: min(24vw, 300px);
+  font-size: 14px; font-weight: 700; min-width: 0; max-width: min(24vw, 300px);
   margin: 0; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .app-toolbar #revision { display: block; font-size: 11px; color: var(--ui-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 170px; }
-.app-header-actions { display: flex; align-items: center; justify-content: flex-end;
-  flex: 1; gap: 6px; min-width: 0; }
+.app-header-actions { grid-area: actions; display: flex; align-items: center; justify-content: flex-end;
+  gap: 6px; min-width: 0; }
 .app-toolbar button { white-space: nowrap; }
 .app-toolbar .icon-action { width: 30px; height: 30px; padding: 0; font-size: 19px;
   display: grid; place-items: center; border-color: transparent; background: transparent; }
@@ -466,7 +470,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   border-bottom: 1px solid var(--ui-border); background: var(--ui-panel-surface); z-index: 8; }
 .drawing-toolbar::before { content: ''; flex: 1 1 0; }
 .drawing-tools { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
-.drawing-theme-slot { display: flex; justify-content: flex-end; flex: 1 1 0; min-width: max-content; }
 .app-shell .drawing-tool {
   width: 34px; height: 34px; min-height: 34px; display: grid; place-items: center;
   padding: 5px; border: 1px solid transparent; background: transparent;
@@ -496,8 +499,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .drawing-toolbar #visual-optional-properties { display: grid; gap: 7px; padding-top: 6px; }
 .drawing-toolbar #visual-palette-form .token-value-editor button { width: auto; }
 .drawing-toolbar #visual-palette-form .token-value-direct input:not([type=checkbox]) { width: 100%; }
-.app-shell .canvas-caption { flex: 0 0 auto; margin: 0; height: 22px; line-height: 22px;
-  padding: 0 12px; font-size: 11px; color: var(--ui-muted); background: var(--ui-panel-surface); }
 .app-shell #canvas-help { display: none; }
 .app-shell #viewport {
   flex: 1 1 0; min-height: 0; margin: 0; height: auto; width: 100%;
@@ -638,8 +639,8 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   .app-toolbar { padding: 0 8px !important; }
   .app-toolbar .editor-brand, .app-toolbar #revision,
   .app-toolbar .presence-chips { display: none; }
-  .app-toolbar > a { font-size: 0; }
-  .app-toolbar > a::before { content: '←'; font-size: 18px; }
+  .document-identity > a { font-size: 0; }
+  .document-identity > a::before { content: '←'; font-size: 18px; }
   .app-toolbar .icon-action { width: 25px; }
   .app-toolbar .share-menu > summary { font-size: 0; padding-inline: 6px; }
   .app-toolbar .share-menu > summary::after { content: '+'; font-size: 15px; }
@@ -976,7 +977,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .mcp-access-panel p { margin: 0; overflow-wrap: anywhere; }
 
 /* Document-scoped design-token workspace. */
-.document-mode-switch { display:flex; gap:4px; white-space:nowrap; padding:3px 12px; background:var(--ui-surface); border-bottom:1px solid var(--ui-border); flex:0 0 auto; }
+.document-mode-switch { grid-area:modes; display:flex; gap:4px; white-space:nowrap; min-width:0; }
 .app-shell .document-mode-switch .editor-tab { flex:0 0 auto; padding:5px 14px; }
 @media (max-width: 640px) {
   .document-mode-switch { min-width: 0; gap: 2px; padding-inline: 4px; white-space: normal; }
@@ -1146,25 +1147,33 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
 .app-shell .file-command-trigger[data-popup-open] { background:var(--ui-selected); }
 .app-toolbar .settings-menu .menu-body .application-theme-select { display:grid; }
 .app-toolbar .settings-menu .menu-body select { width:100%; }
-/* Let the command group wrap rather than overflow when the title has
-   yielded its available space. Keep all commands visible at phone widths. */
+/* Desktop uses a single header. On smaller viewports only, let commands wrap
+   without clipping the navigation, document identity or menus. */
+@media (max-width: 1360px) {
+  .app-shell > .app-toolbar {
+    position: relative; flex: 0 0 auto; min-height: 52px; min-width: 0;
+    grid-template-columns: max-content minmax(0, 1fr);
+    grid-template-areas: "modes identity" "actions actions";
+    padding-block: 4px; gap: 4px 8px;
+  }
+  .document-identity { justify-content: flex-end; }
+  .app-header-actions { flex-wrap: wrap; max-width: 100%; }
+  .version-history-panel { top: 0; }
+}
 @media (max-width: 640px) {
-  .app-shell > .app-toolbar { flex: 0 0 auto; min-height: 52px; gap: 3px; min-width: 0; }
-  .app-toolbar #document-title { min-width: 0; max-width: 21vw; flex: 1 1 0; }
-  .app-header-actions { flex: 0 1 auto; flex-wrap: wrap; max-width: 100%; gap: 2px; }
+  .app-shell > .app-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "identity" "modes" "actions";
+    min-height: 0; padding-block: 4px !important; gap: 3px;
+  }
+  .document-identity { justify-content: flex-start; }
+  .app-toolbar #document-title { min-width: 0; max-width: none; flex: 1 1 0; }
+  .app-header-actions { justify-content: flex-start; gap: 2px; }
   .app-toolbar .icon-action { flex: 0 0 23px; width: 23px; }
   .app-toolbar .editor-menu > summary { min-height: 28px; gap: 2px; }
   .app-toolbar .settings-menu > summary, .app-toolbar .account-menu > summary { padding-inline: 1px; }
   .app-toolbar .settings-menu > summary::after, .app-toolbar .account-menu > summary::after { display: none; }
   .app-toolbar .file-command-trigger { gap: 2px; }
-}
-@media (max-width: 480px) {
-  .app-shell > .app-toolbar {
-    position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr);
-    flex: 0 0 auto; min-height: 0; padding: 4px 8px !important; gap: 4px;
-  }
-  .app-toolbar #document-title { max-width: none; }
-  .app-header-actions { grid-column: 1 / -1; min-width: 0; justify-content: flex-start; }
   .app-toolbar .editor-menu { position: static; }
   .app-toolbar .editor-menu > .menu-body {
     top: calc(100% + 4px); right: 8px; max-width: calc(100vw - 16px);
@@ -1364,13 +1373,11 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
   border-style: solid; background: color-mix(in srgb, var(--ui-accent) 36%, transparent);
 }
 
-/* The document theme is not part of either movable toolbar. */
-.app-shell .canvas-caption-row {
-  display: flex; align-items: center; flex: 0 0 auto; min-width: 0;
-  background: var(--ui-panel-surface);
-}
-.app-shell .canvas-caption-row .canvas-caption { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-shell .canvas-caption-row .drawing-theme-slot { flex: 0 0 auto; padding: 2px 6px; }
+/* Document theme remains independent of application chrome, but travels with
+   the canvas controls instead of reserving a separate row. */
+.app-shell .dockable-toolbar #design-theme { flex: 0 0 auto; }
+.app-shell .dockable-toolbar #design-theme > button { min-height: 26px; padding: 0; }
+.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) #design-theme { flex-direction: column; }
 .app-shell .dockable-toolbar .drawing-toolbar {
   min-height: 0; min-width: 0; flex: 0 1 auto; padding: 0; border: 0; background: transparent;
 }
