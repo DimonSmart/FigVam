@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Text.Json;
 using FigVam.Application.Documents;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
@@ -292,7 +293,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             {
                 if (wantParts)
                 {
-                var surfaces = previewSurfaceId is Guid requestedSurface ? new[] { requestedSurface } :
+                var surfaces = previewSurfaceId is Guid explicitSurface ? new[] { explicitSurface } :
                     session.OverlayInstances.Reverse().Where(o => o.ControlPopup is null && session.IsInteractiveSurface(o.Id))
                         .Select(o => o.Id).Concat(session.IsInteractiveSurface(Guid.Empty) ? new[] { Guid.Empty } : Array.Empty<Guid>()).ToArray();
                 var parts = new List<(NodeStructure Node, PreviewRuntimeProjection Projection, Guid Surface)>();
