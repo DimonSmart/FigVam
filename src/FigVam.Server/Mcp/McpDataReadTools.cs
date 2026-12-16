@@ -132,6 +132,7 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
             componentId = instance.DefinitionId,
             variantId = JsonSerializer.SerializeToElement(instance.VariantId),
             instance.ParameterOverrides, effectiveParameters = effective, instance.SlotContent,
+            parameterBindingDiscovery = new { tool = "get_property_binding", nodeId, revision = inspection.Revision, setTool = "set_property_binding", propertyFormat = "parameter:<parameterId>" },
             slots = definition.Slots, inspection.ParentId, inspection.Position,
             inspection.Name }, availableFilters: ["includeDetails"], suggestedArguments: new { includeDetails = false });
     }

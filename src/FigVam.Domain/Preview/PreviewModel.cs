@@ -419,6 +419,12 @@ public readonly record struct PreviewControlAddress(Guid SurfaceId, Guid NodeId)
 public sealed record PreviewBehaviorActionTrace(string Type, Guid? VariableId = null, string? Branch = null)
 {
     public Guid? InteractionPointId { get; init; }
+    public Guid? RepeaterId { get; init; }
+    public Guid? SurfaceId { get; init; }
+    public string? Operation { get; init; }
+    public string? Target { get; init; }
+    public IReadOnlyList<string>? ItemKeys { get; init; }
+    public IReadOnlyList<string>? ChangedPaths { get; init; }
     public Guid? SourceNodeId { get; init; }
     public Guid? ConsumerNodeId { get; init; }
     public Guid? ScenarioId { get; init; }
@@ -1003,6 +1009,7 @@ public sealed class PreviewSession
                 BehaviorExpressions.Evaluate(field.Expression, evaluation))).ToArray();
         }
         string? itemKey = null;
+        IReadOnlyList<string>? itemKeys = null;
         int? affected = null;
         switch (action.Operation)
         {
@@ -1018,6 +1025,7 @@ public sealed class PreviewSession
                 var contexts = datasets.ReadContexts(collection, updates.Select(target => target.Key).ToHashSet(StringComparer.Ordinal));
                 datasets = datasets.Update(updates.Select(target => new RuntimeItemUpdate(target, Fields(contexts[target.Key]))).ToArray());
                 affected = updates.Length; itemKey = updates.Length == 1 ? updates[0].Key : null;
+                itemKeys = updates.Take(128).Select(target => target.Key).ToArray();
                 break;
             case CollectionActionOperation.InsertItem:
                 var inserted = datasets.Insert(collection, Fields());
@@ -1027,6 +1035,7 @@ public sealed class PreviewSession
                 var removed = Targets();
                 datasets = datasets.Remove(removed);
                 affected = removed.Length; itemKey = removed.Length == 1 ? removed[0].Key : null;
+                itemKeys = removed.Take(128).Select(target => target.Key).ToArray();
                 break;
             case CollectionActionOperation.MoveItem:
                 var source = Targets().Single();
@@ -1064,11 +1073,15 @@ public sealed class PreviewSession
         catch (BehaviorEvaluationException error) when (action.Operation == CollectionActionOperation.ResetDataset &&
             error.Code is "ITEM_NOT_FOUND" or "INVALID_COLLECTION_TARGET" or "INVALID_ITEM_PATH") { after = 0; }
         trace.Add(new(char.ToLowerInvariant(action.Operation.ToString()[0]) + action.Operation.ToString()[1..])
-        { ItemKey = itemKey, AffectedCount = affected, SourceCountBefore = before, SourceCountAfter = after });
+        { ItemKey = itemKey, AffectedCount = affected, SourceCountBefore = before, SourceCountAfter = after,
+            RepeaterId = resolved?.Address.NodeId ?? action.RepeaterId, SurfaceId = surface,
+            Operation = action.Operation.ToString(), Target = action.Target.ToString(),
+            ItemKeys = itemKeys ?? (itemKey is null ? null : [itemKey]),
+            ChangedPaths = action.Changes?.Select(change => string.Join('.', change.Path.OfType<DataProperty>().Select(p => p.Name))).ToArray() });
         return ClearSelectedItemDrafts(state, next);
     }
 
-    private Snapshot ApplyCollectionAction(Snapshot state, CollectionAction action, Guid origin, Guid? owner, PrototypeValue? eventValue)
+    private Snapshot ApplyCollectionAction(Snapshot state, CollectionAction action, Guid origin, Guid? owner, PrototypeValue? eventValue, List<PreviewBehaviorActionTrace> trace)
     {
         var (address, info) = CollectionTarget(state, action.RepeaterId, owner, origin);
         var view = state.CollectionViews.GetValueOrDefault(address) ?? definition.AuthoredCollectionViews.GetValueOrDefault(info.SourceNodeId) ?? new CollectionView();
@@ -1095,7 +1108,8 @@ public sealed class PreviewSession
         }
         if ((int)action.Operation >= (int)CollectionActionOperation.ExpandGroup && !definition.GroupHeaderRepeaters.Contains(info.SourceNodeId))
             throw new BehaviorEvaluationException("INVALID_GROUP_TARGET", "Group actions require an authored group header template.");
-        return action.Operation switch
+        var key = action.Operation is CollectionActionOperation.SelectItem or CollectionActionOperation.ToggleItem ? ItemKey() : null;
+        var next = action.Operation switch
         {
             CollectionActionOperation.ExpandAllGroups or CollectionActionOperation.CollapseAllGroups =>
                 ChangeGroupExpansion(state, address, info, action.Operation, null),
@@ -1114,11 +1128,14 @@ public sealed class PreviewSession
             CollectionActionOperation.PreviousPage => SetCollectionView(state, address, view with { PageIndex = Clamp(Math.Max(0, Clamp(view.PageIndex) - 1)) }),
             CollectionActionOperation.SetPageSize => SetCollectionView(state, address, view with { PageSize = Integer(1, DataBindingEvaluator.MaxRepeaterItems), PageIndex = 0 }),
             CollectionActionOperation.SelectItem or CollectionActionOperation.ToggleItem =>
-                ChangeCollectionSelection(state, address, info, view.Selection, action.Operation, ItemKey(), CollectionSelectionScope.VisiblePage),
+                ChangeCollectionSelection(state, address, info, view.Selection, action.Operation, key, CollectionSelectionScope.VisiblePage),
             CollectionActionOperation.SelectAll or CollectionActionOperation.ClearSelection =>
                 ChangeCollectionSelection(state, address, info, view.Selection, action.Operation, null, action.Scope ?? CollectionSelectionScope.All),
             _ => throw CollectionAction.Invalid()
         };
+        trace.Add(new("collectionAction") { Operation = action.Operation.ToString(), RepeaterId = address.NodeId,
+            SurfaceId = address.SurfaceId, Target = action.Target.ToString(), ItemKey = key });
+        return next;
     }
 
     public IReadOnlyList<PreviewCollectionOccurrence> CollectionOccurrences(Guid surfaceId, Guid repeaterId, string? itemKey = null)
@@ -2118,7 +2135,7 @@ public sealed class PreviewSession
             }
             else
             {
-                trace.Add(action switch
+                if (action is not CollectionAction) trace.Add(action switch
                 {
                     SetVariable set => new("setVariable", set.VariableId),
                     ResetVariable reset => new("resetVariable", reset.VariableId),
@@ -2128,7 +2145,7 @@ public sealed class PreviewSession
                 {
                     SetVariable set => AssignVariable(state, set.VariableId, Evaluate(state, set.Expression, ownerId, eventValue, triggerNodeId), ownerId, triggerNodeId),
                     ResetVariable reset => AssignVariable(state, reset.VariableId, Variable(reset.VariableId).InitialValue, ownerId, triggerNodeId),
-                    CollectionAction collection => ApplyCollectionAction(state, collection, triggerNodeId, ownerId, eventValue),
+                    CollectionAction collection => ApplyCollectionAction(state, collection, triggerNodeId, ownerId, eventValue, trace),
                     SetDemoValue { Expression: { } expression } set => ApplyComputedControlValue(state, set, expression, triggerNodeId, ownerId, eventValue),
                     _ => Apply(state, action, triggerNodeId, ownerId, pointX, pointY)
                 };

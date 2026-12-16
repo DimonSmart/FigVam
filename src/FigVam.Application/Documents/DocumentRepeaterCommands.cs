@@ -17,6 +17,9 @@ internal sealed partial class DocumentCommandOperations
             var node = state.Document.Nodes.FirstOrDefault(n => n.Id == command.NodeId);
             if (node is null) return new(Result("NODE_NOT_FOUND"), null);
             if (command.ExpectedRevision != state.Revision) return new(Result("REVISION_CONFLICT"), null);
+            if (command.Repeater?.Bindings.FirstOrDefault(binding =>
+                    binding.Property.StartsWith("parameter:", StringComparison.Ordinal)) is { } parameterBinding)
+                return new(Result("UNSUPPORTED_PROPERTY", explanation: "Component parameters are behavior bindings, not repeater visual property bindings. Use set_property_binding with the authored component instance nodeId and property parameter:<parameterId>; discover supported parameters with get_property_binding.", property: parameterBinding.Property), null);
             var changed = DocumentStructureEditor.SetNodeRepeater(state.Document, node.Id, command.Repeater);
             if (DocumentStructureValidator.Validate(changed, profile).FirstOrDefault() is { } invalid)
                 return new(Result(invalid.Code, explanation: invalid.Message, property: invalid.Property), null);
