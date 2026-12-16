@@ -467,7 +467,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .drawing-toolbar::before { content: ''; flex: 1 1 0; }
 .drawing-tools { display: flex; align-items: center; gap: 4px; flex: 0 0 auto; }
 .drawing-theme-slot { display: flex; justify-content: flex-end; flex: 1 1 0; min-width: max-content; }
-.drawing-label { margin-right: 5px; color: var(--ui-muted); font-size: 11px; }
 .app-shell .drawing-tool {
   width: 34px; height: 34px; min-height: 34px; display: grid; place-items: center;
   padding: 5px; border: 1px solid transparent; background: transparent;
@@ -622,7 +621,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 @media (max-width: 1240px) {
   :root { --ui-left: 237px; --ui-right: 283px; }
   .app-toolbar #revision { display: none; }
-  .drawing-label { display: none; }
 }
 @media (max-width: 1050px) {
   .app-shell .workspace, .workspace.left-collapsed, .workspace.right-collapsed {
@@ -1342,9 +1340,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) .canvas-snapping-controls::before {
   width: 22px; height: 1px;
 }
-.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) .viewport-controls > label {
-  display: flex; flex-direction: column; align-items: center; font-size: 10px;
-}
 .app-shell .toolbar-dock-target {
   position: absolute; z-index: 10; pointer-events: none; opacity: 0;
   border: 1px dashed var(--ui-accent); border-radius: var(--ui-radius);
@@ -1377,7 +1372,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .drawing-tools {
   flex-direction: column; flex-wrap: nowrap; align-items: center;
 }
-.app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .drawing-label { display: none; }
 .app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .palette-options > summary {
   font-size: 0; padding: 4px 8px;
 }
