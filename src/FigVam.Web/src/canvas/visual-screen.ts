@@ -1172,7 +1172,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
     } catch(error) {
       if(lifetime!==previewLifetime||aborted(error))return;
-      if(operation===4 && presentation && requestedPresentationKey === presentationKey(presentation.theme===1?'Dark':'Light', presentation.viewport))
+      if(operation===4 && presentation && requestedPresentationKey === presentationKey(presentation.theme===1?'Dark':'Light', {width:Number(presentation.viewport.width),height:Number(presentation.viewport.height)}))
         requestedPresentationKey = null;
       if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
       if(sessionController.confirmed)applyPlayback(sessionController.confirmed,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
