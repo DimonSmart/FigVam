@@ -26,6 +26,8 @@ public sealed record ScreenCaptureOverrides(
 
 public interface IScreenCaptureService
 {
+    Task<ScreenCaptureResult> CaptureDesignAsync(McpDocumentGrant grant, Guid screenId, long revision, CancellationToken ct, string? theme = null)
+        => Task.FromResult(new ScreenCaptureResult("RENDER_UNAVAILABLE"));
     Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, Guid screenId, long revision, CancellationToken ct, string? theme = null, int width = 0, int height = 0);
     Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, long revision, PreviewSession session,
         IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null,
