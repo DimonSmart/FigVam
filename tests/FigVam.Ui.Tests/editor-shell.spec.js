@@ -173,6 +173,36 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 500 
   });
 }
 
+test('desktop document navigation, identity and commands share one header and theme moves with canvas controls', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openEditor(page);
+  for (const width of [1440, 1902]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.evaluate(() => {
+      const header = document.querySelector('.app-toolbar').getBoundingClientRect();
+      const bounds = selector => document.querySelector(selector).getBoundingClientRect();
+      const modes = bounds('.document-mode-switch'), identity = bounds('.document-identity');
+      const actions = bounds('.app-header-actions');
+      return header.height <= 56 && [modes, identity, actions].every(rect =>
+        rect.top >= header.top && rect.bottom <= header.bottom && rect.left >= 0 && rect.right <= innerWidth) &&
+        modes.right <= identity.left && identity.right <= actions.left;
+    })).toBe(true);
+  }
+  await expect(page.locator('.app-toolbar .document-mode-switch')).toHaveCount(1);
+  await expect(page.locator('.canvas-caption-row')).toHaveCount(0);
+  const toolbar = page.locator('[data-toolbar-id="canvas-controls"]');
+  const theme = toolbar.locator('#design-theme');
+  await expect(theme).toBeVisible();
+  await theme.getByRole('button', { name: 'Тёмная тема' }).click();
+  await expect(theme.getByRole('button', { name: 'Тёмная тема' })).toHaveAttribute('aria-pressed', 'true');
+  await toolbar.getByRole('button', { name: 'Положение панели инструментов' }).click();
+  await page.getByRole('menuitem', { name: 'Справа', exact: true }).click();
+  await expect(toolbar).toHaveAttribute('data-placement', 'right');
+  await expect(theme).toBeVisible();
+  await theme.getByRole('button', { name: 'Светлая тема' }).click();
+  await expect(theme.getByRole('button', { name: 'Светлая тема' })).toHaveAttribute('aria-pressed', 'true');
+});
+
 test('tokens are opened from the document toolbar without a duplicate resources shortcut', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);

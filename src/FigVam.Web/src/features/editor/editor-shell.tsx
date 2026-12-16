@@ -83,13 +83,13 @@ function TokenWorkspace({active,views}:{active:boolean;views:ApplicationViews}){
     </section>
   );
 }
-function CanvasCaption({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <p id="canvas-selection" className="canvas-caption">{state.caption}</p>;}
 function CanvasHint({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <p id="canvas-edit-hint" role="status">{state.hint}</p>;}
-function CanvasToolbar({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <div className="viewport-controls" role="group" aria-label="Управление холстом">
+function CanvasToolbar({shell,theme}:{shell:EditorShellController;theme:Theme}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <div className="viewport-controls" role="group" aria-label="Управление холстом" aria-describedby="canvas-selection">
+  <p id="canvas-selection" className="visually-hidden">{state.caption}</p>
   <div className="canvas-zoom-controls" role="group" aria-label="Масштабирование">
     <div className="canvas-zoom-segments">
       <IconButton id="zoom-out" icon={Minus} label="Уменьшить" disabled={!state.available} onClick={shell.zoomOut}/>
-      <output id="zoom-level" aria-label="Масштаб" title="Текущий масштаб">{state.zoomPercent+'%'}</output>
+      <output id="zoom-level" aria-label="Масштаб" title={state.caption?'Текущий масштаб · '+state.caption:'Текущий масштаб'}>{state.zoomPercent+'%'}</output>
       <IconButton id="zoom-in" icon={Plus} label="Увеличить" disabled={!state.available} onClick={shell.zoomIn}/>
     </div>
     <IconButton id="fit-screen" icon={Scan} label="Вместить экран" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}/>
@@ -107,7 +107,9 @@ function CanvasToolbar({shell}:{shell:EditorShellController}){const state=useSyn
     <IconButton id="guides-visible" icon={state.grid.guidesVisible!==false?Eye:EyeOff} label="Показать направляющие" aria-pressed={state.grid.guidesVisible!==false} disabled={!state.available} onClick={()=>shell.setGrid({guidesVisible:state.grid.guidesVisible===false})}/>
   </div>
   <IconButton id="guide-vertical" icon={MoveHorizontal} label="Добавить вертикальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('x')}/>
-  <IconButton id="guide-horizontal" icon={MoveVertical} label="Добавить горизонтальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('y')}/></div>;}
+  <IconButton id="guide-horizontal" icon={MoveVertical} label="Добавить горизонтальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('y')}/>
+  <ThemeSwitch id="design-theme" label="Тема документа" theme={theme} onChange={shell.changePreviewTheme}/>
+</div>;}
 export function EditorShell({shell,views}:{shell:EditorShellController;views:ApplicationViews}){
   const state=useSyncExternalStore(shell.document.subscribe,shell.document.getSnapshot);
   const authoring=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot).authoring;
@@ -221,10 +223,18 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   return (
     <div id="editor-design" className="app-shell" hidden={preview.active}>
       <header className="document-panel app-toolbar" aria-label="Панель документа">
-        <span className="editor-brand">{"FigVam"}</span>
-        <a href="/" data-navigation="" title="Вернуться к списку документов">{"← Документы"}</a>
-        <h1 id="document-title">{state.title}</h1>
-        <span id="revision">{state.revisionLabel}</span>
+        <div className="document-mode-switch" role="group" aria-label="Режим документа">
+          <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={mode==='editor'} onClick={()=>selectMode('editor')}>{"Редактор"}</Button>
+          <Button id="document-mode-tokens" type="button" className="editor-tab" aria-pressed={mode==='tokens'} onClick={()=>selectMode('tokens')}>{"Токены"}</Button>
+          <Button id="document-mode-datasets" type="button" className="editor-tab" aria-pressed={mode==='datasets'} onClick={()=>selectMode('datasets')}>Датасеты</Button>
+          <Button id="document-mode-images" type="button" className="editor-tab" aria-pressed={mode==='images'} onClick={()=>selectMode('images')}>Изображения</Button>
+        </div>
+        <div className="document-identity">
+          <span className="editor-brand">{"FigVam"}</span>
+          <a href="/" data-navigation="" title="Вернуться к списку документов">{"← Документы"}</a>
+          <h1 id="document-title" title={state.title}>{state.title}</h1>
+          <span id="revision" title={state.revisionLabel}>{state.revisionLabel}</span>
+        </div>
         <div className="app-header-actions">
           <Button className="icon-action sidebar-toggle" title="Показать или скрыть слои" aria-label="Показать или скрыть слои" aria-expanded={!leftCollapsed} hidden={mode!=='editor'} onClick={()=>setLeftCollapsed(value=>!value)}><PanelLeft size={18} aria-hidden="true"/></Button>
           <Button className="icon-action sidebar-toggle" title="Показать или скрыть инспектор" aria-label="Показать или скрыть инспектор" aria-expanded={!rightCollapsed} hidden={mode!=='editor'} onClick={()=>setRightCollapsed(value=>!value)}><PanelRight size={18} aria-hidden="true"/></Button>
@@ -298,12 +308,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <views.history.form.Component/>
         <views.history.list.Component/>
       </aside>
-      <div className="document-mode-switch" role="group" aria-label="Режим документа">
-        <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={mode==='editor'} onClick={()=>selectMode('editor')}>{"Редактор"}</Button>
-        <Button id="document-mode-tokens" type="button" className="editor-tab" aria-pressed={mode==='tokens'} onClick={()=>selectMode('tokens')}>{"Токены"}</Button>
-        <Button id="document-mode-datasets" type="button" className="editor-tab" aria-pressed={mode==='datasets'} onClick={()=>selectMode('datasets')}>Датасеты</Button>
-        <Button id="document-mode-images" type="button" className="editor-tab" aria-pressed={mode==='images'} onClick={()=>selectMode('images')}>Изображения</Button>
-      </div>
       <div className={'workspace'+(leftCollapsed?' left-collapsed':'')+(rightCollapsed?' right-collapsed':'')} hidden={mode!=='editor'}>
         <aside className="layers-sidebar" aria-labelledby="tree-title">
           <h2 id="tree-title" className="visually-hidden">{"Страницы и слои"}</h2>
@@ -368,7 +372,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
           {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>{authoring.sampleIndex!==undefined?'Collection template / ':'Components / '}{authoring.name}</strong> {authoring.sampleIndex!==undefined?<label>Sample record <input aria-label="Sample record" type="number" min={1} max={1000} value={authoring.sampleIndex+1} onChange={e=>shell.setAuthoringSample?.(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>:<small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small>}</div>}
           <h2 id="canvas-title" className="visually-hidden">{"Холст"}</h2>
-          <div className="canvas-caption-row"><CanvasCaption shell={shell}/><div className="drawing-theme-slot"><ThemeSwitch id="design-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/></div></div>
           <p id="canvas-help" className="visually-hidden">{"Перетащите слой для перемещения или его нижний правый угол для изменения размера. Стрелки перемещают выбранный слой, Shift со стрелками меняет размер, Delete удаляет. Для панорамирования перетащите фон, удерживайте Alt или нажмите среднюю кнопку мыши. Alt со стрелками панорамирует с клавиатуры. Колесо меняет масштаб. Shift при изменении размера сохраняет пропорции. Ctrl или Command временно отключает привязку."}</p>
           <RenderFeedback model={shell.previewChrome.design} mode="design" retry={shell.retryRender}/>
           <DockingSurface toolbars={[
@@ -381,7 +384,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               </details>
             </div>
           </div>},
-            {id:'canvas-controls',label:'Панель управления холстом',toolbar:<CanvasToolbar shell={shell}/>}
+            {id:'canvas-controls',label:'Панель управления холстом',toolbar:<CanvasToolbar shell={shell} theme={preview.theme}/>}
           ]}>
           <div className="canvas-blank" id="canvas-empty" hidden={state.hasScreen || state.structureLoading}>
             <h2>{state.hasPage?"На странице нет экранов":"В документе нет страниц"}</h2>
