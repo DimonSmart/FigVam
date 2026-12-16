@@ -38,7 +38,7 @@ public sealed class DocumentRevisionDiff(IDocumentAuthorization authorization, I
     private static Dictionary<(string Type, Guid Id), Dictionary<string, object?>> Flatten(DocumentStructure doc)
     {
         var result = new Dictionary<(string, Guid), Dictionary<string, object?>>();
-        result[("document", doc.Id)] = new() { ["name"] = doc.Name };
+        result[("document", doc.Id)] = new() { ["name"] = doc.Name, ["resourceFolders.tokens"] = string.Join("\n", ResourceFolders.Explicit(doc, ResourceFolders.Tokens)), ["resourceFolders.images"] = string.Join("\n", ResourceFolders.Explicit(doc, ResourceFolders.Images)) };
         for (var i = 0; i < doc.Pages.Count; i++)
         {
             var page = doc.Pages[i];
@@ -60,7 +60,9 @@ public sealed class DocumentRevisionDiff(IDocumentAuthorization authorization, I
         foreach (var scenario in doc.Scenarios)
             result[("scenario", scenario.Id)] = new() { ["screenId"] = scenario.ScreenId, ["nodeId"] = scenario.NodeId, ["event"] = scenario.Event, ["actions"] = System.Text.Json.JsonSerializer.Serialize(scenario.Actions) };
         foreach (var asset in doc.Assets)
-            result[("asset", asset.Id)] = new() { ["sha256"] = asset.Sha256, ["contentType"] = asset.ContentType, ["byteLength"] = asset.ByteLength, ["width"] = asset.Width, ["height"] = asset.Height };
+            result[("asset", asset.Id)] = new() { ["name"] = asset.Name, ["sha256"] = asset.Sha256, ["contentType"] = asset.ContentType, ["byteLength"] = asset.ByteLength, ["width"] = asset.Width, ["height"] = asset.Height };
+        foreach (var token in doc.Tokens)
+            result[("token", token.Id)] = new() { ["name"] = token.Name, ["type"] = token.Type, ["category"] = token.Category, ["values"] = System.Text.Json.JsonSerializer.Serialize(token.Values) };
         foreach (var family in doc.Fonts)
             result[("fontFamily", family.Id)] = new() { ["name"] = family.Name, ["faces"] = System.Text.Json.JsonSerializer.Serialize(family.Faces) };
         foreach (var dataset in doc.Datasets)

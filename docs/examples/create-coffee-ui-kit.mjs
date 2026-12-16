@@ -19,8 +19,8 @@ export async function createCoffeeUiKit(url,bearer){
   await send('/assets/'+assetId+'?commandId='+id(),'PUT','<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90" viewBox="0 0 160 90"><rect width="160" height="90" fill="#eadbc8"/><circle cx="80" cy="45" r="28" fill="#6b422d"/></svg>','image/svg+xml');
   revision=(await mcp.call('get_document')).structuredContent.revision;
   const color=(red,green,blue)=>({type:'color',red,green,blue,alpha:255});
-  await command('add-token',{tokenId:baseToken,name:'Coffee / Cream',type:0,values:{Light:{expression:'literal',value:color(244,235,220)},Dark:{expression:'literal',value:color(65,48,38)}}});
-  await command('add-token',{tokenId:surfaceToken,name:'Coffee / Card surface',type:0,values:{Light:{expression:'alias',tokenId:baseToken},Dark:{expression:'alias',tokenId:baseToken}}});
+  await command('add-token',{tokenId:baseToken,name:'Coffee/Cream',type:0,values:{Light:{expression:'literal',value:color(244,235,220)},Dark:{expression:'literal',value:color(65,48,38)}}});
+  await command('add-token',{tokenId:surfaceToken,name:'Coffee/Card surface',type:0,values:{Light:{expression:'alias',tokenId:baseToken},Dark:{expression:'alias',tokenId:baseToken}}});
   await command('upsert-style',{expectedRevision:revision,style:{id:baseStyle,name:'Coffee / Price base',type:0,fields:{typography:{type:'typography',value:{type:'typography',fontFamily:'Arial',fontSize:18,fontWeight:700,lineHeight:1.2,letterSpacing:0}}}}});
   await command('upsert-style',{expectedRevision:revision,style:{id:priceStyle,name:'Coffee / Price',type:0,basedOnStyleId:baseStyle,fields:{textColor:color(160,94,45)}}});
   let operations=[];

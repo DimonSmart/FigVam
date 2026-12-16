@@ -14,6 +14,11 @@ namespace FigVam.Server.Documents;
 [ProducesResponseType<ApiError>(415), ProducesResponseType<ApiError>(429), ProducesResponseType<ApiError>(500)]
 public sealed class DocumentCommandController(IDocumentCommandHandler handler) : ControllerBase
 {
+    [HttpPost("edit-resource-folders"), EndpointSummary("Atomically edit virtual folders or move named resources")]
+    public async Task<IActionResult> EditResourceFolders(Guid documentId, EditResourceFoldersRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new EditResourceFoldersCommand(documentId, request.CommandId, request.ExpectedRevision,
+            request.Kind, request.Action, request.Source, request.Destination, request.ResourceIds, request.Promote), User.GetDocumentActor(), ct));
+
     [HttpPost("edit-screen-guides"), EndpointSummary("Create, move, delete or import screen guides")]
     public async Task<IActionResult> EditScreenGuides(Guid documentId, EditScreenGuidesRequest request, CancellationToken ct) =>
         Result(await handler.HandleAsync(new EditScreenGuidesCommand(documentId, request.CommandId, request.ScreenId,
@@ -283,9 +288,9 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
         if (result.Accepted) return Ok(new CommandResponse(result.Code, result.DocumentId, result.CommandId, result.Revision!.Value, result.PageId, result.ScreenId, result.NodeId, result.VersionId, result.AffectedIds ?? new Guid?[] { result.PageId, result.ScreenId, result.NodeId, result.VersionId }.OfType<Guid>().Distinct().ToArray()));
         var status = result.Code switch
         {
-            "INVALID_TAB_CONTROL" or "INVALID_REQUEST" or "REQUIRED_PROPERTY" or "INVALID_PROFILE_UPGRADE" or "INVALID_PROFILE" or "PROFILE_UNAVAILABLE" or "UNSUPPORTED_PROFILE_VERSION" => 400,
+            "INVALID_RESOURCE_PATH" or "INVALID_RESOURCE_KIND" or "INVALID_RESOURCE_ACTION" or "INVALID_TAB_CONTROL" or "INVALID_REQUEST" or "REQUIRED_PROPERTY" or "INVALID_PROFILE_UPGRADE" or "INVALID_PROFILE" or "PROFILE_UNAVAILABLE" or "UNSUPPORTED_PROFILE_VERSION" => 400,
             "FORBIDDEN" => 403,
-            "GUIDE_NOT_FOUND" or "ASSET_NOT_FOUND" or "DATASET_CONNECTOR_NOT_FOUND" or "SCREEN_NOT_FOUND" or "SCENARIO_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "VARIANT_OVERRIDE_NOT_FOUND" or "DATA_BINDING_NOT_FOUND" or "DATASET_NOT_FOUND" or "COMPONENT_NOT_FOUND" or "DOCUMENT_NOT_FOUND" or "TOKEN_NOT_FOUND" or "STYLE_NOT_FOUND" or "PROPERTY_OVERRIDE_NOT_FOUND" or "PAGE_NOT_FOUND" or "NODE_NOT_FOUND" or "PARENT_NOT_FOUND" or "VERSION_NOT_FOUND" => 404,
+            "RESOURCE_FOLDER_NOT_FOUND" or "RESOURCE_NOT_FOUND" or "GUIDE_NOT_FOUND" or "ASSET_NOT_FOUND" or "DATASET_CONNECTOR_NOT_FOUND" or "SCREEN_NOT_FOUND" or "SCENARIO_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "VARIANT_OVERRIDE_NOT_FOUND" or "DATA_BINDING_NOT_FOUND" or "DATASET_NOT_FOUND" or "COMPONENT_NOT_FOUND" or "DOCUMENT_NOT_FOUND" or "TOKEN_NOT_FOUND" or "STYLE_NOT_FOUND" or "PROPERTY_OVERRIDE_NOT_FOUND" or "PAGE_NOT_FOUND" or "NODE_NOT_FOUND" or "PARENT_NOT_FOUND" or "VERSION_NOT_FOUND" => 404,
             "INVALID_GUIDE" or "INVALID_SCREEN_STRUCTURE" or "INVALID_DOCUMENT_NAME" or "INVALID_SCREEN_NAME" or "INVALID_SCREEN_DIMENSIONS" or "INVALID_PAGE" or "CONNECTOR_NOT_ALLOWED" or "INVALID_SCENARIO" or "INVALID_SCREEN_VARIANT" or "INVALID_VARIANT_NODE" or "INVALID_TOKEN_IMPORT" or "INVALID_REPEATER" or "DATA_REPEATER_LIMIT" or "INVALID_DATA_BINDING" or "DATA_MISSING_VALUE" or "DATA_INCOMPATIBLE_TYPE" or "DATA_INVALID_FIXTURE" or "DATA_INVALID_PATH" or "INVALID_CSV_FIXTURE" or "INVALID_DATASET" or "INVALID_DATASET_FIXTURE" or "DATASET_LIMIT_EXCEEDED" or "INVALID_COMPONENT_REPLACEMENT" or "INVALID_REVISION" or "INVALID_COMPONENT" or "INVALID_TOKEN" or "INVALID_STYLE" or "INVALID_NODE_METADATA" or "INVALID_ID" or "INVALID_VERSION_NAME" or "INVALID_POSITION" or "INVALID_PROPERTY_TYPE" or "INVALID_PROPERTY_VALUE" or "UNSUPPORTED_PROPERTY" or "UNSUPPORTED_NODE_KIND" => 400,
             _ => 409
         };

@@ -21,8 +21,8 @@ export async function createComponentPlaygroundGallery(url,bearer) {
   await send('/assets/'+alternateAssetId+'?commandId='+id(),'PUT',imageMarkup('#FEF3C7','#9A3412'),'image/svg+xml');
   revision=(await mcp.call('get_document')).structuredContent.revision;
   const color=(red,green,blue)=>({type:'color',red,green,blue,alpha:255});
-  await command('add-token',{tokenId,name:'Gallery / Surface',type:0,values:{Light:{expression:'literal',value:color(224,231,255)},Dark:{expression:'literal',value:color(35,47,63)}}});
-  await command('add-token',{tokenId:alternateTokenId,name:'Gallery / Surface Alt',type:0,values:{Light:{expression:'literal',value:color(254,243,199)},Dark:{expression:'literal',value:color(120,53,15)}}});
+  await command('add-token',{tokenId,name:'Gallery/Surface',type:0,values:{Light:{expression:'literal',value:color(224,231,255)},Dark:{expression:'literal',value:color(35,47,63)}}});
+  await command('add-token',{tokenId:alternateTokenId,name:'Gallery/Surface Alt',type:0,values:{Light:{expression:'literal',value:color(254,243,199)},Dark:{expression:'literal',value:color(120,53,15)}}});
   await command('upsert-style',{expectedRevision:revision,style:{id:styleId,name:'Gallery / Title',type:0,fields:{textColor:color(23,34,52)}}});
   await command('upsert-style',{expectedRevision:revision,style:{id:alternateStyleId,name:'Gallery / Secondary Title',type:0,fields:{textColor:color(154,52,18)}}});
   let operations=[];

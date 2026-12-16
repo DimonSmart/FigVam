@@ -23,7 +23,15 @@ const errors: Readonly<Partial<Record<number, string>>> = {
   429: 'Слишком много запросов. Повторите позже.',
 };
 const codes: Readonly<Partial<Record<string, string>>> = {
-  INVALID_ASSET_NAME: 'Укажите непустое корректное имя изображения и группы.',
+  RESOURCE_FOLDER_CONFLICT: 'Конфликт имён: ресурс или папка уже занимает этот путь.',
+  INVALID_RESOURCE_PATH: 'Некорректный путь папки или попытка перемещения в собственную вложенную папку.',
+  INVALID_RESOURCE_KIND: 'Неизвестный тип ресурсов.',
+  INVALID_RESOURCE_ACTION: 'Неизвестная операция с папкой.',
+  RESOURCE_FOLDER_NOT_FOUND: 'Папка больше не существует.',
+  RESOURCE_NOT_FOUND: 'Один или несколько ресурсов больше не существуют.',
+  RESOURCE_FOLDER_NOT_EMPTY: 'Сначала подтвердите перенос содержимого в родительскую папку.',
+  RESOURCE_FOLDER_NO_CHANGE: 'Папка уже находится по этому пути.',
+  INVALID_ASSET_NAME: 'Укажите корректное имя изображения или путь папки.',
   DUPLICATE_ASSET_NAME: 'Изображение с таким именем уже существует.',
   ASSET_IN_USE: 'Изображение используется в документе и не может быть удалено.',
   INVALID_ASSET_URL: 'Укажите абсолютный HTTP или HTTPS URL изображения.',

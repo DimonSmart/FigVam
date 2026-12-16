@@ -1,40 +1,25 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { Ellipsis, ChevronDown, ChevronRight, CornerDownRight, Pencil } from 'lucide-react';
-import type { ReactElement, ComponentType } from 'react';
+import { Ellipsis, CornerDownRight, Pencil } from 'lucide-react';
+import type { ComponentType } from 'react';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
 import { Checkbox, TextInput } from '../../ui/Inputs';
 import { inlineRenameEvents } from '../../ui/inline-rename';
 import { ResourceUsages } from '../../ui/ResourceUsages';
 import type { DesignToken, TokenType, Theme } from '../../core/tokens/token-model';
-import type { TokenGroup } from '../../core/tokens/token-groups';
+import {ResourceFolderTree,startResourceDrag,endResourceDrag} from '../../ui/ResourceFolderTree';
 import { tokenNameDiagnostics, shortTokenName } from '../../core/tokens/token-groups';
 import { resolveTokenValue, tokenValueText } from '../../core/tokens/token-resolution';
 import type { ValueField } from '../../ui/property-value';
 import { FieldValue } from '../../ui/property-value-editor';
-import { types, themes, groupKey, typeOf, categoryOf, typographyFields } from './token-values';
-function TokenGroups({tree,group,collapsed,toggle,select}:{tree:TokenGroup;group:string[];collapsed:ReadonlySet<string>;toggle(key:string):void;select(segments:string[]):void}){
-    function drawGroup(node:TokenGroup):ReactElement {
-      const key=groupKey(node.segments), expanded=!collapsed.has(key);
-      return <div key={key} className="token-group-branch" style={{display:'contents'}}>
-        <div className="token-group-row">
-          {node.children.size ? <Button aria-label={(expanded?'Свернуть ':'Раскрыть ')+(node.segments.join('.')||'все группы')}
-            aria-expanded={expanded} onClick={()=>toggle(key)}>{expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</Button> : <span aria-hidden="true"/>}
-          <Button className="token-group-select" aria-pressed={key===groupKey(group)} onClick={()=>select(node.segments)}>{node.segments.at(-1)??'Все токены'}</Button>
-        </div>
-        {expanded && <div className="token-group-children">{[...node.children.values()].sort((a,b)=>(a.segments.at(-1)??'').localeCompare(b.segments.at(-1)??'')).map(drawGroup)}</div>}
-      </div>;
-    }
-
-  return drawGroup(tree);
-}
+import { types, themes, typeOf, categoryOf, typographyFields } from './token-values';
 interface TableProps {
   tokenItems:DesignToken[]; displayed:DesignToken[];group:string[];search:string;selectedToken:string|null;usagesReady:boolean;usageCount:number;hasTypes:boolean;
-  selectToken(id:string):void;selectAlias(id:string):void;
+  selectedIds:ReadonlySet<string>;readOnly:boolean;scope:string;explicitPaths:readonly string[];selectToken(id:string,range:boolean,toggle:boolean):void;selectAlias(id:string):void;
 }
-function TokenTable({tokenItems,displayed,group,search,selectedToken,usagesReady,usageCount,hasTypes,selectToken,selectAlias}:TableProps){
+function TokenTable({tokenItems,displayed,group,search,selectedToken,usagesReady,usageCount,hasTypes,selectedIds,readOnly,scope,explicitPaths,selectToken,selectAlias}:TableProps){
   const index=new Map(tokenItems.map(token=>[token.id,token]));
-  const nameDiagnostics=tokenNameDiagnostics(tokenItems);
+  const nameDiagnostics=tokenNameDiagnostics(tokenItems,explicitPaths);
   const nameOf=(id:string)=>index.get(id)?.name??'Удалённый токен';
     const rows=displayed.map(item=>{
       const type=typeOf(item),category=categoryOf(item);
@@ -56,8 +41,8 @@ function TokenTable({tokenItems,displayed,group,search,selectedToken,usagesReady
           }}><CornerDownRight size={12} aria-hidden="true"/>{nameOf(expression.tokenId)}</Button>{' · '+value}</>:value}
         </td>;
       });
-      return <tr key={item.id} data-selected={String(item.id===selectedToken)}>
-        <td><Button title={item.name} aria-pressed={item.id===selectedToken} onClick={()=>selectToken(item.id)}>{shortTokenName(item.name,search.trim()?[]:group)}</Button></td>
+      return <tr key={item.id} data-selected={String(selectedIds.has(item.id))} draggable={!readOnly} onDragStart={event=>{const ids=selectedIds.has(item.id)?[...selectedIds]:[item.id];startResourceDrag(event,{scope,kind:'tokens',ids},ids.length===1?item.name:ids.length+' токенов');}} onDragEnd={endResourceDrag} onClick={event=>{if(!(event.target as HTMLElement).closest('button,input,select,textarea,a'))selectToken(item.id,event.shiftKey,event.ctrlKey||event.metaKey);}}>
+        <td><Button title={item.name} aria-pressed={selectedIds.has(item.id)} onClick={event=>selectToken(item.id,event.shiftKey,event.ctrlKey||event.metaKey)}>{shortTokenName(item.name,search.trim()?[]:group)}</Button></td>
         <td>{category?type+'.'+category:type}</td>{cells}
         <td>{sources[0]===sources[1]?(sources[0]??''):'mixed'}</td>
         <td>{item.id===selectedToken&&usagesReady?String(usageCount):'—'}</td>
@@ -112,7 +97,7 @@ export type ImportKey='combined'|'light'|'dark';
 export type ImportValues=Record<ImportKey|'mapping',string>;
 interface TokenPanelProps {
   error:string;status:string;editable:boolean;busy:boolean;detailBusy:boolean;retryVisible:boolean;retry():void;importOpen:boolean;importMode:'combined'|'pair';importValues:ImportValues;importReset:number;
-  search:string;creating:boolean;selected:boolean;placeholder:string;newName:string;newType:string;newCategory:string;categoryOptions:readonly string[];
+  search:string;creating:boolean;selected:boolean;selectionCount:number;placeholder:string;newName:string;newType:string;newCategory:string;categoryOptions:readonly string[];
   title:string;type:string;diagnostic:string;renaming:boolean;renameName:string;usagesReady:boolean;usageCount:number;
   Menu:ComponentType;Groups:ComponentType;Table:ComponentType;CreateFields:ComponentType;DetailFields:ComponentType;Usage:ComponentType;
   changeSearch(value:string):void;changeImport(key:keyof ImportValues,value:string):void;setImportMode(mode:'combined'|'pair'):void;loadImportFile(key:ImportKey,file:File|null):void;
@@ -163,7 +148,7 @@ function TokenPanel(p:TokenPanelProps){
             <TextInput id="token-search" value={p.search} onChange={event=>p.changeSearch(event.currentTarget.value)} type="search" placeholder="Поиск токенов" aria-label="Поиск токенов"/>
             <p.Menu/>
           </div>
-          <nav id="token-groups" className="token-groups" aria-label="Группы токенов"><p.Groups/></nav>
+          <nav id="token-groups" className="token-groups" aria-label="Папки токенов"><p.Groups/></nav>
         </div>
         <div className="token-table-area">
           <table className="token-table" aria-label="Токены документа">
@@ -182,7 +167,7 @@ function TokenPanel(p:TokenPanelProps){
           </table>
         </div>
         <aside className="token-details-area">
-          <p id="token-placeholder" className="token-placeholder" hidden={p.creating||p.selected}>{"Выберите токен или создайте новый."}</p>
+          <p id="token-placeholder" className="token-placeholder" hidden={p.creating||p.selected}>{p.selectionCount>1?`Выбрано токенов: ${p.selectionCount}`:"Выберите токен или создайте новый."}</p>
           <form id="token-create" hidden={!p.creating||!p.editable} inert={p.busy} onSubmit={event=>{event.preventDefault();p.create();}}>
             <h3>{"Новый токен"}</h3>
             <label htmlFor="new-token-name">{"Имя токена"}</label>
@@ -227,5 +212,5 @@ function TokenPanel(p:TokenPanelProps){
 
   </>;
 }
-export function createTokenModels(){return {panel:createViewModel(TokenPanel),menu:createViewModel(TokenMenu),groups:createViewModel(TokenGroups),table:createViewModel(TokenTable),usage:createViewModel(ResourceUsages),createFields:createViewModel(ThemeFields),detailFields:createViewModel(ThemeFields)};}
+export function createTokenModels(){return {panel:createViewModel(TokenPanel),menu:createViewModel(TokenMenu),groups:createViewModel(ResourceFolderTree),table:createViewModel(TokenTable),usage:createViewModel(ResourceUsages),createFields:createViewModel(ThemeFields),detailFields:createViewModel(ThemeFields)};}
 

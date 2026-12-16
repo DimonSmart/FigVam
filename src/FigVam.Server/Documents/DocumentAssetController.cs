@@ -125,7 +125,7 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         {
             "FORBIDDEN" => 403,
             "DOCUMENT_NOT_FOUND" or "ASSET_NOT_FOUND" or "VERSION_NOT_FOUND" or "REVISION_UNAVAILABLE" => 404,
-            "DUPLICATE_ID" or "ASSET_LIMIT_EXCEEDED" or "COMMAND_ID_IN_USE" or "REVISION_CONFLICT" or "DUPLICATE_ASSET_NAME" or "ASSET_IN_USE" => 409,
+            "RESOURCE_FOLDER_CONFLICT" or "DUPLICATE_ID" or "ASSET_LIMIT_EXCEEDED" or "COMMAND_ID_IN_USE" or "REVISION_CONFLICT" or "DUPLICATE_ASSET_NAME" or "ASSET_IN_USE" => 409,
             "ASSET_TOO_LARGE" => 413,
             "ASSET_CONTENT_UNAVAILABLE" => 500,
             _ => 400

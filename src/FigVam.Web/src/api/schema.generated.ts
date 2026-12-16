@@ -5285,6 +5285,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/commands/edit-resource-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically edit virtual folders or move named resources */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["EditResourceFoldersRequest"];
+                    "application/json": components["schemas"]["EditResourceFoldersRequest"];
+                    "text/json": components["schemas"]["EditResourceFoldersRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/commands/edit-screen-guides": {
         parameters: {
             query?: never;
@@ -14656,6 +14781,101 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/resource-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the virtual resource folder tree at a revision */
+        get: {
+            parameters: {
+                query?: {
+                    kind?: string;
+                    revision?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ResourceFolderTreeResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/resources/css": {
         parameters: {
             query?: never;
@@ -18021,6 +18241,7 @@ export interface components {
             componentDefinitions: components["schemas"]["EntityChangeOfComponentDefinition"][];
             componentInstances: components["schemas"]["EntityChangeOfComponentInstance"][];
             datasets: components["schemas"]["EntityChangeOfDocumentDataset"][];
+            folderChanges?: null | components["schemas"]["FolderChange"][];
             fonts?: components["schemas"]["EntityChangeOfDocumentFontFamily"][];
             name: null | components["schemas"]["NameChange"];
             nodes: components["schemas"]["EntityChangeOfNodeStructure"][];
@@ -18089,6 +18310,7 @@ export interface components {
             pages: components["schemas"]["PageStructure"][];
             profile: components["schemas"]["PortableUiProfileReference"];
             prototypeVariables?: components["schemas"]["PrototypeVariable"][];
+            resourceFolders?: null | components["schemas"]["ResourceFolderState"];
             scenarios: components["schemas"]["PreviewScenario"][];
             screens: components["schemas"]["ScreenStructure"][];
             styles?: components["schemas"]["DesignStyle"][];
@@ -18117,6 +18339,18 @@ export interface components {
             /** Format: int64 */
             expectedRevision: number | string;
             operations: components["schemas"]["NodeEditOperation"][];
+        };
+        EditResourceFoldersRequest: {
+            action: string;
+            /** Format: uuid */
+            commandId: string;
+            destination?: null | string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            kind: string;
+            promote?: boolean;
+            resourceIds?: null | string[];
+            source?: null | string;
         };
         EditScreenGuidesRequest: {
             action: string;
@@ -18306,6 +18540,11 @@ export interface components {
             fileDownloadName?: null | string;
             /** Format: date-time */
             lastModified?: null | string;
+        };
+        FolderChange: {
+            after: string[];
+            before: string[];
+            kind: string;
         };
         GroupStateField: number;
         HistoryCommandRequest: {
@@ -19542,6 +19781,25 @@ export interface components {
             screenId: string;
             updateHeight?: boolean;
             updateWidth?: boolean;
+        };
+        ResourceFolderNode: {
+            children: components["schemas"]["ResourceFolderNode"][];
+            path: string;
+            /** Format: int32 */
+            resourceCount: number | string;
+        };
+        ResourceFolderState: {
+            images: string[];
+            tokens: string[];
+        };
+        ResourceFolderTreeResponse: {
+            /** Format: uuid */
+            documentId: string;
+            explicitPaths: string[];
+            kind: string;
+            /** Format: int64 */
+            revision: number | string;
+            root: components["schemas"]["ResourceFolderNode"];
         };
         RestoreDocumentRequest: {
             /** Format: uuid */

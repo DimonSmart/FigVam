@@ -1567,3 +1567,16 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .dataset-usage-row code { font:11px ui-monospace,monospace; }
 .dataset-usage-status { font-size:11px; }
 .dataset-usage-diagnostic { margin:0 10px 6px 34px; color:inherit; font-size:12px; border-left:2px solid #d99043; padding-left:8px; white-space:pre-wrap; overflow-wrap:anywhere; }
+/* Shared tree in both named-resource workspaces. */
+.resource-folder-tree { min-width:0; }
+.resource-folder-heading { display:flex; align-items:center; justify-content:space-between; margin-block:4px; }
+.resource-folder-tree .token-group-row { min-width:0; }
+.resource-folder-tree .token-group-select { display:flex; align-items:center; gap:5px; min-width:0; padding:4px 3px; }
+.resource-folder-tree .token-group-select > svg { flex:none; color:var(--ui-muted); }
+.resource-folder-tree .resource-folder-label { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.resource-folder-tree .token-group-select > small { color:var(--ui-muted); flex:none; }
+.resource-folder-tree .token-group-row > button:last-child:not(.token-group-select) { padding:2px; flex:none; }
+.resource-folder-tree .token-group-row[data-drop-target=true] { background:var(--ui-selected); }
+.resource-folder-tree form { display:flex; flex-wrap:wrap; gap:4px; margin-block:4px; }
+.resource-folder-tree form input { flex:1 1 100%; min-width:0; }
+.resource-drag-preview { position:fixed; left:-1000px; top:0; max-width:280px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:6px 12px; background:var(--ui-selected); border:1px solid var(--ui-border); color:var(--ui-text); border-radius:4px; }

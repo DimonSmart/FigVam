@@ -35,7 +35,9 @@ public static class DocumentHistoryPolicy
         foreach (var entry in undone.OrderByDescending(e => e.HistoryOrder))
         {
             var applied = entry.Patch!.Apply(current);
-            if (applied is null || DocumentStructureValidator.Validate(applied, profile).Count != 0)
+            if (applied is null || DocumentStructureValidator.Validate(applied, profile).Count != 0 ||
+                ResourceFolders.IntroducesConflicts(current, applied, ResourceFolders.Tokens) ||
+                ResourceFolders.IntroducesConflicts(current, applied, ResourceFolders.Images))
                 return false;
             current = applied;
         }

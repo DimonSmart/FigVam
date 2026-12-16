@@ -22,6 +22,7 @@ internal static class ImmutableDocumentStructure
         }),
         Nodes = FreezeNodes(document.Nodes, previous?.Nodes),
         Assets = document.Assets.ToImmutableList(),
+        ResourceFolders = document.ResourceFolders is { } folders ? new(folders.Tokens.ToImmutableList(), folders.Images.ToImmutableList()) : null,
         Fonts = Freeze(document.Fonts, previous?.Fonts, font => font with { Faces = font.Faces.ToImmutableList() }),
         Scenarios = Freeze(document.Scenarios, previous?.Scenarios, scenario => scenario with { Actions = PrototypeBehavior.FreezeActions(scenario.Actions) }),
         PrototypeVariables = document.PrototypeVariables.ToImmutableList(),

@@ -293,6 +293,9 @@ public static class ComponentPackageImportPlanner
                 PrototypeVariables = [.. target.PrototypeVariables, .. source.PrototypeVariables.Select(v => v with { Id = Map(v.Id), Name = Name("variable", v.Id, v.Name, variableNames, 128) })],
                 Scenarios = [.. target.Scenarios, .. source.Scenarios.Select(s => s with { Id = Map(s.Id), ScreenId = Map(s.ScreenId), NodeId = Map(s.NodeId), InteractionPointId = Optional(s.InteractionPointId), Actions = s.Actions.Select(Action).ToArray() })]
             };
+            if (ResourceFolders.IntroducesConflicts(target, next, ResourceFolders.Tokens) ||
+                ResourceFolders.IntroducesConflicts(target, next, ResourceFolders.Images))
+                diagnostics.Add(new("RESOURCE_FOLDER_CONFLICT", "$", "Imported resource names conflict with existing folders or resources."));
             foreach (var error in DocumentStructureValidator.Validate(next, profile))
                 diagnostics.Add(new(error.Code, "/document", error.Message, error.ObjectId, error.ReferenceId, error.Property));
             return diagnostics.Count == 0 ? new(next, ids, diagnostics, conflicts) { NewAssets = newAssets } : Failure();

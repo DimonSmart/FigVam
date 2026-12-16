@@ -1,3 +1,4 @@
+import {buildResourceFolders,resourceInFolder,resourceParent,resourceLeaf,folderPath,pathSegments,selectResource,type ResourceFolderNode} from '../../core/resource-folders';
 import type { components } from '../../api/schema.generated';
 export type Asset = components['schemas']['DocumentAsset'];
 export const maxDocumentBytes=64*1024*1024;
@@ -14,25 +15,15 @@ export function visibleAssets(items:Asset[],search:string,format:string,sort:Sor
   if(descending)result.reverse();
   return result;
 }
-export function selectAsset(previous:ReadonlySet<string>,ids:string[],id:string,anchor:string|null,range:boolean,toggle:boolean):Set<string>{
-  if(range&&anchor&&ids.includes(anchor)){
-    const start=ids.indexOf(anchor),end=ids.indexOf(id);
-    return new Set([...(toggle?previous:[]),...ids.slice(Math.min(start,end),Math.max(start,end)+1)]);
-  }
-  const next=new Set(toggle?previous:[]);
-  if(toggle&&next.has(id))next.delete(id);else next.add(id);
-  return next;
-}
+export const selectAsset=selectResource;
 export function formatBytes(n:number):string{return n<1024?n+' Б':n<1024*1024?(n/1024).toFixed(1)+' КиБ':(n/(1024*1024)).toFixed(1)+' МиБ';}
 
-export function groupOf(a:Asset):string {const name=assetName(a),last=name.lastIndexOf('/');return last<0?'':name.slice(0,last);}
-export function leafName(a:Asset):string{return assetName(a).split('/').at(-1)!;}
+export function groupOf(a:Asset):string{return folderPath(resourceParent(assetName(a),'images'));}
+export function leafName(a:Asset):string{return resourceLeaf(assetName(a),'images');}
 export function imageGroups(items:Asset[]):{path:string;count:number}[]{
-  const groups=new Map<string,number>();
-  for(const a of imageAssets(items)){
-    const parts=groupOf(a).split('/').filter(Boolean);
-    for(let i=1;i<=parts.length;i++){const path=parts.slice(0,i).join('/');groups.set(path,(groups.get(path)??0)+1);}
-  }
-  return [...groups].sort(([a],[b])=>a.localeCompare(b)).map(([path,count])=>({path,count}));
+  const groups:{path:string;count:number}[]=[];
+  function walk(node:ResourceFolderNode){if(node.segments.length)groups.push({path:node.segments.join('/'),count:node.count});for(const child of node.children.values())walk(child);}
+  walk(buildResourceFolders(imageAssets(items).map(a=>({id:a.id,name:assetName(a)})),'images'));
+  return groups.sort((a,b)=>a.path.localeCompare(b.path));
 }
-export function inGroup(a:Asset,group:string):boolean{return !group||assetName(a).toLowerCase().startsWith(group.toLowerCase()+'/');}
+export function inGroup(a:Asset,group:string):boolean{return resourceInFolder(assetName(a),'images',pathSegments(group));}

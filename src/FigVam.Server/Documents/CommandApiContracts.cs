@@ -457,3 +457,16 @@ public sealed class EditScreenGuidesRequest
     public required string Action { get; init; }
     public required ScreenGuide[] Guides { get; init; }
 }
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class EditResourceFoldersRequest
+{
+    public required Guid CommandId { get; init; }
+    public required long ExpectedRevision { get; init; }
+    public required string Kind { get; init; }
+    public required string Action { get; init; }
+    public string? Source { get; init; }
+    public string? Destination { get; init; }
+    public IReadOnlyList<Guid>? ResourceIds { get; init; }
+    public bool Promote { get; init; }
+}

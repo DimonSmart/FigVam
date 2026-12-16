@@ -237,6 +237,7 @@ public interface IDocumentCommandHandler
 {
     Task<CommandResult> HandleAsync(EditScreenGuidesCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(DeleteDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
+    Task<CommandResult> HandleAsync(EditResourceFoldersCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(UpdateImageAssetMetadataCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(DeleteImageAssetsCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(ReplaceImageAssetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
@@ -736,6 +737,7 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             if (!DesignTokenValidator.IsValidName(command.Name)) return new(Result("INVALID_TOKEN"), null);
             var @event = new TokenRenamed(command.TokenId, command.Name);
             var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
+            if (ResourceFolders.IntroducesConflicts(state.Document, document, ResourceFolders.Tokens)) return new(Result("RESOURCE_FOLDER_CONFLICT"), null);
             var next = new DocumentState(document, checked(state.Revision + 1));
             return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
@@ -766,6 +768,7 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
                         token.Values?.GetValueOrDefault(theme));
                 return new(rejected, null);
             }
+            if (ResourceFolders.IntroducesConflicts(state.Document, document, ResourceFolders.Tokens)) return new(Result("RESOURCE_FOLDER_CONFLICT"), null);
             var next = new DocumentState(document, checked(state.Revision + 1));
             return new(Result("ACCEPTED", next.Revision), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
@@ -969,7 +972,9 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             if (entry is null) return new(Result(code, explanation: "There is no applicable command in your history."), null);
             var patch = redo ? entry.Patch! : entry.Patch!.Reverse();
             var document = patch.Apply(state.Document);
-            if (document is null || DocumentStructureValidator.Validate(document, profile).Count != 0)
+            if (document is null || DocumentStructureValidator.Validate(document, profile).Count != 0 ||
+                ResourceFolders.IntroducesConflicts(state.Document, document, ResourceFolders.Tokens) ||
+                ResourceFolders.IntroducesConflicts(state.Document, document, ResourceFolders.Images))
                 return new(Result(code, explanation: "Affected objects or their structural context have changed; compensation would overwrite current work."), null);
             var next = new DocumentState(document, checked(state.Revision + 1));
             return new(Result("ACCEPTED", next.Revision) with { AffectedIds = ChangedIds(patch) }, next, new HistoryCompensated(entry.Result.CommandId, redo, patch));

@@ -65,7 +65,7 @@ public sealed class DocumentCommandRegistryTests
         {
             var parameters = methods[command].GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).ToArray();
             var schema = tools.GetCommandSchema(command).StructuredContent!.Value.GetProperty("standaloneInputSchema");
-            Assert.Equal(parameters.Select(p => p.Name).Order(StringComparer.Ordinal),
+            Assert.Equal(parameters.Select(p => p.Name).Append("targetDocumentId").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal),
                 schema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
             Assert.Equal(parameters.Where(p => !p.HasDefaultValue).Select(p => p.Name).Order(StringComparer.Ordinal),
                 schema.GetProperty("required").EnumerateArray().Select(p => p.GetString()).Order(StringComparer.Ordinal));

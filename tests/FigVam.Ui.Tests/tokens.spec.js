@@ -114,9 +114,9 @@ test('group tree, global search, type filter, conflicts and deletion', async ({ 
   await add('Accent.Button','Color','#FF0000');
   await add('Accent/Border','Color','#000000');
   await add('Spacing.Small','Spacing','8');
-  await page.getByRole('button', { name: 'Свернуть все группы', exact: true }).click();
+  await page.getByRole('button', { name: 'Свернуть все папки', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Accent', exact: true })).toBeHidden();
-  await page.getByRole('button', { name: 'Раскрыть все группы', exact: true }).click();
+  await page.getByRole('button', { name: 'Раскрыть все папки', exact: true }).click();
   await page.getByRole('button', { name: 'Accent', exact: true }).click();
   const table = page.locator('#tokens-list');
   await expect(table.getByRole('button', {name:'Button',exact:true})).toBeVisible();
@@ -134,7 +134,7 @@ test('group tree, global search, type filter, conflicts and deletion', async ({ 
   await page.getByLabel('Light', {exact:true}).fill('#000000');
   await page.getByLabel('Dark', {exact:true}).fill('#000000');
   await page.getByRole('button', {name:'Создать токен'}).click();
-  await expect(page.locator('#tokens-error')).toContainText('Конфликт токена и группы');
+  await expect(page.locator('#tokens-error')).toContainText('Конфликт имени ресурса или папки');
   await page.locator('#new-token-cancel').click();
   await page.locator('#token-search').fill('small');
   await expect(table).toContainText('Spacing.Small');
@@ -198,8 +198,8 @@ test('token grouping helpers handle mixed separators, hierarchy, relative names 
   expect(qualifyTokenName('Hover',['Accent'])).toBe('Accent.Hover');
   expect(qualifyTokenName('Other/Hover',['Accent'])).toBe('Other/Hover');
   expect(tokenNameError('Accent/Button',items)).toContain('Конфликт имени');
-  expect(tokenNameError('Accent',items)).toContain('Конфликт токена и группы');
-  expect(tokenNameError('Accent.Button.More',items)).toContain('Конфликт токена и группы');
+  expect(tokenNameError('Accent',items)).toContain('Конфликт имени ресурса или папки');
+  expect(tokenNameError('Accent.Button.More',items)).toContain('Конфликт имени ресурса или папки');
   expect(tokenNameError('Accent..More',items)).toContain('непустые сегменты');
   expect(tokenNameError('Accent.Button',items,'1')).toBe('');
   expect(tokenNameDiagnostics(items).size).toBe(0);

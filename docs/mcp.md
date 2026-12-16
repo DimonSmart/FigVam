@@ -84,6 +84,9 @@ tunnel-client, а не ChatGPT; в плагине не надо вводить �
 
 Ресурсы документа: `list_assets`, `get_asset_info`, `upload_asset`.
 
+Виртуальные папки токенов и изображений: `get_resource_folders(kind, revision?)` читает дерево и явно сохранённые пути; `edit_resource_folders(kind, action, expectedRevision, source?, destination?, resourceIds?, promote?, commandId?)` атомарно изменяет их. `kind`: `tokens` или `images`; `action`: `create`, `rename`, `move-folder`, `delete`, `move-resources`. Пути папок используют `/`, пустой путь означает корень; `rename` принимает полный новый путь в прежнем родителе, `move-folder` — путь целевого родителя. Удаление непустой папки требует `promote: true` и сохраняет ресурсы. Идентификаторы ресурсов не меняются. Операция самостоятельная, одна ревизия и запись Undo/Redo; конфликт отклоняется целиком.
+
+
 - `list_assets` возвращает метаданные ресурсов и `supportedContentTypes`, `maxAssetBytes`, `maxEncodedAssetLength`. Можно указать `revision` или `versionId`.
 - `get_asset_info` принимает `assetId` и необязательный селектор ревизии/версии.
 - `upload_asset` принимает ровно один источник: `svg` (исходный текст), `url` (HTTP/HTTPS), `contentBase64` (обычный Base64 с padding, без data URI; требует `contentType`). Необязательные `assetId`, `commandId`.

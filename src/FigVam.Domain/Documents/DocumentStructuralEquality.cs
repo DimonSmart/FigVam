@@ -18,6 +18,8 @@ public static class DocumentStructuralEquality
             (DocumentStructure a, DocumentStructure b) =>
                 a.Id == b.Id && a.Name == b.Name && a.Profile == b.Profile &&
                 Seq(a.Pages, b.Pages) && Seq(a.Screens, b.Screens) && Seq(a.Nodes, b.Nodes) &&
+                Seq(ResourceFolders.Explicit(a, ResourceFolders.Tokens), ResourceFolders.Explicit(b, ResourceFolders.Tokens)) &&
+                Seq(ResourceFolders.Explicit(a, ResourceFolders.Images), ResourceFolders.Explicit(b, ResourceFolders.Images)) &&
                 Seq(a.Assets, b.Assets) && Seq(a.Fonts, b.Fonts) && Seq(a.Scenarios, b.Scenarios) && Seq(a.PrototypeVariables, b.PrototypeVariables) &&
                 Seq(a.Datasets, b.Datasets) && Seq(a.Tokens, b.Tokens) && Seq(a.Styles, b.Styles) &&
                 Seq(a.ComponentDefinitions, b.ComponentDefinitions) && Seq(a.ComponentInstances, b.ComponentInstances),
