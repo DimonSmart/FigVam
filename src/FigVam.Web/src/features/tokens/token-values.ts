@@ -65,4 +65,4 @@ export const typographyFields:TypographyPart[] = [
   { name: 'letterSpacing', label: 'Межбуквенный интервал, px', type: 'Dimension', category: 'LetterSpacing', initial: '0' }
 ];
 
-export const groupKey = (segments:readonly string[]) => JSON.stringify(segments);
+export {folderKey as groupKey} from '../../core/resource-folders';
