@@ -76,6 +76,11 @@ public sealed class McpControlTemplatePreviewTests
         Assert.Equal("Completed", simulated.GetProperty("simulationStatus").GetString());
         Assert.Equal("true", simulated.GetProperty("demoValues").GetProperty(anchorId.ToString()).GetString());
         Assert.Contains(result.Content, item => item is ImageContentBlock);
+        var rendered = await Raw("render_screen", new { screenId, revision, previewSessionId = sessionId,
+            previewSessionVersion = simulated.GetProperty("sessionVersion").GetInt64() });
+        Assert.Contains(rendered.Content, item => item is ImageContentBlock);
+        Assert.Equal(320, rendered.StructuredContent!.Value.GetProperty("width").GetInt32());
+        Assert.Equal(200, rendered.StructuredContent!.Value.GetProperty("height").GetInt32());
         await Call("manage_preview_session", new { sessionId, operation = "Close" });
         await Call("manage_preview_session", new { sessionId, operation = "Close" });
 

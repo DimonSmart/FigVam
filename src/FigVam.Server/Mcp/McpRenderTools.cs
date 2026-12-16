@@ -26,12 +26,7 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
         var http = accessor.HttpContext!;
         var grant = (McpDocumentGrant)http.Items[McpServiceRegistration.GrantKey]!;
         var actor = new DocumentActor(grant.UserId);
-        var screen = await queries.QueryAsync(grant.DocumentId, new("screen", screenId, Fields: "name,dimensions"), actor, ct);
-        if (screen.Response is null)
-            return Error(screen.Code == "FORBIDDEN" ? "ACCESS_DENIED" : "SCREEN_NOT_FOUND");
-        var target = revision ?? screen.Response.Revision;
-        if (target != screen.Response.Revision) return Error("RENDER_REVISION_MISMATCH");
-        var dimensions = screen.Response.Items.Single().Dimensions!;
+        long target;
         int width, height;
         ScreenCaptureResult result;
         if (previewSessionId is Guid sessionId)
@@ -40,7 +35,8 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
             var stored = await sessions.GetAsync(grant.DocumentId, sessionId, owner, ct);
             if (stored.State is not { } snapshot || snapshot.Version != previewSessionVersion)
                 return Error(stored.Code == "OK" ? "PREVIEW_VERSION_CONFLICT" : stored.Code);
-            if (snapshot.Preview.Revision != target || snapshot.Preview.Session.Selection.ScreenId != screenId)
+            target = snapshot.Preview.Revision;
+            if ((revision is long requested && requested != target) || snapshot.Preview.Session.Selection.ScreenId != screenId)
                 return Error("PREVIEW_SESSION_MISMATCH");
             var session = snapshot.Preview.Session;
             var viewport = session.Selection.Viewport;
@@ -53,10 +49,16 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
                 .GroupBy(state => (state.NodeId, state.Role, state.TabId, state.PartKey, state.SurfaceId)).Select(group => group.Last()).ToArray();
             result = await capture.CaptureAsync(grant, target, session, values, ct,
                 new(numericValues, controlPartStates, tabSelections, tabHeaderStates, combinedParts),
-                snapshot.Preview.OverlaySurfaces);
+                snapshot.Preview.OverlaySurfaces, snapshot.Preview.PlaygroundAnchorId is not null ? snapshot.Preview.Data : null);
         }
         else
         {
+            var screen = await queries.QueryAsync(grant.DocumentId, new("screen", screenId, Fields: "name,dimensions"), actor, ct);
+            if (screen.Response is null)
+                return Error(screen.Code == "FORBIDDEN" ? "ACCESS_DENIED" : "SCREEN_NOT_FOUND");
+            target = revision ?? screen.Response.Revision;
+            if (target != screen.Response.Revision) return Error("RENDER_REVISION_MISMATCH");
+            var dimensions = screen.Response.Items.Single().Dimensions!;
             if (!HeadlessPreviewCapture.IsCaptureSizeAllowed(dimensions.Width, dimensions.Height)) return Error("IMAGE_TOO_LARGE");
             width = (int)Math.Ceiling(dimensions.Width);
             height = (int)Math.Ceiling(dimensions.Height);

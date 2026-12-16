@@ -31,6 +31,11 @@ public interface IScreenCaptureService
         IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null,
         IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces = null)
         => Task.FromResult(new ScreenCaptureResult("RENDER_UNAVAILABLE"));
+    Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, long revision, PreviewSession session,
+        IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides,
+        IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces, DocumentPreviewData? isolated)
+        => isolated is null ? CaptureAsync(grant, revision, session, values, ct, runtimeOverrides, overlaySurfaces)
+            : Task.FromResult(new ScreenCaptureResult("RENDER_UNAVAILABLE"));
     Task<ScreenCaptureResult> CaptureWithOverridesAsync(McpDocumentGrant grant, Guid screenId, long revision,
         ScreenCaptureOverrides overrides, CancellationToken ct, string? theme = null, int width = 0, int height = 0)
         => Task.FromResult(new ScreenCaptureResult("RENDER_UNAVAILABLE"));

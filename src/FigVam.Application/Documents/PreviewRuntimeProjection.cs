@@ -549,7 +549,7 @@ public sealed class PreviewRuntimeProjection
                 var instance = componentSourceId is Guid anchorId ? componentById!.GetValueOrDefault(anchorId) : null;
                 var controlOwnerId = sourceNodeId;
                 var controlOwner = nodeById!.GetValueOrDefault(sourceNodeId);
-                if (controlOwner?.ControlTemplate is null && nodeById.GetValueOrDefault(session.SourceNodeId(scopeId)) is { ControlTemplate: not null } scopedOwner)
+                if (controlOwner?.ControlTemplate is null && nodeById!.GetValueOrDefault(session.SourceNodeId(scopeId)) is { ControlTemplate: not null } scopedOwner)
                 {
                     controlOwnerId = scopedOwner.Id;
                     controlOwner = scopedOwner;
