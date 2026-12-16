@@ -45,7 +45,7 @@ public static class ComponentParameterDataBindings
         PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), expected);
     }
 
-    internal static NodePropertyValue Evaluate(DocumentStructure document, ComponentParameter parameter,
+    internal static NodePropertyValue? Evaluate(DocumentStructure document, ComponentParameter parameter,
         BehaviorExpression expression, RepeaterItemContext? item, Func<BehaviorExpression, PrototypeValue> scalar)
     {
         if (parameter.Type == ComponentParameterType.Asset)
@@ -65,6 +65,9 @@ public static class ComponentParameterDataBindings
             throw new BehaviorEvaluationException("BEHAVIOR_PARAMETER_VALUE", "Asset binding must identify an existing asset.");
         }
         var value = scalar(expression);
+        if (value.IsNull && BehaviorExpressions.Descendants(expression).Any(e =>
+            e.BindingContextOwnerId is not null || e is BehaviorCollectionReference { Field: CollectionStateField.SelectedItem }))
+            return null;
         return (parameter.Type, value) switch
         {
             (ComponentParameterType.Text, { String: not null } v) => new NodeStringValue(v.String),

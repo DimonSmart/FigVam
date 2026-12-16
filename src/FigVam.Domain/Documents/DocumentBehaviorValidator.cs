@@ -134,6 +134,9 @@ public static class DocumentBehaviorValidator
         if (document.Nodes.Sum(n => (long)n.PrototypeBindings.Count) > MaxBindings)
             return [new("BEHAVIOR_BINDING_LIMIT", document.Id, null, "Too many prototype property bindings.")];
 
+        try { document = BindingContexts.Compile(document, profile); }
+        catch (BehaviorEvaluationException error) { return [new(error.Code, error.NodeId ?? document.Id, null, error.Message, error.Property)]; }
+
         var hasBehavior = document.PrototypeVariables.Count > 0 || document.Nodes.Any(n => n.PrototypeBindings.Count > 0) ||
             document.Scenarios.Any(s => s.Actions.Any(a => a is SetVariable or ResetVariable or ConditionalAction or CollectionAction or SetDemoValue { Expression: not null }));
         if (!hasBehavior) return errors;
@@ -181,7 +184,7 @@ public static class DocumentBehaviorValidator
                         throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_SCOPE", "A property binding must reference a control in its own screen or component occurrence.");
                     return ControlType(id);
                 }
-                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(node.Id)), LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id), Collection: id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, HasGroupContext: groupSources.Contains(node.Id));
+                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(node.Id)), LocalControl, DatasetType, HasItemContext: itemSources.Contains(node.Id), Collection: id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, HasGroupContext: groupSources.Contains(node.Id), SingleSelection: id => nodes.GetValueOrDefault(id)?.Repeater?.View?.Selection == CollectionSelectionMode.Single);
                 if (parameterAddress)
                 {
                     if (!ComponentParameterDataBindings.TryParse(property, out var parameterId) ||
@@ -200,10 +203,12 @@ public static class DocumentBehaviorValidator
         {
             try
             {
-                var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(scenario.NodeId) &&
-                    nodes.TryGetValue(scenario.NodeId, out var source) && ControlValueType(source.Kind) is { } type
+                var eventSourceId = scenario.InteractionPointId is Guid pointId
+                    ? ComponentInteractions.Find(document, scenario.NodeId, pointId)?.NodeId ?? scenario.NodeId : scenario.NodeId;
+                var eventType = PrototypeBehavior.EventHasValue(scenario.Event) && !protectedIds.Contains(eventSourceId) &&
+                    nodes.TryGetValue(eventSourceId, out var source) && ControlValueType(source.Kind) is { } type
                     ? type : (PrototypeValueType?)null;
-                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(scenario.NodeId)), ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, groupSources.Contains(scenario.NodeId));
+                var context = new BehaviorTypeContext(id => VariableType(id, itemSources.Contains(scenario.NodeId)), ControlType, DatasetType, eventType, itemSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.ItemKey is not null, groupSources.Contains(scenario.NodeId), id => nodes.GetValueOrDefault(id)?.Repeater?.View?.Selection == CollectionSelectionMode.Single);
                 foreach (var action in PrototypeBehavior.AllActions(scenario.Actions))
                     switch (action)
                     {

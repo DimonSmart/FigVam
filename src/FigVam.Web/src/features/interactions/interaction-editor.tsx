@@ -13,13 +13,14 @@ import { OverlayConfigurationEditor } from './overlay-configuration-editor';
 import type { Catalog } from './interaction-catalog';
 
 export interface EditorContext {doc:string|null;screen:string|null;node:string|null;revision:number|null;token:string|null;epoch:number;editable:boolean}
-interface Capability {events:number[];actions:string[];potentialActions:string[];demoTargetIds:string[];resetTargetIds:string[];navigationScreenId:string|null;demoScreenId:string|null}
+type Point={id:string;name:string;nodeId:string;event:number};
+interface Capability {events:number[];interactionPoints:Point[];actions:string[];potentialActions:string[];demoTargetIds:string[];resetTargetIds:string[];navigationScreenId:string|null;demoScreenId:string|null}
 export interface Draft extends EditorContext {scenario:ScenarioDraft;creating:boolean;opener:HTMLElement|null;original:string;conflict:boolean;valid:boolean;capabilityCache:Map<string,Capability>;behaviorValidation?:{key:string;error:string}}
 interface EditorOptions {model:ReturnType<typeof createInteractionModel>;element(id:string):HTMLElement;request:ApiClient;current():EditorContext;catalog():Catalog|null;sourceName(id:string):string;submit(draft:Draft,scenario:ScenarioDraft):void;pending():boolean;onClose():void;reload():void;canReload():boolean}
 interface Choice {id:string;label:string;group?:string}
 interface Values {targetId?:string;screenId?:string|null;variantId?:string|null;datasetId?:string|null;demoNodeId?:string;demoValue?:string|null}
 function number(value:unknown):number{if(typeof value!=='number'||!Number.isInteger(value))throw new TypeError('Invalid event');return value;}
-function capability(value:unknown):Capability{const c=requiredRecord(value);return{events:array(c.events,number),actions:array(c.actions,text),potentialActions:array(c.potentialActions,text),demoTargetIds:array(c.demoTargetIds,text),resetTargetIds:c.resetTargetIds==null?[]:array(c.resetTargetIds,text),navigationScreenId:c.navigationScreenId==null?null:text(c.navigationScreenId),demoScreenId:c.demoScreenId==null?null:text(c.demoScreenId)};}
+function capability(value:unknown):Capability{const c=requiredRecord(value);return{events:array(c.events,number),interactionPoints:c.interactionPoints==null?[]:array(c.interactionPoints,value=>{const p=requiredRecord(value);return{id:text(p.id),name:text(p.name),nodeId:text(p.nodeId),event:number(p.event)};}),actions:array(c.actions,text),potentialActions:array(c.potentialActions,text),demoTargetIds:array(c.demoTargetIds,text),resetTargetIds:c.resetTargetIds==null?[]:array(c.resetTargetIds,text),navigationScreenId:c.navigationScreenId==null?null:text(c.navigationScreenId),demoScreenId:c.demoScreenId==null?null:text(c.demoScreenId)};}
 function ChoiceOptions({items,value,placeholder='Выберите значение'}:{items:Choice[];value:string|null|undefined;placeholder?:string}){
   const options:Choice[]=[{id:'',label:placeholder},...items];
   if(value&&!options.some(o=>o.id===value))options.push({id:value,label:'Недоступное значение'});
@@ -121,7 +122,7 @@ export function createInteractionModel(){return {...createViewModel(InteractionR
 
 export function createInteractionEditor({ model, element, request, current, catalog, sourceName, submit, pending, onClose, reload, canReload }:EditorOptions) {
   let draft:Draft|null=null, rows:RowState[]=[], controller:AbortController|null=null, generation=0, validationTimer:ReturnType<typeof setTimeout>|undefined;
-  let status='',recheckHidden=true,events:Choice[]=[];
+  let status='',recheckHidden=true,events:Choice[]=[],points:Point[]=[];
   const sameContext = (d:Draft) => draft === d && current().doc === d.doc && current().screen === d.screen && current().token === d.token;
   const active = (d:Draft) => sameContext(d) && current().revision === d.revision && current().editable && !d.conflict;
   const dirty = () => !!draft && JSON.stringify(draft.scenario) !== draft.original;
@@ -130,7 +131,7 @@ export function createInteractionEditor({ model, element, request, current, cata
 
   function refreshControls(){
     model.form.publish({visible:!!draft,title:draft?.creating?'Новое взаимодействие':'Редактирование взаимодействия',source:draft?'Элемент: '+sourceName(draft.scenario.nodeId):'',
-      conflict:draft?.conflict?contextError:'',canReload:canReload(),disabled:!!draft&&(!active(draft)||pending()),event:draft?.scenario.event==null?'':String(draft.scenario.event),events,
+      conflict:draft?.conflict?contextError:'',canReload:canReload(),disabled:!!draft&&(!active(draft)||pending()),event:draft?.scenario.interactionPointId?'point:'+draft.scenario.interactionPointId:draft?.scenario.event==null?'':String(draft.scenario.event),events,
       Rows:model.Component,addDisabled:!!draft&&draft.scenario.actions.length>=32,status,recheckHidden,canSave:canSave(),cancelDisabled:pending(),
       reload,changeEvent,add:addAction,recheck:()=>{void validate();},save,cancel:()=>close(true)});
   }
@@ -155,7 +156,7 @@ export function createInteractionEditor({ model, element, request, current, cata
     const model = clone(scenario);
     if (creating && !model.actions.length) model.actions.push(emptyAction(''));
     draft = { ...ctx, scenario: model, creating, opener, original: JSON.stringify(model), conflict: false, valid: false, capabilityCache: new Map() };
-    events=[];status='';recheckHidden=true;
+    events=[];points=[];status='';recheckHidden=true;
     renderRows();
     requestAnimationFrame(()=>document.getElementById('scenario-edit-title')?.focus());
     validate();
@@ -174,7 +175,7 @@ export function createInteractionEditor({ model, element, request, current, cata
     const actions=draft.scenario.actions;
     if(reset)rows=actions.map(action=>({types:[],options:[],error:'',search:'',valueDraft:action.value??''}));
     const props:InteractionRowsProps={
-      actions:actions.map(action=>({...action})),rows:rows.map(row=>({...row})),catalog:catalog(),sourceScreenId:draft.scenario.screenId,eventNode:draft.scenario.event===1||draft.scenario.event===4?draft.scenario.nodeId:undefined,
+      actions:actions.map(action=>({...action})),rows:rows.map(row=>({...row})),catalog:catalog(),sourceScreenId:draft.scenario.screenId,eventNode:draft.scenario.event===1||draft.scenario.event===4?(points.find(p=>p.id===draft?.scenario.interactionPointId)?.nodeId??draft.scenario.nodeId):undefined,
       replaceAction:(index,action)=>{actions[index]=action;renderRows(undefined,false);changed();},
       moveAction:(index,direction)=>{const destination=index+direction,from=actions[index],dest=actions[destination];if(!dest||!from)return;actions[index]=dest;actions[destination]=from;renderRows(destination);changed(true);},
       removeAction:index=>{actions.splice(index,1);renderRows(Math.min(index,actions.length-1));changed(true);},
@@ -255,8 +256,10 @@ export function createInteractionEditor({ model, element, request, current, cata
           const initial = JSON.parse(d.original); initial.event = d.scenario.event; d.original = JSON.stringify(initial);
         }
       }
-      events=ctx.events.map(v=>({id:String(v),label:eventLabels[v]??'Неизвестное событие'}));refreshControls();
-      let valid = d.scenario.event!==null && ctx.events.includes(d.scenario.event) && d.scenario.actions.length > 0;
+      points=ctx.interactionPoints;
+      renderRows(undefined,false);
+      events=[...ctx.events.map(v=>({id:String(v),label:eventLabels[v]??'Неизвестное событие'})),...points.map(p=>({id:'point:'+p.id,label:p.name+' · '+(eventLabels[p.event]??'')}))];refreshControls();
+      let valid = d.scenario.event!==null && (d.scenario.interactionPointId?points.some(p=>p.id===d.scenario.interactionPointId&&p.event===d.scenario.event):ctx.events.includes(d.scenario.event)) && d.scenario.actions.length > 0;
       let prefixValid = true;
       for (let i = 0; i < d.scenario.actions.length; i++) {
         const action=d.scenario.actions[i],controls=rows[i];if(!action||!controls)throw new Error('Missing action control');
@@ -318,7 +321,7 @@ export function createInteractionEditor({ model, element, request, current, cata
     } finally { if (live()) refreshControls(); }
   }
 
-  function changeEvent(value:string){if(!draft)return;draft.scenario.event=value===''?null:Number(value);changed(true);}
+  function changeEvent(value:string){if(!draft)return;const point=value.startsWith('point:')?points.find(p=>p.id===value.slice(6)):undefined;draft.scenario.interactionPointId=point?.id??null;draft.scenario.event=point?.event??(value===''?null:Number(value));renderRows(undefined,false);changed(true);}
   function addAction(){if(!draft||draft.scenario.actions.length>=32)return;draft.scenario.actions.push(emptyAction(''));renderRows(draft.scenario.actions.length-1);changed(true);}
   function save() {
     if (!draft||!canSave()) return false;

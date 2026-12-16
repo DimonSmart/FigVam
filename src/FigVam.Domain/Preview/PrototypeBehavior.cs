@@ -97,26 +97,48 @@ public enum BehaviorBinaryOperation { And, Or, Equal, NotEqual, GreaterThan, Gre
 [JsonDerivedType(typeof(BehaviorIf), "if")]
 [JsonDerivedType(typeof(BehaviorCollectionReference), "collectionState")]
 [JsonDerivedType(typeof(BehaviorGroupReference), "groupState")]
-public abstract record BehaviorExpression;
+public abstract record BehaviorExpression
+{
+    [JsonIgnore]
+    public Guid? BindingContextOwnerId { get; init; }
+}
 
 public sealed record BehaviorLiteral([property: JsonRequired] PrototypeValue Value) : BehaviorExpression;
 public sealed record BehaviorVariableReference([property: JsonRequired] Guid VariableId) : BehaviorExpression;
 public sealed record BehaviorControlReference([property: JsonRequired] Guid NodeId) : BehaviorExpression;
 public sealed record BehaviorEventReference : BehaviorExpression;
-public sealed record BehaviorDatasetReference([property: JsonRequired] Guid DatasetId, [property: JsonRequired] DataBinding Binding) : BehaviorExpression;
-public sealed record BehaviorItemReference([property: JsonRequired] DataBinding Binding, bool Parent = false) : BehaviorExpression;
+public sealed record BehaviorDatasetReference([property: JsonRequired] Guid DatasetId, [property: JsonRequired] DataBinding Binding) : BehaviorExpression
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public BehaviorExpression? Filter { get; init; }
+}
+public sealed record BehaviorItemReference([property: JsonRequired] DataBinding Binding, bool Parent = false) : BehaviorExpression
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? UseBindingContext { get; init; }
+    [JsonIgnore]
+    public int ContextAncestorDepth { get; init; }
+
+    internal RepeaterItemContext? ResolveItem(RepeaterItemContext? item)
+    {
+        for (var i = 0; i < (Parent ? 1 : 0) + ContextAncestorDepth; i++) item = item?.Parent;
+        return item;
+    }
+}
 public enum BehaviorItemField { Key, Index, Count, IsFirst, IsLast }
 public sealed record BehaviorItemMetadataReference([property: JsonRequired] BehaviorItemField Field) : BehaviorExpression;
 public enum CollectionStateField
 {
     SourceCount, FilteredCount, VisibleCount, SelectedCount, PageIndex, PageCount, PageSize,
-    HasNextPage, HasPreviousPage, IsEmpty, IsItemSelected, IsAllSelected, IsPartiallySelected, SearchText, SortDirection
+    HasNextPage, HasPreviousPage, IsEmpty, IsItemSelected, IsAllSelected, IsPartiallySelected, SearchText, SortDirection, SelectedItem
 }
 public sealed record BehaviorCollectionReference([property: JsonRequired] Guid RepeaterId,
     [property: JsonRequired] CollectionStateField Field) : BehaviorExpression
 {
     public CollectionSelectionScope? Scope { get; init; }
     public DataBinding? SortField { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public DataBinding? SelectedItemBinding { get; init; }
 
     internal PrototypeValueType ValueType(bool hasItem)
     {
@@ -124,9 +146,11 @@ public sealed record BehaviorCollectionReference([property: JsonRequired] Guid R
             Scope is not null && Field is not (CollectionStateField.SelectedCount or CollectionStateField.IsAllSelected or CollectionStateField.IsPartiallySelected) ||
             Field is (CollectionStateField.SelectedCount or CollectionStateField.IsAllSelected or CollectionStateField.IsPartiallySelected) && Scope is null ||
             Field == CollectionStateField.IsItemSelected && !hasItem ||
-            SortField is not null && (Field != CollectionStateField.SortDirection || SortField.Operation != DataOperation.Value))
+            SortField is not null && (Field != CollectionStateField.SortDirection || SortField.Operation != DataOperation.Value) ||
+            (Field == CollectionStateField.SelectedItem) != (SelectedItemBinding is not null))
             throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "Collection state arguments do not match the field.");
         if (SortField is not null) _ = PrototypeBehavior.DatasetType(SortField);
+        if (SelectedItemBinding is { } selected) return PrototypeBehavior.DatasetType(selected);
         return Field switch
         {
             CollectionStateField.SearchText or CollectionStateField.SortDirection => PrototypeValueType.String,
@@ -231,8 +255,9 @@ public static class PrototypeBehavior
         BehaviorBinary binary => binary with { Left = FreezeExpression(binary.Left), Right = FreezeExpression(binary.Right) },
         BehaviorIf conditional => conditional with { Condition = FreezeExpression(conditional.Condition),
             Then = FreezeExpression(conditional.Then), Else = FreezeExpression(conditional.Else) },
-        BehaviorDatasetReference data => data with { Binding = data.Binding with { Path = Array.AsReadOnly(data.Binding.Path.ToArray()) } },
+        BehaviorDatasetReference data => data with { Binding = data.Binding with { Path = Array.AsReadOnly(data.Binding.Path.ToArray()) }, Filter = data.Filter is null ? null : FreezeExpression(data.Filter) },
         BehaviorItemReference item => item with { Binding = item.Binding with { Path = Array.AsReadOnly(item.Binding.Path.ToArray()) } },
+        BehaviorCollectionReference { SelectedItemBinding: { } selected } collection => collection with { SelectedItemBinding = selected with { Path = Array.AsReadOnly(selected.Path.ToArray()) } },
         BehaviorCollectionReference { SortField: { } sort } collection => collection with { SortField = sort with { Path = Array.AsReadOnly(sort.Path.ToArray()) } },
         _ => expression
     };
@@ -287,6 +312,42 @@ public static class PrototypeBehavior
     public static PrototypeValue ReadItem(JsonElement item, DataBinding binding) =>
         ReadDataResult(DataBindingEvaluator.Evaluate(item, binding), DatasetType(binding));
 
+    public static PrototypeValue ReadOptionalDataset(string fixture, DataBinding binding)
+    {
+        if (!DatasetValidator.IsValidFixture(fixture))
+            throw new BehaviorEvaluationException("BEHAVIOR_DATASET_VALUE", "Dataset fixture is invalid.");
+        using var document = JsonDocument.Parse(fixture);
+        return ReadOptionalItem(document.RootElement, binding);
+    }
+
+    public static PrototypeValue ReadOptionalItem(JsonElement? item, DataBinding binding)
+    {
+        var type = DatasetType(binding);
+        PrototypeValue Absent(bool exists) => binding.Operation switch
+        {
+            DataOperation.IsPresent => PrototypeValue.From(exists),
+            DataOperation.IsNull => PrototypeValue.From(true),
+            _ => PrototypeValue.Null(type)
+        };
+        if (item is not { } value) return Absent(false);
+        foreach (var segment in binding.Path)
+        {
+            if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return Absent(false);
+            if (segment is DataProperty property && value.ValueKind == JsonValueKind.Object)
+            {
+                if (!value.TryGetProperty(property.Name, out value)) return Absent(false);
+            }
+            else if (segment is DataIndex index && value.ValueKind == JsonValueKind.Array)
+            {
+                if (index.Index >= value.GetArrayLength()) return Absent(false);
+                value = value[index.Index];
+            }
+            else throw new BehaviorEvaluationException("BEHAVIOR_DATASET_VALUE", "Context path has an incompatible type.");
+        }
+        if (value.ValueKind is JsonValueKind.Null or JsonValueKind.Undefined) return Absent(true);
+        return ReadItem(value, binding with { Path = [] });
+    }
+
     private static PrototypeValue ReadDataResult(DataResult result, PrototypeValueType type)
     {
         if (!result.Success || result.Value is not JsonElement value)
@@ -315,14 +376,14 @@ public sealed record BehaviorTypeContext(
     Func<Guid, PrototypeValueType> Variable,
     Func<Guid, PrototypeValueType> Control,
     Func<Guid, DataBinding, PrototypeValueType> Dataset,
-    PrototypeValueType? Event = null, bool HasItemContext = false, Func<Guid, bool>? Collection = null, bool HasGroupContext = false);
+    PrototypeValueType? Event = null, bool HasItemContext = false, Func<Guid, bool>? Collection = null, bool HasGroupContext = false, Func<Guid, bool>? SingleSelection = null);
 
 public sealed record BehaviorValueContext(
     Func<Guid, PrototypeValue> Variable,
     Func<Guid, PrototypeValue> Control,
     Func<Guid, DataBinding, PrototypeValue> Dataset,
     PrototypeValue? Event = null, RepeaterItemContext? Item = null, Func<BehaviorCollectionReference, PrototypeValue>? Collection = null,
-    Func<BehaviorGroupReference, PrototypeValue>? Group = null);
+    Func<BehaviorGroupReference, PrototypeValue>? Group = null, Func<Guid, string?>? DatasetFixture = null);
 
 public static class BehaviorExpressions
 {
@@ -341,10 +402,14 @@ public static class BehaviorExpressions
                 BehaviorVariableReference variable when variable.VariableId != Guid.Empty => context.Variable(variable.VariableId),
                 BehaviorControlReference control when control.NodeId != Guid.Empty => context.Control(control.NodeId),
                 BehaviorEventReference => context.Event ?? throw new BehaviorEvaluationException("BEHAVIOR_EVENT_CONTEXT", "Event value is not available in this context."),
-                BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null => context.Dataset(data.DatasetId, data.Binding),
+                BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null => InferDataset(data, context),
+                BehaviorItemReference { UseBindingContext: true } => throw new BehaviorEvaluationException("BINDING_CONTEXT_UNAVAILABLE", "No explicit Binding Context is available."),
                 BehaviorItemReference item => context.HasItemContext ? PrototypeBehavior.DatasetType(item.Binding) : throw MissingItem(),
                 BehaviorItemMetadataReference metadata => context.HasItemContext ? MetadataType(metadata.Field) : throw MissingItem(),
-                BehaviorCollectionReference collection when context.Collection?.Invoke(collection.RepeaterId) == true => collection.ValueType(context.HasItemContext),
+                BehaviorCollectionReference collection when context.Collection?.Invoke(collection.RepeaterId) == true =>
+                    collection.Field == CollectionStateField.SelectedItem && context.SingleSelection?.Invoke(collection.RepeaterId) == false
+                        ? throw new BehaviorEvaluationException("INVALID_COLLECTION_SELECTION", "SelectedItem requires Single selection.")
+                        : collection.ValueType(context.HasItemContext),
                 BehaviorGroupReference group when context.HasGroupContext => group.ValueType(),
                 BehaviorUnary unary => UnaryType(unary.Operation, Visit(unary.Operand, depth + 1)),
                 BehaviorBinary binary => BinaryType(binary.Operation, Visit(binary.Left, depth + 1), Visit(binary.Right, depth + 1)),
@@ -371,10 +436,13 @@ public static class BehaviorExpressions
                 case BehaviorControlReference control when control.NodeId != Guid.Empty:
                     result = context.Control(control.NodeId); break;
                 case BehaviorDatasetReference data when data.DatasetId != Guid.Empty && DataBindingEvaluator.Validate(data.Binding) is null:
-                    result = context.Dataset(data.DatasetId, data.Binding); break;
+                    result = data.Filter is not null ? FilteredCount(data, context) : data.BindingContextOwnerId is not null && context.DatasetFixture?.Invoke(data.DatasetId) is { } fixture ? PrototypeBehavior.ReadOptionalDataset(fixture, data.Binding) : context.Dataset(data.DatasetId, data.Binding); break;
                 case BehaviorItemReference item:
-                    var itemContext = item.Parent ? context.Item?.Parent : context.Item;
-                    result = PrototypeBehavior.ReadItem((itemContext ?? throw MissingItem()).Item, item.Binding); break;
+                    if (item.UseBindingContext == true) throw new BehaviorEvaluationException("BINDING_CONTEXT_UNAVAILABLE", "No explicit Binding Context is available.");
+                    var itemContext = item.ResolveItem(context.Item);
+                    result = item.BindingContextOwnerId is not null
+                        ? PrototypeBehavior.ReadOptionalItem(itemContext?.Item, item.Binding)
+                        : PrototypeBehavior.ReadItem((itemContext ?? throw MissingItem()).Item, item.Binding); break;
                 case BehaviorItemMetadataReference metadata:
                     var current = context.Item ?? throw MissingItem();
                     result = metadata.Field switch
@@ -420,6 +488,7 @@ public static class BehaviorExpressions
             nodes.Add(entry.Expression);
             switch (entry.Expression)
             {
+                case BehaviorDatasetReference { Filter: { } filter }: pending.Push((filter, entry.Depth + 1)); break;
                 case BehaviorUnary unary: pending.Push((unary.Operand, entry.Depth + 1)); break;
                 case BehaviorBinary binary:
                     pending.Push((binary.Right, entry.Depth + 1)); pending.Push((binary.Left, entry.Depth + 1)); break;
@@ -429,6 +498,41 @@ public static class BehaviorExpressions
             }
         }
         return nodes.AsReadOnly();
+    }
+
+    private static PrototypeValueType InferDataset(BehaviorDatasetReference data, BehaviorTypeContext context)
+    {
+        var type = context.Dataset(data.DatasetId, data.Binding);
+        if (data.Filter is not null) ValidateCountFilter(data);
+        return type;
+    }
+
+    private static void ValidateCountFilter(BehaviorDatasetReference data)
+    {
+        if (data.Binding.Operation != DataOperation.Count || DataBindingEvaluator.Validate(data.Binding) is not null)
+            throw new BehaviorEvaluationException("INVALID_COUNT_FILTER", "A dataset filter requires a Count binding.");
+        // A derived count is independent of the visible repeater and of mutable UI state.
+        // Reuse the item-expression vocabulary without permitting recursive aggregates.
+        if (Descendants(data).Skip(1).Any(e => e is not (BehaviorLiteral or BehaviorItemReference { Parent: false } or BehaviorUnary or BehaviorBinary or BehaviorIf)))
+            throw new BehaviorEvaluationException("INVALID_COUNT_FILTER", "Count filters may read only fields of each record and literals.");
+        if (CollectionViewEvaluator.Validate(new CollectionView { Filter = data.Filter }, []) is { } error)
+            throw new BehaviorEvaluationException(error.Code, error.Message);
+    }
+
+    private static PrototypeValue FilteredCount(BehaviorDatasetReference data, BehaviorValueContext context)
+    {
+        ValidateCountFilter(data);
+        var fixture = context.DatasetFixture?.Invoke(data.DatasetId)
+            ?? throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset fixture is unavailable.");
+        var array = DataBindingEvaluator.EvaluateFixture(fixture, data.Binding with { Operation = DataOperation.Value, ExpectedType = DataExpectedType.Array });
+        if (array.Value is not JsonElement { ValueKind: JsonValueKind.Array } records)
+            throw new BehaviorEvaluationException("BEHAVIOR_DATASET_VALUE", array.Diagnostic?.Message ?? "Count requires an array.");
+        if (records.GetArrayLength() > DataBindingEvaluator.MaxRepeaterItems)
+            throw new BehaviorEvaluationException("DATA_REPEATER_LIMIT", "Count exceeds the collection item limit.");
+        var items = records.EnumerateArray().Select((item, index) => new RepeaterItemContext(item, index.ToString(CultureInfo.InvariantCulture), index, records.GetArrayLength())).ToArray();
+        var result = CollectionViewEvaluator.Evaluate(items, new CollectionView { Filter = data.Filter }, [], DataBindingEvaluator.MaxRepeaterWork);
+        if (result.Diagnostic is { } diagnostic) throw new BehaviorEvaluationException(diagnostic.Code, diagnostic.Message);
+        return PrototypeValue.From((double)result.FilteredCount);
     }
 
     private static void CheckBudget(BehaviorExpression value, int depth, ref int count)

@@ -11,6 +11,9 @@ public sealed record BehaviorControlSource(Guid NodeId, string Kind, PrototypeVa
 public sealed record BehaviorBindingResponse(long Revision, Guid NodeId, IReadOnlyDictionary<string, BehaviorExpression> Bindings,
     IReadOnlyDictionary<string, PrototypeValueType> SupportedProperties)
 {
+    public bool CanSetBindingContext { get; init; }
+    public Guid? BindingContextOwnerId { get; init; }
+    public BehaviorExpression? BindingContextSource { get; init; }
     public IReadOnlyDictionary<string, ComponentParameter> SupportedParameters { get; init; } =
         new Dictionary<string, ComponentParameter>();
 }
@@ -76,6 +79,13 @@ public static class DocumentBehaviorQueries
             foreach (var parameter in definition.Parameters)
                 if (ComponentParameterDataBindings.ScalarType(parameter.Type) is not null || parameter.Type == ComponentParameterType.Asset)
                     parameters.Add(ComponentParameterDataBindings.Key(parameter.Id), parameter);
-        return new(state.Revision, nodeId, node.PrototypeBindings, properties) { SupportedParameters = parameters };
+        var context = BindingContexts.Resolve(state.Document, selected).GetValueOrDefault(nodeId);
+        return new(state.Revision, nodeId, node.PrototypeBindings, properties)
+        {
+            SupportedParameters = parameters,
+            CanSetBindingContext = selected.CanContainChildren(node.Kind) && !parts.Contains(nodeId),
+            BindingContextOwnerId = context?.OwnerId,
+            BindingContextSource = context?.Source
+        };
     }
 }

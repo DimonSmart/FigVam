@@ -47,7 +47,7 @@ function ScenarioList({items,c,catalog,collapsedGroups,blocked,name,sourceName,d
   }
 
   function renderScenario(scenario:ScenarioDraft,c:EditorContext) {
-    const event = eventLabels[scenario.event??-1] ?? 'Неизвестное событие';
+    const event = (scenario.interactionPointId?'Interaction Point · ':'')+(eventLabels[scenario.event??-1] ?? 'Неизвестное событие');
     const source = !c.node && catalog?.nodes.find(n => n.id === scenario.nodeId && n.screenId === c.screen);
     return <li key={scenario.id} className="scenario-entry" data-scenario-id={scenario.id}>
       <div className="scenario-event">{source ?

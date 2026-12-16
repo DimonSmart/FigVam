@@ -41,6 +41,49 @@ public class BehaviorExpressionTests
     }
 
     [Fact]
+    public void BindingContextIsLexicalAndSupportsRelativeRefinement()
+    {
+        var dataset = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var root = Guid.NewGuid(); var nested = Guid.NewGuid(); var title = Guid.NewGuid();
+        var componentRoot = Guid.NewGuid(); var privateTitle = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, root, "Frame");
+        document = DocumentStructureEditor.AddNode(document, root, nested, "Frame");
+        document = DocumentStructureEditor.AddNode(document, nested, title, "Text");
+        document = DocumentStructureEditor.AddNode(document, root, componentRoot, "Frame");
+        document = DocumentStructureEditor.AddNode(document, componentRoot, privateTitle, "Text");
+        var relative = new BehaviorItemReference(new([new DataProperty("title")], ExpectedType: DataExpectedType.String)) { UseBindingContext = true };
+        var fixture = """{"details":{"article":{"title":"News"}}}""";
+        document = document with
+        {
+            Datasets = [new(dataset, "News", fixture)],
+            ComponentDefinitions = [new(Guid.NewGuid(), "Independent", "", componentRoot, [], [], [])],
+            Nodes = document.Nodes.Select(n => n.Id == root ? n with
+            { PrototypeBindings = n.PrototypeBindings.SetItem("context", new BehaviorDatasetReference(dataset,
+                new([new DataProperty("details")], ExpectedType: DataExpectedType.Object))) }
+            : n.Id == nested ? n with
+            { PrototypeBindings = n.PrototypeBindings.SetItem("context", new BehaviorItemReference(
+                new([new DataProperty("article")], ExpectedType: DataExpectedType.Object)) { UseBindingContext = true }) }
+            : n.Id == title ? n with { PrototypeBindings = n.PrototypeBindings.SetItem("text", relative) } : n).ToArray()
+        };
+        var profile = new VisualNodeProfile();
+        Assert.Equal(nested, BindingContexts.Resolve(document, profile)[title].OwnerId);
+        Assert.DoesNotContain(privateTitle, BindingContexts.Resolve(document, profile).Keys);
+        var compiled = BindingContexts.Compile(document, profile);
+        Assert.DoesNotContain("context", compiled.Nodes.Single(n => n.Id == root).PrototypeBindings.Keys);
+        var expression = Assert.IsType<BehaviorDatasetReference>(compiled.Nodes.Single(n => n.Id == title).PrototypeBindings["text"]);
+        Assert.Equal(dataset, expression.DatasetId);
+        Assert.Equal(nested, expression.BindingContextOwnerId);
+        Assert.Equal(PrototypeValue.From("News"), BehaviorExpressions.Evaluate(expression, Values with { DatasetFixture = _ => fixture }));
+        Assert.True(BehaviorExpressions.Evaluate(expression, Values with { DatasetFixture = _ => "{}" }).IsNull);
+        Assert.Throws<BehaviorEvaluationException>(() => BindingContexts.Compile(document with
+        {
+            Nodes = document.Nodes.Select(n => n.Id == privateTitle ? n with
+            { PrototypeBindings = n.PrototypeBindings.SetItem("text", relative) } : n).ToArray()
+        }, profile));
+    }
+
+    [Fact]
     public void NullAndEmptyAreDifferentAndFormattingIsExplicit()
     {
         var empty = Lit("");
@@ -109,6 +152,41 @@ public class BehaviorExpressionTests
         Assert.Equal(PrototypeValue.From(true), BehaviorExpressions.Evaluate(new BehaviorItemMetadataReference(BehaviorItemField.IsLast), Values with { Item = item }));
         Assert.Equal("BEHAVIOR_ITEM_CONTEXT", Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Evaluate(reference, Values)).Code);
         Assert.Equal(JsonSerializer.Serialize(reference), JsonSerializer.Serialize(JsonSerializer.Deserialize<BehaviorExpression>(JsonSerializer.Serialize(reference))));
+    }
+
+    [Fact]
+    public void FilteredDatasetCountUsesCurrentFixtureWithoutRepeater()
+    {
+        var id = Guid.NewGuid();
+        var filter = new BehaviorBinary(BehaviorBinaryOperation.Equal,
+            new BehaviorItemReference(new([new DataProperty("folder")], ExpectedType: DataExpectedType.String)), Lit("Inbox"));
+        var reference = new BehaviorDatasetReference(id, new([new DataProperty("topics")], DataOperation.Count)) { Filter = filter };
+        var fixture = """{"topics":[{"folder":"Inbox"},{"folder":"Review"},{"folder":"Inbox"}]}""";
+        var values = Values with { DatasetFixture = _ => fixture };
+        Assert.Equal(PrototypeValueType.Number, BehaviorExpressions.Infer(reference, Types with { Dataset = (_, binding) => PrototypeBehavior.DatasetType(binding) }));
+        Assert.Equal(PrototypeValue.From(2d), BehaviorExpressions.Evaluate(reference, values));
+        fixture = """{"topics":[{"folder":"Review"}]}""";
+        Assert.Equal(PrototypeValue.From(0d), BehaviorExpressions.Evaluate(reference, values));
+        var restored = JsonSerializer.Deserialize<BehaviorExpression>(JsonSerializer.Serialize<BehaviorExpression>(reference));
+        Assert.True(DocumentStructuralEquality.Equal<BehaviorExpression>(reference, restored));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Evaluate(reference with { Filter = new BehaviorControlReference(id) }, values));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Evaluate(reference with { Filter = Lit("not Boolean") }, values));
+    }
+
+    [Fact]
+    public void SelectedItemUsesExistingCollectionSourceAndTypedPath()
+    {
+        var collection = Guid.NewGuid();
+        var reference = new BehaviorCollectionReference(collection, CollectionStateField.SelectedItem)
+        { SelectedItemBinding = new([new DataProperty("title")], ExpectedType: DataExpectedType.String) };
+        var types = Types with { Collection = id => id == collection, SingleSelection = id => id == collection };
+        Assert.Equal(PrototypeValueType.String, BehaviorExpressions.Infer(reference, types));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Infer(reference, types with { SingleSelection = _ => false }));
+        Assert.Throws<BehaviorEvaluationException>(() => BehaviorExpressions.Infer(reference with { SelectedItemBinding = null }, types));
+        var restored = JsonSerializer.Deserialize<BehaviorExpression>(JsonSerializer.Serialize<BehaviorExpression>(reference));
+        Assert.True(DocumentStructuralEquality.Equal<BehaviorExpression>(reference, restored));
+        Assert.Equal(PrototypeValue.From("story"), BehaviorExpressions.Evaluate(reference, Values with
+        { Collection = r => r == reference ? PrototypeValue.From("story") : throw new InvalidOperationException() }));
     }
 
     [Fact]

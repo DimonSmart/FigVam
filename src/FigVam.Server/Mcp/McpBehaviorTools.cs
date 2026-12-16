@@ -54,7 +54,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
                 return McpReadTools.Result("NODE_NOT_FOUND", null);
             if (!includeSources) return McpReadTools.Result("OK", binding);
             var sources = DocumentBehaviorQueries.ControlSources(state.Document, nodeId);
-            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties, binding.SupportedParameters,
+            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties, binding.SupportedParameters, binding.CanSetBindingContext, binding.BindingContextOwnerId, binding.BindingContextSource,
                 controlSources = sources.Skip(sourceOffset).Take(sourceLimit).ToArray(), sourceTotal = sources.Count, sourceOffset, sourceLimit });
         }, ct);
 
@@ -82,6 +82,9 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             collectionItemTargets = Enum.GetNames<CollectionItemTarget>(),
             runtimeDatasetSemantics = "UpdateItem/InsertItem use typed property paths and expressions in changes. RemoveItem and MoveItem address stable keys or current/captured/selected items; MoveItem accepts destinationRepeaterId, optional destinationParentKey and beforeKey. ResetDataset restores the authored fixture. A computed setDemoValue uses value=null and expression. resetControlValue removes the addressed control runtime value, restoring its binding or authored default. OpenOverlay captures the current keyed item context. Runtime changes never change the document revision.",
             collectionFields = Enum.GetNames<CollectionStateField>(),
+            bindingContextSemantics = "Set property binding context on a container to a datasetValue, itemValue or collectionState SelectedItem with a Value/Object binding. itemValue.useBindingContext=true reads a relative path from the nearest declared context; a declaration with that flag refines its parent context. Component definitions start a new scope. GetPropertyBinding reports the effective context owner and source.",
+            filteredCountSemantics = "datasetValue with binding.operation=Count and optional filter evaluates a Boolean item expression over the entire array, independent of collection view/search. Filter supports current item fields and literals only.",
+            selectedItemSemantics = "collectionState field SelectedItem uses selectedItemBinding with a typed relative DataBinding, only for a keyed Single selection collection; absent selection returns typed null, IsPresent=false or IsNull=true.",
             collectionSelectionScopes = Enum.GetNames<CollectionSelectionScope>(),
             groupFields = Enum.GetNames<GroupStateField>(),
             eventValue = "Change or Submit only; protected controls cannot be read."

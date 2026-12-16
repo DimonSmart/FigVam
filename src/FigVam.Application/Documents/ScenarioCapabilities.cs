@@ -1,11 +1,13 @@
 using FigVam.Domain.Documents;
 using FigVam.Domain.Preview;
+using FigVam.Domain.Components;
 
 namespace FigVam.Application.Documents;
 
 public sealed record ScenarioCapabilitiesResponse(Guid DocumentId, long Revision, PortableUiProfileReference Profile, Guid NodeId, Guid? TargetId, Guid? ScreenId, Guid? VariantId, Guid? DatasetId, Guid? DemoNodeId, string? DemoValue, IReadOnlyList<PreviewEvent> Events, IReadOnlyList<string> Actions)
 {
     public IReadOnlyList<string> PotentialActions { get; init; } = [];
+    public IReadOnlyList<ComponentInteractionPoint> InteractionPoints { get; init; } = [];
     public IReadOnlyList<Guid> DemoTargetIds { get; init; } = [];
     public IReadOnlyList<Guid> ResetTargetIds { get; init; } = [];
     public Guid? NavigationScreenId { get; init; }
@@ -86,6 +88,8 @@ public sealed class ScenarioCapabilitiesQuery(IDocumentAuthorization authorizati
             Enum.GetValues<PreviewEvent>().Where(e => profile.SupportsPreviewEvent(node.Kind, e)).ToArray(), actions)
         {
             PotentialActions = profile.PreviewActions,
+            InteractionPoints = state.Document.ComponentInstances.FirstOrDefault(i => i.NodeId == nodeId) is { } instance
+                ? state.Document.ComponentDefinitions.FirstOrDefault(d => d.Id == instance.DefinitionId)?.InteractionPoints ?? [] : [],
             DemoTargetIds = state.Document.Nodes.Where(n => profile.SupportsDemoValue(n.Kind)).Select(n => n.Id).ToArray(),
             ResetTargetIds = state.Document.Nodes.Where(n => profile.SupportsDemoValue(n.Kind) && PreviewDemoValues.SupportsReset(n.Kind) &&
                 profile.SupportsPreviewAction(new ResetControlValue(n.Id))).Select(n => n.Id).ToArray(),

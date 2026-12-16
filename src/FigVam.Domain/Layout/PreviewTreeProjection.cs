@@ -14,6 +14,8 @@ public sealed record PreviewPropertyOrigin(string Kind, Guid? SourceId = null, s
 public sealed record PreviewPropertyOriginEntry(Guid InstanceId, Guid NodeId, string Property,
     PreviewPropertyOrigin Origin);
 
+public sealed record PreviewInteractionOccurrence(Guid InstanceSourceId, Guid ConsumerId, Guid PointId, Guid TriggerId, Guid ConsumerScope);
+
 // A transient, screen-local tree. Occurrences have deterministic IDs so
 // paginated layout, headless capture and live Preview see the same tree.
 public static class PreviewTreeProjection
@@ -44,8 +46,10 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<(Guid NodeId, string Property), IReadOnlyList<PreviewPropertyOrigin>>? sourcePropertyOrigins = null,
         IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? temporaryParameterOverrides = null,
         Action<Guid, Guid, Guid, Guid?, string?>? runtimeAddress = null,
-        Func<BehaviorExpression, Guid, RepeaterItemContext?, PrototypeValue>? evaluateParameter = null)
+        Func<BehaviorExpression, Guid, RepeaterItemContext?, PrototypeValue>? evaluateParameter = null,
+        Action<PreviewInteractionOccurrence>? runtimeInteraction = null)
     {
+        document = BindingContexts.Compile(document, profile);
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
             (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
@@ -80,7 +84,8 @@ public static class PreviewTreeProjection
                         id => collectionVariable?.Invoke(id) ?? document.PrototypeVariables.Single(v => v.Id == id).InitialValue,
                         _ => throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control source requires a preview session."),
                         (id, binding) => PrototypeBehavior.ReadDataset(document.Datasets.Single(d => d.Id == id).FixtureJson, binding),
-                        Item: item)));
+                        Item: item, DatasetFixture: id => document.Datasets.FirstOrDefault(d => d.Id == id)?.FixtureJson)));
+                if (value is null) return dynamicParameters[(scope, parameterId)] = null;
                 foreach (var binding in definition.Bindings.Where(b => b.ParameterId == parameterId))
                     if (NodePropertyValidator.Validate(profile, original[binding.NodeId].Kind, binding.Property, value) is { } error)
                         throw new BehaviorEvaluationException(error.Code, error.Reason);
@@ -340,8 +345,13 @@ public static class PreviewTreeProjection
                     Properties = root.Properties.SetItems(source.Properties.Where(property =>
                         !definition.Bindings.Any(binding => binding.NodeId == root.Id && binding.Property == property.Key)))
                 });
-                return Visit(root.Id, context, child => child == root.Id ? id :
-                    members.Contains(child) ? Derived(id, child, 0) : map(child), depth + 1, forceExpand, id);
+                Guid InstanceMap(Guid child) => child == root.Id ? id : members.Contains(child) ? Derived(id, child, 0) : map(child);
+                var projectedRoot = Visit(root.Id, context, InstanceMap, depth + 1, forceExpand, id);
+                if (runtimeInteraction is not null)
+                    foreach (var point in definition.InteractionPoints ?? [])
+                        if (result.ContainsKey(InstanceMap(point.NodeId)))
+                            runtimeInteraction(new(sourceId, id, point.Id, InstanceMap(point.NodeId), scope));
+                return projectedRoot;
             }
 
             if (source.TabControl is { } tabs)
@@ -1457,6 +1467,22 @@ public static class PreviewTreeProjection
             var ids = nodes.ToDictionary(n => n.Id, n => itemKey is null
                 ? Derived(scope, n.SourceNodeId, n.Id)
                 : Derived(ComponentScope(n.InstancePath), n.SourceNodeId, 82));
+            if (runtimeInteraction is not null)
+                foreach (var expanded in nodes)
+                {
+                    var anchor = expanded.InstancePath.LastOrDefault();
+                    if (anchor == Guid.Empty ||
+                        !instances.TryGetValue(anchor, out var instance)) continue;
+                    var definition = definitions[instance.DefinitionId];
+                    if (definition.RootNodeId != expanded.SourceNodeId) continue;
+                    foreach (var point in definition.InteractionPoints ?? [])
+                    {
+                        var trigger = nodes.FirstOrDefault(n => n.SourceNodeId == point.NodeId && n.InstancePath.SequenceEqual(expanded.InstancePath));
+                        if (trigger is not null)
+                            runtimeInteraction(new(anchor, ids[expanded.Id], point.Id, ids[trigger.Id],
+                                ComponentScope(expanded.InstancePath.Take(expanded.InstancePath.Count - 1))));
+                    }
+                }
             var overrides = new Dictionary<int, List<RepeaterPropertyValue>>();
             foreach (var binding in bindings)
             {

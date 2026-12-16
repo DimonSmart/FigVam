@@ -36,7 +36,7 @@ internal sealed class PreviewTabRuntimeIndex
         TabControlDefinition? SourceTabs(Guid id) =>
             original[id].TabControl ?? (instances.TryGetValue(id, out var instance)
                 ? original[definitions[instance.DefinitionId].RootNodeId].TabControl : null);
-        if (playgroundSources is null) index.Scenarios.AddRange(document.Scenarios);
+        if (playgroundSources is null) index.Scenarios.AddRange(document.Scenarios.Where(s => s.InteractionPointId is null));
         var sourceScenarios = document.Scenarios.ToLookup(s => s.NodeId);
         var projections = document.Screens.Where(s => playgroundScreenId is null || s.Id == playgroundScreenId)
             .Select(s => (Screen: s, Surface: Guid.Empty)).ToList();
@@ -47,6 +47,7 @@ internal sealed class PreviewTabRuntimeIndex
         {
             var itemContexts = new Dictionary<Guid, RepeaterItemContext>();
             var scopes = new Dictionary<Guid, Dictionary<Guid, Guid>>();
+            var interactions = new List<PreviewInteractionOccurrence>();
             var diagnostics = new List<LayoutDiagnostic>();
             var projected = needsOccurrences ? PreviewTreeProjection.Expand(document, screen.Id, profile, datasetId, theme, diagnostics,
                 runtimeOccurrence: (scope, source, target) =>
@@ -60,7 +61,8 @@ internal sealed class PreviewTabRuntimeIndex
                 collectionVariable: session is null ? null : id => session.VariableValues[id],
                 runtimeCollection: (id, info) => index.Collections[new(surface, id)] = info,
                 groupExpanded: session is null ? null : (id, key) => session.IsGroupExpanded(surface, id, key),
-                runtimeGroup: (id, group) => index.Groups[new(surface, id)] = group) : document;
+                runtimeGroup: (id, group) => index.Groups[new(surface, id)] = group,
+                runtimeInteraction: interactions.Add) : document;
             if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
                 throw new InvalidOperationException("The tab session tree exceeds the preview expansion limit.");
 
@@ -89,7 +91,7 @@ internal sealed class PreviewTabRuntimeIndex
             {
                 foreach (var target in map.Values) index.ReferenceScopes[target] = map;
                 foreach (var (sourceId, targetId) in map)
-                foreach (var scenario in sourceScenarios[sourceId])
+                foreach (var scenario in sourceScenarios[sourceId].Where(s => s.InteractionPointId is null))
                 {
                     if (playgroundSources is not null)
                     {
@@ -154,8 +156,35 @@ internal sealed class PreviewTabRuntimeIndex
             if (playgroundSources is not null)
                 foreach (var (sourceId, targetId) in playgroundSources)
                     if (known.Contains(targetId))
-                        foreach (var scenario in sourceScenarios[sourceId])
+                        foreach (var scenario in sourceScenarios[sourceId].Where(s => s.InteractionPointId is null))
                             AddPlaygroundScenario(scenario, playgroundSources, screen.Id, targetId, targetId);
+            // Route the existing scenario to the actual inner control occurrence,
+            // not to the public anchor. Remap action references in the consumer's scope.
+            foreach (var occurrence in interactions)
+            {
+                if (!known.Contains(occurrence.TriggerId)) continue;
+                var source = occurrence.InstanceSourceId;
+                if (playgroundSources is not null)
+                    source = playgroundSources.FirstOrDefault(p => p.Value == source).Key is var originalId && originalId != Guid.Empty ? originalId : source;
+                var map = scopes.GetValueOrDefault(occurrence.ConsumerScope) ?? new Dictionary<Guid, Guid>();
+                foreach (var scenario in sourceScenarios[source].Where(s => s.InteractionPointId == occurrence.PointId))
+                {
+                    var reaction = scenario with { RuntimeConsumerNodeId = occurrence.ConsumerId, AuthoredScenarioId = scenario.Id };
+                    if (playgroundSources is not null)
+                    {
+                        var local = new Dictionary<Guid, Guid>(playgroundSources);
+                        foreach (var (key, value) in map) local[key] = value;
+                        AddPlaygroundScenario(reaction, local, screen.Id, occurrence.ConsumerId, occurrence.TriggerId);
+                        continue;
+                    }
+                    var actions = reaction.Actions.Select(a => RemapConsumer(a, map)).ToArray();
+                    var bytes = new byte[32];
+                    occurrence.ConsumerId.TryWriteBytes(bytes);
+                    reaction.Id.TryWriteBytes(bytes.AsSpan(16));
+                    index.Scenarios.Add(reaction with { Id = new Guid(SHA256.HashData(bytes).AsSpan(0, 16)),
+                        ScreenId = screen.Id, NodeId = occurrence.TriggerId, Actions = actions });
+                }
+            }
             if (surface == Guid.Empty) index.DefaultMembers[screen.Id] = members.ToHashSet();
             else
             {
@@ -167,6 +196,26 @@ internal sealed class PreviewTabRuntimeIndex
             if (index.Nodes.Count > document.Nodes.Count + DataBindingEvaluator.MaxRepeaterWork ||
                 index.Collections.Values.Sum(c => (long)c.SourceKeys.Count) > DataBindingEvaluator.MaxRepeaterWork)
                 throw new InvalidOperationException("The collection session exceeds the occurrence budget.");
+        }
+        static PreviewAction RemapConsumer(PreviewAction action, IReadOnlyDictionary<Guid, Guid> map)
+        {
+            Guid Local(Guid id) => map.GetValueOrDefault(id, id);
+            BehaviorExpression? Expression(BehaviorExpression? value) => value is null ? null : PrototypeBehavior.RemapControlReferences(value, Local);
+            return action switch
+            {
+                SetDemoValue a => a with { NodeId = Local(a.NodeId), Expression = Expression(a.Expression) },
+                ResetControlValue a => a with { NodeId = Local(a.NodeId) },
+                SetVariable a => a with { Expression = Expression(a.Expression)! },
+                OpenOverlay { Configuration: { AnchorNodeId: Guid anchor } config } a => a with { Configuration = config with { AnchorNodeId = Local(anchor) } },
+                ConditionalAction a => a with { Condition = Expression(a.Condition)!,
+                    ThenActions = a.ThenActions.Select(child => RemapConsumer(child, map)).ToArray(),
+                    ElseActions = a.ElseActions.Select(child => RemapConsumer(child, map)).ToArray() },
+                CollectionAction a => a with { RepeaterId = Local(a.RepeaterId), Expression = Expression(a.Expression),
+                    DestinationRepeaterId = a.DestinationRepeaterId is Guid target ? Local(target) : null,
+                    DestinationParentKey = Expression(a.DestinationParentKey), BeforeKey = Expression(a.BeforeKey),
+                    Changes = a.Changes?.Select(change => change with { Expression = Expression(change.Expression)! }).ToArray() },
+                _ => action
+            };
         }
         void AddPlaygroundScenario(PreviewScenario scenario, IReadOnlyDictionary<Guid, Guid> map,
             Guid screenId, Guid scope, Guid targetId)

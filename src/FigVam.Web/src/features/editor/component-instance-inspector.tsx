@@ -104,6 +104,7 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
       <label>Вариант <select value={instance.variantId??''} onChange={e=>save({action:'set-instance-variant',variantId:e.target.value||null})}>
         <option value="">Base</option>{component.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
       </select></label>
+      {(component.interactionPoints??[]).length>0&&<fieldset><legend>Interaction Points</legend>{component.interactionPoints!.map(point=><div key={point.id}><strong>{point.name}</strong> · {point.event===0?'Click':'Change'}{point.description&&<small> · {point.description}</small>}</div>)}<small>Назначьте реакцию на вкладке взаимодействий.</small></fieldset>}
       <h4>Параметры</h4>
       {component.parameters.map(parameter=>{
         const local=Object.hasOwn(instance.parameterOverrides,parameter.id),effective=effectiveParameters[parameter.id];

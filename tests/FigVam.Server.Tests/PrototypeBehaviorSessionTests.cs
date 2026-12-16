@@ -97,6 +97,40 @@ public class PrototypeBehaviorSessionTests
     }
 
     [Fact]
+    public void SelectedItemFollowsStableKeyAndDiscardsOldDraft()
+    {
+        var screen = Guid.NewGuid(); var list = Guid.NewGuid(); var input = Guid.NewGuid(); var read = Guid.NewGuid();
+        var dataset = Guid.NewGuid();
+        var result = new PrototypeVariable(Guid.NewGuid(), "result", PrototypeValueType.String, PrototypeValue.From(""), AllowNull: true);
+        var binding = new BehaviorCollectionReference(list, CollectionStateField.SelectedItem)
+        { SelectedItemBinding = new([new DataProperty("title")], ExpectedType: DataExpectedType.String) };
+        var address = new RuntimeCollectionAddress(dataset, [], [], "id");
+        var info = new RepeaterCollectionInfo(list, true, CollectionSelectionMode.Single, 2, 2, 2, 0, null, null)
+        { RuntimeAddress = address, SourceKeys = ["s:a", "s:b"], VisibleKeys = ["s:a", "s:b"], PageKeys = ["s:a", "s:b"], FilteredKeys = ["s:a", "s:b"] };
+        var definition = new PreviewDefinition([new(screen, [list, input, read])], [], [dataset],
+            [new(Guid.NewGuid(), screen, read, PreviewEvent.Click, [new SetVariable(result.Id, new BehaviorControlReference(input))])],
+            new(screen, null, null, TokenTheme.Light, new(800, 600)))
+        {
+            DatasetFixtures = new Dictionary<Guid, string> { [dataset] = """[{"id":"a","title":"Alpha"},{"id":"b","title":"Beta"}]""" },
+            Variables = [result], ValueKinds = new Dictionary<Guid, PreviewValueKind> { [input] = PreviewValueKind.String },
+            BoundValues = new Dictionary<Guid, BehaviorExpression> { [input] = binding }, EditableBoundValueIds = new HashSet<Guid> { input },
+            AuthoredCollectionViews = new Dictionary<Guid, CollectionView?> { [list] = new() { Selection = CollectionSelectionMode.Single } },
+            CollectionContexts = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo> { [new(Guid.Empty, list)] = info }
+        };
+        var session = PreviewSession.Start(definition);
+        Assert.True(session.Trigger(read, PreviewEvent.Click).VariableValues[result.Id].IsNull);
+        var first = session.WithCollectionSelection(list, CollectionSelectionMode.Single, "s:a");
+        Assert.Equal(PrototypeValue.From("Alpha"), first.Trigger(read, PreviewEvent.Click).VariableValues[result.Id]);
+        var draft = first.WithInput(input, "draft");
+        var second = draft.WithCollectionSelection(list, CollectionSelectionMode.Single, "s:b");
+        Assert.DoesNotContain(input, second.Values.Keys);
+        Assert.Equal(PrototypeValue.From("Beta"), second.Trigger(read, PreviewEvent.Click).VariableValues[result.Id]);
+        Assert.Equal("draft", draft.Values[input]);
+        Assert.True(second.WithCollectionSelection(list, CollectionSelectionMode.Single, null)
+            .Trigger(read, PreviewEvent.Click).VariableValues[result.Id].IsNull);
+    }
+
+    [Fact]
     public void InvalidLaterActionDoesNotPublishAnyEarlierAssignment()
     {
         var screen = Guid.NewGuid(); var button = Guid.NewGuid();

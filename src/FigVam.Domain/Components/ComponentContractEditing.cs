@@ -1,4 +1,5 @@
 using FigVam.Domain.Documents;
+using FigVam.Domain.Preview;
 using System.Text.Json.Serialization;
 
 namespace FigVam.Domain.Components;
@@ -9,6 +10,7 @@ public sealed class ComponentContractEdit
     public required string Action { get; init; }
     public required Guid DefinitionId { get; init; }
     public Guid? TargetId { get; init; }
+    public PreviewEvent? InteractionEvent { get; init; }
     public string? Name { get; init; }
     public string? Description { get; init; }
     public Guid? NodeId { get; init; }
@@ -88,6 +90,17 @@ public static class ComponentContractEditing
         ComponentDefinition updated = definition;
         switch (edit.Action)
         {
+            case "set-interaction-point" when edit.TargetId is Guid pointId && edit.NodeId is Guid pointNode && edit.Name is not null && edit.InteractionEvent is PreviewEvent pointEvent:
+                var points = definition.InteractionPoints ?? [];
+                var point = new ComponentInteractionPoint(pointId, edit.Name, pointNode, pointEvent, edit.Description);
+                updated = definition with { InteractionPoints = points.Any(p => p.Id == pointId)
+                    ? points.Select(p => p.Id == pointId ? point : p).ToArray() : [.. points, point] };
+                break;
+            case "delete-interaction-point" when edit.TargetId is Guid deletedPoint && definition.InteractionPoints?.Any(p => p.Id == deletedPoint) == true:
+                if (document.Scenarios.Any(s => s.InteractionPointId == deletedPoint))
+                    return Reject("Interaction point has assigned reactions. Remove them first.");
+                updated = definition with { InteractionPoints = definition.InteractionPoints.Where(p => p.Id != deletedPoint).ToArray() };
+                break;
             case "metadata" when edit.Name is not null && edit.Description is not null:
                 updated = definition with { Name = edit.Name, Description = edit.Description };
                 break;

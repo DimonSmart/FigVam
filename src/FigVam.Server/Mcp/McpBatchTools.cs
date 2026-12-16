@@ -233,7 +233,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var @event = args.Event;
             var actions = args.Actions;
             var scenarioId = args.ScenarioId;
-            return context.Operations.CreateScenario(screenId, nodeId, @event, actions, context.Scope.State.Revision, null, scenarioId, ct);
+            return context.Operations.CreateScenario(screenId, nodeId, @event, actions, context.Scope.State.Revision, null, scenarioId, ct, args.InteractionPointId);
         });
         Register<UpdateScenarioCommand, UpdateScenarioArguments>("update_scenario", "Scenario", "Replace a scenario at the expected revision.", true, StandaloneRevision.Required, ["scenarioId"], ["get_scenario_capabilities", "get_node_schema"], static (context, args, ct) =>
         {
@@ -242,7 +242,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var nodeId = args.NodeId;
             var @event = args.Event;
             var actions = args.Actions;
-            return context.Operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, context.Scope.State.Revision, null, ct);
+            return context.Operations.UpdateScenario(scenarioId, screenId, nodeId, @event, actions, context.Scope.State.Revision, null, ct, args.InteractionPointId);
         });
         Register<DeleteScenarioCommand, DeleteScenarioArguments>("delete_scenario", "Scenario", "Delete a scenario at the expected revision.", true, StandaloneRevision.Required, ["scenarioId"], ["get_scenario_capabilities", "get_node_schema"], static (context, args, ct) =>
         {
@@ -301,7 +301,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.ControlTemplate), context.Actor, ct);
             return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId });
         });
-        Register<EditComponentContractCommand, ComponentContractEdit>("edit_component_contract", "Component", "Edit component metadata, parameter bindings, slots and variants without changing IDs. Use get_component to discover the current contract. Deletion rejects dependent entities. Actions: create-empty, create-selection, metadata, set-value, rename-parameter, set-enum-values, set-binding, remove-binding, delete-parameter, edit-variant, reset-variant, delete-variant, edit-slot, delete-slot, set-instance-value, set-instance-variant, reset-instance-overrides, set-instance-slot, replace-usages, replace-and-delete, detach-and-delete, delete-definition, reset-template-usages, detach-usages. Instance actions require nodeId; value=null clears an override, nodeIds are the ordered children for a slot. Lifecycle actions use usageKeys from get_component_usages mode=direct (omit for all) and an explicit replacement mapping of parameterIds, variantIds and slotIds. Delete retains the source tree.", false, StandaloneRevision.None, ["componentId"], ["get_component"], static async (context, args, ct) =>
+        Register<EditComponentContractCommand, ComponentContractEdit>("edit_component_contract", "Component", "Edit component metadata, parameter bindings, slots and variants without changing IDs. Use get_component to discover the current contract. Deletion rejects dependent entities. Actions: create-empty, create-selection, metadata, set-value, rename-parameter, set-enum-values, set-binding, remove-binding, delete-parameter, edit-variant, reset-variant, delete-variant, edit-slot, delete-slot, set-interaction-point, delete-interaction-point, set-instance-value, set-instance-variant, reset-instance-overrides, set-instance-slot, replace-usages, replace-and-delete, detach-and-delete, delete-definition, reset-template-usages, detach-usages. Interaction points use targetId (stable point ID), nodeId (internal source), name and interactionEvent (Click or Change); deletion rejects assigned reactions. Instance actions require nodeId; value=null clears an override, nodeIds are the ordered children for a slot. Lifecycle actions use usageKeys from get_component_usages mode=direct (omit for all) and an explicit replacement mapping of parameterIds, variantIds and slotIds. Delete retains the source tree.", false, StandaloneRevision.None, ["componentId"], ["get_component"], static async (context, args, ct) =>
         {
             var step = await context.Scope.Handler.ExecuteAsync(new EditComponentContractCommand(context.DocumentId, Guid.NewGuid(), args), context.Actor, ct);
             return Outcome(step, "Invalid component contract edit.", new Dictionary<string, Guid> { ["componentId"] = args.DefinitionId });
@@ -613,6 +613,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required string Event { get; init; }
         public required PreviewAction[] Actions { get; init; }
         public Guid? ScenarioId { get; init; }
+        public Guid? InteractionPointId { get; init; }
     }
 
     private sealed class UpdateScenarioArguments
@@ -623,6 +624,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required Guid NodeId { get; init; }
         public required string Event { get; init; }
         public required PreviewAction[] Actions { get; init; }
+        public Guid? InteractionPointId { get; init; }
     }
 
     private sealed class DeleteScenarioArguments

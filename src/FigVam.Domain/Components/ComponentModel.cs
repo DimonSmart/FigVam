@@ -1,5 +1,6 @@
 using FigVam.Domain.Documents;
 using FigVam.Domain.Tokens;
+using FigVam.Domain.Preview;
 
 namespace FigVam.Domain.Components;
 
@@ -38,6 +39,7 @@ public sealed record ComponentParameter(Guid Id, string Name, ComponentParameter
     DesignStyleType? StyleType = null);
 public sealed record ComponentParameterBinding(Guid ParameterId, Guid NodeId, string Property);
 public sealed record ComponentSlot(Guid Id, string Name, Guid ContainerNodeId);
+public sealed record ComponentInteractionPoint(Guid Id, string Name, Guid NodeId, PreviewEvent Event, string? Description = null);
 public sealed record ComponentVariant(Guid Id, string Name, ComponentVariantKind Kind,
     Guid? BaseVariantId, IReadOnlyDictionary<Guid, ComponentValue> ParameterChanges);
 
@@ -47,6 +49,8 @@ public sealed record ComponentDefinition(Guid Id, string Name, string Descriptio
     IReadOnlyList<ComponentVariant> Variants)
 {
     public IReadOnlyList<ComponentParameterBinding> Bindings { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<ComponentInteractionPoint>? InteractionPoints { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public ControlTemplateMetadata? ControlTemplate { get; init; }
 }
@@ -115,6 +119,7 @@ public static class ComponentValidator
             foreach (var p in d.Parameters) Register(p.Id, "parameter");
             foreach (var s in d.Slots) Register(s.Id, "slot");
             foreach (var v in d.Variants) Register(v.Id, "variant");
+            foreach (var point in d.InteractionPoints ?? []) Register(point.Id, "interaction point");
         }
         bool Reference(Guid owner, Guid id, string kind)
         {
@@ -166,6 +171,7 @@ public static class ComponentValidator
         foreach (var d in model.Definitions)
         {
             Reference(d.Id, d.RootNodeId, "node");
+            errors.AddRange(ComponentInteractions.Validate(structure, d, profile));
             if (string.IsNullOrWhiteSpace(d.Name) || !NodeMetadataValidator.IsValidName(d.Name)) errors.Add(new("invalid-name", d.Id, null, "Component name must be nonblank and at most 256 characters without control characters."));
             if (d.Description is null || d.Description.Length > 4096 || d.Description.Any(c => char.IsControl(c) && c is not '\r' and not '\n' and not '\t'))
                 errors.Add(new("invalid-description", d.Id, null, "Component description must be text of at most 4096 characters."));

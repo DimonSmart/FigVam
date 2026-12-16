@@ -274,6 +274,7 @@ public static class ComponentPackageImportPlanner
                     Slots = d.Slots.Select(s => s with { Id = Map(s.Id), ContainerNodeId = Map(s.ContainerNodeId) }).ToArray(),
                     Variants = d.Variants.Select(v => v with { Id = Map(v.Id), BaseVariantId = Optional(v.BaseVariantId), ParameterChanges = MapKeys(v.ParameterChanges, Value) }).ToArray(),
                     Bindings = d.Bindings.Select(b => b with { ParameterId = Map(b.ParameterId), NodeId = Map(b.NodeId) }).ToArray(),
+                    InteractionPoints = d.InteractionPoints?.Select(p => p with { Id = Map(p.Id), NodeId = Map(p.NodeId) }).ToArray(),
                     ControlTemplate = Metadata(d.ControlTemplate)
                 })],
                 ComponentInstances = [.. target.ComponentInstances, .. source.ComponentInstances.Select(i => i with
@@ -290,7 +291,7 @@ public static class ComponentPackageImportPlanner
                 Fonts = [.. target.Fonts, .. source.Fonts.Select(f => f with { Id = Map(f.Id), Faces = f.Faces.Select(face => face with { Id = Map(face.Id), AssetId = Map(face.AssetId) }).ToArray() })],
                 Datasets = [.. target.Datasets, .. source.Datasets.Select(d => d with { Id = Map(d.Id), Name = Name("dataset", d.Id, d.Name, datasetNames), FixtureJson = Fixture(d) })],
                 PrototypeVariables = [.. target.PrototypeVariables, .. source.PrototypeVariables.Select(v => v with { Id = Map(v.Id), Name = Name("variable", v.Id, v.Name, variableNames, 128) })],
-                Scenarios = [.. target.Scenarios, .. source.Scenarios.Select(s => s with { Id = Map(s.Id), ScreenId = Map(s.ScreenId), NodeId = Map(s.NodeId), Actions = s.Actions.Select(Action).ToArray() })]
+                Scenarios = [.. target.Scenarios, .. source.Scenarios.Select(s => s with { Id = Map(s.Id), ScreenId = Map(s.ScreenId), NodeId = Map(s.NodeId), InteractionPointId = Optional(s.InteractionPointId), Actions = s.Actions.Select(Action).ToArray() })]
             };
             foreach (var error in DocumentStructureValidator.Validate(next, profile))
                 diagnostics.Add(new(error.Code, "/document", error.Message, error.ObjectId, error.ReferenceId, error.Property));
@@ -311,5 +312,5 @@ public static class ComponentPackageImportPlanner
         .Concat(d.Tokens.Select(t => t.Id)).Concat(d.Styles.Select(s => s.Id))
         .Concat(d.Datasets.Select(x => x.Id)).Concat(d.PrototypeVariables.Select(v => v.Id)).Concat(d.Scenarios.Select(s => s.Id))
         .Concat(d.ComponentDefinitions.SelectMany(c => new[] { c.Id }.Concat(c.Parameters.Select(p => p.Id))
-            .Concat(c.Slots.Select(s => s.Id)).Concat(c.Variants.Select(v => v.Id))));
+            .Concat(c.Slots.Select(s => s.Id)).Concat(c.Variants.Select(v => v.Id)).Concat((c.InteractionPoints ?? []).Select(p => p.Id))));
 }

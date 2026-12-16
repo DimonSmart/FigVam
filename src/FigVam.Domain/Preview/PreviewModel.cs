@@ -14,7 +14,15 @@ public sealed record PreviewScenario(
     [property: System.Text.Json.Serialization.JsonRequired] Guid ScreenId,
     [property: System.Text.Json.Serialization.JsonRequired] Guid NodeId,
     [property: System.Text.Json.Serialization.JsonRequired] PreviewEvent Event,
-    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<PreviewAction> Actions);
+    [property: System.Text.Json.Serialization.JsonRequired] IReadOnlyList<PreviewAction> Actions)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? InteractionPointId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? RuntimeConsumerNodeId { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public Guid? AuthoredScenarioId { get; init; }
+}
 [System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(Navigate), "navigate")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ShowVariant), "showVariant")]
@@ -321,7 +329,9 @@ public static class PreviewValidator
             bool KnownCollection(Guid id) => definition.AuthoredCollectionViews.ContainsKey(id) ||
                 definition.CollectionContexts.Any(p => p.Key.NodeId == id && p.Value.Keyed);
             var context = new BehaviorTypeContext(VariableType, ControlType, DatasetType, eventType,
-                hasItem, KnownCollection, definition.GroupSourceNodeIds.Contains(scenario.NodeId) || definition.GroupContexts.Keys.Any(a => a.NodeId == scenario.NodeId));
+                hasItem, KnownCollection, definition.GroupSourceNodeIds.Contains(scenario.NodeId) || definition.GroupContexts.Keys.Any(a => a.NodeId == scenario.NodeId),
+                id => definition.AuthoredCollectionViews.GetValueOrDefault(id)?.Selection == CollectionSelectionMode.Single ||
+                    definition.CollectionContexts.Any(p => p.Key.NodeId == id && p.Value.SelectionMode == CollectionSelectionMode.Single));
             void CheckExpression(BehaviorExpression expression, PrototypeValueType type)
             {
                 try { PrototypeBehavior.RequireType(BehaviorExpressions.Infer(expression, context), type); }
@@ -408,6 +418,10 @@ public readonly record struct PreviewControlAddress(Guid SurfaceId, Guid NodeId)
 
 public sealed record PreviewBehaviorActionTrace(string Type, Guid? VariableId = null, string? Branch = null)
 {
+    public Guid? InteractionPointId { get; init; }
+    public Guid? SourceNodeId { get; init; }
+    public Guid? ConsumerNodeId { get; init; }
+    public Guid? ScenarioId { get; init; }
     public string? ItemKey { get; init; }
     public int? AffectedCount { get; init; }
     public int? SourceCountBefore { get; init; }
@@ -623,7 +637,7 @@ public sealed class PreviewSession
 
     public PreviewSession WithCollectionProjection(PreviewDefinition replacement)
     {
-        var next = PruneRecords(current, replacement);
+        var next = ClearSelectedItemDrafts(current, PruneRecords(current, replacement));
         return new(replacement with { CollectionStamp = ProjectionStamp() with { Views = next.CollectionViews, CollapsedGroups = next.CollapsedGroups },
             PreviewToday = definition.PreviewToday,
             SensitiveTextInputs = definition.SensitiveTextInputs.Concat(replacement.SensitiveTextInputs).ToHashSet() },
@@ -643,7 +657,7 @@ public sealed class PreviewSession
         if (view is null) views.Remove(address);
         else views[address] = CollectionAction.FreezeView(view);
         if (views.Count > 64) throw new InvalidOperationException("Collection view state limit exceeded.");
-        return state with { CollectionViews = views };
+        return ClearSelectedItemDrafts(state, state with { CollectionViews = views });
     }
     private IReadOnlyDictionary<Guid, RepeaterItemContext> SurfaceItems(Guid surfaceId) =>
         definition.SurfaceItemContexts.GetValueOrDefault(surfaceId) ?? definition.ItemContexts;
@@ -682,7 +696,7 @@ public sealed class PreviewSession
         _ => throw CollectionAction.Invalid()
     };
 
-    private static Snapshot ChangeCollectionSelection(Snapshot state, PreviewControlAddress address, RepeaterCollectionInfo info,
+    private Snapshot ChangeCollectionSelection(Snapshot state, PreviewControlAddress address, RepeaterCollectionInfo info,
         CollectionSelectionMode mode, CollectionActionOperation operation, string? key, CollectionSelectionScope scope, IReadOnlyList<string>? groupKeys = null)
     {
         if (mode == CollectionSelectionMode.None || operation == CollectionActionOperation.SelectAll && mode != CollectionSelectionMode.Multiple)
@@ -705,7 +719,7 @@ public sealed class PreviewSession
         if (selected.Count == 0) selections.Remove(address); else selections[address] = selected;
         if (selections.Count > 64 || selections.Sum(p => p.Value.Count) > DataBindingEvaluator.MaxRepeaterItems)
             throw new InvalidOperationException("Collection selection state limit exceeded.");
-        return state with { CollectionSelections = selections };
+        return ClearSelectedItemDrafts(state, state with { CollectionSelections = selections });
     }
 
     private (PreviewControlAddress Address, RepeaterCollectionInfo Info) CollectionTarget(Snapshot state, Guid repeaterId, Guid? owner, Guid? origin, bool requireInteractive = true)
@@ -814,11 +828,76 @@ public sealed class PreviewSession
         return state with { CollapsedGroups = groups };
     }
 
+    private Snapshot ClearSelectedItemDrafts(Snapshot before, Snapshot after)
+    {
+        if (ReferenceEquals(before.CollectionSelections, after.CollectionSelections) &&
+            ReferenceEquals(before.CollectionViews, after.CollectionViews) &&
+            before.Selection.DatasetId == after.Selection.DatasetId) return after;
+        foreach (var address in after.Values.Keys.ToArray())
+        {
+            if (!definition.EditableBoundValueIds.Contains(address.NodeId) && !definition.DefaultCheckedBindings.ContainsKey(address.NodeId)) continue;
+            if (!definition.BoundValues.TryGetValue(address.NodeId, out var expression) &&
+                !definition.DefaultCheckedBindings.TryGetValue(address.NodeId, out expression)) continue;
+            foreach (var selected in BehaviorExpressions.Descendants(expression).OfType<BehaviorCollectionReference>()
+                .Where(reference => reference.Field == CollectionStateField.SelectedItem))
+            {
+                if (before.Selection.DatasetId != after.Selection.DatasetId)
+                {
+                    after = RemoveControlValue(after, address);
+                    break;
+                }
+                try
+                {
+                    var (target, info) = CollectionTarget(before, selected.RepeaterId, address.SurfaceId, address.NodeId, requireInteractive: false);
+                    var oldKeys = before.CollectionSelections.GetValueOrDefault(target) ?? new HashSet<string>();
+                    var newKeys = after.CollectionSelections.GetValueOrDefault(target) ?? new HashSet<string>();
+                    var authored = definition.AuthoredCollectionViews.GetValueOrDefault(info.SourceNodeId);
+                    var oldMode = (before.CollectionViews.GetValueOrDefault(target) ?? authored)?.Selection ?? info.SelectionMode;
+                    var newMode = (after.CollectionViews.GetValueOrDefault(target) ?? authored)?.Selection ?? info.SelectionMode;
+                    if (oldMode != newMode || !oldKeys.SetEquals(newKeys))
+                    {
+                        after = RemoveControlValue(after, address);
+                        break;
+                    }
+                }
+                catch (BehaviorEvaluationException)
+                {
+                    // A disappeared source cannot retain its previous record draft.
+                    after = RemoveControlValue(after, address);
+                    break;
+                }
+            }
+        }
+        return after;
+    }
+
+    private PrototypeValue ReadSelectedItem(Snapshot state, BehaviorCollectionReference reference,
+        PreviewControlAddress address, RepeaterCollectionInfo info, CollectionView view)
+    {
+        var type = reference.ValueType(false);
+        var binding = reference.SelectedItemBinding!;
+        if (view.Selection != CollectionSelectionMode.Single || info.RuntimeAddress is not { } collection)
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_SELECTION", "SelectedItem requires a live keyed Single selection collection.");
+        var keys = state.CollectionSelections.GetValueOrDefault(address);
+        if (keys is { Count: > 1 })
+            throw new BehaviorEvaluationException("INVALID_COLLECTION_SELECTION", "SelectedItem requires an unambiguous selection.");
+        var key = keys?.SingleOrDefault();
+        if (key is null || !info.SourceKeys.Contains(key, StringComparer.Ordinal))
+            return binding.Operation switch
+            {
+                DataOperation.IsPresent => PrototypeValue.From(false),
+                DataOperation.IsNull => PrototypeValue.From(true),
+                _ => PrototypeValue.Null(type)
+            };
+        return PrototypeBehavior.ReadOptionalItem(state.Datasets.Read(new(collection, key)), binding);
+    }
+
     private PrototypeValue ReadCollectionState(Snapshot state, BehaviorCollectionReference reference, Guid? owner, Guid? origin)
     {
         var (address, info) = CollectionTarget(state, reference.RepeaterId, owner, origin, requireInteractive: false);
         var view = state.CollectionViews.GetValueOrDefault(address) ?? definition.AuthoredCollectionViews.GetValueOrDefault(info.SourceNodeId) ?? new CollectionView();
         var selected = state.CollectionSelections.GetValueOrDefault(address) ?? new HashSet<string>();
+        if (reference.Field == CollectionStateField.SelectedItem) return ReadSelectedItem(state, reference, address, info, view);
         var size = view.PageSize ?? info.FilteredCount;
         var pageCount = info.FilteredCount == 0 ? 0 : view.PageSize is int pageSize ? (info.FilteredCount - 1) / pageSize + 1 : 1;
         var pageIndex = CollectionViewEvaluator.ClampPageIndex(view.PageIndex, view.PageSize, info.FilteredCount);
@@ -986,7 +1065,7 @@ public sealed class PreviewSession
             error.Code is "ITEM_NOT_FOUND" or "INVALID_COLLECTION_TARGET" or "INVALID_ITEM_PATH") { after = 0; }
         trace.Add(new(char.ToLowerInvariant(action.Operation.ToString()[0]) + action.Operation.ToString()[1..])
         { ItemKey = itemKey, AffectedCount = affected, SourceCountBefore = before, SourceCountAfter = after });
-        return next;
+        return ClearSelectedItemDrafts(state, next);
     }
 
     private Snapshot ApplyCollectionAction(Snapshot state, CollectionAction action, Guid origin, Guid? owner, PrototypeValue? eventValue)
@@ -1265,7 +1344,8 @@ public sealed class PreviewSession
                 : throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset does not exist."),
             eventValue, originNodeId is Guid itemNode ? LiveContext(state, owner ?? runtimeSurfaceId ?? Guid.Empty, itemNode) : null,
             reference => ReadCollectionState(state, reference, owner, originNodeId),
-            reference => ReadGroupState(state, reference, owner, originNodeId));
+            reference => ReadGroupState(state, reference, owner, originNodeId),
+            id => state.Datasets.Fixture(id));
 
     private PrototypeValue Evaluate(Snapshot state, BehaviorExpression expression, Guid? owner, PrototypeValue? eventValue,
         Guid? originNodeId = null, HashSet<PreviewControlAddress>? evaluating = null)
@@ -1305,7 +1385,14 @@ public sealed class PreviewSession
             }
             try
             {
-                var value = PrototypeBehavior.ToPropertyValue(EvaluateBinding(current, expression, runtimeSurfaceId, runtimeNodeId, property));
+                var evaluated = EvaluateBinding(current, expression, runtimeSurfaceId, runtimeNodeId, property);
+                if (evaluated.IsNull && BehaviorExpressions.Descendants(expression).Any(reference =>
+                    reference.BindingContextOwnerId is not null || reference is BehaviorCollectionReference { Field: CollectionStateField.SelectedItem }))
+                {
+                    origin?.Invoke(property, new("prototypeBinding", node.Id, property, Detail: "Binding source is absent; authored fallback" + BindingSourceDetails(expression, runtimeNodeId)));
+                    continue;
+                }
+                var value = PrototypeBehavior.ToPropertyValue(evaluated);
                 if (NodePropertyValidator.Validate(profile, node.Kind, property, value) is { } invalid)
                     throw new BehaviorEvaluationException(invalid.Code, invalid.Reason);
                 properties = properties.SetItem(property, value);
@@ -1313,6 +1400,7 @@ public sealed class PreviewSession
                 var runtimeVariables = variables.Where(current.Variables.ContainsKey).ToArray();
                 origin?.Invoke(property, new("prototypeBinding", node.Id, property,
                     Detail: $"expression={expression.GetType().Name}" +
+                        BindingSourceDetails(expression, runtimeNodeId) +
                         (variables.Length == 0 ? "" : $"; variableIds={string.Join(',', variables)}") +
                         (references.Length == 0 ? "" : $"; sourceIds={string.Join(',', references)}") +
                         (runtimeVariables.Length == 0 ? "" : $"; runtimeVariableIds={string.Join(',', runtimeVariables)}"),
@@ -1372,6 +1460,43 @@ public sealed class PreviewSession
                 VariantId: manual.VariantId, Detail: manual.TabId?.ToString("D")));
         }
         return result;
+
+        string BindingSourceDetails(BehaviorExpression expression, Guid occurrence)
+        {
+            var surface = runtimeSurfaceId ?? Guid.Empty;
+            var details = new List<string>();
+            foreach (var reference in BehaviorExpressions.Descendants(expression))
+            {
+                if (reference.BindingContextOwnerId is Guid contextOwner) details.Add($"bindingContext={contextOwner}");
+                DataBinding? binding = reference switch
+                {
+                    BehaviorDatasetReference d => d.Binding,
+                    BehaviorItemReference i => i.Binding,
+                    BehaviorCollectionReference { Field: CollectionStateField.SelectedItem } s => s.SelectedItemBinding,
+                    _ => null
+                };
+                if (binding is null) continue;
+                details.Add("path=" + string.Join(".", binding.Path.Select(segment => segment switch
+                {
+                    DataProperty p => p.Name,
+                    DataIndex i => $"[{i.Index}]",
+                    _ => "?"
+                })));
+                if (reference is BehaviorCollectionReference selected)
+                {
+                    try
+                    {
+                        var (address, _) = CollectionTarget(current, selected.RepeaterId, surface, occurrence, false);
+                        details.Add($"collection={address.NodeId}");
+                        details.Add("itemKey=" + (current.CollectionSelections.GetValueOrDefault(address)?.SingleOrDefault() ?? "(none)"));
+                    }
+                    catch (BehaviorEvaluationException) { details.Add("collection=unavailable"); }
+                }
+                else if (reference is BehaviorItemReference item)
+                    details.Add("itemKey=" + (item.ResolveItem(SurfaceItems(surface).GetValueOrDefault(occurrence))?.Key ?? "(none)"));
+            }
+            return details.Count == 0 ? "" : "; " + string.Join("; ", details);
+        }
 
         static (Guid[] Variables, Guid[] References) ExpressionSources(BehaviorExpression expression)
         {
@@ -1683,7 +1808,7 @@ public sealed class PreviewSession
         var errors = PreviewValidator.Validate(definition with { InitialSelection = selection });
         if (errors.Count > 0) throw new InvalidOperationException(string.Join("; ", errors.Select(e => $"{e.Code}: {e.Message}")));
         var changedScreen = selection.ScreenId != current.Selection.ScreenId;
-        return Commit(current with
+        return Commit(ClearSelectedItemDrafts(current, current with
         {
             Selection = selection,
             OverlayInstances = changedScreen ? Array.AsReadOnly(Array.Empty<PreviewOverlayInstance>()) : current.OverlayInstances,
@@ -1696,7 +1821,7 @@ public sealed class PreviewSession
             ScrollOffsets = changedScreen ? current.ScrollOffsets.Where(p => p.Key.SurfaceId == Guid.Empty).ToDictionary() : current.ScrollOffsets,
             SplitRatios = changedScreen ? BaseSplitRatios(current.SplitRatios) : current.SplitRatios,
             DisclosureStates = changedScreen ? EmptyDisclosureStates() : current.DisclosureStates
-        });
+        }));
     }
     public bool IsTabControl(Guid nodeId) => definition.TabDefaults.ContainsKey(nodeId);
     public Guid ResolveTabId(Guid nodeId, Guid tabId) => definition.TabAliases.GetValueOrDefault(nodeId)?.GetValueOrDefault(tabId, tabId) ?? tabId;
@@ -1889,7 +2014,10 @@ public sealed class PreviewSession
         var eventValue = EventValue(next, nodeId, PreviewEvent.Change, owner);
         var trace = new List<PreviewBehaviorActionTrace>();
         foreach (var scenario in MatchingScenarios(nodeId, PreviewEvent.Change, sourceSurfaceId))
+        {
+            TraceInteractionPoint(scenario, nodeId, trace);
             next = ApplyActions(next, scenario.Actions, nodeId, owner, eventValue, null, null, trace);
+        }
         return Commit(next with { ActionTrace = trace.AsReadOnly() });
     }
 
@@ -1911,11 +2039,21 @@ public sealed class PreviewSession
         var eventValue = inputEventValue ?? EventValue(current, nodeId, @event, owner);
         var trace = new List<PreviewBehaviorActionTrace>();
         foreach (var scenario in scenarios)
+        {
+            TraceInteractionPoint(scenario, nodeId, trace);
             next = ApplyActions(next, scenario.Actions, nodeId, owner, eventValue, pointX, pointY, trace);
+        }
         foreach (var id in dismiss)
             if (next.OverlayInstances.Any(o => o.Id == id)) next = RemoveSurface(next, id);
         return Commit(next with { ActionTrace = trace.AsReadOnly() });
     }
+    private static void TraceInteractionPoint(PreviewScenario scenario, Guid nodeId, List<PreviewBehaviorActionTrace> trace)
+    {
+        if (scenario.InteractionPointId is Guid point)
+            trace.Add(new("interactionPoint") { InteractionPointId = point, SourceNodeId = nodeId,
+                ConsumerNodeId = scenario.RuntimeConsumerNodeId, ScenarioId = scenario.AuthoredScenarioId ?? scenario.Id });
+    }
+
     public PreviewSession Back() => history.Count == 0 ? this : new(definition, initial, history[^1], history.Take(history.Count - 1).ToArray(), runtimeSurfaceId);
     public PreviewSession Reset() => new(definition, initial, initial, [], runtimeSurfaceId);
     public PreviewSession RestartFlow() => Reset();
@@ -2037,7 +2175,7 @@ public sealed class PreviewSession
         ShowVariant a => state with { Selection = state.Selection with { VariantId = a.VariantId } },
         SetDemoValue a => SetDemoValue(state, ActionAddress(state, a.NodeId, ownerId), ParseDemoValue(state, a.NodeId, a.Value, ActionAddress(state, a.NodeId, ownerId).SurfaceId)),
         ResetControlValue a => RemoveControlValue(state, ActionAddress(state, a.NodeId, ownerId)),
-        SelectDataset a => state with { Selection = state.Selection with { DatasetId = a.DatasetId } },
+        SelectDataset a => ClearSelectedItemDrafts(state, state with { Selection = state.Selection with { DatasetId = a.DatasetId } }),
         OpenOverlay a => OpenSurface(state, a, triggerNodeId, ownerId, pointX, pointY),
         CloseOverlay => state.OverlayInstances.Count == 0 || ownerId is Guid closedOwner && !state.OverlayInstances.Any(o => o.Id == closedOwner) ? state : RemoveSurface(state,
             ownerId is Guid owner && state.OverlayInstances.Any(o => o.Id == owner && o.Configuration is not null)

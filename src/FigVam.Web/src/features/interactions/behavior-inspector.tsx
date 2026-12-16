@@ -82,7 +82,7 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
     const payload={...commandBase(),variable:{id,name,type,initialValue,allowNull,description,scope:scope??0}};
     void commit(variable.creating?prepareDocumentCommand(documentId,'create-variable',payload):prepareDocumentCommand(documentId,'update-variable',payload));
   };
-  const expected=binding?.supportedProperties[property];
+  const expected=property==='context'?3:binding?.supportedProperties[property];
   return <section aria-label="Prototype behavior" className="behavior-inspector">
     <details open={variablesOpen} onToggle={e=>setVariablesOpen(e.currentTarget.open)}>
       <summary>Variables ({catalog.variables?.length??0})</summary>
@@ -106,6 +106,11 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
     {nodeId&&<details open={bindingsOpen} onToggle={e=>setBindingsOpen(e.currentTarget.open)}>
       <summary>Property bindings</summary>
       {!binding?<small>Loading supported properties…</small>:<>
+        {(binding.canSetBindingContext||binding.bindingContextOwnerId)&&<div className="behavior-variable-row">
+          <span><strong>Binding Context</strong> · {binding.bindingContextOwnerId===nodeId?'Own':binding.bindingContextOwnerId?'Inherited from '+(catalog.nodes.find(n=>n.id===binding.bindingContextOwnerId)?.label??'container'):'None'} {binding.bindingContextSource&&describeExpression(binding.bindingContextSource,catalog)}</span>
+          {binding.canSetBindingContext&&<div><Button type="button" disabled={disabled} onClick={()=>{setProperty('context');setExpression(binding.bindings.context??{type:'datasetValue',datasetId:catalog.datasets[0]?.id??'',binding:{path:[],operation:0,expectedType:4}});}}> {binding.bindings.context?'Edit context':'Set context'}</Button>
+          {binding.bindings.context&&<Button type="button" disabled={disabled} onClick={()=>void commit(prepareDocumentCommand(documentId,'remove-property-binding',{...commandBase(),nodeId,property:'context'}))}>Remove context</Button>}</div>}
+        </div>}
         {Object.entries(binding.supportedProperties).map(([name,type])=>{
           const saved=binding.bindings[name];
           return <div key={name} className="behavior-variable-row"><span><strong>{name}</strong> · {saved?describeExpression(saved,catalog):'Static'} · {valueTypes[type]}</span>
@@ -115,7 +120,7 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
         })}
         {property&&expression&&expected!==undefined&&<fieldset disabled={disabled}>
           <legend>{property} binding</legend>
-          <ExpressionEditor value={expression} onChange={setExpression} catalog={catalog} expected={expected} screenId={screenId}/>
+          <ExpressionEditor value={expression} onChange={setExpression} catalog={catalog} expected={expected} screenId={screenId} contextSource={property==='context'}/>
           <Button type="button" disabled={!expressionComplete(expression)||expressionType(expression,catalog)!==expected} onClick={()=>void commit(prepareDocumentCommand(documentId,'set-property-binding',{...commandBase(),nodeId,property,expression}))}>Save binding</Button>
           <Button type="button" onClick={()=>{setProperty('');setExpression(null);}}>Cancel</Button>
         </fieldset>}
