@@ -46,7 +46,7 @@ public sealed class McpWaveOneStorefrontTests
         async Task<JsonElement> Call(string name, object? args = null, bool rejected = false)
         {
             var result = await Raw(name, args);
-            Assert.True((result.IsError == true) == rejected, name + ": " + result.StructuredContent?.GetRawText());
+            Assert.True((result.IsError == true) == rejected, name + ": " + (result.StructuredContent?.GetRawText() ?? JsonSerializer.Serialize(result.Content)));
             return result.StructuredContent!.Value;
         }
         async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
@@ -288,7 +288,7 @@ public sealed class McpWaveOneStorefrontTests
         await Call("set_repeater", new { nodeId = cardsList, expectedRevision = await Revision(), repeater = RepeaterConfig([]) });
         var parameterDiscovery = await Call("get_property_binding", new { nodeId = cardAnchor });
         Assert.True(parameterDiscovery.GetProperty("supportedParameters").TryGetProperty(cardBinding, out _));
-        await Call("set_property_binding", new { nodeId = cardAnchor, property = cardBinding,
+        await Call("set_property_binding", new { expectedRevision = await Revision(), nodeId = cardAnchor, property = cardBinding,
             expression = new { type = "itemValue", binding = BindingPath("title", "String") } });
         var selectButton = await Node(cardsScreen, "Button", new { text = "Select" });
         var editButton = await Node(cardsScreen, "Button", new { text = "Edit" });
@@ -302,8 +302,8 @@ public sealed class McpWaveOneStorefrontTests
         var contextChild = await Node(context, "Text", new { text = "" });
         var collectionContext = new { type = "collectionState", repeaterId = cardsList, field = "SelectedItem",
             selectedItemBinding = new { path = Array.Empty<object>(), operation = "Value", expectedType = "Object" } };
-        await Call("set_property_binding", new { nodeId = context, property = "context", expression = collectionContext });
-        await Call("set_property_binding", new { nodeId = contextChild, property = "text",
+        await Call("set_property_binding", new { expectedRevision = await Revision(), nodeId = context, property = "context", expression = collectionContext });
+        await Call("set_property_binding", new { expectedRevision = await Revision(), nodeId = contextChild, property = "text",
             expression = new { type = "itemValue", useBindingContext = true, binding = BindingPath("title", "String") } });
         Assert.Equal("Own", (await Call("get_property_binding", new { nodeId = context })).GetProperty("bindingContext").GetProperty("ownership").GetString());
         var inherited = (await Call("get_property_binding", new { nodeId = contextChild })).GetProperty("bindingContext");
