@@ -498,7 +498,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             sessionVersion is < 0 || operationId == Guid.Empty ||
             (operation is "Inspect" or "InspectJournal" or "Close" ? operationId is not null : sessionVersion is null || operationId is null))
             return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null,
-                "Use Inspect, Back, Restart, SetTheme, SetPresentation, ConfigureComponent, RestoreComponent, InspectJournal, ClearJournal or Close. Mutations except Close require sessionVersion and operationId.");
+                "Use operation (not action): Inspect, Back, Restart, SetTheme, SetPresentation, ConfigureComponent, RestoreComponent, InspectJournal, ClearJournal, InspectState, SetPlaygroundVariable or Close. Mutations except Close require sessionVersion and operationId; operation-specific arguments are described in the tool schema.");
 
         var grant = (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
@@ -727,6 +727,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         Navigate a => new { type = "navigate", a.ScreenId },
         ShowVariant a => new { type = "showVariant", a.VariantId },
         SetDemoValue a => new { type = "setDemoValue", a.NodeId },
+        ResetControlValue a => new { type = "resetControlValue", a.NodeId },
+        CollectionAction a => new { type = "collectionAction", a.Operation, a.RepeaterId, a.Target, a.Scope,
+            a.DestinationRepeaterId, changedPaths = a.Changes?.Select(change => string.Join('.', change.Path.OfType<DataProperty>().Select(p => p.Name))).ToArray() },
         SelectDataset a => new { type = "selectDataset", a.DatasetId },
         OpenOverlay a => new { type = "openOverlay", a.ScreenId, a.Configuration },
         CloseOverlay => new { type = "closeOverlay" },

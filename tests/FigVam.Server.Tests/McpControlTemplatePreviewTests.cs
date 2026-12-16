@@ -57,6 +57,11 @@ public sealed class McpControlTemplatePreviewTests
         var anchorId = started.GetProperty("anchorId").GetGuid();
         var sessionId = started.GetProperty("sessionId").GetGuid();
         var version = started.GetProperty("sessionVersion").GetInt64();
+        var playgroundLayout = await Call("get_screen_layout", new { screenId, previewSessionId = sessionId,
+            previewSessionVersion = version, nodeId = anchorId, includeRenderNodes = false });
+        Assert.Equal(1, playgroundLayout.GetProperty("total").GetInt32());
+        Assert.Equal(anchorId, playgroundLayout.GetProperty("boxes")[0].GetProperty("objectId").GetGuid());
+        Assert.False(playgroundLayout.TryGetProperty("renderNodes", out _));
         var mcpInspector = await Call("simulate_preview", new { screenId, sessionId, sessionVersion = version,
             events = Array.Empty<object>(), responseMode = "Inspection", includeFunctionalParts = false,
             effectiveTargets = new[] { new { occurrenceId = anchorId, role = "ClickSurface" } } });

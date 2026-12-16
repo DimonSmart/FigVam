@@ -44,7 +44,7 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             return McpReadTools.Result("OK", new BehaviorUsagesResponse(state.Revision, usages.Skip(offset).Take(limit).ToArray(), usages.Count, offset, limit));
         }, ct);
 
-    [McpServerTool(Name = "get_property_binding", ReadOnly = true), Description("Read saved prototype bindings, supported property types and supported public instance parameters. Parameter targets use parameter:<parameterId> as the property address. Asset parameters accept typed object-valued dataset/item references. includeSources pages eligible same-screen control-value sources without exposing protected values.")]
+    [McpServerTool(Name = "get_property_binding", ReadOnly = true), Description("Read saved prototype bindings, supported property types and supported public instance parameters. Parameter targets use parameter:<parameterId> as the property address. Set or remove Binding Context using property=context with set_property_binding or remove_property_binding; discover the effective source and ownership in bindingContext. Dataset, current item or keyed Single SelectedItem context uses a Value/Object binding; itemValue.useBindingContext=true refines a parent context. Asset parameters accept typed object-valued dataset/item references. includeSources pages eligible same-screen control-value sources without exposing protected values.")]
     public Task<CallToolResult> GetPropertyBinding(Guid nodeId, long? revision = null, bool includeSources = false,
         int sourceOffset = 0, int sourceLimit = 50, CancellationToken ct = default)
         => Read(revision, state =>
@@ -52,9 +52,18 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             if (McpReadTools.ValidatePage(sourceOffset, sourceLimit, 100, "sourceOffset", "sourceLimit") is { } invalidPage) return invalidPage;
             if (DocumentBehaviorQueries.Binding(state, nodeId, profile) is not { } binding)
                 return McpReadTools.Result("NODE_NOT_FOUND", null);
-            if (!includeSources) return McpReadTools.Result("OK", binding);
+            var context = new { property = BindingContexts.Property, canSet = binding.CanSetBindingContext,
+                setCommand = "set_property_binding", removeCommand = "remove_property_binding",
+                expressionTypes = new[] { "datasetValue", "itemValue", "collectionState" },
+                bindingOperation = "Value", expectedType = "Object", collectionField = "SelectedItem",
+                relativePathFlag = "useBindingContext", expressionSchemaTool = "get_behavior_schema",
+                ownerId = binding.BindingContextOwnerId, source = binding.BindingContextSource,
+                ownership = binding.BindingContextOwnerId is null ? "None" : binding.BindingContextOwnerId == nodeId ? "Own" : "Inherited" };
+            if (!includeSources) return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings,
+                binding.SupportedProperties, binding.SupportedParameters, binding.CanSetBindingContext, binding.BindingContextOwnerId,
+                binding.BindingContextSource, bindingContext = context });
             var sources = DocumentBehaviorQueries.ControlSources(state.Document, nodeId);
-            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties, binding.SupportedParameters, binding.CanSetBindingContext, binding.BindingContextOwnerId, binding.BindingContextSource,
+            return McpReadTools.Result("OK", new { binding.Revision, binding.NodeId, binding.Bindings, binding.SupportedProperties, binding.SupportedParameters, binding.CanSetBindingContext, binding.BindingContextOwnerId, binding.BindingContextSource, bindingContext = context,
                 controlSources = sources.Skip(sourceOffset).Take(sourceLimit).ToArray(), sourceTotal = sources.Count, sourceOffset, sourceLimit });
         }, ct);
 

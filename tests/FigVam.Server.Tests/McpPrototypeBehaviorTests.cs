@@ -63,7 +63,11 @@ public sealed class McpPrototypeBehaviorTests
         var label = (await Call("create_node", new { parentId = screenId, kind = "Text", properties = new { text = "0", y = 60 } })).GetProperty("nodeId").GetGuid();
         var input = (await Call("create_node", new { parentId = screenId, kind = "TextInput" })).GetProperty("nodeId").GetGuid();
         var secret = (await Call("create_node", new { parentId = screenId, kind = "TextInput", properties = new { inputType = "Password" } })).GetProperty("nodeId").GetGuid();
-        var sources = (await Call("get_property_binding", new { nodeId = label, includeSources = true })).GetProperty("controlSources")
+        var bindingDiscovery = await Call("get_property_binding", new { nodeId = label, includeSources = true });
+        Assert.Equal("context", bindingDiscovery.GetProperty("bindingContext").GetProperty("property").GetString());
+        Assert.Equal("None", bindingDiscovery.GetProperty("bindingContext").GetProperty("ownership").GetString());
+        Assert.False(bindingDiscovery.GetProperty("bindingContext").GetProperty("canSet").GetBoolean());
+        var sources = bindingDiscovery.GetProperty("controlSources")
             .EnumerateArray().Select(x => x.GetProperty("nodeId").GetGuid()).ToArray();
         Assert.Contains(input, sources);
         Assert.DoesNotContain(secret, sources);
