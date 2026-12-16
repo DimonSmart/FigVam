@@ -619,6 +619,16 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 #editor-preview > .document-panel { padding: 10px 18px; gap: 10px; }
 #editor-preview > .document-panel h1 { font-size: 16px; margin-right: auto; }
 #preview-viewport { max-width: 100%; }
+#editor-preview:not([hidden]):not(.playground-mode) { display: flex; flex-direction: column; overflow: hidden; }
+#editor-preview:not(.playground-mode) > :not(.preview-layout) { flex-shrink: 0; }
+#editor-preview:not(.playground-mode) .preview-layout { flex: 1; min-height: 0; min-width: 0; }
+#editor-preview:not(.playground-mode) .preview-stage,
+#editor-preview:not(.playground-mode) .preview-stage > div,
+#editor-preview:not(.playground-mode) #preview-presentation { height: 100%; min-height: 0; min-width: 0; }
+#editor-preview:not(.playground-mode) #preview-presentation { overflow: auto; }
+#editor-preview:not(.playground-mode) #preview-display { position: relative; overflow: clip; margin-inline: auto; }
+#editor-preview:not(.playground-mode) #preview-viewport { position: absolute; top: 0; left: 0; max-width: none; margin: 0; }
+#preview-presentation-mode { max-width: 100%; color: var(--ui-text); background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); padding: 5px 8px; }
 @media (max-width: 1240px) {
   :root { --ui-left: 237px; --ui-right: 283px; }
   .app-toolbar #revision { display: none; }

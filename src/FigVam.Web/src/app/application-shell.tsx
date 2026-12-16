@@ -8,6 +8,7 @@ import { ApplicationThemeProvider, ApplicationThemeSelect } from '../ui/Applicat
 import type { ApplicationShellModel, ApplicationShellActions } from './application-shell-state';
 import type { components } from '../api/schema.generated';
 import type { PreviewChromeState } from '../canvas/chrome-contracts';
+import type { PreviewPresentationMode } from '../canvas/preview-presentation';
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
 import { DatasetNavigationContext } from '../features/datasets/dataset-navigation';
@@ -244,6 +245,12 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             <Button id="close-preview" type="button" onClick={shell.closePreview}>{"Вернуться в Design"}</Button>
             <Button id="preview-back" type="button" disabled={!preview.canGoBack} onClick={shell.previewBack}>{"Назад по сценарию"}</Button>
             <Button id="preview-reset" type="button" onClick={shell.resetPreview}>{preview.playground?'Перезапустить взаимодействие':'Сбросить Preview'}</Button>
+            {!preview.playground&&<select id="preview-presentation-mode" aria-label="Режим Preview"
+              value={preview.presentationMode??'fit'} onChange={event=>shell.changePreviewMode?.(event.currentTarget.value as PreviewPresentationMode)}>
+              <option value="fit">Fit to window</option>
+              <option value="actual">Actual size (100%)</option>
+              <option value="responsive">Responsive</option>
+            </select>}
             <ApplicationThemeSelect/>
             <div className="preview-theme-control">
               <span id="preview-theme-label">{preview.playground?'Тема эксперимента':'Тема документа'}</span>
@@ -265,9 +272,9 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
               </>}
             </div>}
             <div className={preview.playground?.comparison?'playground-comparison-grid':undefined}>
-              <div className={preview.playground?'playground-comparison-cell':undefined}>
+              <div id="preview-presentation" className={preview.playground?'playground-comparison-cell':undefined}>
                 {preview.playground&&<strong>Конфигурация {preview.playground.side??'A'} · {preview.playground.inspecting?'Inspect State':'Interactive'}</strong>}
-                <div id="preview-viewport" role="region" aria-label="Экран Preview"/>
+                <div id="preview-display"><div id="preview-viewport" role="region" aria-label="Экран Preview"/></div>
                 {preview.playground&&<PlaygroundResizeHandle key={preview.playground.side} shell={shell} state={preview.playground}/>}
               </div>
               <div className="playground-comparison-cell" hidden={!preview.playground?.comparison}>

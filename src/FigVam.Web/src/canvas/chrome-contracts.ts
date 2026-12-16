@@ -53,7 +53,7 @@ export interface PlaygroundChromeState {
   zoom?:number|'Fit';background?:string;
   effective?:components['schemas']['ComponentResponse']['effectiveParameters'];
 }
-export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;playground?:PlaygroundChromeState;
+export interface PreviewChromeState {active:boolean;available:boolean;theme:Theme;canGoBack:boolean;presentationMode?:import('./preview-presentation').PreviewPresentationMode;playground?:PlaygroundChromeState;
   collectionInspection?:components['schemas']['PreviewCollectionInspection'];
   collectionRepeater?:string;collectionItem?:string;collectionLoading?:boolean;collectionError?:string;
   behavior?:readonly {id:string;name:string;initial:string;current:string;changed:boolean}[];lastAction?:string;
