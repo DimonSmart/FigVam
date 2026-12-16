@@ -208,16 +208,19 @@ test('narrow editor keeps full page unscrolled and panels accessible', async ({ 
 test('document toolbar keeps all actions inside narrow viewports', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page);
-  for (const width of [320, 390, 480, 640]) {
+  for (const width of [320, 361, 375, 390, 414, 480, 481, 640]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(() => page.locator('.app-toolbar').evaluate(toolbar => {
       const actions = toolbar.querySelectorAll('.app-header-actions > button, .app-header-actions > details > summary, #file-menu-trigger');
-      return document.documentElement.scrollWidth <= innerWidth &&
-        [...actions].filter(action => action.getClientRects().length > 0).every(action => {
-          const rect = action.getBoundingClientRect();
-          return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
-        });
-    })).toBe(true);
+      const outside = [...actions].filter(action => action.getClientRects().length > 0).flatMap(action => {
+        const rect = action.getBoundingClientRect();
+        return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth ? [] : [{
+          action: action.id || action.getAttribute('aria-label') || action.textContent,
+          left: rect.left, right: rect.right, width: rect.width
+        }];
+      });
+      return { overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth), outside };
+    }), { message: 'Document toolbar at viewport width ' + width }).toEqual({ overflow: 0, outside: [] });
     await page.locator('#file-menu-trigger').click();
     await expect(page.getByRole('menuitem', { name: 'Закрыть документ' })).toBeVisible();
     await page.keyboard.press('Escape');
