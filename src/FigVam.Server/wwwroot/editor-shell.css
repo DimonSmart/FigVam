@@ -1574,3 +1574,10 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .resource-folder-tree form { display:flex; flex-wrap:wrap; gap:4px; margin-block:4px; }
 .resource-folder-tree form input { flex:1 1 100%; min-width:0; }
 .resource-drag-preview { position:fixed; left:-1000px; top:0; max-width:280px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:6px 12px; background:var(--ui-selected); border:1px solid var(--ui-border); color:var(--ui-text); border-radius:4px; }
+
+/* Editor-only collection projection chrome; never participates in layout. */
+[data-design-collection]{outline:1px solid #7c3aed;outline-offset:0}
+[data-design-collection]::after{content:'▦ ' attr(data-design-collection);position:absolute;top:0;left:0;transform:translateY(-100%);font:10px/1.3 sans-serif;color:white;background:#7c3aed;padding:2px 5px;white-space:nowrap;pointer-events:none;z-index:101}
+[data-design-collection][data-selected] [data-design-occurrence-root]{outline:1px dashed #7c3aed;outline-offset:-1px}
+[data-design-occurrence]{cursor:default}
+.design-collection-actions{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}

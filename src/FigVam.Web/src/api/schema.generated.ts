@@ -15412,6 +15412,8 @@ export interface paths {
                     authoringVariantId?: string;
                     controlPartStates?: string;
                     datasetId?: string;
+                    designDataPreview?: boolean;
+                    designSampleIndex?: number | string;
                     limit?: number | string;
                     numericValues?: string;
                     offset?: number | string;
@@ -17659,6 +17661,30 @@ export interface components {
             expectedRevision: number | string;
             /** Format: uuid */
             variableId: string;
+        };
+        DesignCollectionInfo: {
+            /** Format: uuid */
+            datasetId: string;
+            datasetName: string;
+            /** Format: int32 */
+            displayedCount: number | string;
+            /** Format: int32 */
+            sourceCount: number | string;
+            /** Format: uuid */
+            templateNodeId: string;
+            /** Format: int32 */
+            visibleCount: number | string;
+        };
+        DesignCollectionOccurrence: {
+            itemKey: null | string;
+            /** Format: uuid */
+            occurrenceId: string;
+            /** Format: uuid */
+            repeaterId: string;
+            /** Format: uuid */
+            sourceNodeId: string;
+            /** Format: uuid */
+            templateNodeId: string;
         };
         DesignResourceUse: {
             chain: string[];
@@ -20199,6 +20225,8 @@ export interface components {
             dataBindings?: null | {
                 [key: string]: components["schemas"]["NodeDataBinding"];
             };
+            designCollection?: null | components["schemas"]["DesignCollectionInfo"];
+            designOccurrence?: null | components["schemas"]["DesignCollectionOccurrence"];
             dimensions?: null | components["schemas"]["ScreenDimensions"];
             disclosureOwner?: null | components["schemas"]["DisclosureControlPartOccurrence"];
             disclosurePart?: null | components["schemas"]["DisclosurePartOccurrence"];

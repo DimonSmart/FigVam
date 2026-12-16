@@ -56,7 +56,7 @@ public sealed record RepeaterCollectionInfo(Guid SourceNodeId, bool Keyed, Colle
         var pageKeys = evaluation.ItemContexts.Select(item => item.Key).ToArray();
         var visible = evaluation.ItemContexts.Where(item => item.GroupKey is null || !collapsed.Contains(item.GroupKey)).Select(item => item.Key).ToArray();
         return new(source, config.ItemKey is not null, config.View?.Selection ?? CollectionSelectionMode.None,
-            evaluation.SourceCount, evaluation.FilteredCount, visible.Length,
+            evaluation.SourceCount, evaluation.FilteredCount, evaluation.FullPageItemCount ?? visible.Length,
             evaluation.EffectivePageIndex, config.View?.PageSize, evaluation.Diagnostic)
         {
             RuntimeAddress = evaluation.RuntimeAddress,
@@ -74,6 +74,8 @@ public sealed record NodeRepeaterResult(Guid? EmptyViewNodeId, IReadOnlyList<IRe
     public IReadOnlyList<RepeaterItemDiagnostic> ItemDiagnostics { get; init; } = [];
     [System.Text.Json.Serialization.JsonIgnore]
     public long Work { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int? FullPageItemCount { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
     public RuntimeCollectionAddress? RuntimeAddress { get; init; }
     [System.Text.Json.Serialization.JsonIgnore]
@@ -189,17 +191,19 @@ public static class NodeRepeaterEvaluator
     }
 
     public static NodeRepeaterResult Evaluate(DocumentStructure document, NodeStructure owner, NodeRepeater config, INodeProfile profile,
-        Func<Guid, PrototypeValue>? variableValue = null, long budget = DataBindingEvaluator.MaxRepeaterWork, RepeaterItemContext? parent = null)
+        Func<Guid, PrototypeValue>? variableValue = null, long budget = DataBindingEvaluator.MaxRepeaterWork, RepeaterItemContext? parent = null,
+        int? displayLimit = null, int? sampleIndex = null)
     {
         NodeRepeaterResult Error(DataDiagnostic error) => new(null, null, error);
         if (Validate(document, owner, config, profile) is { } invalid) return Error(invalid);
         if (config.UseParentItem) return Error(new("PARENT_ITEM_REQUIRED", "Evaluate the nested repeater in a parent record occurrence."));
         using var json = JsonDocument.Parse(document.Datasets.Single(d => d.Id == config.DatasetId).FixtureJson);
-        return Evaluate(document, owner, config, profile, json.RootElement, parent, budget, variableValue);
+        return Evaluate(document, owner, config, profile, json.RootElement, parent, budget, variableValue, displayLimit, sampleIndex);
     }
 
     public static NodeRepeaterResult Evaluate(DocumentStructure document, NodeStructure owner, NodeRepeater config,
-        INodeProfile profile, JsonElement data, RepeaterItemContext? parent = null, long budget = DataBindingEvaluator.MaxRepeaterWork, Func<Guid, PrototypeValue>? variableValue = null)
+        INodeProfile profile, JsonElement data, RepeaterItemContext? parent = null, long budget = DataBindingEvaluator.MaxRepeaterWork, Func<Guid, PrototypeValue>? variableValue = null,
+        int? displayLimit = null, int? sampleIndex = null)
     {
         NodeRepeaterResult Error(DataDiagnostic error) => new(null, null, error);
         if (Validate(document, owner, config, profile) is { } invalid) return Error(invalid);
@@ -235,16 +239,20 @@ public static class NodeRepeaterEvaluator
         }
         var view = CollectionViewEvaluator.Evaluate(contexts, config.View, document.PrototypeVariables, budget - work, variableValue);
         if (view.Diagnostic is { } viewError) return Error(viewError);
-        work += view.Work + (view.Items.Count == 0 ? empty.Count : (long)view.Items.Count *
+        IReadOnlyList<RepeaterItemContext> displayed = sampleIndex is int sample && view.Items.Count > 0
+            ? [view.Items[Math.Clamp(sample, 0, view.Items.Count - 1)]]
+            : displayLimit is int limit ? view.Items.Take(Math.Max(1, limit)).ToArray() : view.Items;
+        var displayedGroups = displayed.Select(item => item.GroupKey).Where(key => key is not null).Distinct().Count();
+        work += view.Work + (view.Items.Count == 0 ? empty.Count : (long)displayed.Count *
             (template.Count + config.Bindings.Sum(b => (long)b.Binding.Path.Count + 1))) +
-            (long)view.Groups.Count(group => group.PageKeys.Count > 0) * groupHeader.Count;
+            (long)displayedGroups * groupHeader.Count;
         if (work > budget)
             return Error(new("DATA_REPEATER_LIMIT", "Expanded template nodes and all relative paths exceed the shared work budget."));
         var tokens = new FigVam.Domain.Tokens.DesignTokenResolver(document.Tokens);
         var bindingTargets = config.Bindings.Select(binding => BindingTarget(template, binding.NodeId)!.Kind).ToArray();
-        var output = new List<IReadOnlyList<RepeaterPropertyValue>>(view.Items.Count);
+        var output = new List<IReadOnlyList<RepeaterPropertyValue>>(displayed.Count);
         var itemDiagnostics = new List<RepeaterItemDiagnostic>();
-        foreach (var context in view.Items)
+        foreach (var context in displayed)
         {
             var item = context.Item;
             var values = new List<RepeaterPropertyValue>();
@@ -267,8 +275,9 @@ public static class NodeRepeaterEvaluator
             Work = work,
             RuntimeAddress = runtimeAddress,
             ItemDiagnostics = itemDiagnostics,
-            ItemKeys = config.ItemKey is null ? [] : view.Items.Select(item => item.Key).ToArray(),
-            ItemContexts = view.Items,
+            ItemKeys = config.ItemKey is null ? [] : displayed.Select(item => item.Key).ToArray(),
+            ItemContexts = displayed,
+            FullPageItemCount = displayLimit is not null || sampleIndex is not null ? view.Items.Count : null,
             SourceKeys = contexts.Select(item => item.Key).ToArray(),
             FilteredKeys = view.FilteredKeys,
             SourceCount = count,

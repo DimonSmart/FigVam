@@ -47,12 +47,13 @@ public static class PreviewTreeProjection
         IReadOnlyDictionary<Guid, IReadOnlySet<Guid>>? temporaryParameterOverrides = null,
         Action<Guid, Guid, Guid, Guid?, string?, Guid?, Guid?>? runtimeAddress = null,
         Func<BehaviorExpression, Guid, RepeaterItemContext?, PrototypeValue>? evaluateParameter = null,
-        Action<PreviewInteractionOccurrence>? runtimeInteraction = null)
+        Action<PreviewInteractionOccurrence>? runtimeInteraction = null,
+        int? designCollectionLimit = null, Guid? designSampleTemplate = null, int designSampleIndex = 0)
     {
         document = BindingContexts.Compile(document, profile);
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
-            (!expandComponents || (document.ComponentInstances.Count == 0 && !document.Nodes.Any(n => n.Repeater is not null))))
+            ((!expandComponents || document.ComponentInstances.Count == 0) && !document.Nodes.Any(n => n.Repeater is not null) || !expandComponents && designCollectionLimit is null && designSampleTemplate is null))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
         var sourceNodes = new ComponentNodeIndex(document.Nodes);
@@ -70,6 +71,11 @@ public static class PreviewTreeProjection
         var occurrencePropertyOrigins = new Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>();
         var dynamicParameters = new Dictionary<(Guid Scope, Guid Parameter), NodePropertyValue?>();
         var componentAddresses = new Dictionary<Guid, (Guid Source, Guid Occurrence)>();
+        var designOccurrences = new HashSet<Guid>();
+        var designItems = new Dictionary<Guid, RepeaterItemContext>();
+        var designGroups = new Dictionary<Guid, RepeaterGroupContext>();
+        var designInfos = new Dictionary<Guid, RepeaterCollectionInfo>();
+        bool IsDesign() => designCollectionLimit is not null || designSampleTemplate is not null;
         NodePropertyValue? BoundParameter(Guid anchor, Guid scope, Guid occurrence, Guid parameterId, RepeaterItemContext? item)
         {
             if (!original[anchor].PrototypeBindings.TryGetValue(ComponentParameterDataBindings.Key(parameterId), out var expression))
@@ -80,7 +86,7 @@ public static class PreviewTreeProjection
             try
             {
                 var value = ComponentParameterDataBindings.Evaluate(document, parameter, expression, item, e =>
-                    evaluateParameter is not null ? evaluateParameter(e, occurrence, item) :
+                    evaluateParameter is not null ? evaluateParameter(e, occurrence, item) : IsDesign() ? InitialExpression(e, item, designGroups.GetValueOrDefault(occurrence)) :
                     BehaviorExpressions.Evaluate(e, new BehaviorValueContext(
                         id => collectionVariable?.Invoke(id) ?? document.PrototypeVariables.Single(v => v.Id == id).InitialValue,
                         _ => throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Control source requires a preview session."),
@@ -126,6 +132,119 @@ public static class PreviewTreeProjection
         {
             diagnostics.Add(new("PREVIEW_EXPANSION_LIMIT", screenId, "childIds", "The expanded preview exceeds the supported tree limits."));
             return document;
+        }
+
+        // Design has no event state. Use the same typed expression evaluator with
+        // saved fixture, initial variable and occurrence contexts, never a PreviewSession.
+        PrototypeValue InitialExpression(BehaviorExpression expression, RepeaterItemContext? item, RepeaterGroupContext? group,
+            HashSet<Guid>? controls = null)
+        {
+            return BehaviorExpressions.Evaluate(expression, new BehaviorValueContext(
+                id =>
+                {
+                    var variable = document.PrototypeVariables.FirstOrDefault(v => v.Id == id)
+                        ?? throw new BehaviorEvaluationException("BEHAVIOR_VARIABLE_NOT_FOUND", "Initial variable is unavailable.");
+                    _ = variable.TypeForContext(item is not null);
+                    return variable.InitialValue;
+                },
+                id =>
+                {
+                    if (!original.TryGetValue(id, out var control))
+                        throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Initial control value is unavailable.");
+                    if (control.Kind == "TextInput" && control.Properties.GetValueOrDefault("inputType") is NodeEnumValue { Value: "Password" })
+                        throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_PROTECTED", "Protected control values cannot be read by expressions.");
+                    var property = ControlTemplateContracts.IsToggle(control.Kind) ? "checked" : "value";
+                    controls ??= [];
+                    if (controls.Count >= BehaviorExpressions.MaxDepth || !controls.Add(id))
+                        throw new BehaviorEvaluationException("BEHAVIOR_BINDING_CYCLE", "Cyclic or excessively deep initial value dependency.");
+                    try
+                    {
+                        if (control.PrototypeBindings.TryGetValue(property, out var binding))
+                            return InitialExpression(binding, item, group, controls);
+                        var value = control.Properties.GetValueOrDefault(property) ?? profile.GetProperty(control.Kind, property)?.DefaultValue;
+                        return value switch
+                        {
+                            NodeBooleanValue b => PrototypeValue.From(b.Value),
+                            NodeNumberValue n => PrototypeValue.From(n.Value),
+                            NodeStringValue t => PrototypeValue.From(t.Value),
+                            NodeEnumValue e => PrototypeValue.From(e.Value),
+                            _ => throw new BehaviorEvaluationException("BEHAVIOR_CONTROL_UNAVAILABLE", "Initial control value is unavailable.")
+                        };
+                    }
+                    finally { controls.Remove(id); }
+                },
+                (id, binding) => PrototypeBehavior.ReadDataset(document.Datasets.FirstOrDefault(d => d.Id == id)?.FixtureJson
+                    ?? throw new BehaviorEvaluationException("BEHAVIOR_DATASET_NOT_FOUND", "Dataset fixture is unavailable."), binding),
+                Item: item,
+                Collection: reference => InitialCollection(reference, item),
+                Group: reference => InitialGroup(reference, group),
+                DatasetFixture: id => document.Datasets.FirstOrDefault(d => d.Id == id)?.FixtureJson));
+        }
+
+        PrototypeValue InitialCollection(BehaviorCollectionReference reference, RepeaterItemContext? item)
+        {
+            RepeaterCollectionInfo? info = null;
+            for (var context = item; context is not null; context = context.Parent)
+                if (designInfos.TryGetValue(context.RepeaterId, out var occurrence) && occurrence.SourceNodeId == reference.RepeaterId)
+                { info = occurrence; break; }
+            info ??= designInfos.GetValueOrDefault(reference.RepeaterId);
+            if (info is null && original.TryGetValue(reference.RepeaterId, out var source) && source.Repeater is { UseParentItem: false } config)
+            {
+                if (!evaluated.TryGetValue(source.Id, out var evaluation))
+                {
+                    evaluated[source.Id] = evaluation = NodeRepeaterEvaluator.Evaluate(document, source, config, profile,
+                        budget: DataBindingEvaluator.MaxRepeaterWork - collectionWork, displayLimit: designCollectionLimit ?? 20,
+                        sampleIndex: config.TemplateNodeId == designSampleTemplate ? designSampleIndex : null);
+                    ChargeCollection(evaluation);
+                }
+                info = RepeaterCollectionInfo.From(source.Id, config, evaluation);
+                designInfos[source.Id] = info;
+            }
+            if (info is null || info.Diagnostic is not null)
+                throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "Initial collection is unavailable.");
+            var view = original[info.SourceNodeId].Repeater?.View ?? new CollectionView();
+            var size = view.PageSize ?? info.FilteredCount;
+            var pageCount = info.FilteredCount == 0 ? 0 : view.PageSize is int pageSize ? (info.FilteredCount - 1) / pageSize + 1 : 1;
+            var page = CollectionViewEvaluator.ClampPageIndex(view.PageIndex, view.PageSize, info.FilteredCount);
+            var sort = reference.SortField is null ? view.Sort.FirstOrDefault() :
+                view.Sort.FirstOrDefault(x => DocumentStructuralEquality.Equal(x.Binding, reference.SortField));
+            return reference.Field switch
+            {
+                CollectionStateField.SourceCount => PrototypeValue.From((double)info.SourceCount),
+                CollectionStateField.FilteredCount => PrototypeValue.From((double)info.FilteredCount),
+                CollectionStateField.VisibleCount => PrototypeValue.From((double)info.VisibleCount),
+                CollectionStateField.SelectedCount => PrototypeValue.From(0d),
+                CollectionStateField.PageIndex => PrototypeValue.From((double)page),
+                CollectionStateField.PageCount => PrototypeValue.From((double)pageCount),
+                CollectionStateField.PageSize => PrototypeValue.From((double)size),
+                CollectionStateField.HasNextPage => PrototypeValue.From(page + 1 < pageCount),
+                CollectionStateField.HasPreviousPage => PrototypeValue.From(page > 0),
+                CollectionStateField.IsEmpty => PrototypeValue.From(info.FilteredCount == 0),
+                CollectionStateField.IsItemSelected or CollectionStateField.IsAllSelected or CollectionStateField.IsPartiallySelected => PrototypeValue.From(false),
+                CollectionStateField.SearchText => PrototypeValue.From(view.SearchText ?? ""),
+                CollectionStateField.SortDirection => PrototypeValue.From(sort is null ? "None" : sort.Descending ? "Descending" : "Ascending"),
+                CollectionStateField.SelectedItem when reference.SelectedItemBinding is { } binding => PrototypeBehavior.ReadOptionalItem(null, binding),
+                _ => throw new BehaviorEvaluationException("INVALID_COLLECTION_STATE", "Initial collection field is unavailable.")
+            };
+        }
+
+        static PrototypeValue InitialGroup(BehaviorGroupReference reference, RepeaterGroupContext? context)
+        {
+            var group = context?.Group ?? throw new BehaviorEvaluationException("INVALID_GROUP_STATE", "Initial group context is unavailable.");
+            return reference.Field switch
+            {
+                GroupStateField.GroupKey => PrototypeValue.From(group.Key),
+                GroupStateField.GroupLabel => PrototypeValue.From(group.Label),
+                GroupStateField.GroupIndex => PrototypeValue.From((double)group.Index),
+                GroupStateField.GroupItemCount => PrototypeValue.From((double)group.ItemCount),
+                GroupStateField.GroupVisibleItemCount => PrototypeValue.From((double)group.PageKeys.Count),
+                GroupStateField.GroupSelectedCount => PrototypeValue.From(0d),
+                GroupStateField.IsExpanded => PrototypeValue.From(true),
+                GroupStateField.IsContinuation => PrototypeValue.From(group.IsContinuation),
+                GroupStateField.IsFirstGroup => PrototypeValue.From(group.Index == 0),
+                GroupStateField.IsLastGroup => PrototypeValue.From(group.Index == group.GroupCount - 1),
+                _ => throw new BehaviorEvaluationException("INVALID_GROUP_STATE", "Initial group field is unavailable.")
+            };
         }
 
         void Check(int depth)
@@ -253,6 +372,29 @@ public static class PreviewTreeProjection
                 catch (DesignStyleException error)
                 { diagnostics.Add(new(error.Code, node.Id, error.Field, error.Message)); }
             }
+            if (IsDesign() && node.PrototypeBindings.Count > 0)
+            {
+                var properties = node.Properties;
+                foreach (var (property, expression) in node.PrototypeBindings)
+                {
+                    if (ComponentParameterDataBindings.IsParameter(property)) continue;
+                    if (!designOccurrences.Contains(occurrenceId) && !BehaviorExpressions.Descendants(expression).Any(reference => reference is BehaviorCollectionReference)) continue;
+                    try
+                    {
+                        var evaluated = InitialExpression(expression, designItems.GetValueOrDefault(occurrenceId), designGroups.GetValueOrDefault(occurrenceId));
+                        if (evaluated.IsNull && BehaviorExpressions.Descendants(expression).Any(reference => reference.BindingContextOwnerId is not null || reference is BehaviorCollectionReference { Field: CollectionStateField.SelectedItem })) continue;
+                        var value = PrototypeBehavior.ToPropertyValue(evaluated);
+                        if (NodePropertyValidator.Validate(profile, node.Kind, property, value) is { } invalid)
+                            throw new BehaviorEvaluationException(invalid.Code, invalid.Reason);
+                        properties = properties.SetItem(property, value);
+                    }
+                    catch (BehaviorEvaluationException error)
+                    {
+                        if (diagnostics.Count < 100) diagnostics.Add(new(error.Code, occurrenceId, property, error.Message));
+                    }
+                }
+                if (!ReferenceEquals(node.Properties, properties)) { changed = true; node = node with { Properties = properties }; }
+            }
             if (applyBehavior is not null)
             {
                     var projected = applyBehavior(node, occurrenceId,
@@ -377,21 +519,36 @@ public static class PreviewTreeProjection
                 return ProjectDisclosure(source, id, context, depth);
 
             IReadOnlyList<Guid> children;
-            if ((expandComponents || forceExpand) && source.Repeater is { } config)
+            if (source.Repeater is { } config && (expandComponents || forceExpand || designCollectionLimit is not null || config.TemplateNodeId == designSampleTemplate))
             {
                 changed = true;
                 if (datasetId is { } selected) config = config with { DatasetId = selected };
                 if (collectionView is not null) config = config with { View = collectionView(id, config.View) };
                 if (!evaluated.TryGetValue(id, out var evaluation))
                     evaluated[id] = evaluation = NodeRepeaterEvaluator.Evaluate(document, original[sourceId], config, profile,
-                        collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork);
+                        collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, displayLimit: designCollectionLimit,
+                         sampleIndex: config.TemplateNodeId == designSampleTemplate ? designSampleIndex : null);
                 ChargeCollection(evaluation);
                 var collection = RepeaterCollectionInfo.From(sourceId, config, evaluation, key => groupExpanded?.Invoke(id, key) != false);
+                if (IsDesign()) designInfos[id] = collection;
                 runtimeCollection?.Invoke(id, collection);
-                if (evaluation.Diagnostic is { } diagnostic)
+                if (config.TemplateNodeId == designSampleTemplate && evaluation.Diagnostic is null && evaluation.ItemContexts.Count > 0)
+                {
+                    var item = evaluation.ItemContexts[0];
+                    children = [CopyOccurrence(id, sourceId, 0, evaluation.TemplateNodes, evaluation.Items![0], depth + 1,
+                        evaluation.ItemKeys.Count == 0 ? null : evaluation.ItemKeys[0], item, authoringSampleRoot: config.TemplateNodeId)];
+                }
+                else if (config.TemplateNodeId == designSampleTemplate)
+                {
+                    if (evaluation.Diagnostic is { } sampleError) diagnostics.Add(new(sampleError.Code, id, "repeater", sampleError.Message));
+                    children = source.ChildIds.Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray();
+                }
+                else if (evaluation.Diagnostic is { } diagnostic)
                 {
                     diagnostics.Add(new(diagnostic.Code, id, "repeater", diagnostic.Message));
-                    children = [];
+                    children = designCollectionLimit is not null
+                        ? source.ChildIds.Where(original.ContainsKey).Select(child => Visit(child, context, map, depth + 1, forceExpand, scope)).ToArray()
+                        : [];
                 }
                 else if (evaluation.EmptyViewNodeId is not null)
                     children = [CopyOccurrence(id, sourceId, 0, evaluation.EmptyViewNodes, [], depth + 1)];
@@ -419,7 +576,7 @@ public static class PreviewTreeProjection
             // Only authored templates or explicit capture/simulation overrides
             // need to publish a server-controlled visual state to the renderer.
             var publishState = source.ControlTemplate is not null || requestedState.HasValue;
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var designState))
                 state |= designState & ControlTemplateContracts.Button.States;
             if (!((ComponentBool)values["Enabled"]).Value) state = ControlVisualState.Disabled;
@@ -565,7 +722,7 @@ public static class PreviewTreeProjection
                 s.MatchesRole(contract, "ClickSurface") && s.TabId is null)?.Flags
                 ?? (controlPartStates?.TryGetValue(id, out var nativeFlags) == true ? nativeFlags : (ControlVisualState?)null)
                 ?? controlPartStates?.GetValueOrDefault(stateKey) ?? ControlVisualState.Default;
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var authored))
                 requested |= authored;
             var state = occurrence.ResolveState(requested);
@@ -785,7 +942,7 @@ public static class PreviewTreeProjection
                 ?? (role == "InputEditor" && controlPartStates?.TryGetValue(id, out var f) == true ? f : (ControlVisualState?)null)
                 ?? controlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default;
             var requested = Flags("InputEditor");
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var authored))
                 requested |= authored;
             var state = occurrence.ResolveState(requested);
@@ -883,7 +1040,7 @@ public static class PreviewTreeProjection
                 s.MatchesRole(contract, role) && s.TabId is null)?.Flags
                 ?? (controlPartStates?.TryGetValue(id, out var flags) == true ? flags : (ControlVisualState?)null)
                 ?? controlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default : ControlVisualState.Default;
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var authored))
                 requested |= authored;
             var state = occurrence.ResolveState(requested);
@@ -1012,7 +1169,7 @@ public static class PreviewTreeProjection
             var invalid = ((ComponentBool)values["Invalid"]).Value;
             var placeholder = ((ComponentText)values["Placeholder"]).Value;
             var ownerState = enabled ? ControlVisualState.Default : ControlVisualState.Disabled;
-            if (!expandComponents && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
+            if (!expandComponents && (designCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var designState))
                 ownerState |= designState & ControlTemplateContracts.NumericInput.States;
             Guid PartId(string role) => Derived(id, id, role switch
@@ -1438,7 +1595,11 @@ public static class PreviewTreeProjection
             var resultIds = new List<Guid>();
             var groups = collection.Groups.ToDictionary(group => group.Key, StringComparer.Ordinal);
             var headers = new HashSet<string>(StringComparer.Ordinal);
-            for (var index = 0; index < evaluation.ItemContexts.Count; index++)
+            var count = evaluation.ItemContexts.Count;
+            if (evaluation.FullPageItemCount is int fullCount && count < fullCount)
+                diagnostics.Add(new("DESIGN_COLLECTION_TRUNCATED", owner, "repeater",
+                    $"Showing first {count} of {fullCount} page items; content-sized layout represents only the displayed records."));
+            for (var index = 0; index < count; index++)
             {
                 var item = evaluation.ItemContexts[index];
                 var group = item.GroupKey is { } key ? groups.GetValueOrDefault(key) : null;
@@ -1458,7 +1619,7 @@ public static class PreviewTreeProjection
 
         Guid CopyOccurrence(Guid owner, Guid sourceOwner, int index, IReadOnlyList<ExpandedRepeaterNode> nodes,
             IReadOnlyList<RepeaterPropertyValue> bindings, int depth, string? itemKey = null, RepeaterItemContext? itemContext = null,
-            RepeaterGroupContext? groupContext = null, bool groupHeader = false)
+            RepeaterGroupContext? groupContext = null, bool groupHeader = false, Guid? authoringSampleRoot = null)
         {
             if (itemContext is not null) itemContext = itemContext with { RepeaterId = owner };
             var byId = nodes.ToDictionary(n => n.Id);
@@ -1470,8 +1631,10 @@ public static class PreviewTreeProjection
                 return current;
             }
             // Keyed occurrences also survive insertion or reordering of sibling template nodes.
-            var ids = nodes.ToDictionary(n => n.Id, n => itemKey is null
-                ? Derived(scope, n.SourceNodeId, n.Id)
+            var ids = nodes.ToDictionary(n => n.Id, n => authoringSampleRoot is Guid root && n.Id == nodes[0].Id ? root
+                : authoringSampleRoot is not null && n.InstancePath.Count == 0 ? n.SourceNodeId
+                : authoringSampleRoot is not null && n.InstancePath.Count == 1 && n.BindingNodeId is Guid anchor ? anchor
+                : itemKey is null ? Derived(scope, n.SourceNodeId, n.Id)
                 : Derived(ComponentScope(n.InstancePath), n.SourceNodeId, 82));
             if (runtimeAddress is not null || runtimeInteraction is not null)
                 foreach (var expanded in nodes)
@@ -1507,6 +1670,7 @@ public static class PreviewTreeProjection
                 var expanded = byId[occurrence];
                 var source = original[expanded.SourceNodeId];
                 var id = ids[occurrence];
+                if (IsDesign()) designOccurrences.Add(id);
                 var childIds = expanded.ChildIds.Select(child => ids[child]).ToArray();
                 var occurrenceScope = ComponentScope(expanded.InstancePath);
                 var node = source with
@@ -1550,12 +1714,12 @@ public static class PreviewTreeProjection
                 var componentAddress = componentAddresses.GetValueOrDefault(occurrenceScope, componentAddresses.GetValueOrDefault(owner));
                 if (runtimeAddress is not null && componentAddress.Source != Guid.Empty) componentAddresses[id] = componentAddress;
                 runtimeAddress?.Invoke(id, expanded.SourceNodeId, occurrenceScope,
-                    itemContext?.RepeaterId, itemKey,
+                    itemContext?.RepeaterId, designCollectionLimit is not null || authoringSampleRoot is not null ? itemContext?.Key ?? itemKey : itemKey,
                     componentAddress.Source == Guid.Empty ? null : componentAddress.Source,
                     componentAddress.Occurrence == Guid.Empty ? null : componentAddress.Occurrence);
                 visualOccurrence?.Invoke(expanded.SourceNodeId, id);
-                if (itemContext is not null) runtimeItem?.Invoke(id, itemContext);
-                if (groupContext is not null) runtimeGroup?.Invoke(id, groupContext);
+                if (itemContext is not null) { if (IsDesign()) designItems[id] = itemContext; runtimeItem?.Invoke(id, itemContext); }
+                if (groupContext is not null) { if (IsDesign()) designGroups[id] = groupContext; runtimeGroup?.Invoke(id, groupContext); }
                 if (runtimeOccurrence is not null)
                 {
                     if (expanded.BindingNodeId is Guid alias)
@@ -1573,17 +1737,18 @@ public static class PreviewTreeProjection
                     if (config.UseParentItem)
                         evaluation = itemContext is null ? new(null, null, new("PARENT_ITEM_REQUIRED", "A parent record occurrence is required.")) :
                             NodeRepeaterEvaluator.Evaluate(document, source, config, profile, itemContext.Item, itemContext,
-                                DataBindingEvaluator.MaxRepeaterWork - collectionWork, collectionVariable);
+                                DataBindingEvaluator.MaxRepeaterWork - collectionWork, collectionVariable, displayLimit: designCollectionLimit);
                     else
                     {
                         if (!evaluated.TryGetValue(id, out var cached))
                             evaluated[id] = cached = NodeRepeaterEvaluator.Evaluate(document, source, config, profile,
-                                collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, itemContext);
+                                collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, itemContext, displayLimit: designCollectionLimit);
                         evaluation = cached;
                     }
                     ChargeCollection(evaluation);
                     var collection = RepeaterCollectionInfo.From(source.Id, config, evaluation, key => groupExpanded?.Invoke(id, key) != false);
-                    runtimeCollection?.Invoke(id, collection);
+                    if (IsDesign()) designInfos[id] = collection;
+                runtimeCollection?.Invoke(id, collection);
                     IReadOnlyList<Guid> nestedChildren;
                     if (evaluation.Diagnostic is { } error)
                     {

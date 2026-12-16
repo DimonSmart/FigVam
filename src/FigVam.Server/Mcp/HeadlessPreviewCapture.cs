@@ -34,6 +34,13 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
         return await CaptureAsync(grant, revision, state.Session, state.Session.Values, ct, overrides);
     }
 
+    public async Task<ScreenCaptureResult> CaptureDesignAsync(McpDocumentGrant grant, Guid screenId, long revision, CancellationToken ct, string? theme = null)
+    {
+        var info = await queries.QueryAsync(grant.DocumentId, new("screen", screenId, Fields: "dimensions", Revision: revision), new DocumentActor(grant.UserId), ct);
+        if (info.Response is null) return new(info.Code);
+        return await CaptureCoreAsync(grant, revision, screenId, info.Response.Items.Single().Dimensions!, theme == "Dark" ? TokenTheme.Dark : TokenTheme.Light, null, new Dictionary<Guid, string?>(), ct, designDataPreview: true);
+    }
+
     internal static bool IsCaptureSizeAllowed(double width, double height) =>
         double.IsFinite(width) && double.IsFinite(height) &&
         width >= 1 && height >= 1 && width <= 4096 && height <= 4096 &&
@@ -66,14 +73,19 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                         state.NodeId, state.Role, state.TabId, "State target is not on an interactive Preview surface."));
             }
         }
+        return await CaptureCoreAsync(grant, revision, screen, new ScreenDimensions(session.Selection.Viewport.Width, session.Selection.Viewport.Height), session.Selection.Theme, session, values, ct, runtimeOverrides, overlaySurfaces, isolated);
+    }
+
+    private async Task<ScreenCaptureResult> CaptureCoreAsync(McpDocumentGrant grant, long revision, Guid screen,
+        ScreenDimensions dimensions, TokenTheme theme, PreviewSession? session, IReadOnlyDictionary<Guid, string?> values,
+        CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null, IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces = null,
+        DocumentPreviewData? isolated = null, bool designDataPreview = false)
+    {
         var actor = new DocumentActor(grant.UserId);
-        // Layout and capture share the effective presentation, including ordinary sessions.
-        var dimensions = new ScreenDimensions(session.Selection.Viewport.Width, session.Selection.Viewport.Height);
         if (!IsCaptureSizeAllowed(dimensions.Width, dimensions.Height))
             return new("IMAGE_TOO_LARGE");
         var width = (int)Math.Ceiling(dimensions.Width);
         var height = (int)Math.Ceiling(dimensions.Height);
-        var theme = session.Selection.Theme;
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
         timeout.CancelAfter(TimeSpan.FromSeconds(45));
         var token = timeout.Token;
@@ -99,11 +111,11 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
 
             var surfaces = new List<object>();
             var referenced = new HashSet<Guid>();
-            foreach (var (id, index) in (overlaySurfaces?.Select(s => s.ScreenId) ?? session.Overlays.Prepend(screen)).Select((id, index) => (id, index)))
+            foreach (var (id, index) in (overlaySurfaces?.Select(s => s.ScreenId) ?? (session is null ? new[] { screen } : session.Overlays.Prepend(screen))).Select((id, index) => (id, index)))
             {
                 var surfaceLayout = overlaySurfaces?[index];
-                var surfaceId = surfaceLayout?.InstanceId ?? (index == 0 ? Guid.Empty : session.OverlayInstances[index - 1].Id);
-                var scoped = session.ForSurface(surfaceId);
+                var surfaceId = surfaceLayout?.InstanceId ?? (index == 0 ? Guid.Empty : session!.OverlayInstances[index - 1].Id);
+                var scoped = session?.ForSurface(surfaceId);
                 var surfaceDimensions = surfaceLayout is null ? dimensions : new ScreenDimensions(surfaceLayout.Bounds.Width, surfaceLayout.Bounds.Height);
                 var nodes = new List<StructureItem>();
                 var boxes = new List<LayoutBox>();
@@ -121,20 +133,22 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 } while (nodes.Count < total);
                 do
                 {
-                    var page = isolated is not null
-                        ? isolated.ReadSessionLayout(session, revision, id, surfaceId, boxes.Count, 100, runtimeOverrides?.PartStates)
+                    var page = designDataPreview
+                        ? await queries.ReadScreenLayoutAsync(grant.DocumentId, new(id, revision, boxes.Count, 100, Theme: theme) { DesignDataPreview = true }, actor, token)
+                        : isolated is not null
+                        ? isolated.ReadSessionLayout(session!, revision, id, surfaceId, boxes.Count, 100, runtimeOverrides?.PartStates)
                         : await queries.ReadScreenLayoutAsync(grant.DocumentId, new(id, revision, boxes.Count, 100,
-                        surfaceDimensions, index == 0 ? session.Selection.VariantId : null, session.Selection.DatasetId, theme)
+                        surfaceDimensions, index == 0 ? session!.Selection.VariantId : null, session!.Selection.DatasetId, theme)
                     {
-                        SplitRatios = scoped.SplitRatiosFor(id, index == 0 ? session.Selection.VariantId : null),
-                        TabSelections = runtimeOverrides?.TabSelections ?? scoped.TabSelections(),
-                        NumericValues = runtimeOverrides?.NumericValues ?? scoped.NumericValues(),
-                        ToggleValues = scoped.ToggleValues(),
-                        TextValues = scoped.TextInputValues(),
+                        SplitRatios = scoped!.SplitRatiosFor(id, index == 0 ? session!.Selection.VariantId : null),
+                        TabSelections = runtimeOverrides?.TabSelections ?? scoped!.TabSelections(),
+                        NumericValues = runtimeOverrides?.NumericValues ?? scoped!.NumericValues(),
+                        ToggleValues = scoped!.ToggleValues(),
+                        TextValues = scoped!.TextInputValues(),
                         TabHeaderStates = runtimeOverrides?.TabHeaderStates,
                         ControlPartStates = runtimeOverrides?.ControlPartStates,
-                        SemanticPartStates = surfaceLayout?.Interactive == true || surfaceLayout is null && index == session.Overlays.Count
-                            ? ControlPartStateOverride.ForSurface(runtimeOverrides?.PartStates, surfaceId)?.Where(state => session.IsNodeOnScreen(id, state.NodeId)).ToArray() : null,
+                        SemanticPartStates = surfaceLayout?.Interactive == true || surfaceLayout is null && index == session!.Overlays.Count
+                            ? ControlPartStateOverride.ForSurface(runtimeOverrides?.PartStates, surfaceId)?.Where(state => session!.IsNodeOnScreen(id, state.NodeId)).ToArray() : null,
                         PreviewSession = scoped,
                         PreviewSurfaceId = surfaceLayout?.ContentSource == "ControlTemplatePart" ? surfaceLayout.InstanceId : null
                     }, actor, token);
@@ -148,7 +162,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 if (renderNodes is not null) nodes = renderNodes;
                 referenced.UnionWith(nodes.SelectMany(n => n.Properties?.Values ?? Enumerable.Empty<NodePropertyValue>())
                     .Concat(overrides.SelectMany(o => o.Properties.Values)).OfType<NodeAssetValue>().Select(v => v.AssetId));
-                surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides, surfaceLayout, values = scoped.PublicValues });
+                surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides, surfaceLayout, values = scoped is null ? values : scoped.PublicValues });
             }
             referenced.UnionWith(manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.AssetId));
             var assetData = new Dictionary<Guid, string>();
@@ -161,7 +175,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
 
             var snapshot = JsonSerializer.Serialize(new { documentId = grant.DocumentId, revision, width, height, theme = theme.ToString(), surfaces,
                 fonts = manifest.Response.Fonts,
-                kinds = profile.Response.Kinds, tokens = tokenItems, assets = manifest.Response.Assets, assetData, values }, Json);
+                kinds = profile.Response.Kinds, tokens = tokenItems, assets = manifest.Response.Assets, assetData, values, designDataPreview }, Json);
             var png = await browser.ScreenshotAsync(snapshot, width, height, token);
             token.ThrowIfCancellationRequested();
             var result = ScreenCaptureResult.FromPng(png) with { Theme = theme.ToString() };

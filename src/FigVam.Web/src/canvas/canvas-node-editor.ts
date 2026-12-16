@@ -13,7 +13,7 @@ type GeometryStyle = 'left' | 'top' | 'width' | 'height';
 interface GeometryCommand { nodeId: string; expectedParentId: string; expectedRevision: number; properties: Geometry }
 interface NodeEditorOptions {
   element(id: string): HTMLElement;
-  getContext(): { documentRole: string | null; revision: number | null; selection?: { id: string } | null;selectedIds?:readonly string[] };
+  getContext(): { authoringRoot?:string|null;documentRole: string | null; revision: number | null; selection?: { id: string } | null;selectedIds?:readonly string[] };
   getModel(): CanvasModel | null;
   getScale(): number;
   getGrid(): GridSettings;
@@ -25,6 +25,7 @@ interface NodeEditorOptions {
   previewSplit?(id:string,ratio:number|null):void;
   setHint(hint:string):void;
   deleteSelected():void;
+  editCollectionTemplate?(id:string):void;
   componentDrag?():string|null;
   insertComponent?(id:string,placement:ComponentPlacement,revision:number):boolean;
   finishComponentDrag?():void;
@@ -45,7 +46,7 @@ const arrows: Record<string, [number, number] | undefined> = {
 const geometryStyles: Record<Axis, GeometryStyle> = { x: 'left', y: 'top', width: 'width', height: 'height' };
 
 export function createCanvasNodeEditor({
-  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, setHint, deleteSelected, componentDrag=()=>null, insertComponent=()=>false, finishComponentDrag=()=>{}
+  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, setHint, deleteSelected, editCollectionTemplate=()=>{}, componentDrag=()=>null, insertComponent=()=>false, finishComponentDrag=()=>{}
 }: NodeEditorOptions) {
   const listeners = new AbortController();
   const signal = listeners.signal;
@@ -200,7 +201,7 @@ export function createCanvasNodeEditor({
     const model = getModel();
     if (!id || !model) return null;
     const node = model.nodes.get(id);
-    if (!node || inheritedLock(model,id)) return null;
+    if (!node || node.designOccurrence || inheritedLock(model,id)) return null;
     const definitions = model.kinds.get(node.kind)?.properties;
     const bounds = model.boxes.get(id)?.bounds, parentBounds = model.boxes.get(node.parentId)?.bounds;
     if (!definitions || !bounds || !parentBounds) return null;
@@ -484,7 +485,24 @@ export function createCanvasNodeEditor({
     if(!plan||!insertComponent(plan.id,plan.placement,plan.model.revision))setHint('Не удалось вставить компонент в выбранную область.');
   },{signal});
   window.addEventListener('dragend',()=>{if(!componentDropMarker.hidden)clearComponentDrop();finishComponentDrag();},{signal});
+  function collectionTarget(element:Element|null){
+    const model=getModel();
+    if(!model||!element||!boundary.contains(element))return null;
+    const wrapper=element.closest<HTMLElement>('[data-visual-node]');
+    let node=wrapper?.dataset.visualNode?model.nodes.get(wrapper.dataset.visualNode):undefined;
+    // Nested projected repeaters are not authored independently in this screen.
+    if(!node?.designOccurrence&&!node?.designCollection)return null;
+    const root=getContext().authoringRoot;
+    if(root&&node.designOccurrence){
+      const target=model.nodes.get(root),owner=model.nodes.get(node.designOccurrence.repeaterId);
+      if(target&&owner?.designCollection)return {model,node:target,collection:{...owner.designCollection,templateNodeId:root}};
+    }
+    while(node?.designOccurrence)node=model.nodes.get(node.designOccurrence.repeaterId);
+    return node?.designCollection?{model,node,collection:node.designCollection}:null;
+  }
   viewport.addEventListener('dblclick',event=>{
+    const collection=collectionTarget(event.target instanceof Element?event.target:null);
+    if(collection){event.preventDefault();event.stopPropagation();editCollectionTemplate(collection.collection.templateNodeId);return;}
     const wrapper=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-visual-node]')??null;
     if(!wrapper||!boundary.contains(wrapper)||wrapper.hasAttribute('data-template-visual'))return;
     const path=groupPath(wrapper),index=path.findIndex(item=>item.dataset.visualNode===getContext().selection?.id);
@@ -493,6 +511,11 @@ export function createCanvasNodeEditor({
   },{signal});
   viewport.addEventListener('pointerdown', event => {
     if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey || event.target instanceof Element&&event.target.closest('[data-guide-id]')) return;
+    const collection=collectionTarget(event.target instanceof Element?event.target:null);
+    if(collection&&event.target!==resizeHandle&&event.target instanceof Element&&event.target.closest('[data-design-occurrence]')){
+      event.preventDefault();event.stopPropagation();viewport.focus({preventScroll:true});
+      selectLayer(collection.node,collection.model.orderedNodes,event.shiftKey||event.ctrlKey||event.metaKey?'toggle':'replace');return;
+    }
     const splitter=event.target instanceof Element?event.target.closest<HTMLElement>('[data-splitter]'):null;
     if(splitter&&event.button===0){
       event.preventDefault();event.stopPropagation();
@@ -566,7 +589,7 @@ export function createCanvasNodeEditor({
     track(event);
     if(splitGesture?.pointer===event.pointerId){finishSplit(true);return;}
     if(gridGesture?.pointer===event.pointerId){finishGrid(true);return;}
-    if(region?.pointer===event.pointerId){const current=region,b=regionBounds(event);cancelRegion();if(b&&current.model===getModel()&&current.scale===getScale()){const items=current.model.orderedNodes.filter(node=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);if(node.templateVisual||!el||inheritedLock(current.model,node.id)||getComputedStyle(el).visibility==='hidden'||!el.getClientRects().length)return false;const r=el.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom;});selectRegion(items,current.model.orderedNodes,current.add);}return;}
+    if(region?.pointer===event.pointerId){const current=region,b=regionBounds(event);cancelRegion();if(b&&current.model===getModel()&&current.scale===getScale()){const items=current.model.orderedNodes.filter(node=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);if(node.designOccurrence||node.templateVisual||!el||inheritedLock(current.model,node.id)||getComputedStyle(el).visibility==='hidden'||!el.getClientRects().length)return false;const r=el.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom;});selectRegion(items,current.model.orderedNodes,current.add);}return;}
     if (gesture?.pointer === event.pointerId) {const edit=release(gesture);commit(edit,edit.others);}
   }, { signal });
   for (const type of ['pointercancel', 'lostpointercapture'] as const) {

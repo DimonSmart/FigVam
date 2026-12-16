@@ -186,8 +186,26 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
  expect(blocked.status()).toBe(409);
  await page.getByRole('button',{name:'Перейти к элементу: News collection',exact:true}).click();
  await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',news.owner);
+ const newsProjection=page.locator('#screen-boundary [data-design-collection]').filter({hasText:'New release'});
+ await expect(newsProjection).toHaveCount(1);
+ await expect(newsProjection).toHaveAttribute('data-design-collection',/RM \/ News · 3 items/);
+ await expect(newsProjection.locator('[data-design-occurrence-root]')).toHaveCount(3);
+ const layout=(await mcp.call('get_screen_layout',{screenId,revision,designDataPreview:true,limit:100})).structuredContent;
+ const generated=layout.renderNodes.find(n=>n.designOccurrence?.repeaterId===news.owner);
+ expect(generated).toBeTruthy();
+ expect(generated.designOccurrence.occurrenceId).toBe(generated.id);
+ await expect(page.locator('#layers [data-id="'+generated.id+'"]')).toHaveCount(0);
+ await newsProjection.getByText('New release',{exact:true}).click();
+ await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',news.owner);
+ await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-design-collection.png')});
+ await page.locator('#show-data-preview').click();
+ await expect(page.locator('#screen-boundary [data-design-occurrence]')).toHaveCount(0);
+ await page.locator('#show-data-preview').click();
+ await expect(newsProjection).toHaveCount(1);
+ expect((await mcp.call('get_document')).structuredContent.revision).toBe(revision);
  await page.locator('#open-preview').click();
  await expect(page.locator('#editor-preview')).toBeVisible();
+ await expect(page.locator('#editor-preview [data-design-collection]')).toHaveCount(0);
  await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-preview.png')});
  for(const [collection,key,title,active,count] of [[topics,'s:ai','Artificial Intelligence',false,2],[news,'s:n3','New release',true,3]]){
   const args={screenId,revision,responseMode:'Full',events:[],collectionRepeaterId:collection.owner};

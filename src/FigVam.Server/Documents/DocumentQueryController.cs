@@ -46,12 +46,12 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
         [FromQuery] string? splitRatios = null, [FromQuery] string? tabSelections = null, [FromQuery] string? tabHeaderStates = null,
         [FromQuery] string? numericValues = null, [FromQuery] string? controlPartStates = null, [FromQuery] string? toggleValues = null,
         [FromQuery] Guid? previewSessionId = null, [FromQuery] long? previewSessionVersion = null,
-        [FromQuery] Guid? previewSurfaceId = null, [FromQuery] Guid? authoringRootId = null, [FromQuery] Guid? authoringVariantId = null)
+        [FromQuery] Guid? previewSurfaceId = null, [FromQuery] Guid? authoringRootId = null, [FromQuery] Guid? authoringVariantId = null, [FromQuery] bool designDataPreview = false, [FromQuery] int? designSampleIndex = null)
     {
         if (Request.Query.TryGetValue("revision", out var revisions) && (revisions.Count != 1 || revision is null))
             return BadRequest(ApiErrors.Create(400, "INVALID_REVISION"));
         if (previewWidth.HasValue != previewHeight.HasValue || Request.Query.Any(parameter =>
-                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates", "numericValues", "controlPartStates", "toggleValues", "previewSessionId", "previewSessionVersion", "previewSurfaceId", "authoringRootId", "authoringVariantId" }
+                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates", "numericValues", "controlPartStates", "toggleValues", "previewSessionId", "previewSessionVersion", "previewSurfaceId", "authoringRootId", "authoringVariantId", "designDataPreview", "designSampleIndex" }
                     .Contains(parameter.Key, StringComparer.OrdinalIgnoreCase) ||
                 parameter.Value.Count != 1))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -84,6 +84,7 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
         FigVam.Domain.Preview.PreviewSession? previewSession = null;
         IReadOnlyList<FigVam.Domain.Components.ControlPartStateOverride>? semanticStates = null;
         if (authoringRootId is not null && (previewSessionId is not null || viewport is not null || variantId is not null)) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        if (designDataPreview && (previewSessionId is not null || viewport is not null || authoringRootId is not null)) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         if (previewSessionId.HasValue != previewSessionVersion.HasValue ||
             previewSurfaceId.HasValue && (!previewSessionId.HasValue || previewSurfaceId == Guid.Empty))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -161,7 +162,7 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             toggles = session.ToggleValues().ToDictionary(p => p.Key, p => p.Value);
         }
         var result = await queries.ReadScreenLayoutAsync(documentId,
-            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, SemanticPartStates = semanticStates, ToggleValues = toggles, TextValues = textValues, PreviewSession = previewSession, AuthoringRootId = authoringRootId, AuthoringVariantId = authoringVariantId }, User.GetDocumentActor(), ct);
+            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, SemanticPartStates = semanticStates, ToggleValues = toggles, TextValues = textValues, PreviewSession = previewSession, AuthoringRootId = authoringRootId, AuthoringVariantId = authoringVariantId, DesignDataPreview = designDataPreview, DesignSampleIndex = designSampleIndex }, User.GetDocumentActor(), ct);
         if (result.Response is { } response) return Ok(response);
         var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };

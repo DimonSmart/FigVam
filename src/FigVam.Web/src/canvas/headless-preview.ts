@@ -26,7 +26,7 @@ try {
     const model = readRenderModel({ ...surface, assets: snapshot.assets, tokens: snapshot.tokens, kinds: snapshot.kinds });
     const surfaceValues = surface.values == null ? values : requiredRecord(surface.values);
     const drawing = renderScreen({ ...model, fontFamilies }, {
-      preview: true, report() {},
+      preview: snapshot.designDataPreview !== true, staticPresentation: snapshot.designDataPreview === true, report() {},
       getDemo: (id, fallback) => Object.hasOwn(surfaceValues, id) ? (surfaceValues[id] == null ? null : text(surfaceValues[id])) : fallback
     });
     const presentation = surface.surfaceLayout == null ? undefined : readSurfacePresentation(surface.surfaceLayout);
