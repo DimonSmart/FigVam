@@ -19,6 +19,7 @@ internal sealed partial class DocumentCommandOperations
                 return ("ASSET_NOT_FOUND", null, [], null);
             var next = document with { Assets = document.Assets.Select(a => names.TryGetValue(a.Id, out var name) ? a with { Name = name } : a).ToArray() };
             if (!DocumentAssetValidator.IsValid(next.Assets)) return ("DUPLICATE_ASSET_NAME", null, [], null);
+            if (ResourceFolders.IntroducesConflicts(document, next, ResourceFolders.Images)) return ("RESOURCE_FOLDER_CONFLICT", null, [], null);
             return ("OK", next, names.Keys.ToArray(), null);
         });
     }

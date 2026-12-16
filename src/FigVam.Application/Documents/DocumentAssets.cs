@@ -126,6 +126,7 @@ internal sealed partial class DocumentCommandOperations
             if (!DocumentFontValidator.IsValid(document.Fonts, document.Assets)) return new(Result("INVALID_FONT_MANIFEST"), null);
             var errors = DocumentStructureValidator.Validate(document, profile);
             if (errors.Count != 0) return new(Result(errors.Any(e => e.Code == "duplicate-id") ? "DUPLICATE_ID" : "INVALID_ASSET_MANIFEST"), null);
+            if (ResourceFolders.IntroducesConflicts(state.Document, document, ResourceFolders.Images)) return new(Result("RESOURCE_FOLDER_CONFLICT"), null);
             var next = new DocumentState(document, checked(state.Revision + 1));
             return new(Result("ACCEPTED", next.Revision), next, added, AssetContent: new(asset, content));
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));

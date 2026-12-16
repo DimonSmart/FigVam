@@ -32,6 +32,7 @@ internal sealed partial class DocumentCommandOperations
             var changed = eventApplier.Apply(state.Document, @event, command.DocumentId, validateIntermediate: false);
             var errors = DocumentStructureValidator.Validate(changed, profile);
             if (errors.Count > 0) return new(Result("INVALID_TOKEN_IMPORT", diagnostics: errors.Select(e => new TokenImportDiagnostic(e.Code, "$", e.Message)).ToArray()), null);
+            if (ResourceFolders.IntroducesConflicts(state.Document, changed, ResourceFolders.Tokens)) return new(Result("RESOURCE_FOLDER_CONFLICT"), null);
             var next = new DocumentState(changed, checked(state.Revision + 1));
             return new(Result("ACCEPTED", next.Revision, imported.Tokens.Select(t => t.Id).ToArray()), next, @event);
         }, cancellationToken, authorize: async () => await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));

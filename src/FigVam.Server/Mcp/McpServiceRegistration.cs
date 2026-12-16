@@ -153,6 +153,7 @@ public static class McpServiceRegistration
             .WithTools<McpBehaviorTools>()
             .WithTools<McpDataReadTools>()
             .WithTools<McpAssetTools>()
+            .WithTools<McpResourceFolderTools>()
             .WithTools<McpPackageTools>()
             .WithTools<McpHistoryTools>()
             .WithTools<McpDocumentTools>()

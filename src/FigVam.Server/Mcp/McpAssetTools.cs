@@ -123,6 +123,16 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         return McpReadTools.Result(result.Code, result.Response);
     }
 
+    [McpServerTool(Name = "edit_resource_folders"), Description("Atomically create, rename, move or delete a virtual folder, or move resources by stable ID. Kind is tokens or images; folder paths use slash separators, root is empty. Actions: create, rename, move-folder, delete, move-resources. For delete with contents pass promote=true.")]
+    public async Task<CallToolResult> EditResourceFolders(string kind, string action, long expectedRevision,
+        string? source = null, string? destination = null, IReadOnlyList<Guid>? resourceIds = null, bool promote = false,
+        Guid? commandId = null, CancellationToken ct = default)
+    {
+        var result = await handler.HandleAsync(new EditResourceFoldersCommand(Grant.DocumentId, commandId ?? Guid.NewGuid(),
+            expectedRevision, kind, action, source, destination, resourceIds, promote), Actor, ct);
+        return result.Accepted ? Mutation(result) : McpReadTools.Result(result.Code, null, ApiErrors.Create(409, result.Code).Detail);
+    }
+
     [McpServerTool(Name = "update_asset_metadata"), Description("Atomically rename or move one or more images by stable AssetId and full slash-separated name.")]
     public async Task<CallToolResult> UpdateAssetMetadata(IReadOnlyDictionary<Guid, string> names, long expectedRevision, Guid? commandId = null, CancellationToken ct = default)
         => Mutation(await handler.HandleAsync(new UpdateImageAssetMetadataCommand(Grant.DocumentId, commandId ?? Guid.NewGuid(), expectedRevision, names), Actor, ct));
