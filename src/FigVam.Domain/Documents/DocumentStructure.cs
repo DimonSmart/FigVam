@@ -30,6 +30,8 @@ public sealed record DocumentStructure(Guid Id, IReadOnlyList<PageStructure> Pag
     public IReadOnlyList<DocumentAsset> Assets { get; init; } = [];
     // Optional for snapshots written before document-owned fonts were enabled.
     public IReadOnlyList<DocumentFontFamily> Fonts { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public ResourceFolderState? ResourceFolders { get; init; }
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<FigVam.Domain.Preview.PreviewScenario> Scenarios { get; init; } = [];
     // Optional in legacy document snapshots.
@@ -428,6 +430,7 @@ public static class DocumentStructureValidator
         if (document.Tokens is null || document.Tokens.Any(t => t is null)) { errors.Add(new("invalid-tokens", document.Id, null, "Tokens are required.")); return errors; }
         if (!DatasetValidator.IsValid(document.Datasets)) { errors.Add(new("INVALID_DATASET", document.Id, null, "Datasets or fixtures are invalid or exceed their limits.")); return errors; }
         if (document.Scenarios is null || document.Scenarios.Any(s => s is null)) return [new("INVALID_SCENARIO", document.Id, null, "Scenarios are required.")];
+        if (!ResourceFolders.ValidState(document.ResourceFolders)) return [new("INVALID_RESOURCE_PATH", document.Id, null, "Explicit resource folders are invalid.")];
         if (!DocumentAssetValidator.IsValid(document.Assets)) return [new("INVALID_ASSET_MANIFEST", document.Id, null, "Asset manifest is invalid or exceeds its limits.")];
         foreach (var asset in document.Assets) Register(asset.Id, "asset");
         if (!DocumentFontValidator.IsValid(document.Fonts, document.Assets)) return [new("INVALID_FONT_MANIFEST", document.Id, null, "Document font manifest is invalid or exceeds its limits.")];

@@ -33,6 +33,18 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     public IReadOnlyList<EntityChange<DocumentFontFamily>> Fonts { get; init; } = [];
     public IReadOnlyList<EntityChange<PrototypeVariable>> PrototypeVariables { get; init; } = [];
 
+    public sealed record FolderChange(string Kind, IReadOnlyList<string> Before, IReadOnlyList<string> After);
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<FolderChange>? FolderChanges { get; init; }
+
+    private static IReadOnlyList<FolderChange>? DiffFolders(DocumentStructure before, DocumentStructure after)
+    {
+        var changes = new[] { ResourceFolders.Tokens, ResourceFolders.Images }.Select(kind =>
+            new FolderChange(kind, ResourceFolders.Explicit(before, kind), ResourceFolders.Explicit(after, kind)))
+            .Where(change => !change.Before.SequenceEqual(change.After)).ToArray();
+        return changes.Length == 0 ? null : changes;
+    }
+
     public sealed record NameChange(string Before, string After);
     [System.Text.Json.Serialization.JsonRequired]
     public NameChange? Name { get; init; }
@@ -44,6 +56,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         Diff(before.Pages, after.Pages, p => p.Id), Diff(before.Screens, after.Screens, s => s.Id),
         Diff(before.Nodes, after.Nodes, n => n.Id))
     {
+        FolderChanges = DiffFolders(before, after),
         Name = before.Name == after.Name ? null : new(before.Name, after.Name),
         Assets = Diff(before.Assets, after.Assets, a => a.Id),
         Fonts = Diff(before.Fonts, after.Fonts, f => f.Id),
@@ -101,6 +114,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
 
     public DocumentPatch Reverse() => new(Reverse(Pages), Reverse(Screens), Reverse(Nodes))
     {
+        FolderChanges = FolderChanges?.Select(change => new FolderChange(change.Kind, change.After, change.Before)).ToArray(),
         Name = Name is null ? null : new(Name.After, Name.Before),
         Assets = Reverse(Assets),
         Fonts = Reverse(Fonts),
@@ -118,6 +132,11 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     public DocumentStructure? Apply(DocumentStructure current)
     {
         if (Name is not null && current.Name != Name.Before) return null;
+        foreach (var change in FolderChanges ?? [])
+        {
+            if (!ResourceFolders.IsKind(change.Kind) || !ResourceFolders.Explicit(current, change.Kind).SequenceEqual(change.Before)) return null;
+            current = ResourceFolders.SetExplicit(current, change.Kind, change.After);
+        }
         var assets = Apply(current.Assets, Assets, a => a.Id);
         var fonts = Apply(current.Fonts, Fonts, f => f.Id);
         var pages = Apply(current.Pages, Pages, p => p.Id);
