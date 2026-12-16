@@ -900,14 +900,19 @@ public sealed class McpControlTemplatePreviewTests
         Assert.Equal(2, occurrences.Length);
         Assert.DoesNotContain(sourceButton, occurrences);
         Assert.NotEqual(occurrences[0], occurrences[1]);
+        var occurrenceSessionId = discoveredParts.GetProperty("sessionId").GetGuid();
         var exercised = await Call("simulate_preview", new { screenId = occurrencesScreen,
-            effectiveNodeIds = inputs, events = new[] { Role(occurrences[0], "ClickSurface"), Role(occurrences[1], "ClickSurface"),
+            sessionId = occurrenceSessionId, sessionVersion = discoveredParts.GetProperty("sessionVersion").GetInt64(),
+            operationId = Guid.NewGuid(), effectiveNodeIds = inputs,
+            events = new[] { Role(occurrences[0], "ClickSurface"), Role(occurrences[1], "ClickSurface"),
                 Role(inputs[0], "InputEditor", "Change", "first"), Role(inputs[1], "InputEditor", "Change", "second") } });
         Assert.Equal("Completed", exercised.GetProperty("simulationStatus").GetString());
         string? EffectiveValue(JsonElement response, Guid id) => response.GetProperty("effectiveProperties").EnumerateArray()
             .Single(item => item.GetProperty("occurrenceId").GetGuid() == id).GetProperty("value").GetString();
         Assert.Equal("first", EffectiveValue(exercised, inputs[0]));
         Assert.Equal("second", EffectiveValue(exercised, inputs[1]));
+        // Playground starts intentionally do not evict existing Preview sessions.
+        await Call("manage_preview_session", new { sessionId = occurrenceSessionId, operation = "Close" });
         var start = await Call("start_component_playground", new { componentId = reusableDefinition, revision = pinned });
         var playgroundSession = start.GetProperty("sessionId").GetGuid();
         var playgroundScreen = start.GetProperty("screenId").GetGuid();
