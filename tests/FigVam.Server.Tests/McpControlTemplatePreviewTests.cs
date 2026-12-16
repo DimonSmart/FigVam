@@ -876,8 +876,13 @@ public sealed class McpControlTemplatePreviewTests
         var occurrencesScreen = await Screen(page, "Component occurrences", 440, 220);
         var reusableRoot = await Create(library, "Frame", new { width = 180, height = 70 });
         var sourceButton = await Create(reusableRoot, "Button", new { width = 150, height = 40 });
+        var sourceInput = await Create(reusableRoot, "TextInput", new { width = 140, height = 30 });
         var reusableDefinition = Guid.NewGuid();
-        await Batch(Operation("reusable", "create_component", new { componentId = reusableDefinition, rootNodeId = reusableRoot, name = "Reusable button container", description = "" }));
+        var clickPoint = Guid.NewGuid();
+        var changePoint = Guid.NewGuid();
+        await Batch(Operation("reusable", "create_component", new { componentId = reusableDefinition, rootNodeId = reusableRoot, name = "Reusable button container", description = "" }),
+            Operation("click", "edit_component_contract", new { definitionId = reusableDefinition, action = "set-interaction-point", targetId = clickPoint, nodeId = sourceButton, name = "Choose", interactionEvent = "Click" }),
+            Operation("change", "edit_component_contract", new { definitionId = reusableDefinition, action = "set-interaction-point", targetId = changePoint, nodeId = sourceInput, name = "Edit", interactionEvent = "Change" }));
         for (var position = 0; position < 2; position++)
         {
             using var inserted = await user.PostAsJsonAsync($"/api/v1/documents/{doc}/commands/insert-component-instance",
@@ -885,9 +890,7 @@ public sealed class McpControlTemplatePreviewTests
             Assert.True(inserted.IsSuccessStatusCode, await inserted.Content.ReadAsStringAsync());
         }
         pinned = await Revision();
-        var sourceInput = await Create(reusableRoot, "TextInput", new { width = 140, height = 30 });
-        pinned = await Revision();
-        var discoveredParts = await Sim(occurrencesScreen);
+        var discoveredParts = await Call("simulate_preview", new { screenId = occurrencesScreen, events = Array.Empty<object>(), responseMode = "Inspection", includeFunctionalParts = true });
         var inputs = discoveredParts.GetProperty("functionalParts").EnumerateArray()
             .Where(p => p.GetProperty("role").GetString() == "InputEditor").Select(p => p.GetProperty("nodeId").GetGuid()).ToArray();
         Assert.Equal(2, inputs.Length);
@@ -897,6 +900,30 @@ public sealed class McpControlTemplatePreviewTests
         Assert.Equal(2, occurrences.Length);
         Assert.DoesNotContain(sourceButton, occurrences);
         Assert.NotEqual(occurrences[0], occurrences[1]);
+        var exercised = await Sim(occurrencesScreen, Role(occurrences[0], "ClickSurface"), Role(occurrences[1], "ClickSurface"),
+            Role(inputs[0], "InputEditor", "Change", "first"), Role(inputs[1], "InputEditor", "Change", "second"));
+        Assert.Equal("Completed", exercised.GetProperty("simulationStatus").GetString());
+        Assert.Equal("first", Value(exercised, inputs[0]));
+        Assert.Equal("second", Value(exercised, inputs[1]));
+        var start = await Call("start_component_playground", new { componentId = reusableDefinition, revision = pinned });
+        var playgroundSession = start.GetProperty("sessionId").GetGuid();
+        var playgroundScreen = start.GetProperty("screenId").GetGuid();
+        var points = start.GetProperty("interactionPoints").EnumerateArray().ToArray();
+        Assert.Equal(2, points.Length);
+        var click = points.Single(point => point.GetProperty("interactionPointId").GetGuid() == clickPoint);
+        var change = points.Single(point => point.GetProperty("interactionPointId").GetGuid() == changePoint);
+        Assert.Equal(sourceButton, click.GetProperty("sourceNodeId").GetGuid());
+        Assert.Equal(sourceInput, change.GetProperty("sourceNodeId").GetGuid());
+        Assert.True(click.GetProperty("available").GetBoolean());
+        Assert.True(change.GetProperty("available").GetBoolean());
+        Assert.False(click.GetProperty("externalReactions").GetBoolean());
+        var playgroundRun = await Call("simulate_preview", new { screenId = playgroundScreen, sessionId = playgroundSession,
+            sessionVersion = start.GetProperty("sessionVersion").GetInt64(), operationId = Guid.NewGuid(), includeBehaviorTrace = true,
+            events = new[] { Role(click.GetProperty("occurrenceId").GetGuid(), "ClickSurface"),
+                Role(change.GetProperty("occurrenceId").GetGuid(), "InputEditor", "Change", "isolated") } });
+        Assert.Equal("Completed", playgroundRun.GetProperty("simulationStatus").GetString());
+        Assert.Equal("isolated", Value(playgroundRun, change.GetProperty("occurrenceId").GetGuid()));
+        await Call("manage_preview_session", new { sessionId = playgroundSession, operation = "Close" });
         var occurrenceStates = await Sim(occurrencesScreen, Visual(occurrences[0], "Hover"));
         Assert.Equal("Hover", Part(occurrenceStates, occurrences[0], "ClickSurface").GetProperty("state").GetString());
         Assert.Equal("Default", Part(occurrenceStates, occurrences[1], "ClickSurface").GetProperty("state").GetString());

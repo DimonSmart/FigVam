@@ -2139,6 +2139,8 @@ public sealed class PreviewSession
                 {
                     SetVariable set => new("setVariable", set.VariableId),
                     ResetVariable reset => new("resetVariable", reset.VariableId),
+                    SetDemoValue set => new("setDemoValue") { SourceNodeId = set.NodeId, SurfaceId = ActionAddress(state, set.NodeId, ownerId).SurfaceId },
+                    ResetControlValue reset => new("resetControlValue") { SourceNodeId = reset.NodeId, SurfaceId = ActionAddress(state, reset.NodeId, ownerId).SurfaceId },
                     _ => new(char.ToLowerInvariant(action.GetType().Name[0]) + action.GetType().Name[1..])
                 });
                 state = action switch

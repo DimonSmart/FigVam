@@ -407,3 +407,13 @@ Component Packages: `analyze_component_package_export`, `export_component_packag
 - `get_property_binding` сообщает `bindingContext`: поддерживаемые источники, собственный или унаследованный контекст, владельца и операции настройки. Для параметра компонента используйте `set_property_binding` с property `parameter:<UUID>`, а не `repeater.bindings`.
 - `manage_preview_session` принимает `operation`, не `action`; схема публикует необходимые параметры операций. Playground start/inspect включает `interactionPoints`, разрешённые в текущем временном контексте, без исполнения внешних реакций.
 - `executedActions` и `behaviorTrace` различают известные типы действий; для операций коллекции трассировка включает доступные ключи, цели, количество изменённых записей и пути свойств, не значения защищённых полей.
+
+### Binding Context: компактные примеры
+
+Аргументы `set_property_binding` для назначения контекста контейнеру (UUID заменяются на реальные идентификаторы):
+
+- Dataset: `{"nodeId":"<container>","property":"context","expression":{"type":"datasetValue","datasetId":"<dataset>","binding":{"path":[{"type":"property","name":"detail"}],"operation":"Value","expectedType":"Object"}}}`.
+- SelectedItem: `{"nodeId":"<container>","property":"context","expression":{"type":"collectionState","repeaterId":"<repeater>","field":"SelectedItem","selectedItemBinding":{"path":[],"operation":"Value","expectedType":"Object"}}}`. Коллекция должна иметь стабильный ключ и Single Selection.
+- Уточнение родительского контекста: `{"nodeId":"<child-container>","property":"context","expression":{"type":"itemValue","useBindingContext":true,"binding":{"path":[{"type":"property","name":"detail"}],"operation":"Value","expectedType":"Object"}}}`. Для чтения поля дочернего элемента используйте тот же itemValue, но с типом свойства, например String для text.
+
+`sourceComponentInstanceId` — авторский anchor экземпляра, `componentInstanceId` — его фактический runtime anchor (для обычного экземпляра может совпадать, для повторяемого отличается), `componentDefinitionId` — ID определения. Если контрол не принадлежит экземпляру, все три поля отсутствуют или null. Для Playground нового определения временный anchor не является сохранённым экземпляром; для существующего экземпляра исходный ID сопоставляется с авторским. `collectionAddress` отсутствует вне keyed записи; surfaceId=пустой UUID обозначает базовый экран. `sourceNodeId` не является адресом действия внутри повторяемого шаблона: для действия используйте occurrenceId и роль.
