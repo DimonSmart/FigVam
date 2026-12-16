@@ -46,7 +46,7 @@ public sealed class McpWaveOneStorefrontTests
         async Task<JsonElement> Call(string name, object? args = null, bool rejected = false)
         {
             var result = await Raw(name, args);
-            Assert.True((result.IsError == true) == rejected, name + ": " + result.StructuredContent?.GetRawText());
+            Assert.True((result.IsError == true) == rejected, name + ": " + (result.StructuredContent?.GetRawText() ?? JsonSerializer.Serialize(result.Content)));
             return result.StructuredContent!.Value;
         }
         async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
@@ -272,5 +272,87 @@ public sealed class McpWaveOneStorefrontTests
         if (Environment.GetEnvironmentVariable("FIGVAM_WAVE1_PNG") is { Length: > 0 } output)
             await File.WriteAllBytesAsync(output, png.DecodedData.ToArray());
         Assert.Equal(revision, await Revision());
+
+        // Repeater discovery, parameter binding diagnostics and actual declarative action trace.
+        var cardsScreen = await Screen(pageId, "Repeated controls");
+        var cardsList = await Node(cardsScreen, "Frame", new { width = 500, height = 400, layout = "Vertical" });
+        var cardAnchor = (await Call("create_component_instance", new { componentId, parentId = cardsList, position = 0 })).GetProperty("nodeId").GetGuid();
+        var emptyCard = await Node(cardsList, "Text", new { text = "Empty" });
+        var cardBinding = "parameter:" + titleId.ToString("D");
+        object RepeaterConfig(object[] bindings) => new { datasetId, items = BindingPath("products", "Array"), templateNodeId = cardAnchor,
+            emptyViewNodeId = emptyCard, bindings, itemKey = "title", view = new { selection = "Single", searchFields = new[] { BindingPath("title", "String") } } };
+        var badBinding = await Call("set_repeater", new { nodeId = cardsList, expectedRevision = await Revision(),
+            repeater = RepeaterConfig(new object[] { new { nodeId = cardAnchor, property = cardBinding, binding = BindingPath("title", "String") } }) }, true);
+        Assert.Equal("UNSUPPORTED_PROPERTY", badBinding.GetProperty("code").GetString());
+        Assert.Contains("set_property_binding", badBinding.GetProperty("message").GetString());
+        await Call("set_repeater", new { nodeId = cardsList, expectedRevision = await Revision(), repeater = RepeaterConfig([]) });
+        var parameterDiscovery = await Call("get_property_binding", new { nodeId = cardAnchor });
+        Assert.True(parameterDiscovery.GetProperty("supportedParameters").TryGetProperty(cardBinding, out _));
+        await Call("set_property_binding", new { expectedRevision = await Revision(), nodeId = cardAnchor, property = cardBinding,
+            expression = new { type = "itemValue", binding = BindingPath("title", "String") } });
+        var selectButton = await Node(cardsScreen, "Button", new { text = "Select" });
+        var editButton = await Node(cardsScreen, "Button", new { text = "Edit" });
+        var insertButton = await Node(cardsScreen, "Button", new { text = "Insert" });
+        var removeButton = await Node(cardsScreen, "Button", new { text = "Remove" });
+        var searchButton = await Node(cardsScreen, "Button", new { text = "Search" });
+        var demoButton = await Node(cardsScreen, "Button", new { text = "Demo" });
+        var resetButton = await Node(cardsScreen, "Button", new { text = "Reset" });
+        var demo = await Node(cardsScreen, "TextInput", new { });
+        var context = await Node(cardsScreen, "Frame", new { width = 100, height = 100 });
+        var contextChild = await Node(context, "Text", new { text = "" });
+        var collectionContext = new { type = "collectionState", repeaterId = cardsList, field = "SelectedItem",
+            selectedItemBinding = new { path = Array.Empty<object>(), operation = "Value", expectedType = "Object" } };
+        await Call("set_property_binding", new { expectedRevision = await Revision(), nodeId = context, property = "context", expression = collectionContext });
+        await Call("set_property_binding", new { expectedRevision = await Revision(), nodeId = contextChild, property = "text",
+            expression = new { type = "itemValue", useBindingContext = true, binding = BindingPath("title", "String") } });
+        Assert.Equal("Own", (await Call("get_property_binding", new { nodeId = context })).GetProperty("bindingContext").GetProperty("ownership").GetString());
+        var inherited = (await Call("get_property_binding", new { nodeId = contextChild })).GetProperty("bindingContext");
+        Assert.Equal("Inherited", inherited.GetProperty("ownership").GetString());
+        Assert.Equal(context, inherited.GetProperty("ownerId").GetGuid());
+        static object Literal(string value) => new { type = "literal", value = new { type = "String", @string = value } };
+        static object Field(string name, object expression) => new { path = new[] { new { type = "property", name } }, expression };
+        async Task Scenario(Guid button, object action) => _ = await Call("create_scenario", new { screenId = cardsScreen, nodeId = button, @event = "Click", actions = new[] { action } });
+        await Scenario(selectButton, new { type = "collectionAction", repeaterId = cardsList, operation = "SelectItem", expression = Literal("s:Keyboard") });
+        await Scenario(editButton, new { type = "collectionAction", repeaterId = cardsList, operation = "UpdateItem", target = "SelectedItems",
+            changes = new[] { Field("price", new { type = "literal", value = new { type = "Number", number = 42 } }) } });
+        await Scenario(insertButton, new { type = "collectionAction", repeaterId = cardsList, operation = "InsertItem",
+            changes = new[] { Field("title", Literal("New")), Field("price", new { type = "literal", value = new { type = "Number", number = 15 } }) } });
+        await Scenario(removeButton, new { type = "collectionAction", repeaterId = cardsList, operation = "RemoveItem", target = "ExplicitKey", expression = Literal("s:New") });
+        await Scenario(searchButton, new { type = "collectionAction", repeaterId = cardsList, operation = "SetSearch", expression = Literal("Keyboard") });
+        await Scenario(demoButton, new { type = "setDemoValue", nodeId = demo, value = "example" });
+        await Scenario(resetButton, new { type = "resetControlValue", nodeId = demo });
+        var cardRevision = await Revision();
+        var discovered = await Call("simulate_preview", new { screenId = cardsScreen, revision = cardRevision, datasetId, events = Array.Empty<object>(),
+            responseMode = "Inspection", includeFunctionalParts = true });
+        var id = discovered.GetProperty("sessionId").GetGuid();
+        var version = discovered.GetProperty("sessionVersion").GetInt64();
+        var record = await Call("discover_preview_collections", new { sessionId = id, sessionVersion = version, repeaterId = cardsList, itemKey = "s:Keyboard" });
+        var part = record.GetProperty("functionalParts").EnumerateArray().First(p => p.GetProperty("role").GetString() == "ValueEditor");
+        var address = part.GetProperty("runtimeAddress");
+        Assert.Equal(cardAnchor, address.GetProperty("sourceComponentInstanceId").GetGuid());
+        Assert.Equal(componentId, address.GetProperty("componentDefinitionId").GetGuid());
+        Assert.NotEqual(cardAnchor, address.GetProperty("componentInstanceId").GetGuid());
+        Assert.Equal("s:Keyboard", address.GetProperty("collectionAddress").GetProperty("itemKey").GetString());
+        var occurrence = part.GetProperty("nodeId").GetGuid();
+        var matching = discovered.GetProperty("functionalParts").EnumerateArray().Single(p => p.GetProperty("nodeId").GetGuid() == occurrence && p.GetProperty("role").GetString() == "ValueEditor");
+        Assert.Equal(address.GetProperty("componentInstanceId").GetGuid(), matching.GetProperty("runtimeAddress").GetProperty("componentInstanceId").GetGuid());
+        var layout = await Call("get_screen_layout", new { screenId = cardsScreen, previewSessionId = id, previewSessionVersion = version, nodeId = occurrence, includeRenderNodes = false });
+        Assert.Equal(occurrence, layout.GetProperty("boxes")[0].GetProperty("objectId").GetGuid());
+        var acted = await Call("simulate_preview", new { screenId = cardsScreen, sessionId = id, sessionVersion = version, operationId = Guid.NewGuid(), includeBehaviorTrace = true,
+            events = new[] { selectButton, editButton, insertButton, removeButton, searchButton, demoButton, resetButton }.Select(nodeId => new { nodeId, @event = "Click" }).ToArray() });
+        Assert.Equal("Completed", acted.GetProperty("simulationStatus").GetString());
+        var steps = acted.GetProperty("steps").EnumerateArray().ToArray();
+        Assert.Equal(7, steps.Length);
+        Assert.Equal("collectionAction", steps[0].GetProperty("executedActions")[0].GetProperty("type").GetString());
+        Assert.Equal("s:Keyboard", steps[0].GetProperty("behaviorTrace")[0].GetProperty("itemKey").GetString());
+        Assert.Equal("UpdateItem", steps[1].GetProperty("behaviorTrace")[0].GetProperty("operation").GetString());
+        Assert.Equal(1, steps[1].GetProperty("behaviorTrace")[0].GetProperty("affectedCount").GetInt32());
+        Assert.Equal("price", steps[1].GetProperty("behaviorTrace")[0].GetProperty("changedPaths")[0].GetString());
+        Assert.Equal("InsertItem", steps[2].GetProperty("behaviorTrace")[0].GetProperty("operation").GetString());
+        Assert.Equal("RemoveItem", steps[3].GetProperty("behaviorTrace")[0].GetProperty("operation").GetString());
+        Assert.Equal("SetSearch", steps[4].GetProperty("behaviorTrace")[0].GetProperty("operation").GetString());
+        Assert.Equal("setDemoValue", steps[5].GetProperty("executedActions")[0].GetProperty("type").GetString());
+        Assert.Equal("resetControlValue", steps[6].GetProperty("executedActions")[0].GetProperty("type").GetString());
+        Assert.Equal(cardRevision, await Revision());
     }
 }

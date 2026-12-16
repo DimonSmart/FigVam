@@ -77,7 +77,7 @@ public sealed class ComponentPackageImporter(IDocumentAuthorization authorizatio
                 return new(Result("INVALID_PACKAGE_IMPORT", state.Revision, plan.Diagnostics.FirstOrDefault()?.Message), null);
             var patch = DocumentPatch.Between(state.Document, updated);
             var revision = checked(state.Revision + 1);
-            return new DocumentChange(Result("ACCEPTED", revision, affected: roots.Select(id => plan.IdentityMap[id]).ToArray()),
+            return new DocumentChange(Result("ACCEPTED", revision, affected: roots.Select(id => plan.IdentityMap[id]).ToArray()) with { IdentityMap = plan.IdentityMap },
                 new(updated, revision), new BatchApplied(patch)) { HistoryPatch = patch, PackageAssetContents = plan.NewAssets };
         }, ct, authorize: async () => await authorization.CanEditAsync(actor, documentId, ct) ? null : Result("FORBIDDEN"));
     }

@@ -166,11 +166,15 @@ public sealed class DocumentPreviewData
     [System.Text.Json.Serialization.JsonIgnore]
     public DocumentStructure RuntimeDocument => document;
 
+    public IReadOnlyList<object> InspectPlaygroundInteractionPoints(PreviewSession session,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null) => playgroundAnchorId is Guid anchor
+        ? PreviewRuntimeProjection.InspectInteractionPoints(document, profile, session, anchor, partStates) : [];
+
     public ScreenLayoutQueryResult ReadSessionLayout(PreviewSession session, long revision,
         Guid screenId, Guid? surfaceId, int offset, int limit,
-        IReadOnlyList<ControlPartStateOverride>? partStates = null)
+        IReadOnlyList<ControlPartStateOverride>? partStates = null, Guid? nodeId = null, bool includeRenderNodes = true)
     {
-        if (offset < 0 || limit is < 1 or > 100) return new("INVALID_QUERY");
+        if (offset < 0 || limit is < 1 or > 100 || nodeId == Guid.Empty) return new("INVALID_QUERY");
         var surface = ProjectSurfaces(session).Surfaces.FirstOrDefault(s =>
             s.ScreenId == screenId && (s.InstanceId ?? Guid.Empty) == (surfaceId ?? Guid.Empty));
         if (surface is null) return new("PREVIEW_SURFACE_NOT_FOUND");
@@ -182,7 +186,8 @@ public sealed class DocumentPreviewData
         {
             SplitRatios = scoped.SplitRatiosFor(screenId, variant), TabSelections = scoped.TabSelections(),
             NumericValues = scoped.NumericValues(), ToggleValues = scoped.ToggleValues(), TextValues = scoped.TextInputValues(),
-            SemanticPartStates = surface.Interactive ? states : null, PreviewSession = scoped
+            SemanticPartStates = surface.Interactive ? states : null, PreviewSession = scoped,
+            NodeId = nodeId, IncludeRenderNodes = includeRenderNodes
         };
         if (surface.ContentSource == "ControlTemplatePart" && surface.InstanceId is Guid popupId)
         {

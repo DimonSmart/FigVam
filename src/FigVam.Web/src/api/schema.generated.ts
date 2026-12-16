@@ -12712,7 +12712,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    workspaceAccess?: boolean;
+                };
                 header?: never;
                 path: {
                     documentId: string;
@@ -12766,7 +12768,9 @@ export interface paths {
         put?: never;
         post: {
             parameters: {
-                query?: never;
+                query?: {
+                    workspaceAccess?: boolean;
+                };
                 header?: never;
                 path: {
                     documentId: string;
@@ -18937,11 +18941,16 @@ export interface components {
             /** Format: int32 */
             affectedCount?: null | number | string;
             branch?: null | string;
+            changedPaths?: null | string[];
             /** Format: uuid */
             consumerNodeId?: null | string;
             /** Format: uuid */
             interactionPointId?: null | string;
             itemKey?: null | string;
+            itemKeys?: null | string[];
+            operation?: null | string;
+            /** Format: uuid */
+            repeaterId?: null | string;
             /** Format: uuid */
             scenarioId?: null | string;
             /** Format: int32 */
@@ -18950,6 +18959,9 @@ export interface components {
             sourceCountBefore?: null | number | string;
             /** Format: uuid */
             sourceNodeId?: null | string;
+            /** Format: uuid */
+            surfaceId?: null | string;
+            target?: null | string;
             type: string;
             /** Format: uuid */
             variableId?: null | string;

@@ -47,6 +47,11 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
         ScreenCaptureOverrides? runtimeOverrides, IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces)
         => CaptureAsync(grant, revision, session, values, ct, runtimeOverrides, overlaySurfaces);
 
+    Task<ScreenCaptureResult> IScreenCaptureService.CaptureAsync(McpDocumentGrant grant, long revision,
+        PreviewSession session, IReadOnlyDictionary<Guid, string?> values, CancellationToken ct,
+        ScreenCaptureOverrides? runtimeOverrides, IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces, DocumentPreviewData? isolated)
+        => CaptureAsync(grant, revision, session, values, ct, runtimeOverrides, overlaySurfaces, isolated);
+
     public async Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, long revision, PreviewSession session,
         IReadOnlyDictionary<Guid, string?> values, CancellationToken ct, ScreenCaptureOverrides? runtimeOverrides = null,
         IReadOnlyList<OverlaySurfaceLayout>? overlaySurfaces = null, DocumentPreviewData? isolated = null)

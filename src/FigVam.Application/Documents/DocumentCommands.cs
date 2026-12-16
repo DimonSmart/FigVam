@@ -87,12 +87,15 @@ public sealed record CommandResult(Guid DocumentId, Guid CommandId, string Code,
     public string? PropertyPath { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public BatchResult? Batch { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyDictionary<Guid, Guid>? IdentityMap { get; init; }
     public bool Accepted => Code == "ACCEPTED";
     public bool Equals(CommandResult? other) => other is not null &&
         DocumentId == other.DocumentId && CommandId == other.CommandId && Code == other.Code && Revision == other.Revision &&
         ActorId == other.ActorId && Source == other.Source && PageId == other.PageId && Timestamp == other.Timestamp && ScreenId == other.ScreenId &&
         NodeId == other.NodeId && VersionId == other.VersionId && Explanation == other.Explanation && Property == other.Property &&
         Expected == other.Expected && Actual == other.Actual && PropertyPath == other.PropertyPath && Equals(Batch, other.Batch) &&
+        (IdentityMap is null ? other.IdentityMap is null : other.IdentityMap is not null && IdentityMap.Count == other.IdentityMap.Count && IdentityMap.All(pair => other.IdentityMap.TryGetValue(pair.Key, out var value) && value == pair.Value)) &&
         (AffectedIds is null ? other.AffectedIds is null : other.AffectedIds is not null && AffectedIds.SequenceEqual(other.AffectedIds)) &&
         (Diagnostics is null ? other.Diagnostics is null : other.Diagnostics is not null && Diagnostics.SequenceEqual(other.Diagnostics));
     public override int GetHashCode() => HashCode.Combine(DocumentId, CommandId, Code, Revision, ActorId, Timestamp);

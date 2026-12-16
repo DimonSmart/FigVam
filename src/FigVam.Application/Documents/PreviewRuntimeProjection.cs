@@ -19,6 +19,7 @@ public sealed class PreviewRuntimeProjection
     private DocumentStructure? projectedDocument;
     private Guid projectedScreen;
     private Dictionary<Guid, PreviewRuntimeProjection>? surfacesByNode;
+    private Dictionary<Guid, object>? runtimeAddresses;
     private readonly PreviewSession? session;
     private readonly IReadOnlyDictionary<(Guid ControlId, Guid SourceTabId), Guid>? tabAliases;
 
@@ -29,6 +30,16 @@ public sealed class PreviewRuntimeProjection
             (nodes, session, tabAliases, templateNodes ?? []);
 
     public IEnumerable<NodeStructure> Nodes => nodes.Values;
+
+    public IDictionary<string, object?> RuntimeAddress(Guid occurrenceId)
+    {
+        if (surfacesByNode is not null && surfacesByNode.TryGetValue(occurrenceId, out var surface))
+            return surface.RuntimeAddress(occurrenceId);
+        if (runtimeAddresses?.GetValueOrDefault(occurrenceId) is IDictionary<string, object?> address)
+            return new Dictionary<string, object?>(address);
+        return new Dictionary<string, object?> { ["sourceNodeId"] = session?.SourceNodeId(occurrenceId) ?? occurrenceId,
+            ["occurrenceId"] = occurrenceId, ["surfaceId"] = session?.RuntimeSurfaceId ?? Guid.Empty };
+    }
 
     public static IReadOnlyList<PreviewBindingValue> InspectBindings(DocumentStructure document, INodeProfile profile,
         PreviewSession session, Guid surfaceId)
@@ -296,7 +307,7 @@ public sealed class PreviewRuntimeProjection
                 {
                     ["sources"] = pair.Value.ToArray(), ["effectiveSource"] = pair.Value.LastOrDefault()
                 }, StringComparer.Ordinal);
-            var address = runtimeAddresses.GetValueOrDefault(node.Id) as IDictionary<string, object?> ?? new Dictionary<string, object?>
+            var address = runtimeAddresses.GetValueOrDefault(ownerNode.Id) as IDictionary<string, object?> ?? new Dictionary<string, object?>
             {
                 ["sourceNodeId"] = visualSourceId, ["occurrenceId"] = node.Id, ["surfaceId"] = surfaceId
             };
@@ -318,8 +329,29 @@ public sealed class PreviewRuntimeProjection
         return result;
     }
 
-    public static PreviewRuntimeProjection Create(DocumentStructure document, INodeProfile profile, PreviewSession session,
+    public static IReadOnlyList<object> InspectInteractionPoints(DocumentStructure document, INodeProfile profile, PreviewSession session, Guid anchorId,
         IReadOnlyList<ControlPartStateOverride>? partStates = null)
+    {
+        var instance = document.ComponentInstances.FirstOrDefault(item => item.NodeId == anchorId);
+        var definition = instance is null ? null : document.ComponentDefinitions.FirstOrDefault(item => item.Id == instance.DefinitionId);
+        if (definition?.InteractionPoints is not { Count: > 0 } points) return [];
+        var occurrences = new List<PreviewInteractionOccurrence>();
+        var scoped = session.ForSurface(Guid.Empty);
+        var projection = ProjectScreen(document, profile, scoped, scoped.Selection.ScreenId,
+            ControlPartStateOverride.ForSurface(partStates, Guid.Empty), interactionOccurrences: occurrences);
+        return points.Select(point =>
+        {
+            var occurrence = occurrences.FirstOrDefault(item => item.ConsumerId == anchorId && item.PointId == point.Id);
+            var node = occurrence is null ? null : projection.Nodes.FirstOrDefault(item => item.Id == occurrence.TriggerId);
+            var available = node is not null && node.Properties.GetValueOrDefault("enabled") is not NodeBooleanValue { Value: false };
+            return (object)new { interactionPointId = point.Id, point.Name, point.Event, sourceNodeId = point.NodeId,
+                occurrenceId = occurrence?.TriggerId, consumerOccurrenceId = anchorId, surfaceId = Guid.Empty, available,
+                externalReactions = false };
+        }).ToArray();
+    }
+
+    public static PreviewRuntimeProjection Create(DocumentStructure document, INodeProfile profile, PreviewSession session,
+        IReadOnlyList<ControlPartStateOverride>? partStates = null, bool captureAddresses = false)
     {
         var all = new Dictionary<Guid, NodeStructure>();
         var templates = new Dictionary<Guid, NodeStructure>();
@@ -333,7 +365,7 @@ public sealed class PreviewRuntimeProjection
             var screenId = surfaceId == Guid.Empty ? session.Selection.ScreenId
                 : session.OverlayInstances.Single(o => o.Id == surfaceId).ScreenId;
             var surface = ProjectScreen(document, profile, session.ForSurface(surfaceId), screenId,
-                ControlPartStateOverride.ForSurface(partStates, surfaceId));
+                ControlPartStateOverride.ForSurface(partStates, surfaceId), runtimeAddresses: captureAddresses ? new() : null);
             foreach (var node in surface.Nodes)
                 if (all.TryAdd(node.Id, node)) owners.Add(node.Id, surface);
             foreach (var node in surface.templateNodes.Values)
@@ -458,7 +490,8 @@ public sealed class PreviewRuntimeProjection
         PreviewSession session, Guid screenId, IReadOnlyList<ControlPartStateOverride>? partStates,
         Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>? propertyOrigins = null,
         Dictionary<Guid, object>? runtimeAddresses = null,
-        ComponentPlaygroundStart? playgroundConfiguration = null, Guid? playgroundAnchorId = null)
+        ComponentPlaygroundStart? playgroundConfiguration = null, Guid? playgroundAnchorId = null,
+        List<PreviewInteractionOccurrence>? interactionOccurrences = null)
     {
         var selection = session.Selection;
         var screen = document.Screens.Single(s => s.Id == screenId);
@@ -494,6 +527,8 @@ public sealed class PreviewRuntimeProjection
                 [anchor] = playgroundConfiguration.Overrides?.Keys.ToHashSet() ?? new HashSet<Guid>()
             }
             : null;
+        var componentById = runtimeAddresses is null ? null : document.ComponentInstances.ToDictionary(item => item.NodeId);
+        var nodeById = runtimeAddresses is null ? null : document.Nodes.ToDictionary(item => item.Id);
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
             diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates,
             toggleValues: session.ToggleValues(), textValues: session.TextInputValues(),
@@ -507,12 +542,18 @@ public sealed class PreviewRuntimeProjection
                 pair => (IReadOnlyList<PreviewPropertyOrigin>)pair.Value),
             temporaryParameterOverrides: temporaryParameterOverrides,
             evaluateParameter: session.EvaluateComponentParameter,
-            runtimeAddress: (nodeId, sourceNodeId, scopeId, repeaterId, itemKey) =>
+            runtimeInteraction: interactionOccurrences is null ? null : interactionOccurrences.Add,
+            runtimeAddress: (nodeId, sourceNodeId, scopeId, repeaterId, itemKey, componentSourceId, componentOccurrenceId) =>
             {
                 if (runtimeAddresses is null) return;
-                var instance = document.ComponentInstances.FirstOrDefault(item => item.NodeId == scopeId);
-                var controlOwnerId = scopeId == Guid.Empty ? sourceNodeId : scopeId;
-                var controlOwner = document.Nodes.FirstOrDefault(item => item.Id == controlOwnerId);
+                var instance = componentSourceId is Guid anchorId ? componentById!.GetValueOrDefault(anchorId) : null;
+                var controlOwnerId = sourceNodeId;
+                var controlOwner = nodeById!.GetValueOrDefault(sourceNodeId);
+                if (controlOwner?.ControlTemplate is null && nodeById!.GetValueOrDefault(session.SourceNodeId(scopeId)) is { ControlTemplate: not null } scopedOwner)
+                {
+                    controlOwnerId = scopedOwner.Id;
+                    controlOwner = scopedOwner;
+                }
                 var controlRole = scopeId == playgroundAnchorId ? playgroundConfiguration?.TemplateRole ?? "Full" : "Full";
                 ControlTemplateUse? controlUse = controlOwner?.ControlTemplate is { } templates
                     ? controlRole is "Full" ? templates.Full : templates.PartTemplates.GetValueOrDefault(controlRole)
@@ -521,8 +562,8 @@ public sealed class PreviewRuntimeProjection
                 {
                     ["sourceNodeId"] = session.SourceNodeId(sourceNodeId),
                     ["occurrenceId"] = nodeId,
-                    ["componentInstanceId"] = instance is null ? null : scopeId,
-                    ["sourceComponentInstanceId"] = instance is null ? null : session.SourceNodeId(scopeId),
+                    ["componentInstanceId"] = componentOccurrenceId,
+                    ["sourceComponentInstanceId"] = componentSourceId is Guid componentSource ? session.SourceNodeId(componentSource) : null,
                     ["componentDefinitionId"] = instance?.DefinitionId,
                     ["controlId"] = session.SourceNodeId(controlOwnerId),
                     ["controlTemplateDefinitionId"] = controlUse?.Assignment.DefinitionId,
@@ -535,7 +576,9 @@ public sealed class PreviewRuntimeProjection
             });
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
-        return FromProjected(projected, screenId, session);
+        var result = FromProjected(projected, screenId, session);
+        result.runtimeAddresses = runtimeAddresses;
+        return result;
     }
 
     public static PreviewRuntimeProjection FromProjected(DocumentStructure projected, Guid screenId,

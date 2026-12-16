@@ -8,14 +8,28 @@ namespace FigVam.Server.Mcp;
 // Secrets exist exclusively in this process. Never serialize or log a grant.
 public sealed class McpDocumentGrant
 {
-    internal McpDocumentGrant(Guid documentId, string userId)
+    internal McpDocumentGrant(Guid documentId, string userId, bool workspaceAccess = false)
     {
         DocumentId = documentId;
         UserId = userId;
+        WorkspaceAccess = workspaceAccess;
         Token = "fvm_" + WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
         CreatedAt = DateTimeOffset.UtcNow;
     }
 
+    // A request-local view of the same explicitly authorized workspace grant.
+    // It never becomes a registered token or changes the origin selection.
+    private McpDocumentGrant(McpDocumentGrant origin, Guid documentId)
+    {
+        DocumentId = documentId; UserId = origin.UserId; WorkspaceAccess = origin.WorkspaceAccess;
+        Token = origin.Token; CreatedAt = origin.CreatedAt; PreviewScope = origin.PreviewScope;
+        captureRevocation = origin.captureRevocation;
+        PackageUpload = origin.PackageUpload;
+    }
+    internal McpDocumentGrant ForDocument(Guid documentId) => documentId == DocumentId ? this :
+        WorkspaceAccess ? new(this, documentId) : throw new InvalidOperationException("Document scope mismatch.");
+    internal McpPackageUpload PackageUpload { get; } = new();
+    public bool WorkspaceAccess { get; }
     public Guid DocumentId { get; }
     public string UserId { get; }
     public string Token { get; }
@@ -41,13 +55,13 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
     }
 
     // Exactly one explicit selection, independent of direct client grants.
-    public McpDocumentGrant? GrantTunnel(Guid documentId, string userId)
+    public McpDocumentGrant? GrantTunnel(Guid documentId, string userId, bool workspaceAccess = false)
     {
         lock (sync)
         {
             if (tunnelGrant is not null)
-                return !tunnelGrant.Revoking && tunnelGrant.DocumentId == documentId && tunnelGrant.UserId == userId ? tunnelGrant : null;
-            return tunnelGrant = new McpDocumentGrant(documentId, userId);
+                return !tunnelGrant.Revoking && tunnelGrant.DocumentId == documentId && tunnelGrant.UserId == userId && tunnelGrant.WorkspaceAccess == workspaceAccess ? tunnelGrant : null;
+            return tunnelGrant = new McpDocumentGrant(documentId, userId, workspaceAccess);
         }
     }
 
@@ -61,13 +75,13 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
     private static string Fingerprint(string token) =>
         Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
 
-    public McpDocumentGrant Grant(Guid documentId, string userId)
+    public McpDocumentGrant Grant(Guid documentId, string userId, bool workspaceAccess = false)
     {
         lock (sync)
         {
             if (grants.TryGetValue((documentId, userId), out var existing))
                 return existing;
-            var grant = new McpDocumentGrant(documentId, userId);
+            var grant = new McpDocumentGrant(documentId, userId, workspaceAccess);
             tokens.Add(Fingerprint(grant.Token), grant);
             grants.Add((documentId, userId), grant);
             return grant;
@@ -102,7 +116,7 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
 
     // Membership changes revoke both kinds of access. The direct UI uses RevokeDirectAsync.
     public Task RevokeAsync(Guid documentId, string userId, CancellationToken ct) =>
-        RevokeMatchingAsync(g => g.DocumentId == documentId && g.UserId == userId, ct);
+        RevokeMatchingAsync(g => g.UserId == userId && (g.DocumentId == documentId || g.WorkspaceAccess), ct);
 
     public async Task RevokeDirectAsync(Guid documentId, string userId, CancellationToken ct)
     {
@@ -159,6 +173,7 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
         grant.CancelCapture();
         // No operation with this grant can register a new session after the lease drains.
         sessions?.ReleaseScope(grant.PreviewScope);
+        grant.PackageUpload.Clear();
         lock (sync)
         {
             if (ReferenceEquals(tunnelGrant, grant))

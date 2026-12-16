@@ -362,7 +362,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             var sessionToggleValues = session.ToggleValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
             var sessionTextValues = session.TextInputValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
             var partStatesForSurface = ControlPartStateOverride.ForSurface(snapshot.PartStates, surface.InstanceId ?? Guid.Empty)!.Where(p => session.IsNodeOnScreen(screenId, p.NodeId)).ToArray();
-            var layout = await queries.ReadScreenLayoutAsync(Grant.DocumentId,
+            var layout = previewState.PlaygroundAnchorId is not null
+                ? previewState.Data.ReadSessionLayout(session, previewState.Revision, screenId, surface.InstanceId,
+                    offset, limit, snapshot.PartStates, nodeId, includeRenderNodes)
+                : await queries.ReadScreenLayoutAsync(Grant.DocumentId,
                 new(screenId, previewState.Revision, offset, limit,
                     Viewport: new(surface.Bounds.Width, surface.Bounds.Height),
                     VariantId: variantId, DatasetId: session.Selection.DatasetId, Theme: session.Selection.Theme)

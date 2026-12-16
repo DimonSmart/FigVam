@@ -13,7 +13,7 @@
 
 Локальные режимы Local/Test могут определять endpoint по единственному loopback-адресу Kestrel. Для развертывания укажите доверенный публичный HTTPS endpoint через `Mcp__PublicEndpoint=https://figvam.example/mcp`. Настройте TLS на сервере или на доверенном reverse proxy; внешний HTTP не должен быть доступен. Не используйте Host из входящего запроса для построения конфигурации.
 
-Токен действует только для одного документа и выдавшего его пользователя, пока не отозван, не потеряны права или не перезапущен процесс. Повторная выдача возвращает активное разрешение. Отзыв ожидает завершения уже допущенной операции; последующие операции запрещены. После перезапуска выдайте новый токен. Viewer не может предоставлять доступ. MCP-токен не работает в REST API. Состояние разрешения не реплицируется между процессами; для нескольких экземпляров требуется отдельное решение маршрутизации и отзыва.
+По умолчанию токен действует только для одного документа и выдавшего его пользователя, пока не отозван, не потеряны права или не перезапущен процесс. Повторная выдача возвращает активное разрешение. Отзыв ожидает завершения уже допущенной операции; последующие операции запрещены. После перезапуска выдайте новый токен. Viewer не может предоставлять доступ. MCP-токен не работает в REST API. Состояние разрешения не реплицируется между процессами; для нескольких экземпляров требуется отдельное решение маршрутизации и отзыва.
 
 ## ChatGPT через OpenAI Secure MCP Tunnel (локальный Aspire)
 
@@ -46,7 +46,7 @@ AppHost сам подставляет актуальный HTTP loopback endpoin
 В ChatGPT один раз создайте приватный custom MCP plugin: Connection = Tunnel, выберите
 FigVam, Authentication = No authentication, затем установите его. Служебный ключ добавляет сам
 tunnel-client, а не ChatGPT; в плагине не надо вводить ни API key, ни ключ документа.
-Статические схемы 45 инструментов доступны для регистрации ещё до разрешения документа.
+Статические схемы инструментов доступны для регистрации ещё до разрешения документа.
 Без разрешения каждый tools/call отклоняется с MCP_TUNNEL_ACCESS_REQUIRED.
 
 В редакторе откройте нужный документ → **MCP-доступ → ChatGPT Tunnel → Разрешить доступ через ChatGPT**.
@@ -71,7 +71,7 @@ tunnel-client, а не ChatGPT; в плагине не надо вводить �
 
 1. Убедитесь, что без TunnelId AppHost запускается как раньше.
 2. Настройте TunnelId и Runtime API key, запустите Aspire, проверьте, что tunnel-client не запущен автоматически.
-3. Запустите ресурс вручную, проверьте логи подключения и наличие 45 tools при добавлении плагина.
+3. Запустите ресурс вручную, проверьте логи подключения и наличие tools при добавлении плагина.
 4. До разрешения вызов get_document должен вернуть MCP_TUNNEL_ACCESS_REQUIRED.
 5. Разрешите документ A, создайте экран через ChatGPT и проверьте изменения в редакторе.
 6. Попробуйте разрешить B, пока A активен: переключение не должно произойти. Отзовите A, убедитесь,
@@ -99,7 +99,7 @@ REST и MCP используют одну команду, проверку фо�
 
 Редактирование: `create_page`, `rename_page`, `create_screen`, `rename_screen`, `resize_screen`, `duplicate_screen`, `delete_screen`, `create_node`, `rename_node`, `set_node_properties`, `remove_node_properties`, `move_node`, `delete_node`, `create_token`, `set_token_value`, `rename_token`, `delete_token`, `create_scenario`, `update_scenario`, `delete_scenario`, `save_version`.
 
-Все инструменты доступны через tools/list со схемами и описаниями. documentId не передаётся. Для постраничного чтения используйте offset, limit (1–100), revision; дерево по умолчанию ограничено глубиной 3. Ответ содержит структурированные данные; ошибки содержат status REJECTED и code. Изменения возвращают commandId, revision и идентификаторы результата. Для повторной доставки используйте тот же commandId. Перед операциями с expectedRevision прочитайте актуальную ревизию. При конфликте обновите состояние, а не перезаписывайте данные вслепую.
+Все инструменты доступны через tools/list со схемами и описаниями. В режиме одного документа цель определяется разрешением. В режиме рабочей области передавайте targetDocumentId в каждый вызов, относящийся к документу. Для постраничного чтения используйте offset, limit (1–100), revision; дерево по умолчанию ограничено глубиной 3. Ответ содержит структурированные данные; ошибки содержат status REJECTED и code. Изменения возвращают commandId, revision и идентификаторы результата. Для повторной доставки используйте тот же commandId. Перед операциями с expectedRevision прочитайте актуальную ревизию. При конфликте обновите состояние, а не перезаписывайте данные вслепую.
 
 `delete_screen` принимает screenId, expectedRevision и необязательный commandId. Удаляет экран и его содержимое; при сохранённых внешних ссылках возвращает SCREEN_IN_USE без изменения ревизии.
 
@@ -393,3 +393,27 @@ The screen is inferred from the runtime surface. Supplying a conflicting screenI
 Use functionalPartOffset/functionalPartLimit and collectionOffset/collectionLimit for simulate_preview (maximum 128 each). discover_preview_collections defaults to 32 and caps each independently at 64; other standard pages cap at 100. Offsets are zero-based, results are deterministic for the pinned revision/session version, and a next page exists when offset + limit < total. The schema publishes the bounds. get_document accepts offset, limit and revision for pages; list_assets pages asset and font metadata independently using the same offset/limit. get_component(includeDetails=false) avoids full definition metadata; get_node_schema filters by kind, detail and fields.
 
 For a failed inspection/render after events, read the execution result separately from inspectionDiagnostics and render.status. Do not retry committed events merely to obtain details; use Inspection on the returned version. Protected control values are omitted. Changes are net state differences, not an execution log; CollectionContentChanged/RuntimeDatasetChanged/EffectivePropertiesInvalidated direct the agent to re-inspect affected context. Full is reserved for debugging.
+
+## Рабочая область, пакеты и история
+
+По умолчанию разрешение остаётся привязанным к одному документу. Для работы с несколькими документами включите явный флажок доступа к рабочей области при выдаче разрешения. Чтобы сменить режим, сначала отзовите прежний доступ. В рабочей области `list_documents` перечисляет редактируемые документы, `create_document` создаёт независимый пустой документ, `open_document` проверяет явно заданную цель, `duplicate_document` копирует указанную ревизию с ресурсами. Передавайте `targetDocumentId` в каждом вызове, относящемся к документу; открытие не переключает неявную глобальную цель. Права проверяются заново. `undo_document`, `redo_document`, `save_version`, `list_document_versions` относятся к авторской истории.
+
+Component Packages: `analyze_component_package_export`, `export_component_package`, `analyze_component_package_import`, `import_component_package`, `get_component_package_import_result`. Используется существующий формат `.figvamlib`. Экспорт возвращает данные порциями, импорт проверяет Base64, содержимое и ожидаемую ревизию. Для inline-транспорта предел Base64 — 6 МиБ. Большие пакеты передавайте последовательно через put_component_package_chunk (до 120 КиБ исходных байтов за вызов, общий SHA-256 и размер, offset в байтах), затем используйте uploadId вместо packageBase64 в анализе и импорте. Одновременно доступна одна загрузка на разрешение, привязанная к целевому документу. discard_component_package_upload освобождает её; отзыв доступа также освобождает временные байты. Анализ не меняет документ. После импорта запросите результат по commandId для постраничного чтения фактического сопоставления ID.
+
+## Диагностика Runtime
+
+- Для `get_screen_layout` в Playground используйте screenId из результата старта, sessionId и sessionVersion; сохранённый документ не содержит временный экран.
+- `simulate_preview` с `responseMode: "Inspection"` и `includeFunctionalParts: true` раскрывает также повторяемые контролы; используйте функциональную пагинацию. `occurrenceId` — runtime-экземпляр, `nodeId` — адрес взаимодействия с владельцем части, `surfaceId` — поверхность, `role` — функциональная роль, `tabId` и `partKey` уточняют динамическую часть. `runtimeAddress` дополняет их исходным узлом, идентичностью экземпляра компонента и адресом записи, если применимо. Передавайте возвращённые адреса, не вычисляйте GUID сами.
+- `get_property_binding` сообщает `bindingContext`: поддерживаемые источники, собственный или унаследованный контекст, владельца и операции настройки. Для параметра компонента используйте `set_property_binding` с property `parameter:<UUID>`, а не `repeater.bindings`.
+- `manage_preview_session` принимает `operation`, не `action`; схема публикует необходимые параметры операций. Playground start/inspect включает `interactionPoints`, разрешённые в текущем временном контексте, без исполнения внешних реакций.
+- `executedActions` и `behaviorTrace` различают известные типы действий; для операций коллекции трассировка включает доступные ключи, цели, количество изменённых записей и пути свойств, не значения защищённых полей.
+
+### Binding Context: компактные примеры
+
+Аргументы `set_property_binding` для назначения контекста контейнеру (UUID заменяются на реальные идентификаторы):
+
+- Dataset: `{"nodeId":"<container>","property":"context","expression":{"type":"datasetValue","datasetId":"<dataset>","binding":{"path":[{"type":"property","name":"detail"}],"operation":"Value","expectedType":"Object"}}}`.
+- SelectedItem: `{"nodeId":"<container>","property":"context","expression":{"type":"collectionState","repeaterId":"<repeater>","field":"SelectedItem","selectedItemBinding":{"path":[],"operation":"Value","expectedType":"Object"}}}`. Коллекция должна иметь стабильный ключ и Single Selection.
+- Уточнение родительского контекста: `{"nodeId":"<child-container>","property":"context","expression":{"type":"itemValue","useBindingContext":true,"binding":{"path":[{"type":"property","name":"detail"}],"operation":"Value","expectedType":"Object"}}}`. Для чтения поля дочернего элемента используйте тот же itemValue, но с типом свойства, например String для text.
+
+`sourceComponentInstanceId` — авторский anchor экземпляра, `componentInstanceId` — его фактический runtime anchor (для обычного экземпляра может совпадать, для повторяемого отличается), `componentDefinitionId` — ID определения. Если контрол не принадлежит экземпляру, все три поля отсутствуют или null. Для Playground нового определения временный anchor не является сохранённым экземпляром; для существующего экземпляра исходный ID сопоставляется с авторским. `collectionAddress` отсутствует вне keyed записи; surfaceId=пустой UUID обозначает базовый экран. `sourceNodeId` не является адресом действия внутри повторяемого шаблона: для действия используйте occurrenceId и роль.

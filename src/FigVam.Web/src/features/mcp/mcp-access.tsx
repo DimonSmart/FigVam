@@ -6,8 +6,8 @@ import { Button } from '../../ui/Button';
 import { ApiError } from '../../api/api-client';
 import type { ApiClient } from '../../api/api-client';
 
-interface Tunnel { configured: boolean; enabled: boolean; occupied: boolean }
-type Access = { enabled: false; tunnel: Tunnel } | { enabled: true; endpoint: string; token: string; tunnel: Tunnel };
+interface Tunnel { configured: boolean; enabled: boolean; occupied: boolean; workspaceAccess?: boolean }
+type Access = { enabled: false; tunnel: Tunnel } | { enabled: true; endpoint: string; token: string; tunnel: Tunnel; workspaceAccess?: boolean };
 interface Context { title: string; documentId: string | null; token: string | null; navigationEpoch: number; role: string | null; theme: string }
 interface Operation extends Context { signal: AbortSignal }
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null; }
@@ -15,16 +15,17 @@ export function decodeMcpAccess(value: unknown): Access {
   if (!record(value) || typeof value.enabled !== 'boolean' || !record(value.tunnel) ||
     typeof value.tunnel.configured !== 'boolean' || typeof value.tunnel.enabled !== 'boolean' || typeof value.tunnel.occupied !== 'boolean')
     throw new TypeError('Некорректный ответ MCP-доступа.');
-  const tunnel = { configured: value.tunnel.configured, enabled: value.tunnel.enabled, occupied: value.tunnel.occupied };
+  const tunnel = { configured: value.tunnel.configured, enabled: value.tunnel.enabled, occupied: value.tunnel.occupied, workspaceAccess: value.tunnel.workspaceAccess === true };
   if (!value.enabled) return { enabled: false, tunnel };
   if (typeof value.endpoint !== 'string' || typeof value.token !== 'string')
     throw new TypeError('Некорректные параметры MCP-доступа.');
-  return { enabled: true, endpoint: value.endpoint, token: value.token, tunnel };
+  return { enabled: true, endpoint: value.endpoint, token: value.token, tunnel, workspaceAccess: value.workspaceAccess === true };
 }
 type Method = 'GET' | 'POST' | 'DELETE';
-type Load = (method?: Method, tunnel?: boolean) => void;
+type Load = (method?: Method, tunnel?: boolean, workspaceAccess?: boolean) => void;
 function AccessPanel({status, load, title, valid}: {status: Access; load: Load; title: string; valid(): boolean}) {
   const [reveal, setReveal] = useState(false);
+  const [workspaceAccess, setWorkspaceAccess] = useState(false);
   const [feedback, setFeedback] = useState('');
   async function copy(value: string) {
     try { await navigator.clipboard.writeText(value); if (valid()) setFeedback('Скопировано.'); }
@@ -32,13 +33,14 @@ function AccessPanel({status, load, title, valid}: {status: Access; load: Load; 
   }
   return <>
     <section className="mcp-access-panel">
+      {(!status.enabled || (status.tunnel.configured && !status.tunnel.enabled && !status.tunnel.occupied)) && <label><input type="checkbox" checked={workspaceAccess} onChange={event => setWorkspaceAccess(event.target.checked)} /> Разрешить управление всеми моими редактируемыми документами (создание, копирование и открытие)</label>}
       {status.tunnel.configured && <strong>Прямое MCP-подключение</strong>}
       <p role="status">{status.enabled ? 'Доступ разрешён' : 'Доступ не предоставлен'}</p>
       {!status.enabled ? <>
         <p>Разрешите AI-агенту читать, редактировать и визуально проверять текущий документ.</p>
-        <Button onClick={() => load('POST')}>Разрешить</Button>
+        <Button onClick={() => load('POST', false, workspaceAccess)}>Разрешить</Button>
       </> : <>
-        <p>{title}</p>
+        <p>{status.workspaceAccess ? 'Все доступные для редактирования документы' : title}</p>
         <label>Адрес MCP-сервера<input readOnly value={status.endpoint} /></label>
         <label>Токен доступа<input readOnly type={reveal ? 'text' : 'password'} autoComplete="off" value={status.token} /></label>
         <div className="mcp-access-actions">
@@ -55,7 +57,8 @@ function AccessPanel({status, load, title, valid}: {status: Access; load: Load; 
       <p role="status">{status.tunnel.enabled ? 'Доступ через ChatGPT разрешён' : status.tunnel.occupied ? 'Другой документ уже разрешён' : 'Доступ через ChatGPT не предоставлен'}</p>
       {status.tunnel.enabled ? <Button onClick={() => load('DELETE', true)}>Отозвать доступ через ChatGPT</Button>
         : status.tunnel.occupied ? <p>Сначала отзовите доступ в ранее разрешённом документе.</p>
-        : <Button onClick={() => load('POST', true)}>Разрешить доступ через ChatGPT</Button>}
+        : <Button onClick={() => load('POST', true, workspaceAccess)}>Разрешить доступ через ChatGPT</Button>}
+      {status.tunnel.enabled && status.tunnel.workspaceAccess && <p>Разрешено управление всеми доступными для редактирования документами.</p>}
       <p>Запуск и остановка туннеля — в Aspire Dashboard (mcp-tunnel). Разрешение действует до отзыва или перезапуска FigVam.</p>
     </section></>}
   </>;
@@ -85,7 +88,7 @@ export function createMcpAccess({model,request,getContext,menu}:{model:ReturnTyp
     model.clear();
   }
   function reset() { menu.close('mcp'); clear(); }
-  async function load(method: Method = 'GET', tunnel = false) {
+  async function load(method: Method = 'GET', tunnel = false, workspaceAccess = false) {
     clear();
     const context = getContext();
     if (!context.documentId || !isOpen()) return;
@@ -94,11 +97,12 @@ export function createMcpAccess({model,request,getContext,menu}:{model:ReturnTyp
     model.publish({state:{kind:'loading'}});
     try {
       const path = '/api/v1/documents/' + encodeURIComponent(context.documentId) + '/mcp-access';
+      const scopeQuery = method === 'POST' && workspaceAccess ? '?workspaceAccess=true' : '';
       if (tunnel) {
-        await request(path + '/tunnel', {method}, operation.signal, () => valid(operation));
+        await request(path + '/tunnel' + scopeQuery, {method}, operation.signal, () => valid(operation));
         if (!valid(operation)) return;
       }
-      const response = await request(path, {method: tunnel ? 'GET' : method}, operation.signal, () => valid(operation));
+      const response = await request(path + (tunnel ? '' : scopeQuery), {method: tunnel ? 'GET' : method}, operation.signal, () => valid(operation));
       if (!valid(operation)) return;
       const status = decodeMcpAccess(response);
       model.publish({state:{kind:'ready',props:{status,load,title:getContext().title,valid:()=>valid(operation)}}});

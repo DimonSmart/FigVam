@@ -117,6 +117,9 @@ public sealed class ComponentPackageTests
             var import = await importer.ImportAsync(target, commandId, 0, new MemoryStream(result.Content), null, null, actor);
             Assert.True(import.Accepted, import.Explanation);
             Assert.Equal(1, import.Revision);
+            Assert.NotNull(import.IdentityMap);
+            Assert.Equal(Assert.Single(import.AffectedIds!), import.IdentityMap[first.Id]);
+            Assert.NotEqual(first.Id, import.IdentityMap[first.Id]);
             var retry = await importer.ImportAsync(target, commandId, 0, new MemoryStream(result.Content), null, null, actor);
             Assert.Equal(JsonSerializer.Serialize(import), JsonSerializer.Serialize(retry));
             var beforeRejection = await journal.ReadAsync(target);
