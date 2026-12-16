@@ -82,8 +82,9 @@ export function DockingSurface({ toolbars, children }: { toolbars: readonly Tool
   const dockThickness = (vertical: boolean): number | undefined => {
     const active = tools.find(tool => tool.id === draggingId);
     const dimension = vertical ? 'width' : 'height';
-    if (active && isVertical(active.placement) === vertical && sizes.panels[active.id]?.[dimension])
-      return sizes.panels[active.id][dimension];
+    const activeThickness = active ? sizes.panels[active.id]?.[dimension] : undefined;
+    if (active && isVertical(active.placement) === vertical && activeThickness)
+      return activeThickness;
     // Use the thickest measured toolbar of the destination orientation when available.
     return Math.max(0, ...tools.filter(tool => isVertical(tool.placement) === vertical)
       .map(tool => sizes.panels[tool.id]?.[dimension] ?? 0)) || undefined;
