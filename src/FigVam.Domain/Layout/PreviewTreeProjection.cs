@@ -302,6 +302,7 @@ public static class PreviewTreeProjection
             var source = Source(sourceId, context);
             var id = map(sourceId);
             var componentAddress = componentAddresses.GetValueOrDefault(scope);
+            if (runtimeAddress is not null && componentAddress.Source != Guid.Empty) componentAddresses[id] = componentAddress;
             runtimeAddress?.Invoke(id, sourceId, scope, null, null,
                 componentAddress.Source == Guid.Empty ? null : componentAddress.Source,
                 componentAddress.Occurrence == Guid.Empty ? null : componentAddress.Occurrence);
@@ -1546,7 +1547,8 @@ public static class PreviewTreeProjection
                                 ? entry.Origin with { Detail = (entry.Origin.Detail ?? "").Replace("override=saved", "override=temporary", StringComparison.Ordinal) }
                                 : entry.Origin);
                         }
-                var componentAddress = componentAddresses.GetValueOrDefault(occurrenceScope);
+                var componentAddress = componentAddresses.GetValueOrDefault(occurrenceScope, componentAddresses.GetValueOrDefault(owner));
+                if (runtimeAddress is not null && componentAddress.Source != Guid.Empty) componentAddresses[id] = componentAddress;
                 runtimeAddress?.Invoke(id, expanded.SourceNodeId, occurrenceScope,
                     itemContext?.RepeaterId, itemKey,
                     componentAddress.Source == Guid.Empty ? null : componentAddress.Source,

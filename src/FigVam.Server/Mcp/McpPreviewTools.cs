@@ -292,26 +292,32 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
             {
                 if (wantParts)
                 {
-                var scoped = previewSurfaceId is Guid surface ? session.ForSurface(surface) : session;
-                var projection = PreviewRuntimeProjection.Create(runtimeDocument, selected, scoped, partStates.Values.ToArray());
-                foreach (var control in projection.Nodes.Where(node => !node.TemplateVisual && node.DisclosureOwner is not null))
-                    if (control.DisclosureOwner is { } disclosure && !session.IsSensitiveTextInput(control.Id))
-                        disclosureValues[control.Id] = disclosure.Value;
-                var parts = projection.Nodes.Where(n => n.NumericPart is not null || n.TabHeader is not null || n.TogglePart is not null || n.TextInputPart is not null || n.RangePart is { Kind: "Slider" } || n.DisclosurePart is not null || n.Kind == "Button" && !n.TemplateVisual).ToArray();
-                if (!full && effectiveNodeIds is { Count: > 0 })
-                    parts = parts.Where(n => FunctionalOwner(n) is Guid id && effectiveNodeIds.Contains(id)).ToArray();
-                if (!full && !targeted && includeFunctionalParts != true)
+                var surfaces = previewSurfaceId is Guid requestedSurface ? new[] { requestedSurface } :
+                    session.OverlayInstances.Reverse().Where(o => o.ControlPopup is null && session.IsInteractiveSurface(o.Id))
+                        .Select(o => o.Id).Concat(session.IsInteractiveSurface(Guid.Empty) ? new[] { Guid.Empty } : Array.Empty<Guid>()).ToArray();
+                var parts = new List<(NodeStructure Node, PreviewRuntimeProjection Projection, Guid Surface)>();
+                foreach (var surface in surfaces)
                 {
-                    var repeated = session.CollectionIds(previewSurfaceId ?? Guid.Empty)
-                        .SelectMany(id => session.CollectionOccurrences(previewSurfaceId ?? Guid.Empty, id))
-                        .Select(item => item.OccurrenceId).ToHashSet();
-                    parts = parts.Where(n => FunctionalOwner(n) is not Guid id || !repeated.Contains(id)).ToArray();
+                    var scoped = session.ForSurface(surface);
+                    var projection = PreviewRuntimeProjection.Create(runtimeDocument, selected, scoped, partStates.Values.ToArray(), captureAddresses: true);
+                    foreach (var control in projection.Nodes.Where(node => !node.TemplateVisual && node.DisclosureOwner is not null))
+                        if (control.DisclosureOwner is { } disclosure && !session.IsSensitiveTextInput(control.Id))
+                            disclosureValues.TryAdd(control.Id, disclosure.Value);
+                    var available = projection.Nodes.Where(n => FunctionalOwner(n) is not null);
+                    if (!full && effectiveNodeIds is { Count: > 0 })
+                        available = available.Where(n => FunctionalOwner(n) is Guid id && effectiveNodeIds.Contains(id));
+                    if (!full && !targeted && includeFunctionalParts != true)
+                    {
+                        var repeated = session.CollectionIds(surface).SelectMany(id => session.CollectionOccurrences(surface, id))
+                            .Select(item => item.OccurrenceId).ToHashSet();
+                        available = available.Where(n => FunctionalOwner(n) is not Guid id || !repeated.Contains(id));
+                    }
+                    parts.AddRange(available.Select(node => (node, projection, surface)));
                 }
-                functionalPartsTotal = parts.Length;
-                var scopedStates = scoped.RuntimeSurfaceId is Guid scope
-                    ? partStates.Values.Where(p => (p.SurfaceId ?? Guid.Empty) == scope).ToArray()
-                    : partStates.Values.ToArray();
-                functionalParts = parts.Skip(functionalPartOffset).Take(functionalPartLimit).Select(n => DescribePart(n, scopedStates)).ToArray();
+                functionalPartsTotal = parts.Count;
+                functionalParts = parts.Skip(functionalPartOffset).Take(functionalPartLimit)
+                    .Select(part => DescribeAddressedPart(part.Node, ControlPartStateOverride.ForSurface(partStates.Values.ToArray(), part.Surface) ?? [],
+                        part.Projection, part.Surface)).ToArray();
                 }
             }
             catch (PreviewInteractionException error)
@@ -608,14 +614,14 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 var runtimeDocument = snapshot.Preview.Data.RuntimeDocument;
                 var selected = PortableUiProfileResolver.Require(runtimeDocument.Profile, profile);
                 var scoped = session.ForSurface(surface);
-                var projection = PreviewRuntimeProjection.Create(runtimeDocument, selected, scoped, snapshot.PartStates);
+                var projection = PreviewRuntimeProjection.Create(runtimeDocument, selected, scoped, snapshot.PartStates, captureAddresses: true);
                 var recordNodes = groupKey is not null ? session.GroupOccurrences(surface, repeater, groupKey).ToHashSet() :
                     session.CollectionOccurrences(surface, repeater, itemKey).Select(item => item.OccurrenceId).ToHashSet();
                 var matches = projection.Nodes.Where(node => FunctionalOwner(node) is Guid id && recordNodes.Contains(id)).ToArray();
                 total = matches.Length;
                 var scopedStates = ControlPartStateOverride.ForSurface(snapshot.PartStates, surface) ?? [];
                 parts = matches.Skip(functionalPartOffset).Take(functionalPartLimit)
-                    .Select(node => DescribePart(node, scopedStates)).ToArray();
+                    .Select(node => DescribeAddressedPart(node, scopedStates, projection, surface)).ToArray();
                 var effective = snapshot.Preview.Data.InspectEffectiveNodes(session, surface,
                     inspection.Controls.Select(control => control.OccurrenceId).ToHashSet(), snapshot.PartStates)
                     .ToDictionary(control => (Guid)control["occurrenceId"]!);
@@ -649,6 +655,23 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         node.DisclosurePart?.ControlId ?? (node.RangePart is { Kind: "Slider" } range ? range.ControlId : (Guid?)null) ??
         node.TextInputPart?.ControlId ?? node.TogglePart?.ControlId ?? node.NumericPart?.ControlId ??
         (node.Kind == "Button" && !node.TemplateVisual ? node.Id : (Guid?)null) ?? node.TabHeader?.ControlId;
+
+    private static object DescribeAddressedPart(NodeStructure node, IEnumerable<ControlPartStateOverride> states,
+        PreviewRuntimeProjection projection, Guid surfaceId)
+    {
+        var part = JsonSerializer.SerializeToElement(DescribePart(node, states), new JsonSerializerOptions(JsonSerializerDefaults.Web));
+        var fields = part.EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value);
+        var occurrence = FunctionalOwner(node)!.Value;
+        fields["occurrenceId"] = occurrence;
+        fields["surfaceId"] = surfaceId;
+        var address = projection.RuntimeAddress(occurrence);
+        address["surfaceId"] = surfaceId;
+        address["role"] = fields.GetValueOrDefault("role");
+        if (fields.TryGetValue("tabId", out var tabId)) address["tabId"] = tabId;
+        if (fields.TryGetValue("partKey", out var partKey)) address["partKey"] = partKey;
+        fields["runtimeAddress"] = address;
+        return fields;
+    }
 
     private static object DescribePart(NodeStructure node, IEnumerable<ControlPartStateOverride> states)
     {
