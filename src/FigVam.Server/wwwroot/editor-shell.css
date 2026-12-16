@@ -1367,7 +1367,7 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .app-shell .dockable-toolbar .drawing-toolbar::before { display: none; }
 .app-shell .dockable-toolbar .drawing-tools { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; }
 .app-shell .dockable-toolbar[data-placement="top"],
-.app-shell .dockable-toolbar[data-placement="bottom"] { max-height: 25vh; }
+.app-shell .dockable-toolbar[data-placement="bottom"] { width: max-content; max-height: 25vh; }
 .app-shell .dockable-toolbar[data-toolbar-id="drawing-tools"]:is([data-placement="top"],[data-placement="bottom"]) { justify-self: start; }
 .app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .drawing-tools {
   flex-direction: column; flex-wrap: nowrap; align-items: center;
