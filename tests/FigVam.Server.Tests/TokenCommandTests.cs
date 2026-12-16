@@ -48,11 +48,11 @@ public sealed class TokenCommandTests
             Assert.True((await Handler().HandleAsync(new UndoDocumentCommand(id, Guid.NewGuid()), actor)).Accepted);
             Assert.Empty((await Journal().ReadAsync(id))!.Document.Tokens);
             Assert.True((await Handler().HandleAsync(new RedoDocumentCommand(id, Guid.NewGuid()), actor)).Accepted);
-            var alias = Token(expression: new TokenAlias(token.Id));
+            var alias = Token(expression: new TokenAlias(token.Id)) with { Name = "alias" };
             Assert.True((await Handler().HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), alias), other)).Accepted);
             Assert.Equal("UNDO_NOT_APPLICABLE", (await Handler().HandleAsync(new UndoDocumentCommand(id, Guid.NewGuid()), actor)).Code);
             var save = await Handler().HandleAsync(new SaveDocumentCommand(id, Guid.NewGuid(), "tokens"), actor);
-            for (var i = 0; i < 30; i++) Assert.True((await Handler().HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), Token()), other)).Accepted);
+            for (var i = 0; i < 30; i++) Assert.True((await Handler().HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), Token() with { Name = "space" + i }), other)).Accepted);
             var recovered = (await Journal().ReadAsync(id))!;
             Assert.Equal(35, recovered.Revision);
             Assert.Equal(32, recovered.Document.Tokens.Count);
@@ -155,7 +155,7 @@ public sealed class TokenCommandTests
             await Handler().HandleAsync(new AddPageCommand(id, Guid.NewGuid(), page), owner);
             await Handler().HandleAsync(new AddScreenCommand(id, Guid.NewGuid(), page, screen, new(800, 600)), owner);
             await Handler().HandleAsync(new AddNodeCommand(id, Guid.NewGuid(), screen, node, "test"), owner);
-            var token = Token(); var alias = Token(expression: new TokenAlias(token.Id));
+            var token = Token(); var alias = Token(expression: new TokenAlias(token.Id)) with { Name = "alias" };
             await Handler().HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), token), owner);
             await Handler().HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), alias), editor);
             await Handler().HandleAsync(new SetNodePropertyCommand(id, Guid.NewGuid(), node, "space", new NodeTokenValue(token.Id)), editor);
@@ -200,7 +200,7 @@ public sealed class TokenCommandTests
             await Journal().CreateAsync(new(id), owner);
             await Journal().SetMemberAsync(id, editor.Id, DocumentRole.Editor, owner);
             await Journal().SetMemberAsync(id, "viewer", DocumentRole.Viewer, owner);
-            var target = Token(); var alias = Token(expression: new TokenAlias(target.Id));
+            var target = Token(); var alias = Token(expression: new TokenAlias(target.Id)) with { Name = "alias" };
             Assert.True((await Handler().HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), target), owner)).Accepted);
             Assert.True((await Handler().HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), alias), editor)).Accepted);
             var command = new SetTokenValueCommand(id, Guid.NewGuid(), target.Id, TokenTheme.Light, new LiteralTokenValue(new SpacingValue(20)));
@@ -240,7 +240,7 @@ public sealed class TokenCommandTests
             var handler = new DocumentCommandHandler(journal, journal, new EmptyNodeProfile());
             await journal.CreateAsync(new(id), owner);
             await journal.SetMemberAsync(id, editor.Id, DocumentRole.Editor, owner);
-            var first = Token(); var second = Token();
+            var first = Token(); var second = Token() with { Name = "second" };
             Assert.True((await handler.HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), first), owner)).Accepted);
             Assert.True((await handler.HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), second), editor)).Accepted);
             Assert.True((await handler.HandleAsync(new SetTokenValueCommand(id, Guid.NewGuid(), first.Id, TokenTheme.Light, new TokenAlias(second.Id)), owner)).Accepted);

@@ -97,7 +97,7 @@ export type ImportKey='combined'|'light'|'dark';
 export type ImportValues=Record<ImportKey|'mapping',string>;
 interface TokenPanelProps {
   error:string;status:string;editable:boolean;busy:boolean;detailBusy:boolean;retryVisible:boolean;retry():void;importOpen:boolean;importMode:'combined'|'pair';importValues:ImportValues;importReset:number;
-  search:string;creating:boolean;selected:boolean;placeholder:string;newName:string;newType:string;newCategory:string;categoryOptions:readonly string[];
+  search:string;creating:boolean;selected:boolean;selectionCount:number;placeholder:string;newName:string;newType:string;newCategory:string;categoryOptions:readonly string[];
   title:string;type:string;diagnostic:string;renaming:boolean;renameName:string;usagesReady:boolean;usageCount:number;
   Menu:ComponentType;Groups:ComponentType;Table:ComponentType;CreateFields:ComponentType;DetailFields:ComponentType;Usage:ComponentType;
   changeSearch(value:string):void;changeImport(key:keyof ImportValues,value:string):void;setImportMode(mode:'combined'|'pair'):void;loadImportFile(key:ImportKey,file:File|null):void;
@@ -167,7 +167,7 @@ function TokenPanel(p:TokenPanelProps){
           </table>
         </div>
         <aside className="token-details-area">
-          <p id="token-placeholder" className="token-placeholder" hidden={p.creating||p.selected}>{"Выберите токен или создайте новый."}</p>
+          <p id="token-placeholder" className="token-placeholder" hidden={p.creating||p.selected}>{p.selectionCount>1?`Выбрано токенов: ${p.selectionCount}`:"Выберите токен или создайте новый."}</p>
           <form id="token-create" hidden={!p.creating||!p.editable} inert={p.busy} onSubmit={event=>{event.preventDefault();p.create();}}>
             <h3>{"Новый токен"}</h3>
             <label htmlFor="new-token-name">{"Имя токена"}</label>

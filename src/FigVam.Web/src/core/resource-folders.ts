@@ -31,7 +31,7 @@ export function buildResourceFolders(items:readonly NamedResource[],kind:Resourc
   return root;
 }
 export function validResourceName(name:string,kind:ResourceKind){
-  return !!name.trim()&&name.length<=256&&!/[\u0000-\u001f\u007f-\u009f]/.test(name)&&splitResourceName(name,kind).every(p=>!!p.trim());
+  return !!name.trim()&&name.length<=256&&!/[\u0000-\u001f\u007f-\u009f\\]/.test(name)&&splitResourceName(name,kind).every(p=>!!p&&p.trim()===p&&p!=='.'&&p!=='..');
 }
 export function resourceNameError(name:string,items:readonly NamedResource[],kind:ResourceKind,excludeId:string|null=null,explicit:readonly string[]=[]){
   if(!validResourceName(name,kind))return 'Имя должно содержать непустые сегменты (до 256 символов).';
@@ -41,8 +41,29 @@ export function resourceNameError(name:string,items:readonly NamedResource[],kin
   return '';
 }
 export function resourceNameDiagnostics(items:readonly NamedResource[],kind:ResourceKind,explicit:readonly string[]=[]){
-  const result=new Map<string,string>();
-  for(const item of items){const error=resourceNameError(item.name,items,kind,item.id,explicit);if(error)result.set(item.id,error);}
+  const result=new Map<string,string>(),byPath=new Map<string,NamedResource[]>();
+  for(const item of items){
+    const path=folderKey(splitResourceName(item.name,kind)),peers=byPath.get(path);
+    if(peers)peers.push(item);else byPath.set(path,[item]);
+    if(!validResourceName(item.name,kind))result.set(item.id,'Некорректный путь ресурса: '+item.name);
+  }
+  const folderPaths=new Set<string>();
+  for(const item of items){
+    const parts=splitResourceName(item.name,kind);
+    for(let i=1;i<parts.length;i++)folderPaths.add(folderKey(parts.slice(0,i)));
+  }
+  for(const path of explicit){
+    const parts=pathSegments(path);
+    for(let i=1;i<=parts.length;i++)folderPaths.add(folderKey(parts.slice(0,i)));
+  }
+  for(const [path,peers] of byPath){
+    for(const item of peers){
+      if(folderPaths.has(path))result.set(item.id,'Конфликт имени ресурса и папки: '+item.name);
+      else if(peers.length>1)result.set(item.id,'Конфликт имени ресурса: '+item.name);
+      const parts=splitResourceName(item.name,kind);
+      if(parts.some((_,i)=>i>0&&byPath.has(folderKey(parts.slice(0,i)))))result.set(item.id,'Конфликт родительской папки: '+item.name);
+    }
+  }
   return result;
 }
 export function selectResource(previous:ReadonlySet<string>,ids:readonly string[],id:string,anchor:string|null,range:boolean,toggle:boolean):Set<string>{
