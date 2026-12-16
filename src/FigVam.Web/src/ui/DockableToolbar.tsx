@@ -75,7 +75,8 @@ export function DockingSurface({ toolbars, children }: { toolbars: readonly Tool
   const [sizes, setSizes] = useState<{ content: Size; panels: Record<string, Size> }>({ content: zeroSize, panels: {} });
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
   const tools = toolbars.map(tool => ({ ...tool, placement: placements[tool.id] ?? tool.initialPlacement ?? defaultToolbarPlacement }));
-  const grid = dockingGrid(tools);
+  const grid = dockingGrid(tools, sizes.content.width,
+    Object.fromEntries(Object.entries(sizes.panels).map(([id, size]) => [id, size.width])));
   useLayoutEffect(() => {
     const surface = surfaceRef.current, content = contentRef.current;
     if (!surface || !content) return;

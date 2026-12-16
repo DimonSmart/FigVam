@@ -42,16 +42,45 @@ export function floatingPlacement(offset: Point, surface: Size, panel: Size): To
     y: travel.height ? clamp((offset.y - toolbarInset) / travel.height) : 0 };
 }
 
-/** Each docked toolbar gets a separate grid track, while floating tools share the content area. */
-export function dockingGrid(toolbars: readonly { id: string; placement: ToolbarPlacement }[]) {
+const horizontalToolbarGap = 4;
+type PositionedToolbar = { id: string; placement: ToolbarPlacement };
+type GridPosition = { gridRow: number; gridColumn: number; left?: number; justifySelf?: 'start' };
+
+function horizontalRows(toolbars: readonly PositionedToolbar[], width: number, panelWidths: Readonly<Record<string, number | undefined>>) {
+  const rows: { id: string; left: number }[][] = [];
+  let used = 0;
+  for (const toolbar of toolbars) {
+    const panelWidth = panelWidths[toolbar.id] || Infinity;
+    const left = used + horizontalToolbarGap;
+    const row = rows.at(-1);
+    if (!row || left + panelWidth > width) {
+      rows.push([{ id: toolbar.id, left: 0 }]);
+      used = panelWidth;
+    } else {
+      row.push({ id: toolbar.id, left });
+      used = left + panelWidth;
+    }
+  }
+  return rows;
+}
+
+/** Horizontal docks share rows when they fit; side docks retain independent columns. */
+export function dockingGrid(toolbars: readonly PositionedToolbar[], width = 0, panelWidths: Readonly<Record<string, number | undefined>> = {}) {
   const at = (edge: DockEdge) => toolbars.filter(t => t.placement.mode === 'docked' && t.placement.edge === edge);
-  const top = at('top'), bottom = at('bottom'), left = at('left'), right = at('right');
+  const top = horizontalRows(at('top'), width, panelWidths), bottom = horizontalRows(at('bottom'), width, panelWidths);
+  const left = at('left'), right = at('right');
   const content = { gridRow: top.length + 1, gridColumn: left.length + 1 };
   const rows = [...top.map(() => 'auto'), 'minmax(0, 1fr)', ...bottom.map(() => 'auto')].join(' ');
   const columns = [...left.map(() => 'auto'), 'minmax(0, 1fr)', ...right.map(() => 'auto')].join(' ');
-  const positions = new Map<string, { gridRow: number; gridColumn: number }>();
-  top.forEach((t, i) => positions.set(t.id, { gridRow: i + 1, gridColumn: content.gridColumn }));
-  bottom.forEach((t, i) => positions.set(t.id, { gridRow: content.gridRow + i + 1, gridColumn: content.gridColumn }));
+  const positions = new Map<string, GridPosition>();
+  const placeRows = (groups: ReturnType<typeof horizontalRows>, firstRow: number) => {
+    groups.forEach((group, i) => group.forEach(toolbar => positions.set(toolbar.id, {
+      gridRow: firstRow + i, gridColumn: content.gridColumn,
+      ...(group.length > 1 ? { left: toolbar.left, justifySelf: 'start' as const } : {})
+    })));
+  };
+  placeRows(top, 1);
+  placeRows(bottom, content.gridRow + 1);
   left.forEach((t, i) => positions.set(t.id, { gridRow: content.gridRow, gridColumn: i + 1 }));
   right.forEach((t, i) => positions.set(t.id, { gridRow: content.gridRow, gridColumn: content.gridColumn + i + 1 }));
   return { rows, columns, content, positions };

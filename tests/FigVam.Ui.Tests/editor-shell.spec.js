@@ -373,7 +373,7 @@ test('canvas tools dock without covering the viewport and can be dragged back to
     await expect.poll(async () => {
       const v = await viewport.boundingBox(), t = await toolbar.boundingBox();
       if (!v || !t) return false;
-      if (edge === 'top') return t.y + t.height <= v.y + 1 && v.height < original.height;
+      if (edge === 'top') return t.y + t.height <= v.y + 1 && v.height <= original.height + 1;
       if (edge === 'bottom') return v.y + v.height <= t.y + 1 && v.height < original.height;
       if (edge === 'left') return t.x + t.width <= v.x + 1 && v.width < original.width;
       return v.x + v.width <= t.x + 1 && v.width < original.width;
@@ -429,4 +429,49 @@ test('drawing tools dock independently and preserve the addition options', async
   await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('figvam.toolbar.drawing-tools.v1')).mode)).toBe('floating');
   await dock(drawing, 'Сбросить положение');
   await expect(drawing).toHaveAttribute('data-placement', 'top');
+});
+
+test('horizontal toolbars share a row, wrap on resize and return to one row', async ({ page }) => {
+  await page.setViewportSize({ width: 2200, height: 900 });
+  await openEditor(page);
+  const drawing = page.locator('[data-toolbar-id="drawing-tools"]');
+  const canvas = page.locator('[data-toolbar-id="canvas-controls"]');
+  const viewport = page.locator('#viewport');
+  const surface = page.locator('.toolbar-docking-surface');
+  const original = await viewport.boundingBox();
+  const grip = canvas.getByRole('button', { name: 'Переместить панель инструментов' });
+  const from = await grip.boundingBox(), bounds = await surface.boundingBox();
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(bounds.x + bounds.width * .75, bounds.y + 12, { steps: 15 });
+  await page.mouse.up();
+  await expect(canvas).toHaveAttribute('data-placement', 'top');
+  const sameRow = async () => {
+    const d = await drawing.boundingBox(), c = await canvas.boundingBox(), v = await viewport.boundingBox();
+    return !!d && !!c && !!v && Math.abs(d.y - c.y) <= 1 &&
+      d.x + d.width <= c.x + 1 && c.x + c.width <= v.x + v.width + 1 &&
+      Math.max(d.y + d.height, c.y + c.height) <= v.y + 1;
+  };
+  await expect.poll(sameRow).toBe(true);
+  await expect.poll(async () => Math.abs((await viewport.boundingBox()).height - original.height)).toBeLessThanOrEqual(10);
+  await page.setViewportSize({ width: 1150, height: 900 });
+  await expect.poll(async () => {
+    const d = await drawing.boundingBox(), c = await canvas.boundingBox(), v = await viewport.boundingBox();
+    return !!d && !!c && !!v && d.y + d.height <= c.y + 1 && c.y + c.height <= v.y + 1;
+  }).toBe(true);
+  await page.setViewportSize({ width: 2200, height: 900 });
+  await expect.poll(sameRow).toBe(true);
+  await page.reload();
+  await expect(drawing).toHaveAttribute('data-placement', 'top');
+  await expect(canvas).toHaveAttribute('data-placement', 'top');
+  await expect.poll(sameRow).toBe(true);
+  for (const toolbar of [drawing, canvas]) {
+    await toolbar.getByRole('button', { name: 'Положение панели инструментов' }).click();
+    await page.getByRole('menuitem', { name: 'Снизу', exact: true }).click();
+  }
+  await expect.poll(async () => {
+    const d = await drawing.boundingBox(), c = await canvas.boundingBox(), v = await viewport.boundingBox();
+    return !!d && !!c && !!v && Math.abs(d.y - c.y) <= 1 &&
+      d.x + d.width <= c.x + 1 && v.y + v.height <= d.y + 1;
+  }).toBe(true);
 });
