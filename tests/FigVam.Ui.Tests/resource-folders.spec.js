@@ -29,6 +29,12 @@ for(const kind of ['tokens','images']){
     await expect(tree.getByRole('button',{name:rootName,exact:true})).toBeVisible();
     const folder=path=>tree.locator('[data-folder-path="'+path+'"]');
     const select=path=>folder(path).locator('[data-folder-select]');
+    // Folder buttons remain focusable while mutation synchronization temporarily disables editing.
+    const pressFolder=async(path,key)=>{
+      const button=select(path);
+      await expect(button).toHaveAttribute('draggable','true');
+      await button.press(key);
+    };
     const row=name=>tokens?workspace.locator('#tokens-list tr').filter({has:page.getByRole('button',{name,exact:true})}):workspace.locator('.asset-gallery .asset-card').filter({hasText:name});
     const manifest=async()=>{
       const result=await (await request.get(base+(tokens?'/tokens?limit=100':'/assets'),{headers})).json();
@@ -45,7 +51,7 @@ for(const kind of ['tokens','images']){
       await expect(folder(path)).toBeVisible();
       await expect.poll(folders).toContain(path);
     };
-    return {doc,base,headers,ids,workspace,tree,folder,select,row,manifest,folders,history,create};
+    return {doc,base,headers,ids,workspace,tree,folder,select,row,manifest,folders,history,create,pressFolder};
   }
 
   test(kind+': shared folder lifecycle, drag and drop, history and reload',async({page,request})=>{
@@ -66,7 +72,8 @@ for(const kind of ['tokens','images']){
     await expect(f.row('Primary')).toBeVisible();
     await f.row('Primary').dragTo(f.folder(''));
     await expect.poll(f.manifest).toMatchObject({[one]:'Primary'});
-    await f.select('Products/Equipment').press('F2');
+    await expect(f.row('Primary')).toHaveCount(0);
+    await f.pressFolder('Products/Equipment','F2');
     await f.tree.getByLabel('Имя папки',{exact:true}).fill('Renamed');
     await f.tree.getByLabel('Имя папки',{exact:true}).press('Enter');
     await expect(f.folder('Products/Renamed')).toBeVisible();
@@ -79,12 +86,12 @@ for(const kind of ['tokens','images']){
     await f.history('redo');
     await expect(f.folder('Target/Renamed')).toBeVisible();
     await f.create('Target','Empty');
-    await f.select('Target/Empty').press('Delete');
+    await f.pressFolder('Target/Empty','Delete');
     await expect(f.folder('Target/Empty')).toHaveCount(0);
-    await f.select('Target/Renamed').press('Delete');
+    await f.pressFolder('Target/Renamed','Delete');
     await f.tree.getByRole('alertdialog',{name:'Удалить папку'}).getByRole('button',{name:'Отмена',exact:true}).click();
     await expect(f.folder('Target/Renamed')).toBeVisible();
-    await f.select('Target/Renamed').press('Delete');
+    await f.pressFolder('Target/Renamed','Delete');
     await f.tree.getByRole('alertdialog',{name:'Удалить папку'}).getByRole('button',{name:'Удалить папку',exact:true}).click();
     await expect(f.folder('Target/Renamed')).toHaveCount(0);
     await expect.poll(f.manifest).toMatchObject({[two]:['Target','Secondary'].join(separator)});
