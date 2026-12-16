@@ -385,7 +385,7 @@ public static class PreviewTreeProjection
                 if (collectionView is not null) config = config with { View = collectionView(id, config.View) };
                 if (!evaluated.TryGetValue(id, out var evaluation))
                     evaluated[id] = evaluation = NodeRepeaterEvaluator.Evaluate(document, original[sourceId], config, profile,
-                        collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork);
+                        collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, displayLimit: designCollectionLimit);
                 ChargeCollection(evaluation);
                 var collection = RepeaterCollectionInfo.From(sourceId, config, evaluation, key => groupExpanded?.Invoke(id, key) != false);
                 runtimeCollection?.Invoke(id, collection);
@@ -1441,10 +1441,10 @@ public static class PreviewTreeProjection
             var resultIds = new List<Guid>();
             var groups = collection.Groups.ToDictionary(group => group.Key, StringComparer.Ordinal);
             var headers = new HashSet<string>(StringComparer.Ordinal);
-            var count = Math.Min(evaluation.ItemContexts.Count, designCollectionLimit ?? int.MaxValue);
-            if (count < evaluation.ItemContexts.Count)
+            var count = evaluation.ItemContexts.Count;
+            if (evaluation.FullPageItemCount is int fullCount && count < fullCount)
                 diagnostics.Add(new("DESIGN_COLLECTION_TRUNCATED", owner, "repeater",
-                    $"Showing first {count} of {evaluation.ItemContexts.Count} page items; content-sized layout represents only the displayed records."));
+                    $"Showing first {count} of {fullCount} page items; content-sized layout represents only the displayed records."));
             for (var index = 0; index < count; index++)
             {
                 var item = evaluation.ItemContexts[index];
@@ -1580,12 +1580,12 @@ public static class PreviewTreeProjection
                     if (config.UseParentItem)
                         evaluation = itemContext is null ? new(null, null, new("PARENT_ITEM_REQUIRED", "A parent record occurrence is required.")) :
                             NodeRepeaterEvaluator.Evaluate(document, source, config, profile, itemContext.Item, itemContext,
-                                DataBindingEvaluator.MaxRepeaterWork - collectionWork, collectionVariable);
+                                DataBindingEvaluator.MaxRepeaterWork - collectionWork, collectionVariable, displayLimit: designCollectionLimit);
                     else
                     {
                         if (!evaluated.TryGetValue(id, out var cached))
                             evaluated[id] = cached = NodeRepeaterEvaluator.Evaluate(document, source, config, profile,
-                                collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, itemContext);
+                                collectionVariable, DataBindingEvaluator.MaxRepeaterWork - collectionWork, itemContext, displayLimit: designCollectionLimit);
                         evaluation = cached;
                     }
                     ChargeCollection(evaluation);
