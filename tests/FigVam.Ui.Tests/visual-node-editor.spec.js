@@ -1000,6 +1000,31 @@ test('parent constraints diagram and selectors stay synchronized', async ({ page
   await expect(page.locator('.properties-sidebar')).toHaveCSS('width','283px');
   await expect(constraints).toBeVisible();
   expect(await constraints.evaluate(element=>element.scrollWidth<=element.clientWidth)).toBe(true);
+  // Check actual hit targets, not the sidebar scrollWidth: absolute buttons can
+  // overflow or cover their neighbors without changing the layout's width.
+  const geometry = await diagram.evaluate(element => {
+    const rect = node => { const {left,top,right,bottom,width,height} = node.getBoundingClientRect(); return {left,top,right,bottom,width,height}; };
+    return {diagram:rect(element), edges:[...element.querySelectorAll('button.constraint-edge')].map(rect)};
+  });
+  expect(geometry.edges).toHaveLength(4);
+  for (const edge of geometry.edges) {
+    expect(edge.left).toBeGreaterThanOrEqual(geometry.diagram.left);
+    expect(edge.right).toBeLessThanOrEqual(geometry.diagram.right);
+    expect(edge.top).toBeGreaterThanOrEqual(geometry.diagram.top);
+    expect(edge.bottom).toBeLessThanOrEqual(geometry.diagram.bottom);
+    expect(Math.min(edge.width,edge.height)).toBe(24);
+  }
+  for (let i=0;i<geometry.edges.length;i++) for (let j=i+1;j<geometry.edges.length;j++) {
+    const a=geometry.edges[i], b=geometry.edges[j];
+    expect(Math.min(a.right,b.right)>Math.max(a.left,b.left) && Math.min(a.bottom,b.bottom)>Math.max(a.top,b.top)).toBe(false);
+  }
+  for (const edge of [left,right,top,bottom]) {
+    await edge.hover();
+    expect(await edge.evaluate(el => {
+      const r=el.getBoundingClientRect();
+      return el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));
+    })).toBe(true);
+  }
   await expect(constraints.getByRole('group', { name: 'Режим позиционирования' })).toHaveCount(0);
   await expect(horizontal).toHaveValue('Start');
   await expect(vertical).toHaveValue('Start');

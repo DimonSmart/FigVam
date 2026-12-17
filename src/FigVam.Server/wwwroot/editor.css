@@ -179,28 +179,29 @@ p { line-height: 1.6; }
 .constraint-mode-toggle {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px;}
 .app-shell .constraint-mode-toggle button {min-width:0;min-height:26px;padding:2px 6px;font-size:11px;}
 .app-shell .constraint-mode-toggle button[aria-pressed=true] {background:var(--ui-selected,#eaf0ff);color:var(--ui-selected-text,var(--ui-base-accent));box-shadow:inset 0 0 0 1px var(--ui-accent,var(--ui-base-accent));}
-.constraint-diagram {position:relative;height:100px;min-width:0;border:1px solid var(--ui-border,var(--ui-base-border));border-radius:6px;background:var(--ui-bg,var(--ui-base-background));}
-.constraint-parent-shape {position:absolute;inset:12% 9%;border:1px solid var(--ui-muted,#687487);border-radius:4px;pointer-events:none;}
+.constraint-diagram {--constraint-inset-x:max(9%,14px);--constraint-inset-y:max(12%,14px);position:relative;height:100px;min-width:0;border:1px solid var(--ui-border,var(--ui-base-border));border-radius:6px;background:var(--ui-bg,var(--ui-base-background));}
+.constraint-parent-shape {position:absolute;inset:var(--constraint-inset-y) var(--constraint-inset-x);border:1px solid var(--ui-muted,#687487);border-radius:4px;pointer-events:none;}
 .constraint-child-shape {position:absolute;left:40%;right:40%;top:37%;bottom:37%;border:2px solid var(--ui-accent,var(--ui-base-accent));background:var(--ui-surface,#fff);border-radius:3px;pointer-events:none;}
 .constraint-tie {position:absolute;z-index:1;color:var(--ui-accent,var(--ui-base-accent));pointer-events:none;}
-.constraint-tie--h-start {left:9%;width:31%;top:50%;border-top:2px solid currentColor;transform:translateY(-50%);}
-.constraint-tie--h-end {left:60%;right:9%;top:50%;border-top:2px solid currentColor;transform:translateY(-50%);}
-.constraint-tie--v-start {top:12%;height:25%;left:50%;border-left:2px solid currentColor;transform:translateX(-50%);}
-.constraint-tie--v-end {top:63%;bottom:12%;left:50%;border-left:2px solid currentColor;transform:translateX(-50%);}
-.constraint-tie--h-center {left:50%;top:12%;bottom:12%;border-left:1px dashed currentColor;}
-.constraint-tie--v-center {left:9%;right:9%;top:50%;border-top:1px dashed currentColor;}
+.constraint-tie--h-start {left:var(--constraint-inset-x);right:60%;top:50%;border-top:2px solid currentColor;transform:translateY(-50%);}
+.constraint-tie--h-end {left:60%;right:var(--constraint-inset-x);top:50%;border-top:2px solid currentColor;transform:translateY(-50%);}
+.constraint-tie--v-start {top:var(--constraint-inset-y);bottom:63%;left:50%;border-left:2px solid currentColor;transform:translateX(-50%);}
+.constraint-tie--v-end {top:63%;bottom:var(--constraint-inset-y);left:50%;border-left:2px solid currentColor;transform:translateX(-50%);}
+.constraint-tie--h-center {left:50%;top:var(--constraint-inset-y);bottom:var(--constraint-inset-y);border-left:1px dashed currentColor;}
+.constraint-tie--v-center {left:var(--constraint-inset-x);right:var(--constraint-inset-x);top:50%;border-top:1px dashed currentColor;}
 .constraint-tie--h-center::after,.constraint-tie--v-center::after {content:'';position:absolute;width:6px;height:6px;background:currentColor;transform:translate(-50%,-50%) rotate(45deg);}
 .constraint-tie--h-center::after {left:0;top:50%;}
 .constraint-tie--v-center::after {left:50%;top:0;}
 .app-shell button.constraint-edge {position:absolute;z-index:2;display:block;min-width:0;min-height:0;padding:0;border:0;border-radius:4px;background:transparent;color:var(--ui-muted,#687487);box-shadow:none;cursor:pointer;touch-action:manipulation;}
 .app-shell button.constraint-edge[aria-pressed=true] {color:var(--ui-accent,var(--ui-base-accent));}
 .app-shell button.constraint-edge::after {content:'';position:absolute;background:currentColor;border-radius:2px;pointer-events:none;}
-.app-shell :is(.constraint-edge--left,.constraint-edge--right) {top:24%;bottom:24%;width:24px;}
-.app-shell .constraint-edge--left {left:9%;transform:translateX(-50%);}
-.app-shell .constraint-edge--right {right:9%;transform:translateX(50%);}
-.app-shell :is(.constraint-edge--top,.constraint-edge--bottom) {left:calc(9% + 13px);right:calc(9% + 13px);height:24px;}
-.app-shell .constraint-edge--top {top:12%;transform:translateY(-50%);}
-.app-shell .constraint-edge--bottom {bottom:12%;transform:translateY(50%);}
+/* Edge hit targets have their own sizing, independent of the inspector's full-width form buttons. */
+.app-shell #visual-properties-form .constraint-diagram :is(.constraint-edge--left,.constraint-edge--right) {top:24%;bottom:24%;width:24px;}
+.app-shell .constraint-edge--left {left:var(--constraint-inset-x);transform:translateX(-50%);}
+.app-shell .constraint-edge--right {right:var(--constraint-inset-x);transform:translateX(50%);}
+.app-shell #visual-properties-form .constraint-diagram :is(.constraint-edge--top,.constraint-edge--bottom) {left:calc(var(--constraint-inset-x) + 13px);right:calc(var(--constraint-inset-x) + 13px);width:auto;height:24px;}
+.app-shell .constraint-edge--top {top:var(--constraint-inset-y);transform:translateY(-50%);}
+.app-shell .constraint-edge--bottom {bottom:var(--constraint-inset-y);transform:translateY(50%);}
 .app-shell :is(.constraint-edge--left,.constraint-edge--right)::after {width:2px;height:60%;left:50%;top:20%;transform:translateX(-50%);}
 .app-shell :is(.constraint-edge--top,.constraint-edge--bottom)::after {height:2px;width:32%;top:50%;left:34%;transform:translateY(-50%);}
 .app-shell :is(.constraint-edge--left,.constraint-edge--right)[aria-pressed=true]::after {width:4px;height:80%;top:10%;}
