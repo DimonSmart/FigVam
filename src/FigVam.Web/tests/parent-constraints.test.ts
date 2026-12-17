@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planConstraintChange, translateOffsets } from '../src/canvas/parent-constraints';
+import { planConstraintChange, translateOffsets, toggleAnchorEdge } from '../src/canvas/parent-constraints';
 import type { CanvasModel, CanvasNode, LayoutBox } from '../src/canvas/canvas-model';
 
 const number=(value:number)=>({type:'number' as const,value});
@@ -12,6 +12,16 @@ function fixture(){
   return {model,node};
 }
 describe('parent constraints',()=>{
+  it('toggles either edge independently for all four anchor modes',()=>{
+    expect(toggleAnchorEdge('Start','Start')).toBe('Center');
+    expect(toggleAnchorEdge('Start','End')).toBe('Stretch');
+    expect(toggleAnchorEdge('End','Start')).toBe('Stretch');
+    expect(toggleAnchorEdge('End','End')).toBe('Center');
+    expect(toggleAnchorEdge('Center','Start')).toBe('Start');
+    expect(toggleAnchorEdge('Center','End')).toBe('End');
+    expect(toggleAnchorEdge('Stretch','Start')).toBe('End');
+    expect(toggleAnchorEdge('Stretch','End')).toBe('Start');
+  });
   it('converts from automatic placement using current padded geometry',()=>{
     const {model,node}=fixture();
     expect(planConstraintChange(model,node,'positionMode','Absolute')).toEqual({positionMode:option('Absolute'),x:number(20),y:number(10)});
