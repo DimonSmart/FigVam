@@ -492,6 +492,10 @@ test('repeater rows extend the scroll range without materializing document nodes
     items:{path:[],expectedType:5}, bindings:[{nodeId:stackChild,property:'text',binding:{path:[],expectedType:1}}]
   }});
   const before = await layout();
+  // Inspect the source template, rather than the default data-expanded Design view.
+  const dataPreview=page.locator('#show-data-preview');
+  if(await dataPreview.getAttribute('aria-pressed')==='true')await dataPreview.click();
+  await expect(dataPreview).toHaveAttribute('aria-pressed','false');
   await expect(page.locator('#screen-boundary '+visual(empty))).toBeVisible();
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const host = page.locator('#preview-viewport '+visual(stack)+' > .visual-children');
@@ -716,6 +720,20 @@ test('absolute and parent constraints preserve bounds and respond to parent resi
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50});
   await command('set-node-properties',{nodeId:stack,properties:{width:number(180)}});
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50,width:original.width+20});
+  const before=await layout(), bounds=nodeBounds(before,stackChild);
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+before.revision);
+  const west=page.locator('[data-selection-for="'+stackChild+'"] .canvas-resize-handle[data-resize-handle=W]');
+  await expect(west).toBeVisible();
+  const resize=await startDrag(page,west);await resize(10,0);await page.mouse.up();
+  const changed={...bounds,x:bounds.x+10,width:bounds.width-10};
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(changed);
+  expect((await layout()).revision).toBe(before.revision+1);
+  await expect(horizontal).toHaveValue('Stretch');
+  await command('undo',{});
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(bounds);
+  await command('redo',{});
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(changed);
+  await expect(horizontal).toHaveValue('Stretch');
 });
 
 test('nested splitters resize atomically in Design and independently in Preview', async ({page,request}) => {
@@ -786,16 +804,24 @@ test('selection overlay is independent of sizing modes and handles use screen pi
   for(const widthMode of ['Fixed','Content','Fill'])for(const heightMode of ['Fixed','Content','Fill']){
     await command('set-node-properties',{nodeId:child,properties:{widthMode:option(widthMode),heightMode:option(heightMode)}});
     const expected=widthMode==='Fixed'&&heightMode==='Fixed'?8:widthMode==='Fixed'||heightMode==='Fixed'?2:0;
+    const revision=(await layout()).revision;
+    await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+revision);
+    const directions=expected===8?['E','N','NE','NW','S','SE','SW','W']:expected===2?(widthMode==='Fixed'?['E','W']:['N','S']):[];
+    await expect.poll(()=>handles.evaluateAll(items=>items.map(e=>e.dataset.resizeHandle).sort())).toEqual(directions);
     await expect(outline).toBeVisible();
-    await expect(handles).toHaveCount(expected);
-    if(expected===2)expect(await handles.evaluateAll(items=>items.map(e=>e.dataset.resizeHandle).sort())).toEqual(widthMode==='Fixed'?['E','W']:['N','S']);
   }
   await command('set-node-properties',{nodeId:child,properties:{widthMode:option('Fixed'),heightMode:option('Fixed')}});
   await expect(handles).toHaveCount(8);
   const marker=page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle[data-resize-handle=SE]');
-  for(let i=0;i<5;i++){
-    expect((await marker.boundingBox()).width).toBeCloseTo(12,1);
-    await page.locator('#zoom-in').click();
+  const center=await point(node);
+  await page.mouse.move(center.x,center.y);
+  let scale=1;
+  for(const next of [.25,.5,1,2,4]){
+    await page.mouse.wheel(0,Math.log(scale/next)*1000);
+    await expect(page.locator('#zoom-level')).toHaveText(Math.round(next*100)+'%');
+    await expect.poll(async()=> (await marker.boundingBox())?.width).toBeCloseTo(12,1);
+    await expect(outline).toBeVisible();
+    scale=next;
   }
   expect((await layout()).boxes.some(b=>b.objectId===child)).toBeTruthy();
 });
@@ -855,5 +881,13 @@ test('Content button label with arrow remains single-line and has the same selec
   await node.locator('button').click();
   await expect(page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline')).toBeVisible();
   await expect(page.locator('.canvas-resize-handle')).toHaveCount(0);
-  expect(nodeBounds(await layout(),child).width).toBeGreaterThan(0);
+  const saved=await layout();
+  const bounds=nodeBounds(saved,child);
+  expect(bounds.width).toBeGreaterThan(0);
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const preview=page.locator('#preview-viewport '+visual(child));
+  await expect(preview.locator('button')).toHaveText('Next →');
+  await expect(preview).toHaveCSS('width',bounds.width+'px');
+  await expect(page.locator('#preview-viewport .canvas-selection-overlay')).toHaveCount(0);
+  expect(await layout()).toEqual(saved);
 });

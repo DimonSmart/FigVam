@@ -65,6 +65,38 @@ public sealed class ScreenLayoutCacheTests
     }
 
     [Fact]
+    public async Task HypotheticalGeometryDoesNotChangeDocumentOrEvictAcceptedLayout()
+    {
+        var fixture = new Fixture();
+        var document = fixture.Document;
+        var accepted = await fixture.Layout(fixture.Query);
+        var query = fixture.Query with
+        {
+            Revision = fixture.Revision,
+            GeometryPreview = new Dictionary<Guid, Dictionary<string, double>>
+            {
+                [fixture.Text] = new() { ["width"] = 150 }
+            }
+        };
+        var hypothetical = await fixture.Layout(query);
+        Assert.Equal(150, hypothetical.Boxes.Single(b => b.ObjectId == fixture.Text).Bounds.Width);
+        Assert.Equal(fixture.Revision, hypothetical.Revision);
+        Assert.Same(document, fixture.Document);
+        var calculations = fixture.Profile.Calls;
+        Assert.Equal(accepted.Boxes[1], (await fixture.Layout(fixture.Query)).Boxes[1]);
+        Assert.Equal(calculations, fixture.Profile.Calls);
+        Assert.Equal("INVALID_QUERY", (await fixture.Read(query with { Revision = null })).Code);
+        Assert.Equal("INVALID_QUERY", (await fixture.Read(query with { Viewport = new(350, 240) })).Code);
+        Assert.Equal("INVALID_QUERY", (await fixture.Read(query with
+        {
+            GeometryPreview = new Dictionary<Guid, Dictionary<string, double>>
+            {
+                [Guid.NewGuid()] = new() { ["width"] = 150 }
+            }
+        })).Code);
+    }
+
+    [Fact]
     public async Task InteractiveInputsParticipateInReuseAcrossPages()
     {
         var fixture = new Fixture();

@@ -29,8 +29,9 @@ export function createSelectionOverlay(viewport:HTMLElement){
       const outline=svg('polygon');outline.classList.add('canvas-selection-outline');
       outline.setAttribute('points',corners.map(q=>round(q.x)+','+round(q.y)).join(' '));
       group.append(outline);
-      const short=Math.min(Math.hypot(dx.x,dx.y),Math.hypot(dy.x,dy.y));
-      const size=Math.max(2,Math.min(7,short/3)),hit=Math.max(size,Math.min(12,short/2));
+      // Keep screen-space hit targets at every zoom. Spread handles outward for
+      // tiny objects instead of shrinking the target or stacking several targets.
+      const size=7,hit=12;
       function direction(element:SVGElement,handle:ResizeHandle){
         element.dataset.resizeHandle=handle;
         const axes=handleAxes(handle),v=matrix.transformPoint(new DOMPoint(axes.x,axes.y,0,0));
@@ -47,8 +48,8 @@ export function createSelectionOverlay(viewport:HTMLElement){
       for(const handle of [...handles].sort((a,b)=>a.length-b.length)){
         const {x,y}=handleAxes(handle);
         const lx=Math.hypot(dx.x,dx.y),ly=Math.hypot(dy.x,dy.y);
-        const q=p((x+1)/2+x*Math.max(0,18-lx)/Math.max(lx,1e-9)/2,
-          (y+1)/2+y*Math.max(0,18-ly)/Math.max(ly,1e-9)/2);
+        const q=p((x+1)/2+x*Math.max(0,34-lx)/Math.max(lx,1e-9)/2,
+          (y+1)/2+y*Math.max(0,34-ly)/Math.max(ly,1e-9)/2);
         const marker=svg('rect');marker.classList.add('canvas-resize-handle');direction(marker,handle);
         marker.setAttribute('x',String(q.x-hit/2));marker.setAttribute('y',String(q.y-hit/2));
         marker.setAttribute('width',String(hit));marker.setAttribute('height',String(hit));
