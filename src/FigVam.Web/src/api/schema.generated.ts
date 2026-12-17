@@ -12894,6 +12894,7 @@ export interface paths {
         post: {
             parameters: {
                 query?: {
+                    replaceSelectionId?: string;
                     workspaceAccess?: boolean;
                 };
                 header?: never;
