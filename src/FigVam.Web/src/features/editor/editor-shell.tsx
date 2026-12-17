@@ -45,10 +45,11 @@ interface ShellActions {
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
   const signoutLabel=createPanelStore('Выйти');
+  const accountIdentity=createPanelStore<{ email: string; name: string | null } | 'bearer' | null>(null);
   const componentLibraryIntent=createPanelStore(0);
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
   const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
-  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, assetContext, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
+  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, accountIdentity, assetContext, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -125,6 +126,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const canEdit=canEditDocument(state.role);
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
+  const accountIdentity=useSyncExternalStore(shell.accountIdentity.subscribe,shell.accountIdentity.getSnapshot);
   const [leftTab,setLeftTab]=useState<LeftTab>('layers');
   useEffect(()=>{if(authoring)setLeftTab('layers');},[authoring?.rootId]);
   const libraryIntent=useSyncExternalStore(shell.componentLibraryIntent.subscribe,shell.componentLibraryIntent.getSnapshot);
@@ -289,7 +291,15 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           </details>
           <details className="editor-menu account-menu" data-editor-menu="account" open={activeMenu==='account'}>
             <summary title="Учётная запись" aria-label="Учётная запись" onClick={menuClick('account')}><UserRound size={17} aria-hidden="true"/></summary>
-            <div className="menu-body"><Button id="editor-signout" type="button" onClick={shell.signOut}>{signoutLabel}</Button></div>
+            <div className="menu-body">
+              {accountIdentity && <div className="account-identity">
+                {accountIdentity === 'bearer' ? <span>Локальный доступ (Bearer)</span> : <>
+                  {accountIdentity.name && <strong>{accountIdentity.name}</strong>}
+                  <span>{accountIdentity.email}</span>
+                </>}
+              </div>}
+              <Button id="editor-signout" type="button" onClick={shell.signOut}>{signoutLabel}</Button>
+            </div>
           </details>
         </div>
       </header>

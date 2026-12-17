@@ -9,12 +9,13 @@ export async function readAuthenticationMode(): Promise<'bearer' | 'google'> {
   return info.mode;
 }
 
-export async function restoreGoogleSession(): Promise<{ csrfToken: string; admin: boolean } | null> {
+export async function restoreGoogleSession(): Promise<{ csrfToken: string; admin: boolean; email: string; name: string | null } | null> {
   const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
   if (!response.ok) throw new Error('Не удалось восстановить сессию.');
   const session = requiredRecord(await response.json());
   if (session.authenticated !== true) return null;
-  return { csrfToken: text(session.csrfToken), admin: session.admin === true };
+  return { csrfToken: text(session.csrfToken), admin: session.admin === true,
+    email: text(session.email), name: typeof session.name === 'string' ? session.name.trim() || null : null };
 }
 
 export async function logoutGoogleSession(auth: AuthPolicy, signal: AbortSignal): Promise<void> {

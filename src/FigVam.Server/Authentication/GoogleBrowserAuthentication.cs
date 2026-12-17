@@ -126,7 +126,7 @@ public static class GoogleBrowserAuthentication
             if (user is null) return Results.Ok(new { authenticated = false });
             var csrf = antiforgery.GetAndStoreTokens(context).RequestToken;
             return Results.Ok(new { authenticated = true, actorId = user.Id,
-                email = user.Email, admin = users.IsAdmin(user.Id), csrfToken = csrf });
+                email = user.Email, name = user.Name, admin = users.IsAdmin(user.Id), csrfToken = csrf });
         }).AllowAnonymous();
         app.MapGet("/api/auth/login", () => Results.Challenge(
             new AuthenticationProperties { RedirectUri = "/" }, [GoogleDefaults.AuthenticationScheme])).AllowAnonymous();

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createRequestRunner } from '../src/app/request-runner';
 import { documentIdFromPath } from '../src/app/navigation';
-import { isValidBearerToken } from '../src/features/home/session-authentication';
+import { isValidBearerToken, restoreGoogleSession } from '../src/features/home/session-authentication';
 import { createSessionLifecycle } from '../src/core/session';
 
 function setup() {
@@ -54,5 +54,20 @@ describe('navigation and authentication boundaries', () => {
     expect(isValidBearerToken('')).toBe(false);
     expect(isValidBearerToken('Bearer xyz')).toBe(false);
     expect(isValidBearerToken('abc.xyz')).toBe(true);
+  });
+});
+
+describe('Google session account identity', () => {
+  it('reads the current account on each restore and returns null after logout', async () => {
+    const response = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ authenticated: true, csrfToken: 'first', admin: false, email: 'first@example.com', name: 'First User' }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ authenticated: false }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ authenticated: true, csrfToken: 'second', admin: true, email: 'second@example.com' }) });
+    vi.stubGlobal('fetch', response);
+    try {
+      expect(await restoreGoogleSession()).toEqual({ csrfToken: 'first', admin: false, email: 'first@example.com', name: 'First User' });
+      expect(await restoreGoogleSession()).toBeNull();
+      expect(await restoreGoogleSession()).toEqual({ csrfToken: 'second', admin: true, email: 'second@example.com', name: null });
+    } finally { vi.unstubAllGlobals(); }
   });
 });

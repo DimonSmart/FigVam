@@ -324,6 +324,7 @@ function clearSession() {
   scenarios.clearCommands(); layers.clearCommands();
   workspace.transition(null);
   setToken('');
+  editorShell.accountIdentity.publish(null);
   auth.setCsrf('');
   userAdmin.hide();
   homeNavigation.setAdmin(false);
@@ -997,6 +998,7 @@ function submitBearerToken(supplied: string) {
     return;
   }
   setToken(supplied);
+  editorShell.accountIdentity.publish('bearer');
   authenticationView.clearToken();
   authenticationView.setVisible(false);
   shellState.patch({ authenticated: true });
@@ -1091,6 +1093,7 @@ async function initializeAuthentication() {
     if (!session || epoch !== sessionState.sessionEpoch) return;
     auth.setCsrf(session.csrfToken);
     setToken('__figvam_browser_session__');
+    editorShell.accountIdentity.publish({ email: session.email, name: session.name });
     authenticationView.setVisible(false);
     shellState.patch({ authenticated: true });
     route();

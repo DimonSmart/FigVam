@@ -1,4 +1,4 @@
-const { test, expect } = require('./fixtures');
+const { test, expect, bearer } = require('./fixtures');
 
 test('Google mode shows sign-in without a bearer input', async ({ page }) => {
   await page.route('**/api/auth/config', route => route.fulfill({ json: { mode: 'google' } }));
@@ -27,4 +27,40 @@ test('Google cookie session restores workspace and logout sends CSRF header', as
   await page.locator('#disconnect').click();
   await expect(page.locator('#google-login')).toBeVisible();
   expect(logoutCsrf).toBe('controlled-test-csrf');
+});
+
+// Use the loopback test server for document operations, simulating only the Google session.
+test('editor account menu shows the current Google identity, wraps long email and retains signout', async ({ page }) => {
+  const firstEmail = `${'a'.repeat(64)}@${'b'.repeat(63)}.example.com`;
+  let account = { email: firstEmail, name: 'First User' };
+  await page.setExtraHTTPHeaders({ Authorization: `Bearer ${bearer}` });
+  await page.route('**/api/auth/config', route => route.fulfill({ json: { mode: 'google' } }));
+  await page.route('**/api/auth/session', route => route.fulfill({ json: account
+    ? { authenticated: true, csrfToken: 'test-csrf', actorId: account.email, admin: false, ...account }
+    : { authenticated: false } }));
+  await page.route('**/api/auth/logout', route => { account = null; return route.fulfill({ json: { signedOut: true } }); });
+  await page.goto('/');
+  await page.getByLabel('Имя нового документа').fill('Account menu test');
+  await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
+  await expect(page.locator('#editor-view')).toBeVisible();
+  const editorUrl = page.url();
+  const menu = page.locator('.account-menu');
+  await menu.locator('summary').click();
+  const identity = menu.locator('.account-identity');
+  const signout = menu.getByRole('button', { name: 'Выйти', exact: true });
+  await expect(identity.getByText('First User', { exact: true })).toBeVisible();
+  await expect(identity.getByText(firstEmail, { exact: true })).toBeVisible();
+  await expect(signout).toBeVisible();
+  expect(await identity.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  expect((await identity.boundingBox()).y + (await identity.boundingBox()).height).toBeLessThanOrEqual((await signout.boundingBox()).y);
+  await signout.click();
+  await expect(page.locator('#google-login')).toBeVisible();
+  await expect(identity).toHaveCount(0);
+  account = { email: 'second@example.com', name: null };
+  await page.goto(editorUrl);
+  await expect(page.locator('#editor-view')).toBeVisible();
+  await menu.locator('summary').click();
+  await expect(identity.getByText('second@example.com', { exact: true })).toBeVisible();
+  await expect(identity.getByText(firstEmail, { exact: true })).toHaveCount(0);
+  await expect(signout).toBeVisible();
 });

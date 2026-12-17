@@ -1170,6 +1170,7 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
 .settings-menu > summary::after, .account-menu > summary::after { display:none; }
 .app-toolbar .settings-menu > summary, .app-toolbar .account-menu > summary { padding: 5px; }
 .app-toolbar .settings-menu > .menu-body, .app-toolbar .account-menu > .menu-body { width: min(250px, calc(100vw - 24px)); }
+.account-menu .account-identity { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--ui-border); }
 .document-operation-panel { position: fixed; z-index: 40; background: var(--ui-surface); color: var(--ui-text); border: 1px solid var(--ui-border); box-shadow: 0 8px 26px var(--ui-shadow-color); padding: 14px; display: flex; flex-direction: column; gap: 12px; box-sizing: border-box; }
 .document-operation-panel[hidden] { display:none; }
 .rename-document-panel { top: 72px; left: 50%; transform: translateX(-50%); width: min(370px, calc(100vw - 20px)); border-radius: 9px; }
