@@ -83,19 +83,21 @@ test('ChatGPT tunnel can be granted, revoked and switched without copying tokens
 
   await open('Tunnel B', b);
   await expect(panel.getByText('Другой документ уже разрешён', { exact: true })).toBeVisible();
-  await expect(panel.getByRole('switch', { name: 'Доступ через ChatGPT' })).toBeDisabled();
-  await menu.click();
-  await open('Tunnel A', a);
-  await panel.getByRole('switch', { name: 'Доступ через ChatGPT', exact: true }).click();
-  await expect(panel.getByText('Доступ через ChatGPT не предоставлен', { exact: true })).toBeVisible();
-  expect((await call('create_page')).structuredContent.code).toBe('MCP_TUNNEL_ACCESS_REQUIRED');
-
-  await menu.click();
-  await open('Tunnel B', b);
-  await panel.getByRole('switch', { name: 'Доступ через ChatGPT', exact: true }).click();
+  await expect(tunnel).toBeEnabled();
+  await tunnel.click();
+  const confirm = page.getByRole('alertdialog', { name: 'Переключить доступ ChatGPT?' });
+  await expect(confirm.getByText('Доступ к «Tunnel A» будет автоматически отозван.')).toBeVisible();
+  await confirm.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(confirm).toHaveCount(0);
+  expect((await call('get_document')).structuredContent.documentId).toBe(a);
+  await tunnel.click();
+  await confirm.getByRole('button', { name: 'Переключить доступ', exact: true }).click();
   await expect(panel.getByText('Доступ через ChatGPT разрешён', { exact: true })).toBeVisible();
   expect((await call('get_document')).structuredContent.documentId).toBe(b);
   expect((await call('create_page')).isError).not.toBe(true);
+  await tunnel.click();
+  await expect(panel.getByText('Доступ через ChatGPT не предоставлен', { exact: true })).toBeVisible();
+  expect((await call('create_page')).structuredContent.code).toBe('MCP_TUNNEL_ACCESS_REQUIRED');
   await menu.click();
   await expect(panel).toHaveCount(0);
 });

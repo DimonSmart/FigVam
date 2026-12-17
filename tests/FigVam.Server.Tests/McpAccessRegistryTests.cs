@@ -145,6 +145,46 @@ public sealed class McpAccessRegistryTests
     }
 
     [Fact]
+    public async Task ConfirmedTunnelSwitchDrainsOldSelectionAndRejectsStaleOrForeignConfirmation()
+    {
+        var registry = new McpAccessRegistry();
+        var a = Guid.NewGuid();
+        var b = Guid.NewGuid();
+        var c = Guid.NewGuid();
+        var direct = registry.Grant(a, "alice");
+        var old = registry.GrantTunnel(a, "alice")!;
+        var ct = CancellationToken.None;
+
+        Assert.Null(await registry.SwitchTunnelAsync(b, "bob", false, old.SelectionId, ct));
+        Assert.Null(await registry.SwitchTunnelAsync(b, "alice", false, Guid.NewGuid(), ct));
+        Assert.Same(old, registry.GetTunnelGrant());
+
+        using var lease = await registry.EnterAsync(old, ct);
+        Assert.NotNull(lease);
+        using var cancellation = new CancellationTokenSource();
+        var switching = registry.SwitchTunnelAsync(b, "alice", false, old.SelectionId, cancellation.Token);
+        Assert.False(switching.IsCompleted);
+        cancellation.Cancel();
+        Assert.Null(await registry.EnterAsync(old, ct));
+        Assert.Null(registry.GrantTunnel(c, "alice"));
+        Assert.Null(await registry.SwitchTunnelAsync(c, "alice", false, old.SelectionId, ct));
+
+        lease!.Dispose();
+        var next = await switching;
+        Assert.NotNull(next);
+        Assert.Equal(b, next!.DocumentId);
+        Assert.NotEqual(old.SelectionId, next.SelectionId);
+        Assert.Same(next, registry.GetTunnelGrant());
+        Assert.Null(await registry.EnterAsync(old, ct));
+        Assert.Same(direct, registry.Resolve(direct.Token));
+        Assert.Null(await registry.SwitchTunnelAsync(c, "alice", false, old.SelectionId, ct));
+        await registry.RevokeTunnelAsync(a, "alice", ct);
+        Assert.Same(next, registry.GetTunnelGrant());
+        using var newLease = await registry.EnterAsync(next, ct);
+        Assert.NotNull(newLease);
+    }
+
+    [Fact]
     public async Task TunnelAndDirectRevocationAreIndependentExceptOnRightsLoss()
     {
         var registry = new McpAccessRegistry();

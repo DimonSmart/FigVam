@@ -22,13 +22,15 @@ public sealed class McpDocumentGrant
     private McpDocumentGrant(McpDocumentGrant origin, Guid documentId)
     {
         DocumentId = documentId; UserId = origin.UserId; WorkspaceAccess = origin.WorkspaceAccess;
-        Token = origin.Token; CreatedAt = origin.CreatedAt; PreviewScope = origin.PreviewScope;
+        Token = origin.Token; CreatedAt = origin.CreatedAt; PreviewScope = origin.PreviewScope; SelectionId = origin.SelectionId;
         captureRevocation = origin.captureRevocation;
         PackageUpload = origin.PackageUpload;
     }
     internal McpDocumentGrant ForDocument(Guid documentId) => documentId == DocumentId ? this :
         WorkspaceAccess ? new(this, documentId) : throw new InvalidOperationException("Document scope mismatch.");
     internal McpPackageUpload PackageUpload { get; } = new();
+    // Non-secret identity of a particular authorization, not a document ID or credential.
+    public Guid SelectionId { get; } = Guid.NewGuid();
     public bool WorkspaceAccess { get; }
     public Guid DocumentId { get; }
     public string UserId { get; }
@@ -63,6 +65,30 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
                 return !tunnelGrant.Revoking && tunnelGrant.DocumentId == documentId && tunnelGrant.UserId == userId && tunnelGrant.WorkspaceAccess == workspaceAccess ? tunnelGrant : null;
             return tunnelGrant = new McpDocumentGrant(documentId, userId, workspaceAccess);
         }
+    }
+
+    // Only the owner of the exact selection shown in the confirmation may replace it.
+    public async Task<McpDocumentGrant?> SwitchTunnelAsync(Guid documentId, string userId,
+        bool workspaceAccess, Guid expectedSelectionId, CancellationToken ct)
+    {
+        McpDocumentGrant previous;
+        McpDocumentGrant replacement;
+        lock (sync)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (tunnelGrant is not { Revoking: false } current || current.UserId != userId ||
+                current.SelectionId != expectedSelectionId || current.DocumentId == documentId)
+                return null;
+
+            previous = current;
+            replacement = new McpDocumentGrant(documentId, userId, workspaceAccess);
+            previous.Revoking = true;
+        }
+
+        // Keep the old selection reserved while admitted operations drain. Publish the
+        // replacement only during removal of that exact selection, without an empty slot.
+        await DrainRevocationAsync(previous, replacement);
+        return ReferenceEquals(GetTunnelGrant(), replacement) ? replacement : null;
     }
 
     public async Task RevokeTunnelAsync(Guid documentId, string userId, CancellationToken ct)
@@ -137,13 +163,13 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
         await DrainRevocationAsync(grant);
     }
 
-    private async Task DrainRevocationAsync(McpDocumentGrant grant)
+    private async Task DrainRevocationAsync(McpDocumentGrant grant, McpDocumentGrant? replacement = null)
     {
         try { grant.CancelCapture(); }
         finally
         {
             await grant.Gate.WaitAsync(CancellationToken.None);
-            try { Remove(grant); }
+            try { Remove(grant, replacement); }
             finally { grant.Gate.Release(); }
         }
     }
@@ -163,11 +189,11 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
             snapshot = active.Where(matches).ToArray();
             foreach (var grant in snapshot) grant.Revoking = true;
         }
-        await Task.WhenAll(snapshot.Select(DrainRevocationAsync));
+        await Task.WhenAll(snapshot.Select(grant => DrainRevocationAsync(grant)));
     }
 
     // Only call while holding this grant's operation lease.
-    internal void Remove(McpDocumentGrant grant)
+    internal void Remove(McpDocumentGrant grant, McpDocumentGrant? replacement = null)
     {
         grant.Revoking = true;
         grant.CancelCapture();
@@ -178,7 +204,7 @@ public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
         {
             if (ReferenceEquals(tunnelGrant, grant))
             {
-                tunnelGrant = null;
+                tunnelGrant = replacement;
                 return;
             }
             if (!ReferenceEquals(grants.GetValueOrDefault((grant.DocumentId, grant.UserId)), grant))
