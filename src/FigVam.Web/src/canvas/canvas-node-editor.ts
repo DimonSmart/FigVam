@@ -5,7 +5,9 @@ import type { CanvasModel, CanvasNode, Bounds, PropertyDefinitions } from './can
 import { splitRatioAfterDelta } from './split-interaction';
 import { planGridDrop, planTrackResize, gridTracks, gridValue, type GridAxis } from './grid-edit';
 import type { NodeEdit } from '../features/editor/node-command';
-import { prioritizedSnap, proportionalSize, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
+import { prioritizedSnap, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
+import { availableHandles, handleAxes, resizeBounds, type ResizeHandle, type ResizeCapabilities } from './resize-geometry';
+import { createSelectionOverlay } from './selection-overlay';
 
 type Axis = keyof Bounds;
 type Geometry = Partial<Record<Axis|'transformScale'|'rightOffset'|'bottomOffset', { type: 'number'; value: number }>>;
@@ -32,7 +34,7 @@ interface NodeEditorOptions {
 }
 interface Target { model: CanvasModel; node: CanvasNode; bounds: Bounds; parentBounds: Bounds; definitions: PropertyDefinitions; inStack: boolean }
 interface Edit extends Target {
-  wrapper: HTMLElement; screenBounds:Bounds; matrix:DOMMatrixReadOnly; names: Axis[]; initial: Partial<Record<Axis, number>>; revision: number;
+  wrapper: HTMLElement; screenBounds:Bounds; matrix:DOMMatrixReadOnly; handle:ResizeHandle|null; names: Axis[]; initial: Partial<Record<Axis, number>>; revision: number;
   properties: Geometry; style: Partial<Record<GeometryStyle|'transform', string>>;
 }
 interface SnapTargets { x:number[]; y:number[] }
@@ -51,10 +53,8 @@ export function createCanvasNodeEditor({
   const listeners = new AbortController();
   const signal = listeners.signal;
   const viewport = element('viewport'), boundary = element('screen-boundary');
-  const resizeHandle = document.createElement('span');
-  resizeHandle.className = 'canvas-resize-handle';
-  resizeHandle.title = 'Изменить размер (Shift — сохранить пропорции)';
-  resizeHandle.setAttribute('aria-hidden', 'true');
+  const selectionOverlay=createSelectionOverlay(viewport);
+  let resizeLabel:string|undefined;
   let gesture: Gesture | null = null, selectedWrapper: HTMLElement | null = null;
   const marquee=document.createElement('div');marquee.className='canvas-marquee';marquee.hidden=true;viewport.append(marquee);
   let region:{pointer:number;x:number;y:number;model:CanvasModel;scale:number;add:boolean}|null=null;
@@ -208,19 +208,40 @@ export function createCanvasNodeEditor({
     return { model, node, bounds, parentBounds, definitions, inStack: !positioned(model,node) };
   }
 
-  function resizeAxis(selected:Target,horizontal:boolean) {
-    if(!selected.inStack&&anchor(selected.model,selected.node,horizontal)==='Stretch')return true;
-    const name=horizontal?'widthMode':'heightMode';
-    const value=selected.node.properties[name]??selected.definitions[name]?.defaultValue;
-    return !value||value.type==='enum'&&value.value==='Fixed';
+  function resizeCapabilities(selected:Target):ResizeCapabilities {
+    const {node,model,definitions,inStack}=selected;
+    const raw=(name:string)=>node.properties[name]??definitions[name]?.defaultValue;
+    const unbound=(name:string)=>!!definitions[name]&&raw(name)?.type!=='token';
+    if(node.kind==='Group'){
+      const allowed=unbound('transformScale')&&!inStack;
+      return {horizontal:allowed,vertical:allowed};
+    }
+    function axis(horizontal:boolean){
+      const size=horizontal?'width':'height',coordinate=horizontal?'x':'y',trailing=horizontal?'rightOffset':'bottomOffset';
+      const constraint=anchor(model,node,horizontal);
+      if(!inStack&&constraint==='Stretch')return unbound(coordinate)&&unbound(trailing);
+      const mode=raw(size+'Mode');
+      return unbound(size)&&(!mode||mode.type==='enum'&&mode.value==='Fixed')&&(inStack||unbound(coordinate));
+    }
+    // A Split's flow children are sized by its splitter, not by dormant fixed dimensions.
+    const parent=model.nodes.get(node.parentId);
+    if(inStack&&parent&&gridValue(model,parent,'layout')==='Split')return {horizontal:false,vertical:false};
+    return {horizontal:axis(true),vertical:axis(false)};
   }
-  function fixedSize(selected:Target) {
-    return resizeAxis(selected,true)&&resizeAxis(selected,false);
+  function handlesFor(selected:Target|null):ResizeHandle[]{
+    return selected&&writable()&&!isEditPending()&&selected.model.revision===getContext().revision&&
+      (getContext().selectedIds?.length??0)<=1?availableHandles(resizeCapabilities(selected)):[];
   }
-  function canResize(selected:Target){
-    return fixedSize(selected)||!selected.inStack&&
-      (anchor(selected.model,selected.node,true)==='Stretch'||anchor(selected.model,selected.node,false)==='Stretch');
+  function paintOverlay(){
+    const model=getModel(),id=getContext().selection?.id;
+    const items=(model?getContext().selectedIds??(id?[id]:[]):[]).flatMap(selectedId=>{
+      const wrapper=gridWrapper(selectedId),box=model?.boxes.get(selectedId);
+      if(!wrapper||!box||box.clip&&(box.clip.width<=0||box.clip.height<=0))return [];
+      return [{id:selectedId,wrapper,matrix:localMatrix(wrapper,true),handles:selectedId===id?handlesFor(target(id)):[]}];
+    });
+    selectionOverlay.paint(items,getScale(),resizeLabel);
   }
+  viewport.addEventListener('scroll',paintOverlay,{capture:true,signal});
 
   function writable() {
     return ['Owner', 'Editor'].includes(getContext().documentRole ?? '');
@@ -236,38 +257,25 @@ export function createCanvasNodeEditor({
     const stack = writable() && selected?.inStack;
     if(gridGesture&&(gridGesture.model!==getModel()||!writable())){finishGrid(false);return;}
     if(!gridGesture){gridOverlay.remove();const model=getModel(),parent=id?model?.nodes.get(id):undefined;if(model&&parent&&gridGeometry(model,parent))drawGrid(model,parent,!!selected&&writable()&&!isEditPending());}
-    setHint(stack ? 'Положение слоя задаёт стек. Изменить размер можно в инспекторе, порядок — в дереве слоёв.' : '');
-    if (!selectedWrapper || !selected || (stack && selected.node.kind!=='Group') || !writable() || (getContext().selectedIds?.length??0)>1) {
-      resizeHandle.remove();
-      return;
-    }
-    selectedWrapper.dataset.canvasEditable = '';
-    if (resizeHandle.parentElement !== selectedWrapper) selectedWrapper.append(resizeHandle);
-    if(selected.node.kind!=='Group'&&!canResize(selected)){
-      resizeHandle.remove();
-      return;
-    }
-    const tokenSized = ['width', 'height'].filter(name =>
-      selected.node.properties[name]?.type === 'token');
-    resizeHandle.title = tokenSized.length
-      ? 'Размер связан с токеном: ' + tokenSized.join(', ')
-      : 'Изменить размер (Shift — сохранить пропорции)';
+    setHint(stack ? 'Положение слоя задаёт стек. Размер можно изменить по доступным осям.' : '');
+    if (selectedWrapper && selected && !stack && writable()) selectedWrapper.dataset.canvasEditable = '';
+    paintOverlay();
   }
 
-  function begin(id: string | undefined, wrapper: HTMLElement, resize: boolean): Edit | null {
+  function begin(id: string | undefined, wrapper: HTMLElement, handle: ResizeHandle|null): Edit | null {
     const revision = getContext().revision;
     if (revision === null) return null;
     const selected = target(id);
-    if (!selected || (selected.inStack && !(resize && selected.node.kind==='Group')) || !writable() || isEditPending()) return null;
-    if(resize&&selected.node.kind!=='Group'&&!canResize(selected))return null;
-    const names: Axis[] = resize ? ['width', 'height'] : ['x', 'y'];
+    if (!selected || (selected.inStack && !handle) || !writable() || isEditPending()) return null;
+    if(handle&&!handlesFor(selected).includes(handle))return null;
+    const names: Axis[] = handle ? ['width', 'height'] : ['x', 'y'];
     const initial: Edit['initial'] = {};
-    for (const name of names) {
-      if(resize && (selected.node.kind==='Group'||!resizeAxis(selected,name==='width')||anchor(selected.model,selected.node,name==='width')==='Stretch')){initial[name]=selected.bounds[name];continue;}
+    if(handle) {
+      initial.width=selected.bounds.width;initial.height=selected.bounds.height;
+    }else for (const name of names) {
       const definition = selected.definitions[name];
       if (!definition) return null;
       const value = selected.node.properties[name] ?? definition.defaultValue;
-      if(resize&&value?.type==='token')return null;
       const resolved = value?.type === 'token'
         ? resolvePropertyToken(value, selected.model.tokens, selected.model.theme ?? 'Light', definition)
         : { value, error: null };
@@ -275,8 +283,8 @@ export function createCanvasNodeEditor({
       initial[name] = resolved.value.value;
     }
     return {
-      ...selected, wrapper,screenBounds:screenBounds(wrapper),matrix:localMatrix(wrapper,resize), names, initial, revision, properties: {},
-      style: {...Object.fromEntries(names.map(name => [geometryStyles[name], wrapper.style[geometryStyles[name]]])),transform:wrapper.style.transform}
+      ...selected, wrapper,screenBounds:screenBounds(wrapper),matrix:localMatrix(wrapper,!!handle),handle, names, initial, revision, properties: {},
+      style: {left:wrapper.style.left,top:wrapper.style.top,width:wrapper.style.width,height:wrapper.style.height,transform:wrapper.style.transform}
     };
   }
 
@@ -332,57 +340,91 @@ export function createCanvasNodeEditor({
     guides(sx?.guide,sy?.guide);
     return [dx+(sx?.delta??0),dy+(sy?.delta??0)];
   }
-  function preview(edit: Edit, deltaX: number, deltaY: number, keepRatio=false, targets:ReturnType<typeof snapTargets>|null=null) {
-    const resizing=edit.names.includes('width');
-    const ratio=resizing&&(edit.node.kind==='Group'||fixedSize(edit))&&(keepRatio||edit.node.properties.aspectRatioLocked?.type==='boolean'&&edit.node.properties.aspectRatioLocked.value);
-    [deltaX,deltaY]=transform(edit.matrix.inverse(),deltaX,deltaY);
-    const width=edit.initial.width??0,height=edit.initial.height??0;
-    if(resizing && edit.node.kind==='Group'){
-      const scale=edit.node.properties.transformScale,rotation=edit.node.properties.rotation;
-      const old=scale?.type==='number'?scale.value:1,angle=rotation?.type==='number'?rotation.value:0;
-      const def=edit.definitions.transformScale;
-      let delta=(width*deltaX+height*deltaY)/Math.max(width*width+height*height,1e-10);
-      if(targets){
-        const b=edit.screenBounds,[wx,wy]=transform(edit.matrix,width,0),[hx,hy]=transform(edit.matrix,0,height);
-        const vx=wx+hx,vy=wy+hy,anchorX=b.x-Math.min(0,wx,hx,vx)+vx,anchorY=b.y-Math.min(0,wy,hy,vy)+vy;
-        const sx=targets.find('x',[anchorX+vx*delta]),sy=targets.find('y',[anchorY+vy*delta]);
-        const fx=sx&&Math.abs(vx)>1e-8?sx.delta/vx:null,fy=sy&&Math.abs(vy)>1e-8?sy.delta/vy:null;
-        const useX=fx!==null&&(fy===null||sx!.priority<sy!.priority||sx!.priority===sy!.priority&&Math.abs(fx)<=Math.abs(fy)),f=useX?fx:fy;
-        if(f!==null&&Math.hypot(vx*f,vy*f)<=targets.tolerance){delta+=f;guides(useX?sx?.guide:undefined,useX?undefined:sy?.guide);}
-      }
-      const value=Math.max(def?.minimum??0.000001,Math.min(def?.maximum??1e6,old*(1+delta)));
-      edit.properties=value===old?{}:{transformScale:{type:'number',value}};
-      edit.wrapper.style.transform=value===old?(edit.style.transform??''):`rotate(${angle}deg) scale(${value})`;
-      return;
-    }
-    const range=(name:Axis)=>({min:edit.definitions[name]?.minimum??0,max:edit.definitions[name]?.maximum??Infinity});
-    if(ratio){
-      const size=proportionalSize(width,height,deltaX,deltaY,range('width'),range('height'));
-      if(!size){restore(edit);edit.properties={};return;}
-      deltaX=size[0]-width;deltaY=size[1]-height;
-    }
-    if(targets&&resizing){
-      const b=edit.screenBounds;
-      const [wx,wy]=transform(edit.matrix,width,0),[hx,hy]=transform(edit.matrix,0,height);
-      const anchorX=b.x-Math.min(0,wx,hx,wx+hx)+wx+hx,anchorY=b.y-Math.min(0,wy,hy,wy+hy)+wy+hy;
-      const [dx,dy]=transform(edit.matrix,deltaX,deltaY);
-      const sx=targets.find('x',[anchorX+dx]),sy=targets.find('y',[anchorY+dy]);
-      if(ratio){
-        const [vx,vy]=transform(edit.matrix,width,height);
-        const fx=sx&&Math.abs(vx)>1e-8?sx.delta/vx:null,fy=sy&&Math.abs(vy)>1e-8?sy.delta/vy:null;
-        const useX=fx!==null&&(fy===null||(sx!.priority<sy!.priority||sx!.priority===sy!.priority&&Math.abs(fx)<=Math.abs(fy))),f=useX?fx:fy;
-        if(f!==null&&Math.hypot(vx*f,vy*f)<=targets.tolerance){
-          const size=proportionalSize(width,height,deltaX+width*f,deltaY+height*f,range('width'),range('height'));
-          if(size&&Math.abs(size[0]-width-deltaX-width*f)<1e-6){deltaX=size[0]-width;deltaY=size[1]-height;guides(useX?sx?.guide:undefined,useX?undefined:sy?.guide);}
+  function previewResize(edit:Edit,deltaX:number,deltaY:number,keepRatio:boolean,targets:ReturnType<typeof snapTargets>|null,fromCenter:boolean){
+    const handle=edit.handle!;
+    const axes=handleAxes(handle),caps=resizeCapabilities(edit),b=edit.bounds;
+    const center=fromCenter&&!edit.inStack;
+    const ratio=caps.horizontal&&caps.vertical&&(edit.node.kind==='Group'||keepRatio||edit.node.properties.aspectRatioLocked?.type==='boolean'&&edit.node.properties.aspectRatioLocked.value);
+    const rawNumber=(name:string,fallback:number)=>{
+      const def=edit.definitions[name],raw=edit.node.properties[name]??def?.defaultValue;
+      const value=raw?.type==='token'&&def?resolvePropertyToken(raw,edit.model.tokens,edit.model.theme??'Light',def).value:raw;
+      return value&&'value' in value&&typeof value.value==='number'?value.value:fallback;
+    };
+    const range=(name:'width'|'height')=>({min:Math.max(edit.definitions[name]?.minimum??0,rawNumber(name==='width'?'minWidth':'minHeight',0)),max:Math.min(edit.definitions[name]?.maximum??Infinity,rawNumber(name==='width'?'maxWidth':'maxHeight',Infinity))});
+    const oldScale=rawNumber('transformScale',1),group=edit.node.kind==='Group';
+    const groupRange=(size:number)=>({min:size*(edit.definitions.transformScale?.minimum??.000001)/oldScale,max:size*(edit.definitions.transformScale?.maximum??1e6)/oldScale});
+    const initial={x:0,y:0,width:b.width,height:b.height};
+    const request={initialBounds:initial,handle,deltaX,deltaY,preserveAspectRatio:ratio,resizeFromCenter:center,capabilities:caps,horizontal:group?groupRange(b.width):range('width'),vertical:group?groupRange(b.height):range('height')};
+    let desired=resizeBounds(request);
+    if(targets&&(deltaX||deltaY)){
+      // Snap the dragged point, not the opposite edge. Convert corrections back
+      // through the same local transform used for the pointer.
+      const m=edit.matrix,[wx,wy]=transform(m,b.width,0),[hx,hy]=transform(m,0,b.height);
+      const originX=edit.screenBounds.x-Math.min(0,wx,hx,wx+hx),originY=edit.screenBounds.y-Math.min(0,wy,hy,wy+hy);
+      const point=(r:Bounds)=>transform(m,r.x+(axes.x+1)*r.width/2,r.y+(axes.y+1)*r.height/2);
+      const [px,py]=point(desired);
+      const sx=targets.find('x',[originX+px]),sy=targets.find('y',[originY+py]);
+      let correction:[number,number]=[0,0];
+      if(ratio||!axes.x||!axes.y){
+        const vx=ratio?(axes.x||0)*b.width:axes.x,vy=ratio?(axes.y||0)*b.height:axes.y;
+        const [tx,ty]=transform(m,vx,vy);
+        const fx=sx&&Math.abs(tx)>1e-8?sx.delta/tx:null,fy=sy&&Math.abs(ty)>1e-8?sy.delta/ty:null;
+        const useX=fx!==null&&(fy===null||sx!.priority<sy!.priority||sx!.priority===sy!.priority&&Math.abs(fx)<=Math.abs(fy));
+        const f=useX?fx:fy;
+        if(f!==null&&Math.hypot(tx*f,ty*f)<=targets.tolerance){
+          if(ratio){
+            const factor=desired.width/b.width+f*(center?2:1);
+            correction=[axes.x?(factor-1)*b.width/(center?2:1)*axes.x-deltaX:0,axes.y?(factor-1)*b.height/(center?2:1)*axes.y-deltaY:0];
+          }else correction=[vx*f,vy*f];
         }
-      }else{
-        [deltaX,deltaY]=transform(edit.matrix.inverse(),dx+(sx?.delta??0),dy+(sy?.delta??0));
-        guides(sx?.guide,sy?.guide);
-      }
+      }else correction=transform(m.inverse(),sx?.delta??0,sy?.delta??0);
+      desired=resizeBounds({...request,deltaX:deltaX+correction[0],deltaY:deltaY+correction[1]});
+      const [actualX,actualY]=point(desired);
+      guides(sx&&Math.abs(originX+actualX-sx.guide)<.01?sx.guide:undefined,sy&&Math.abs(originY+actualY-sy.guide)<.01?sy.guide:undefined);
     }
+    const num=(value:number)=>({type:'number' as const,value:Math.round(value*1000000)/1000000});
+    const change=(name:keyof Geometry,value:number,old:number)=>{if(Math.abs(value-old)>1e-6)edit.properties[name]=num(value);};
+    edit.properties={};
+    const own=getComputedStyle(edit.wrapper).transform;
+    const ownMatrix=own==='none'?new DOMMatrixReadOnly():new DOMMatrixReadOnly(own);
+    const [shiftX,shiftY]=transform(ownMatrix,desired.x,desired.y);
+    // In a flow, layout owns position; only the fixed axis size may be edited.
+    const targetBounds={x:b.x+(edit.inStack?0:shiftX),y:b.y+(edit.inStack?0:shiftY),width:desired.width,height:desired.height};
+    if(group){
+      const value=oldScale*desired.width/Math.max(b.width,1e-10);
+      change('transformScale',value,oldScale);
+      // Group geometry is derived from children; scale and translate, never edit width/height.
+      const angle=rawNumber('rotation',0);
+      edit.wrapper.style.transform=edit.properties.transformScale?`rotate(${angle}deg) scale(${value})`:edit.style.transform??'';
+      targetBounds.width=b.width;targetBounds.height=b.height;
+    }
+    for(const horizontal of [true,false]){
+      const size=horizontal?'width':'height',coordinate=horizontal?'x':'y',trailing=horizontal?'rightOffset':'bottomOffset';
+      const mode=anchor(edit.model,edit.node,horizontal),delta=targetBounds[coordinate]-b[coordinate];
+      const resized=!group&&Math.abs(targetBounds[size]-b[size])>1e-6;
+      if(!resized&&Math.abs(delta)<1e-6)continue;
+      if(resized&&(edit.inStack||mode!=='Stretch'))change(size,targetBounds[size],rawNumber(size,b[size]));
+      if(!edit.inStack){
+        if(mode==='Start'){
+          const old=rawNumber(coordinate,0);change(coordinate,old+delta,old);
+        }else{
+          const offsets=offsetsForBounds(edit.model,edit.node,targetBounds,horizontal,mode);
+          if(!offsets){restore(edit);edit.properties={};return;}
+          for(const name of [coordinate,trailing] as const){const value=offsets[name];if(value?.type==='number')change(name,value.value,rawNumber(name,0));}
+        }
+        edit.wrapper.style[geometryStyles[coordinate]]=(parseFloat(edit.style[geometryStyles[coordinate]]??'0')+delta)+'px';
+      }
+      if(resized)edit.wrapper.style[geometryStyles[size]]=targetBounds[size]+'px';
+    }
+    if(!Object.keys(edit.properties).length)restore(edit);
+    resizeLabel=`${Math.round(desired.width*100)/100} × ${Math.round(desired.height*100)/100}`;
+  }
+  function preview(edit: Edit, deltaX: number, deltaY: number, keepRatio=false, targets:ReturnType<typeof snapTargets>|null=null,fromCenter=false) {
+    [deltaX,deltaY]=transform(edit.matrix.inverse(),deltaX,deltaY);
+    if(edit.handle){previewResize(edit,deltaX,deltaY,keepRatio,targets,fromCenter);return;}
+    const resizing=false;
     edit.properties = {};
     for (const [index, name] of edit.names.entries()) {
-      if(resizing&&!resizeAxis(edit,name==='width'))continue;
       const { minimum = -Infinity, maximum = Infinity } = edit.definitions[name] ?? {};
       // Ignore subpixel noise introduced by the inverse viewport transform.
       const delta = Math.round((index ? deltaY : deltaX) * 1000) / 1000;
@@ -424,6 +466,7 @@ export function createCanvasNodeEditor({
 
   function restore(edit: Edit) {
     Object.assign(edit.wrapper.style, edit.style);
+    paintOverlay();
   }
 
   function commit(edit: Edit,others:Edit[]=[]) {
@@ -438,7 +481,7 @@ export function createCanvasNodeEditor({
 
   function release(edit: Gesture): Gesture {
     gesture = null;
-    guides();
+    guides();resizeLabel=undefined;paintOverlay();
     if (viewport.hasPointerCapture(edit.pointer)) viewport.releasePointerCapture(edit.pointer);
     return edit;
   }
@@ -510,9 +553,11 @@ export function createCanvasNodeEditor({
     if(path.length>1&&next){event.preventDefault();selectLayer(next.node,next.model.orderedNodes,'replace');}
   },{signal});
   viewport.addEventListener('pointerdown', event => {
-    if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey || event.target instanceof Element&&event.target.closest('[data-guide-id]')) return;
+    const markerHandle=event.target instanceof Element?event.target.closest<SVGElement>('[data-resize-handle]'):null;
+    const resize=markerHandle?.dataset.resizeHandle as ResizeHandle|undefined;
+    if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey&&!resize || event.target instanceof Element&&event.target.closest('[data-guide-id]')) return;
     const collection=collectionTarget(event.target instanceof Element?event.target:null);
-    if(collection&&event.target!==resizeHandle&&event.target instanceof Element&&event.target.closest('[data-design-occurrence]')){
+    if(collection&&!resize&&event.target instanceof Element&&event.target.closest('[data-design-occurrence]')){
       event.preventDefault();event.stopPropagation();viewport.focus({preventScroll:true});
       selectLayer(collection.node,collection.model.orderedNodes,event.shiftKey||event.ctrlKey||event.metaKey?'toggle':'replace');return;
     }
@@ -531,7 +576,7 @@ export function createCanvasNodeEditor({
       }
       return;
     }
-    let wrapper = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-visual-node]') : null;
+    let wrapper = resize?selectedWrapper:event.target instanceof Element ? event.target.closest<HTMLElement>('[data-visual-node]') : null;
     if (!wrapper || !boundary.contains(wrapper)) {
       if(event.button!==0)return;
       const model=getModel();
@@ -542,11 +587,10 @@ export function createCanvasNodeEditor({
     event.preventDefault();
     viewport.focus({ preventScroll: true });
     const chain=groupPath(wrapper),active=getContext().selection?.id;
-    wrapper=chain.find(item=>item.dataset.visualNode===active)??chain.at(-1)??wrapper;
+    if(!resize)wrapper=chain.find(item=>item.dataset.visualNode===active)??chain.at(-1)??wrapper;
     const id = wrapper.dataset.visualNode, selected = target(id);
     if (!selected || gesture) return;
     if(event.button===2){if(!(getContext().selectedIds??[]).includes(selected.node.id))selectLayer(selected.node,selected.model.orderedNodes,'replace');return;}
-    const resize=event.target===resizeHandle;
     if(!resize&&(event.shiftKey||event.ctrlKey||event.metaKey)){selectLayer(selected.node,selected.model.orderedNodes,'toggle');return;}
     const ids=getContext().selectedIds??[];
     if (getContext().selection?.id !== id && selectLayer(selected.node, selected.model.orderedNodes,ids.includes(selected.node.id)?'preserve':'replace') === false) return;
@@ -556,7 +600,7 @@ export function createCanvasNodeEditor({
       startGrid(event,selected.model,gridParent,{kind:'drop',node:selected.node});return;
     }
     const roots=selectionRoots(selected.model,getContext().selectedIds??[selected.node.id]);
-    const edits=roots.map(nodeId=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(nodeId)}"]`);return el?begin(nodeId,el,resize):null;});
+    const edits=roots.map(nodeId=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(nodeId)}"]`);return el?begin(nodeId,el,resize??null):null;});
     if(edits.some(e=>!e))return;
     const edit=edits.find(e=>e?.node.id===id)??edits[0];
     if (!edit) return;
@@ -580,8 +624,9 @@ export function createCanvasNodeEditor({
     let deltaX=dx/gesture.scale,deltaY=dy/gesture.scale;
     const grid=getGrid(),snap=(grid.snap||grid.snapObjects||grid.snapGuides!==false&&grid.guidesVisible!==false)&&!event.ctrlKey&&!event.metaKey;
     if(snap&&!gesture.names.includes('width'))[deltaX,deltaY]=snapTranslation(gesture,deltaX,deltaY);
-    preview(gesture,deltaX,deltaY,event.shiftKey,snap&&gesture.names.includes('width')?snapTargets(gesture.targets):null);
+    preview(gesture,deltaX,deltaY,event.shiftKey,snap&&gesture.handle?snapTargets(gesture.targets):null,event.altKey);
     for(const edit of gesture.others)preview(edit,deltaX,deltaY);
+    paintOverlay();
   }
 
   viewport.addEventListener('pointermove', track, { signal });
@@ -629,14 +674,16 @@ export function createCanvasNodeEditor({
     const ids=getContext().selectedIds??[],model=getModel();
     if(model&&ids.length>1){
       if(event.shiftKey)return;
-      const edits=selectionRoots(model,ids).map(id=>{const wrapper=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(id)}"]`);return wrapper?begin(id,wrapper,false):null;});
+      const edits=selectionRoots(model,ids).map(id=>{const wrapper=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(id)}"]`);return wrapper?begin(id,wrapper,null):null;});
       if(edits.some(e=>!e))return;const valid=edits.filter((e):e is Edit=>!!e);const first=valid[0];if(first){valid.forEach(e=>preview(e,...delta));commit(first,valid.slice(1));}return;
     }
-    const edit = begin(selectedWrapper.dataset.visualNode, selectedWrapper, event.shiftKey);
+    const selected=target(selectedWrapper.dataset.visualNode);
+    if(event.shiftKey&&selected?.inStack)return;
+    const edit = begin(selectedWrapper.dataset.visualNode, selectedWrapper, event.shiftKey?(delta[0]?'E':'S'):null);
     if (!edit) return;
     preview(edit, ...delta);
-    commit(edit);
+    resizeLabel=undefined;paintOverlay();commit(edit);
   }, { capture: true, signal });
 
-  return { sync, dispose() { cancel();cancelRegion();finishGrid(false);finishSplit(false); listeners.abort(); resizeHandle.remove();marquee.remove();gridOverlay.remove();componentDropMarker.remove(); } };
+  return { sync, paintOverlay, dispose() { cancel();cancelRegion();finishGrid(false);finishSplit(false); listeners.abort(); selectionOverlay.dispose();marquee.remove();gridOverlay.remove();componentDropMarker.remove(); } };
 }
