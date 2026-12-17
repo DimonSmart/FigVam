@@ -1,5 +1,7 @@
+/* Application UI only. The shared renderer owns [data-visual-node] and its descendants. */
+@scope (:root) to ([data-visual-node]) {
 /* FigVam application UI tokens (independent of document design tokens). */
-:root, #screen-boundary, #preview-viewport {
+:scope, #screen-boundary, #preview-viewport {
   color-scheme: light;
   --ui-base-accent: #214da6;
   --ui-base-text: #202b3b;
@@ -57,7 +59,7 @@
 /* Application theme preference is resolved once by the React shell.
    Rendered documents keep the existing renderer defaults above: document
    Light/Dark is resolved by the render model, never by application chrome. */
-:root {
+:scope {
   --ui-control: 30px;
   --ui-checkbox-size: 16px;
   --ui-radius: 6px;
@@ -65,7 +67,7 @@
   --ui-right: 304px;
   --ui-card-radius: 11px;
 }
-:root:has(#application-theme-state[data-theme="Dark"]) {
+:scope:has(#application-theme-state[data-theme="Dark"]) {
   color-scheme: dark;
   --ui-bg: #181e29;
   --ui-surface: #202836;
@@ -507,7 +509,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   background-size: 20px 20px;
 }
 .app-shell #screen-boundary { outline: 1px solid var(--ui-canvas-outline); box-shadow: 0 9px 28px var(--ui-shadow-color); }
-.app-shell #screen-boundary [data-selected=true] > .visual-surface { outline-color: var(--ui-accent); }
 .app-shell .canvas-resize-handle { background: var(--ui-accent); }
 .app-shell .viewport-controls {
   position: absolute; bottom: 18px; right: 17px; z-index: 7;
@@ -637,7 +638,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 #preview-responsive-width { width: 90px; }
 #preview-presentation-mode, #preview-responsive-width { max-width: 100%; color: var(--ui-text); background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); padding: 5px 8px; }
 @media (max-width: 1240px) {
-  :root { --ui-left: 237px; --ui-right: 283px; }
+  :scope { --ui-left: 237px; --ui-right: 283px; }
   .app-toolbar #revision { display: none; }
 }
 @media (max-width: 1050px) {
@@ -1275,8 +1276,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-authoring-variants{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .component-variant-tile{background:transparent;color:inherit;border:1px solid currentColor;border-radius:4px;padding:4px;min-width:0;cursor:pointer}
 .component-variant-tile[aria-pressed=true]{outline:2px solid #6366f1;outline-offset:-2px}
-[data-component-binding-highlight]{outline:2px solid #6366f1!important;outline-offset:2px}
-[data-component-slot]::after{content:attr(data-component-slot);position:absolute;top:0;right:0;font:10px sans-serif;background:#6366f1;color:white;padding:2px 4px;pointer-events:none;z-index:5}
 
 .component-visual-expanded .component-visual-viewport {height: min(60vh, 500px); min-height: 240px; resize: vertical; overflow: auto;}
 .component-variant-list {display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:4px;}
@@ -1285,7 +1284,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 
 .component-visual-diagnostics {overflow-wrap:anywhere;}
 
-.component-visual-large [data-component-slot-highlight]{outline:2px solid #2979ff;outline-offset:-2px}
 .component-slot-virtual-highlight{position:absolute;z-index:100;box-sizing:border-box;border:2px dashed #7c3aed;background:rgba(124,58,237,.12);pointer-events:none}
 .component-slot-virtual-highlight::after{content:attr(data-slot-name);position:absolute;top:0;right:0;font:10px sans-serif;background:#7c3aed;color:white;padding:2px 4px;white-space:nowrap;pointer-events:none}
 
@@ -1610,8 +1608,5 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .resource-drag-preview { position:fixed; left:-1000px; top:0; max-width:280px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:6px 12px; background:var(--ui-selected); border:1px solid var(--ui-border); color:var(--ui-text); border-radius:4px; }
 
 /* Editor-only collection projection chrome; never participates in layout. */
-[data-design-collection]{outline:1px solid #7c3aed;outline-offset:0}
-[data-design-collection]::after{content:'▦ ' attr(data-design-collection);position:absolute;top:0;left:0;transform:translateY(-100%);font:10px/1.3 sans-serif;color:white;background:#7c3aed;padding:2px 5px;white-space:nowrap;pointer-events:none;z-index:101}
-[data-design-collection][data-selected] [data-design-occurrence-root]{outline:1px dashed #7c3aed;outline-offset:-1px}
-[data-design-occurrence]{cursor:default}
 .design-collection-actions{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}
+}

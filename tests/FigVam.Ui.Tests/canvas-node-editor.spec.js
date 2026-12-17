@@ -946,3 +946,57 @@ test('a rotated node uses local resize axes and a locked node keeps its independ
   await expect(outline).toBeVisible();
   await expect(page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle')).toHaveCount(0);
 });
+
+test('application CSS cannot change document control geometry or presentation', async ({page,request})=>{
+  const {screen,child,command,layout}=await openCanvas(page,request);
+  const tiny=randomUUID(),input=randomUUID();
+  await command('set-node-properties',{nodeId:child,properties:{
+    text:{type:'string',value:'Next →'},fontSize:number(14),widthMode:option('Content'),heightMode:option('Content')
+  }});
+  await command('add-node',{nodeId:tiny,parentId:screen,kind:'Button',properties:{
+    ...geometry(270,200,60,19),text:{type:'string',value:'▲'},fontSize:number(12)
+  }});
+  await command('add-node',{nodeId:input,parentId:screen,kind:'TextInput',properties:geometry(270,230,110,24)});
+  const design=page.locator('#screen-boundary');
+  const current=await layout();
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+current.revision);
+  await expect(design.locator(visual(input))).toBeVisible();
+  await page.locator('#layers [data-id="'+child+'"] > .layer-label').click();
+  const outline=page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline');
+  await expect(outline).toBeVisible();
+  await expect(page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle')).toHaveCount(0);
+  const read=async(scope,id)=>scope.locator(visual(id)).evaluate(el=>{
+    const surface=el.querySelector(':scope > .visual-surface'),s=getComputedStyle(surface);
+    const a=el.getBoundingClientRect(),b=surface.getBoundingClientRect();
+    return {delta:[b.left-a.left,b.top-a.top,b.width-a.width,b.height-a.height],
+      css:[s.minHeight,s.maxWidth,s.fontFamily,s.fontSize,s.lineHeight,s.padding,s.color,s.backgroundColor,s.borderRadius]};
+  });
+  const ids=[child,tiny,input],designStyles=[];
+  for(const id of ids){
+    const value=await read(design,id);
+    for(const delta of value.delta)expect(Math.abs(delta)).toBeLessThan(.05);
+    expect(value.css[0]).toBe('0px');
+    expect(value.css[1]).toBe('none');
+    designStyles.push(value.css);
+  }
+  const surface=await design.locator(visual(child)+' > .visual-surface').boundingBox(),rect=await outline.boundingBox();
+  for(const key of ['x','y','width','height'])expect(Math.abs(surface[key]-rect[key])).toBeLessThan(.05);
+  await expect(design.locator(visual(child)+' > .visual-surface')).toHaveCSS('white-space','nowrap');
+  const shell=page.locator('.app-toolbar button').filter({hasText:'Preview'});
+  await expect(shell).toHaveCSS('min-height','30px');
+  // Mutating the application token must not influence the authored control.
+  await page.evaluate(()=>document.documentElement.style.setProperty('--ui-control','61px'));
+  try{
+    await expect(shell).toHaveCSS('min-height','61px');
+    for(let i=0;i<ids.length;i++)expect((await read(design,ids[i])).css).toEqual(designStyles[i]);
+  }finally{await page.evaluate(()=>document.documentElement.style.removeProperty('--ui-control'));}
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const preview=page.locator('#preview-viewport');
+  await expect(preview.locator(visual(input))).toBeVisible();
+  for(let i=0;i<ids.length;i++){
+    const value=await read(preview,ids[i]);
+    for(const delta of value.delta)expect(Math.abs(delta)).toBeLessThan(.05);
+    expect(value.css).toEqual(designStyles[i]);
+  }
+  expect(await layout()).toEqual(current);
+});
