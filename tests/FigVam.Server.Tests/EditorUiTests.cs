@@ -33,8 +33,17 @@ public sealed class EditorUiTests
             {
                 // Verify every linked stylesheet, not just the initial known asset list.
                 var html = await response.Content.ReadAsStringAsync();
+                Assert.Contains("""<link rel="icon" type="image/png" sizes="96x96" href="/favicon.png">""", html);
+                Assert.Contains("img-src 'self'", response.Headers.GetValues("Content-Security-Policy").Single());
+                routes.Enqueue("/favicon.png");
                 foreach (Match link in Regex.Matches(html, """<link\b[^>]*\brel="stylesheet"[^>]*\bhref="(?<href>/[^"]+)"[^>]*>"""))
                     routes.Enqueue(link.Groups["href"].Value);
+            }
+            if (route == "/favicon.png")
+            {
+                Assert.Equal("image/png", response.Content.Headers.ContentType?.MediaType);
+                var png = await response.Content.ReadAsByteArrayAsync();
+                Assert.Equal(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, png[..8]);
             }
             if (route.EndsWith(".js", StringComparison.Ordinal))
             {
