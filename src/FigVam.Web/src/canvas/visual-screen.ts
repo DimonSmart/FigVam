@@ -189,7 +189,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!target||!ctx||!baseline||isPreview)return;
     const active=splitDesignRequest=new AbortController();
     try {
-      const parameters:LayoutParameters={theme:activeTheme,...('ratio' in target?{splitRatios:JSON.stringify({[target.id]:target.ratio})}:{geometryPreview:JSON.stringify({[target.id]:Object.fromEntries(Object.entries(target.properties).flatMap(([name,value])=>value?.type==='number'?[[name,value.value]]:[]))})}),...(!ctx.authoringRoot&&showDataPreview?{designDataPreview:true}:{}),...(ctx.authoringRoot?{authoringRootId:ctx.authoringRoot,...(ctx.authoringSample!==undefined?{designSampleIndex:ctx.authoringSample}:{}),...(ctx.authoringVariant?{authoringVariantId:ctx.authoringVariant}:{})}:{})};
+      const parameters:LayoutParameters={theme:activeTheme,...tabParameters(false),...('ratio' in target?{splitRatios:JSON.stringify({[target.id]:target.ratio})}:{geometryPreview:JSON.stringify({[target.id]:Object.fromEntries(Object.entries(target.properties).flatMap(([name,value])=>value?.type==='number'?[[name,value.value]]:[]))})}),...(!ctx.authoringRoot&&showDataPreview?{designDataPreview:true}:{}),...(ctx.authoringRoot?{authoringRootId:ctx.authoringRoot,...(ctx.authoringSample!==undefined?{designSampleIndex:ctx.authoringSample}:{}),...(ctx.authoringVariant?{authoringVariantId:ctx.authoringVariant}:{})}:{})};
       if(ctx.variantId)parameters.variantId=ctx.variantId;
       const model=await readScreen(ctx.screen.id,parameters,activeTheme,active.signal);
       if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;

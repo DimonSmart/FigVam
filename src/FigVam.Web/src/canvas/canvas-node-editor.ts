@@ -214,7 +214,7 @@ export function createCanvasNodeEditor({
     const raw=(name:string)=>node.properties[name]??definitions[name]?.defaultValue;
     const unbound=(name:string)=>!!definitions[name]&&raw(name)?.type!=='token';
     if(node.kind==='Group'){
-      const allowed=unbound('transformScale')&&(inStack||unbound('x')&&unbound('y'));
+      const allowed=selected.bounds.width>0&&selected.bounds.height>0&&unbound('transformScale')&&(inStack||unbound('x')&&unbound('y'));
       return {horizontal:allowed,vertical:allowed};
     }
     function axis(horizontal:boolean){
@@ -389,7 +389,7 @@ export function createCanvasNodeEditor({
     Object.assign(edit.wrapper.style,edit.style);
     const own=getComputedStyle(edit.wrapper).transform;
     const ownMatrix=own==='none'?new DOMMatrixReadOnly():new DOMMatrixReadOnly(own);
-    let [shiftX,shiftY]=transform(ownMatrix,desired.x,desired.y);
+    const [shiftX,shiftY]=transform(ownMatrix,desired.x,desired.y);
     // In a flow, layout owns position; only the fixed axis size may be edited.
     const targetBounds={x:b.x+(edit.inStack?0:shiftX),y:b.y+(edit.inStack?0:shiftY),width:desired.width,height:desired.height};
     if(group){

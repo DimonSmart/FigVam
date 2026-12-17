@@ -45,7 +45,10 @@ export function createSelectionOverlay(viewport:HTMLElement){
         line.setAttribute('stroke-width',String(hit));group.append(line);
       }
       for(const handle of [...handles].sort((a,b)=>a.length-b.length)){
-        const {x,y}=handleAxes(handle),q=p((x+1)/2,(y+1)/2);
+        const {x,y}=handleAxes(handle);
+        const lx=Math.hypot(dx.x,dx.y),ly=Math.hypot(dy.x,dy.y);
+        const q=p((x+1)/2+x*Math.max(0,18-lx)/Math.max(lx,1e-9)/2,
+          (y+1)/2+y*Math.max(0,18-ly)/Math.max(ly,1e-9)/2);
         const marker=svg('rect');marker.classList.add('canvas-resize-handle');direction(marker,handle);
         marker.setAttribute('x',String(q.x-hit/2));marker.setAttribute('y',String(q.y-hit/2));
         marker.setAttribute('width',String(hit));marker.setAttribute('height',String(hit));

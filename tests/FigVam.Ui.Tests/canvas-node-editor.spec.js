@@ -94,7 +94,7 @@ test('moves and resizes a nested layer with an atomic command per gesture after 
   expect(moved.revision).toBe(original.revision + 1);
   expect(nodeBounds(moved, child)).toEqual({ x: 74, y: 67, width: 82, height: 42 });
 
-  const handle = node.locator('.canvas-resize-handle');
+  const handle = page.locator('.canvas-resize-handle[data-resize-handle=SE]');
   await expect(handle).toBeVisible();
   const resize = await startDrag(page, handle);
   await resize(30, 25);
@@ -182,7 +182,7 @@ test('pans separately, blocks direct stack geometry edits and supports keyboard 
   await stackDrag(36, 24);
   await page.mouse.up();
   await expect(stackNode).toHaveAttribute('data-selected', 'true');
-  await expect(stackNode.locator('.canvas-resize-handle')).toHaveCount(0);
+  await expect(page.locator('.canvas-resize-handle')).toHaveCount(8);
   await expect(page.locator('#canvas-edit-hint')).toContainText('задаёт стек');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Shift+ArrowDown');
@@ -198,7 +198,7 @@ test('pans separately, blocks direct stack geometry edits and supports keyboard 
   const updated = await layout();
   expect(commands[0].properties).toEqual({ x: number(19) });
   expect(nodeBounds(updated, child).x).toBe(nodeBounds(original, child).x - 1);
-  await expect(node.locator('.canvas-resize-handle')).toBeVisible();
+  await expect(page.locator('.canvas-resize-handle[data-resize-handle=SE]')).toBeVisible();
   await page.keyboard.press('Shift+ArrowDown');
   await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
   await expect(node).toHaveCSS('height', '43px');
@@ -643,7 +643,7 @@ test('manual guide snaps resize edges and supports the temporary modifier',async
   await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'create',guides:[{id,axis:'x',position:160}]});
   await expect(page.locator('[data-guide-id="'+id+'"]')).toBeVisible();
   await node.locator('.visual-surface').click({position:{x:50,y:25}});
-  const handle=node.locator('.canvas-resize-handle');
+  const handle=page.locator('.canvas-resize-handle[data-resize-handle=SE]');
   await expect(handle).toBeVisible();
   const resize=await startDrag(page,handle);
   await resize(20,0); // right edge 136 -> 156 -> 160
@@ -775,4 +775,85 @@ test('nested splitters resize atomically in Design and independently in Preview'
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   await expect(preview.locator(visual(left))).toHaveCSS('width','237px');
   await expect(preview.locator(visual(top))).toHaveCSS('height',originalHeight+'px');
+});
+
+
+test('selection overlay is independent of sizing modes and handles use screen pixels',async({page,request})=>{
+  const {child,layout,command}=await openCanvas(page,request);
+  const node=page.locator(visual(child)), outline=page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline');
+  const handles=page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle');
+  await node.locator('.visual-surface').click({position:{x:50,y:25}});
+  for(const widthMode of ['Fixed','Content','Fill'])for(const heightMode of ['Fixed','Content','Fill']){
+    await command('set-node-properties',{nodeId:child,properties:{widthMode:option(widthMode),heightMode:option(heightMode)}});
+    const expected=widthMode==='Fixed'&&heightMode==='Fixed'?8:widthMode==='Fixed'||heightMode==='Fixed'?2:0;
+    await expect(outline).toBeVisible();
+    await expect(handles).toHaveCount(expected);
+    if(expected===2)expect(await handles.evaluateAll(items=>items.map(e=>e.dataset.resizeHandle).sort())).toEqual(widthMode==='Fixed'?['E','W']:['N','S']);
+  }
+  await command('set-node-properties',{nodeId:child,properties:{widthMode:option('Fixed'),heightMode:option('Fixed')}});
+  await expect(handles).toHaveCount(8);
+  const marker=page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle[data-resize-handle=SE]');
+  for(let i=0;i<5;i++){
+    expect((await marker.boundingBox()).width).toBeCloseTo(12,1);
+    await page.locator('#zoom-in').click();
+  }
+  expect((await layout()).boxes.some(b=>b.objectId===child)).toBeTruthy();
+});
+
+test('west and north handles preserve opposite edges; Alt is centered and Escape cancels',async({page,request})=>{
+  const {child,layout,path}=await openCanvas(page,request);
+  const node=page.locator(visual(child)), original=await layout(),before=nodeBounds(original,child);
+  let count=0;await page.route(path,async route=>{count++;await route.continue();});
+  await node.locator('.visual-surface').click({position:{x:50,y:25}});
+  const west=page.locator('.canvas-resize-handle[data-resize-handle=W]');
+  const drag=await startDrag(page,west);await drag(12,0);
+  await expect(node).toHaveCSS('width','70px');
+  await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),child)).toEqual({...before,x:before.x+12,width:before.width-12});
+  expect(count).toBe(1);
+  const north=page.locator('.canvas-resize-handle[data-resize-handle=N]');
+  await page.keyboard.down('Alt');
+  const centered=await startDrag(page,north);await centered(0,-5);
+  await expect(node).toHaveCSS('height','52px');
+  await page.keyboard.press('Escape');
+  await page.keyboard.up('Alt');await page.mouse.up();
+  await expect(node).toHaveCSS('height','42px');
+  expect(count).toBe(1);
+});
+
+test('fixed size flow child resizes and the reference preview moves its sibling before commit',async({page,request})=>{
+  const {stack,stackChild,layout,command}=await openCanvas(page,request);
+  const sibling=randomUUID();
+  await command('add-node',{nodeId:sibling,parentId:stack,kind:'Text',properties:geometry(0,0,80,20)});
+  const node=page.locator(visual(stackChild)),next=page.locator(visual(sibling));
+  await expect(next).toBeVisible();
+  const original=await layout(),oldTop=parseFloat(await next.evaluate(e=>e.style.top));
+  await node.locator('.visual-surface').click();
+  const south=page.locator('.canvas-resize-handle[data-resize-handle=S]');
+  const drag=await startDrag(page,south);await drag(0,10);
+  await expect.poll(async()=>parseFloat(await next.evaluate(e=>e.style.top))).toBe(oldTop+10);
+  expect(await layout()).toEqual(original);
+  await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild).height).toBe(40);
+  expect(nodeBounds(await layout(),sibling).y).toBe(nodeBounds(original,sibling).y+10);
+});
+
+test('Content button label with arrow remains single-line and has the same selection overlay as Fixed',async({page,request})=>{
+  const {child,frame,cover,command,layout}=await openCanvas(page,request);
+  const previous=randomUUID();
+  await command('add-node',{nodeId:previous,parentId:frame,kind:'Button',properties:{...geometry(0,78,140,42),text:{type:'string',value:'← Previous'}}});
+  await command('set-node-properties',{nodeId:child,properties:{text:{type:'string',value:'Next →'},widthMode:option('Content'),heightMode:option('Content'),fontSize:number(14)}});
+  await command('set-node-properties',{nodeId:cover,properties:{visible:{type:'boolean',value:false}}});
+  const node=page.locator(visual(child));
+  await expect(node.locator('button')).toHaveText('Next →');
+  await expect.poll(()=>node.locator('button').evaluate(e=>{
+    const range=document.createRange();range.selectNodeContents(e);
+    return new Set([...range.getClientRects()].map(r=>Math.round(r.top*10))).size;
+  })).toBe(1);
+  await page.locator(visual(previous)+' button').click();
+  await expect(page.locator('[data-selection-for="'+previous+'"] .canvas-selection-outline')).toBeVisible();
+  await node.locator('button').click();
+  await expect(page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline')).toBeVisible();
+  await expect(page.locator('.canvas-resize-handle')).toHaveCount(0);
+  expect(nodeBounds(await layout(),child).width).toBeGreaterThan(0);
 });
