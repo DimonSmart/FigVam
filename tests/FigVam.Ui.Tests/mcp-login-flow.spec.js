@@ -74,7 +74,7 @@ async function waitForRevision(page, revision) {
 
 async function grant(page) {
   await page.locator('#mcp-access-menu summary').click();
-  await page.getByRole('button', { name: 'Разрешить', exact: true }).click();
+  await page.getByRole('switch', { name: 'Прямое MCP-подключение', exact: true }).click();
   const secret = page.getByLabel('Токен доступа', { exact: true });
   await expect(secret).toBeVisible();
   await expect(secret).toHaveAttribute('type', 'password');
@@ -227,7 +227,7 @@ test('MCP builds the login prototype, both editors see changes and restart inval
       await reopened.locator('#screens .screen-select[data-screen-id="' + loginScreen + '"]').click();
       await preview(reopened, false);
       await reopened.locator('#mcp-access-menu summary').click();
-      await reopened.getByRole('button', { name: 'Отозвать MCP-доступ' }).click();
+      await reopened.getByRole('switch', { name: 'Прямое MCP-подключение', exact: true }).click();
       await expect(reopened.getByText('Доступ не предоставлен', { exact: true })).toBeVisible();
       expect((await request.get(access.endpoint, { headers: { Authorization: 'Bearer ' + access.token } })).status()).toBe(401);
     } finally { await reopened.close(); }

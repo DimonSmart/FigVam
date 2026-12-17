@@ -45,11 +45,34 @@ test('ChatGPT tunnel can be granted, revoked and switched without copying tokens
   const menu = page.locator('#mcp-access-menu summary');
   const panel = page.getByRole('region', { name: 'ChatGPT Tunnel' });
   await menu.click();
-  await panel.getByRole('button', { name: 'Разрешить доступ через ChatGPT', exact: true }).click();
+  const scope = page.getByRole('checkbox', { name: 'Все мои редактируемые документы' });
+  const direct = page.getByRole('switch', { name: 'Прямое MCP-подключение', exact: true });
+  const tunnel = panel.getByRole('switch', { name: 'Доступ через ChatGPT', exact: true });
+  await expect(scope).not.toBeChecked();
+  await expect(scope).toHaveCSS('width', '16px');
+  await expect(scope).toHaveCSS('height', '16px');
+  await expect(direct).toHaveAttribute('aria-checked', 'false');
+  await expect(tunnel).toHaveAttribute('aria-checked', 'false');
+  await tunnel.focus();
+  await tunnel.press('Space');
   await expect(panel.getByText('Доступ через ChatGPT разрешён', { exact: true })).toBeVisible();
   expect((await call('get_document')).structuredContent.documentId).toBe(a);
   expect((await call('create_page')).isError).not.toBe(true);
   await expect(page.getByLabel('Токен доступа', { exact: true })).toHaveCount(0);
+  await expect(tunnel).toHaveAttribute('aria-checked', 'true');
+  await scope.check();
+  await direct.click();
+  await expect(direct).toHaveAttribute('aria-checked', 'true');
+  await expect(tunnel).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('region', {name:'Прямое MCP-подключение'})).toContainText('Все доступные для редактирования документы');
+  const statusUrl = server.url + '/api/v1/documents/' + a + '/mcp-access';
+  const status = await request.get(statusUrl, {headers:{Authorization:'Bearer '+bearer}});
+  expect(await status.json()).toMatchObject({enabled:true, workspaceAccess:true, tunnel:{enabled:true, workspaceAccess:false}});
+  await direct.click();
+  await expect(direct).toHaveAttribute('aria-checked', 'false');
+  await expect(tunnel).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByLabel('Токен доступа', {exact:true})).toHaveCount(0);
+  expect((await call('get_document')).structuredContent.documentId).toBe(a);
   await menu.click();
   async function open(name, documentId) {
     await page.getByRole('link', { name: '← Документы' }).click();
@@ -60,16 +83,16 @@ test('ChatGPT tunnel can be granted, revoked and switched without copying tokens
 
   await open('Tunnel B', b);
   await expect(panel.getByText('Другой документ уже разрешён', { exact: true })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Разрешить доступ через ChatGPT' })).toHaveCount(0);
+  await expect(panel.getByRole('switch', { name: 'Доступ через ChatGPT' })).toBeDisabled();
   await menu.click();
   await open('Tunnel A', a);
-  await panel.getByRole('button', { name: 'Отозвать доступ через ChatGPT', exact: true }).click();
+  await panel.getByRole('switch', { name: 'Доступ через ChatGPT', exact: true }).click();
   await expect(panel.getByText('Доступ через ChatGPT не предоставлен', { exact: true })).toBeVisible();
   expect((await call('create_page')).structuredContent.code).toBe('MCP_TUNNEL_ACCESS_REQUIRED');
 
   await menu.click();
   await open('Tunnel B', b);
-  await panel.getByRole('button', { name: 'Разрешить доступ через ChatGPT', exact: true }).click();
+  await panel.getByRole('switch', { name: 'Доступ через ChatGPT', exact: true }).click();
   await expect(panel.getByText('Доступ через ChatGPT разрешён', { exact: true })).toBeVisible();
   expect((await call('get_document')).structuredContent.documentId).toBe(b);
   expect((await call('create_page')).isError).not.toBe(true);
