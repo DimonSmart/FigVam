@@ -8,12 +8,58 @@ import { ApplicationThemeProvider, ApplicationThemeSelect } from '../ui/Applicat
 import type { ApplicationShellModel, ApplicationShellActions } from './application-shell-state';
 import type { components } from '../api/schema.generated';
 import type { PreviewChromeState } from '../canvas/chrome-contracts';
-import type { PreviewPresentationMode } from '../canvas/preview-presentation';
+import { responsiveWidths, maxResponsiveWidth, type PreviewPresentationMode } from '../canvas/preview-presentation';
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
 import { DatasetNavigationContext } from '../features/datasets/dataset-navigation';
 import { PlaygroundConfigurationPanel } from '../features/components/playground-configuration';
 import { VariableEditor } from '../features/components/playground-data';
+
+function ResponsiveWidthSelect({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}) {
+  const width=preview.responsiveWidth??'auto';
+  const custom=typeof width==='number'&&!responsiveWidths.some(preset=>preset===width);
+  return <select id="preview-responsive-width" aria-label="Ширина Responsive" title="Ширина логического viewport"
+    value={String(width)} onChange={event=>shell.changeResponsiveWidth?.(event.currentTarget.value==='auto'?'auto':Number(event.currentTarget.value))}>
+    <option value="auto">100%</option>
+    {responsiveWidths.map(preset=><option key={preset} value={preset}>{preset} px</option>)}
+    {custom&&<option value={width}>{width} px</option>}
+  </select>;
+}
+
+function ResponsiveWidthHandle({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}) {
+  const drag=useRef<{pointer:number;x:number;width:number;moved:boolean}|null>(null);
+  const width=preview.responsiveViewportWidth??1;
+  function move(pointer:number,x:number){
+    const start=drag.current;
+    if(start?.pointer!==pointer)return;
+    if(!start.moved&&x===start.x)return;
+    start.moved=true;
+    shell.changeResponsiveWidth?.(start.width+x-start.x);
+  }
+  return <div id="preview-responsive-handle" role="slider" tabIndex={0} aria-label="Изменить ширину Preview"
+    aria-orientation="horizontal" aria-valuemin={1} aria-valuemax={maxResponsiveWidth} aria-valuenow={width}
+    aria-valuetext={width+' px'} title="Перетащите для изменения ширины. Двойной щелчок — 100%."
+    onPointerDown={event=>{
+      if(event.button!==0||!event.isPrimary)return;
+      const screen=document.getElementById('preview-viewport');
+      if(!screen)return;
+      event.preventDefault();
+      event.currentTarget.focus({preventScroll:true});
+      event.currentTarget.setPointerCapture(event.pointerId);
+      drag.current={pointer:event.pointerId,x:event.clientX,width:screen.offsetWidth,moved:false};
+    }}
+    onPointerMove={event=>move(event.pointerId,event.clientX)}
+    onPointerUp={event=>{move(event.pointerId,event.clientX);drag.current=null;}}
+    onPointerCancel={()=>{drag.current=null;}}
+    onLostPointerCapture={()=>{drag.current=null;}}
+    onDoubleClick={()=>shell.changeResponsiveWidth?.('auto')}
+    onKeyDown={event=>{
+      const delta=event.shiftKey?1:10;
+      if(event.key==='ArrowLeft'||event.key==='ArrowRight'){
+        event.preventDefault();shell.changeResponsiveWidth?.(width+(event.key==='ArrowLeft'?-delta:delta));
+      }else if(event.key==='Home'){event.preventDefault();shell.changeResponsiveWidth?.('auto');}
+    }}/>;
+}
 
 function PlaygroundResizeHandle({shell,state}:{shell:EditorShellController;state:NonNullable<PreviewChromeState['playground']>}){
   const drag=useRef<{x:number;y:number;width:number;height:number;scale:number;pointer:number}|null>(null);
@@ -239,7 +285,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
       </div>
       <div id="editor-view" hidden={state.view !== 'editor'}>
         <StableEditorShell shell={shell} views={views}/>
-        <section id="editor-preview" className={preview.playground?'playground-mode':undefined} aria-labelledby="preview-title" hidden={!preview.active}>
+        <section id="editor-preview" className={preview.playground?'playground-mode':preview.presentationMode==='responsive'?'responsive-mode':undefined} aria-labelledby="preview-title" hidden={!preview.active}>
           <header className="document-panel">
             <h1 id="preview-title">{preview.playground?'Component Playground · '+preview.playground.definition.name+' · rev '+preview.playground.revision:'Preview'}</h1>
             <Button id="close-preview" type="button" onClick={shell.closePreview}>{"Вернуться в Design"}</Button>
@@ -251,6 +297,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
               <option value="actual">Actual size (100%)</option>
               <option value="responsive">Responsive</option>
             </select>}
+            {!preview.playground&&preview.presentationMode==='responsive'&&<ResponsiveWidthSelect shell={shell} preview={preview}/>}
             <ApplicationThemeSelect/>
             <div className="preview-theme-control">
               <span id="preview-theme-label">{preview.playground?'Тема эксперимента':'Тема документа'}</span>
@@ -274,7 +321,9 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             <div className={preview.playground?.comparison?'playground-comparison-grid':undefined}>
               <div id="preview-presentation" className={preview.playground?'playground-comparison-cell':undefined}>
                 {preview.playground&&<strong>Конфигурация {preview.playground.side??'A'} · {preview.playground.inspecting?'Inspect State':'Interactive'}</strong>}
-                <div id="preview-display"><div id="preview-viewport" role="region" aria-label="Экран Preview"/></div>
+                <div id="preview-display"><div id="preview-viewport" role="region" aria-label="Экран Preview"/>
+                  {!preview.playground&&preview.presentationMode==='responsive'&&<ResponsiveWidthHandle shell={shell} preview={preview}/>}
+                </div>
                 {preview.playground&&<PlaygroundResizeHandle key={preview.playground.side} shell={shell} state={preview.playground}/>}
               </div>
               <div className="playground-comparison-cell" hidden={!preview.playground?.comparison}>

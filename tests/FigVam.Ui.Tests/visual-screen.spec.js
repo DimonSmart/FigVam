@@ -343,6 +343,7 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
   // A concurrent Preview session update can make the first resize request stale
   // (409). Wait for the successful request that uses the latest confirmed version.
   await page.getByLabel('Режим Preview').selectOption('responsive');
+  await expect(preview.locator(screenRoot)).toHaveCSS('width', '1400px');
   const resized = page.waitForResponse(response => response.status() === 200 &&
     response.url().includes('/layout?') && new URL(response.url()).searchParams.get('previewWidth') === '302');
   await page.setViewportSize({ width: 302, height: 900 });
@@ -783,7 +784,30 @@ test('Preview fits an oversized screen without clipping and Actual size scrolls 
   await expect.poll(async () => root.evaluate(el => el.getBoundingClientRect().height)).toBeLessThan(1080);
   await expect(root).toHaveCSS('width', '900px');
   await expect.poll(async () => host.evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+  const width = page.getByLabel('Ширина Responsive');
+  const handle = page.getByRole('slider', {name:'Изменить ширину Preview'});
+  await expect(width).toHaveValue('auto');
+  await width.selectOption('390');
+  await expect(root).toHaveCSS('width', '390px');
+  await page.setViewportSize({width:1000,height:700});
+  await expect(root).toHaveCSS('width', '390px');
+  const grip=await handle.boundingBox();
+  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x+grip.width/2+80,grip.y+grip.height/2,{steps:8});
+  await page.mouse.up();
+  await expect(root).toHaveCSS('width', '470px');
+  await expect(width).toHaveValue('470');
+  await handle.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(root).toHaveCSS('width', '480px');
+  await width.selectOption('1920');
+  await expect(root).toHaveCSS('width', '1920px');
+  await width.selectOption('auto');
+  await expect(root).toHaveCSS('width', '1000px');
   await mode.selectOption('fit');
+  await expect(width).toHaveCount(0);
+  await expect(handle).toHaveCount(0);
   await expect(root).toHaveCSS('height', '1080px');
   await expect(bottom).toBeInViewport({ ratio: 1 });
   await expect(bottom).toHaveValue('Preserved');

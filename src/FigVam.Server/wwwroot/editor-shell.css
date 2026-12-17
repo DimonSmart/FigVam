@@ -628,7 +628,14 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 #editor-preview:not(.playground-mode) #preview-presentation { overflow: auto; }
 #editor-preview:not(.playground-mode) #preview-display { position: relative; overflow: clip; margin-inline: auto; }
 #editor-preview:not(.playground-mode) #preview-viewport { position: absolute; top: 0; left: 0; max-width: none; margin: 0; }
-#preview-presentation-mode { max-width: 100%; color: var(--ui-text); background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); padding: 5px 8px; }
+#editor-preview.responsive-mode #preview-display { margin-inline: 0; }
+#preview-responsive-handle { position: absolute; z-index: 2; right: 0; top: 50%; transform: translateY(-50%);
+  width: 12px; height: 48px; max-height: 100%; display: grid; place-items: center; cursor: ew-resize; touch-action: none; user-select: none;
+  background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 5px 0 0 5px; }
+#preview-responsive-handle::after { content: ''; width: 4px; height: 22px; max-height: 90%; border-inline: 1px solid var(--ui-muted); }
+#preview-responsive-handle:hover, #preview-responsive-handle:focus-visible { background: var(--ui-selected); outline: 1px solid var(--ui-focus); outline-offset: -1px; }
+#preview-responsive-width { width: 90px; }
+#preview-presentation-mode, #preview-responsive-width { max-width: 100%; color: var(--ui-text); background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); padding: 5px 8px; }
 @media (max-width: 1240px) {
   :root { --ui-left: 237px; --ui-right: 283px; }
   .app-toolbar #revision { display: none; }
