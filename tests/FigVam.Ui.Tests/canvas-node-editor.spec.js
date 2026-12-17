@@ -958,6 +958,9 @@ test('application CSS cannot change document control geometry or presentation', 
   }});
   await command('add-node',{nodeId:input,parentId:screen,kind:'TextInput',properties:geometry(270,230,110,24)});
   const design=page.locator('#screen-boundary');
+  const scopeRules=await page.evaluate(()=>[...document.styleSheets].filter(s=>/\/(editor|editor-shell|home)\.css$/.test(s.href||'')).map(s=>({file:s.href.split('/').pop(),rules:[...s.cssRules].map(r=>({type:r.constructor.name,start:r.start,end:r.end}))})));
+  expect(scopeRules.map(s=>s.file).sort()).toEqual(['editor-shell.css','editor.css','home.css']);
+  for(const sheet of scopeRules)expect(sheet.rules).toEqual([{type:'CSSScopeRule',start:':root',end:'[data-visual-node]'}]);
   const current=await layout();
   await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+current.revision);
   await expect(design.locator(visual(input))).toBeVisible();
