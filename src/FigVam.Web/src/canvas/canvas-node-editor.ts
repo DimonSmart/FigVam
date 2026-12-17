@@ -25,6 +25,7 @@ interface NodeEditorOptions {
   editGeometry(command: GeometryCommand, settle: (confirmed: boolean) => void): boolean;
   isEditPending(): boolean;
   previewSplit?(id:string,ratio:number|null):void;
+  previewGeometry?(id:string,properties:Geometry|null):void;
   setHint(hint:string):void;
   deleteSelected():void;
   editCollectionTemplate?(id:string):void;
@@ -48,7 +49,7 @@ const arrows: Record<string, [number, number] | undefined> = {
 const geometryStyles: Record<Axis, GeometryStyle> = { x: 'left', y: 'top', width: 'width', height: 'height' };
 
 export function createCanvasNodeEditor({
-  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, setHint, deleteSelected, editCollectionTemplate=()=>{}, componentDrag=()=>null, insertComponent=()=>false, finishComponentDrag=()=>{}
+  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, previewGeometry=()=>{}, setHint, deleteSelected, editCollectionTemplate=()=>{}, componentDrag=()=>null, insertComponent=()=>false, finishComponentDrag=()=>{}
 }: NodeEditorOptions) {
   const listeners = new AbortController();
   const signal = listeners.signal;
@@ -213,7 +214,7 @@ export function createCanvasNodeEditor({
     const raw=(name:string)=>node.properties[name]??definitions[name]?.defaultValue;
     const unbound=(name:string)=>!!definitions[name]&&raw(name)?.type!=='token';
     if(node.kind==='Group'){
-      const allowed=unbound('transformScale')&&!inStack;
+      const allowed=unbound('transformScale')&&(inStack||unbound('x')&&unbound('y'));
       return {horizontal:allowed,vertical:allowed};
     }
     function axis(horizontal:boolean){
@@ -385,13 +386,17 @@ export function createCanvasNodeEditor({
     const num=(value:number)=>({type:'number' as const,value:Math.round(value*1000000)/1000000});
     const change=(name:keyof Geometry,value:number,old:number)=>{if(Math.abs(value-old)>1e-6)edit.properties[name]=num(value);};
     edit.properties={};
+    Object.assign(edit.wrapper.style,edit.style);
     const own=getComputedStyle(edit.wrapper).transform;
     const ownMatrix=own==='none'?new DOMMatrixReadOnly():new DOMMatrixReadOnly(own);
-    const [shiftX,shiftY]=transform(ownMatrix,desired.x,desired.y);
+    let [shiftX,shiftY]=transform(ownMatrix,desired.x,desired.y);
     // In a flow, layout owns position; only the fixed axis size may be edited.
     const targetBounds={x:b.x+(edit.inStack?0:shiftX),y:b.y+(edit.inStack?0:shiftY),width:desired.width,height:desired.height};
     if(group){
       const value=oldScale*desired.width/Math.max(b.width,1e-10);
+      const box=edit.model.boxes.get(edit.node.id);
+      const [ox,oy]=transform(ownMatrix,(box?.originX??0)*(value/oldScale-1),(box?.originY??0)*(value/oldScale-1));
+      if(!edit.inStack){targetBounds.x+=ox;targetBounds.y+=oy;}
       change('transformScale',value,oldScale);
       // Group geometry is derived from children; scale and translate, never edit width/height.
       const angle=rawNumber('rotation',0);
@@ -481,7 +486,9 @@ export function createCanvasNodeEditor({
 
   function release(edit: Gesture): Gesture {
     gesture = null;
-    guides();resizeLabel=undefined;paintOverlay();
+    guides();resizeLabel=undefined;
+    if(edit.handle)previewGeometry(edit.node.id,null);
+    paintOverlay();
     if (viewport.hasPointerCapture(edit.pointer)) viewport.releasePointerCapture(edit.pointer);
     return edit;
   }
@@ -626,6 +633,7 @@ export function createCanvasNodeEditor({
     if(snap&&!gesture.names.includes('width'))[deltaX,deltaY]=snapTranslation(gesture,deltaX,deltaY);
     preview(gesture,deltaX,deltaY,event.shiftKey,snap&&gesture.handle?snapTargets(gesture.targets):null,event.altKey);
     for(const edit of gesture.others)preview(edit,deltaX,deltaY);
+    if(gesture.handle)previewGeometry(gesture.node.id,gesture.properties);
     paintOverlay();
   }
 
