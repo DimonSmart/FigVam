@@ -113,6 +113,9 @@ describe('frontend architecture', () => {
     }).filter(item => item.count > 0);
     expect(counts.reduce((total, item) => total + item.count, 0)).toBe(1);
   });
+  it('uses the shared application confirmation instead of browser confirm', () => {
+    expect(source.filter(({ast})=>countCalls(ast,new Set(['confirm']))>0).map(({path})=>path)).toEqual([]);
+  });
   it('prevents direct portal implementations and legacy panel adapters', () => {
     expect(source.filter(({path, ast}) => (countCalls(ast, new Set(['createPortal'])) > 0 || ast.statements.some(statement =>
         ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier) &&

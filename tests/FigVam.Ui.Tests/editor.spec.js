@@ -139,12 +139,14 @@ test('manages pages with keyboard and confirmation, preserving IDs and revision'
   expect(result.items[0].id).toBe(id);
   await expect(page.locator('#revision')).toHaveText(`Общий черновик · ревизия ${result.revision}`);
   await show(page, 'page');
-  page.once('dialog', dialog => { expect(dialog.message()).toContain('экраны'); dialog.dismiss(); });
   await page.getByRole('button', { name: 'Удалить страницу' }).click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('экраны');
+  await dialog.getByRole('button',{name:'Отмена',exact:true}).click();
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);
   await show(page, 'page');
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Удалить страницу' }).click();
+  await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(0);
 });
 
@@ -165,8 +167,8 @@ test('loads all pages into the tree, handles command errors and hides editing fo
   for (const [code, expected] of [['REVISION_CONFLICT', 'Документ изменился'], ['PAGE_IN_USE', 'используется другими объектами'], ['FORBIDDEN', 'Нет доступа']]) {
     await page.route('**/commands/delete-page', route => route.fulfill({ status: code === 'FORBIDDEN' ? 403 : 409, json: { code } }));
     await show(page, 'page');
-    page.once('dialog', dialog => dialog.accept());
     await page.getByRole('button', { name: 'Удалить страницу' }).click();
+    await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
     await expect(page.locator('#error')).toContainText(expected);
     await page.unroute('**/commands/delete-page');
   }
@@ -483,15 +485,15 @@ test('restore confirmation, conflict and idempotent retry', async ({ page }) => 
   await page.getByLabel('Имя нового документа').fill('Restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
   await show(page, 'version'); await page.getByLabel('Имя версии (необязательно)').fill('Исходная'); await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
   const restore = async()=>{await page.getByRole('button',{name:'Действия с версией Исходная'}).click();await page.getByRole('menuitem',{name:/Восстановить версию Исходная/}).click();};
-  page.once('dialog', dialog => dialog.dismiss()); await restore(); await expect(page.locator('#restore-status')).toBeEmpty();
+  await restore(); await page.getByRole('alertdialog').getByRole('button',{name:'Отмена',exact:true}).click(); await expect(page.locator('#restore-status')).toBeEmpty();
   await page.route('**/commands/restore', route => route.fulfill({ status: 409, json: { code: 'REVISION_CONFLICT' } }), { times: 1 });
-  page.once('dialog', dialog => dialog.accept()); await restore(); await expect(page.locator('#restore-error')).toContainText('конфликтует');
+  await restore(); await page.getByRole('alertdialog').getByRole('button',{name:'Восстановить',exact:true}).click(); await expect(page.locator('#restore-error')).toContainText('конфликтует');
   await page.route('**/commands/restore', route => route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } }), { times: 1 });
-  page.once('dialog', dialog => dialog.accept()); await restore(); await expect(page.locator('#restore-error')).toContainText('Нет доступа');
+  await restore(); await page.getByRole('alertdialog').getByRole('button',{name:'Восстановить',exact:true}).click(); await expect(page.locator('#restore-error')).toContainText('Нет доступа');
   const priorRevision = await page.locator('#revision').textContent();
   const commands = [];
   await page.route('**/commands/restore', async route => { commands.push(route.request().postDataJSON()); if (commands.length === 1) { await route.fetch(); await route.abort(); } else await route.continue(); });
-  let confirmation; page.once('dialog', dialog => { confirmation = dialog.message(); return dialog.accept(); }); await restore();
+  await restore(); const dialog=page.getByRole('alertdialog'); await expect(dialog).toContainText('новая ревизия'); const confirmation=await dialog.textContent(); await dialog.getByRole('button',{name:'Восстановить',exact:true}).click();
   await expect(page.locator('#restore-error')).toContainText('могла выполниться'); expect(confirmation).toContain('новая ревизия'); expect(confirmation).toContain('не удалится');
   await page.getByRole('button', { name: 'Повторить восстановление' }).click(); await expect(page.locator('#restore-status')).toContainText('восстановлена');
   await expect(page.locator('#revision')).toContainText('Общий черновик'); await expect(page.locator('#revision')).not.toHaveText(priorRevision); expect(commands).toHaveLength(2); expect(commands[1]).toEqual(commands[0]);
@@ -505,7 +507,7 @@ test('late restore response does not alter another document', async ({ page }) =
   await expect(page.getByRole('button', { name: 'Действия с версией Версия' })).toBeVisible();
   let release, received; const gate = new Promise(resolve => release = resolve), sent = new Promise(resolve => received = resolve);
   await page.route('**/commands/restore', async route => { const response = await route.fetch(); received(); await gate; await route.fulfill({ response }); });
-  await page.getByRole('button',{name:'Действия с версией Версия'}).click(); page.once('dialog', dialog => dialog.accept()); await page.getByRole('menuitem', { name: /Восстановить версию Версия/ }).click(); await sent;
+  await page.getByRole('button',{name:'Действия с версией Версия'}).click(); await page.getByRole('menuitem', { name: /Восстановить версию Версия/ }).click(); await page.getByRole('alertdialog').getByRole('button',{name:'Восстановить',exact:true}).click(); await sent;
   await page.getByRole('link', { name: '← Документы' }).click(); await page.getByLabel('Имя нового документа').fill('Второй restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Второй restore'); release();
   await expect(page.locator('#restore-status')).toBeEmpty(); await expect(page.locator('#versions-status')).toContainText('нет');
@@ -541,8 +543,9 @@ test('page row actions are inline and target the row without changing the select
   await row.locator('.page-select').click({ button: 'right' });
   await expect(row.locator('.navigator-context-body')).toBeVisible();
   await expect(row.locator('.navigator-context-body input')).toHaveCount(2);
-  page.once('dialog', dialog => { expect(dialog.message()).toContain('Renamed page'); return dialog.accept(); });
   await row.getByRole('button', { name: 'Удалить страницу', exact: true }).click();
+  const dialog=page.getByRole('alertdialog'); await expect(dialog).toContainText('Renamed page');
+  await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);
   await expect(selected).toHaveAttribute('data-page-id', selectedId);
 });

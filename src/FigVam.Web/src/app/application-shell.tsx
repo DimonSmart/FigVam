@@ -1,6 +1,7 @@
 import { memo, useRef, useState, useSyncExternalStore } from 'react';
 import { ImagePickerContext } from '../features/assets/image-picker';
 import { Button } from '../ui/Button';
+import { ConfirmationDialog } from '../ui/ConfirmationDialog';
 import { RenderFeedback } from '../features/editor/render-feedback';
 import { TextInput } from '../ui/Inputs';
 import { ThemeSwitch } from '../ui/ThemeSwitch';
@@ -376,5 +377,5 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
       <p id="error" role="alert">{state.error}</p>
       <Button id="retry" hidden={!state.error || !state.canRetry} onClick={actions.retry}>{"Повторить запрос"}</Button>
     </div>
-  </DatasetNavigationContext.Provider></ImagePickerContext.Provider></ApplicationThemeProvider>;
+  </DatasetNavigationContext.Provider></ImagePickerContext.Provider><ConfirmationDialog/></ApplicationThemeProvider>;
 }

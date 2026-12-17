@@ -1,3 +1,4 @@
+import { confirmation, requestConfirmation } from '../ui/confirmation';
 import { createDocumentCommand } from '../api/document-commands';
 import type { ComponentCreationInput } from '../features/components/components';
 import { planComponentPlacement } from '../canvas/component-placement';
@@ -318,6 +319,7 @@ function message(status = '', error = '') {
 }
 
 function clearSession() {
+  confirmation.cancel();
   documentCreation.reset();
   pageCommands.clear();
   documentMutations.clear(); datasets.clearCommands(); screenVariants.clearCommands(); tokens.clearCommands(); styles.clearCommands();
@@ -459,6 +461,7 @@ function selectPage(id: string) {
   openPage(id);
 }
 function openPage(id: string) {
+  confirmation.cancel();
   layers.onScreenContextChanged();
   selectionState.selectPage(id);
   cancelScreenRead();
@@ -476,6 +479,7 @@ function selectScreen(id: string) {
   }
 }
 function openScreen(id: string) {
+  confirmation.cancel();
   layers.onScreenContextChanged(); selectionState.selectScreen(id);
   diagnostics.reset(); scenarios.reset(); layers.reset(); screenVariants.reset();
   void loadSelectedScreen();
@@ -768,7 +772,7 @@ function resetDocumentRename() {
 const documentMutations=createDocumentMutations({
   sessionState,shellState,documentShell,deletionView,request,getDocumentId:()=>workspace.documentId,getRevision:()=>revisions.revision,
   loadList,openDocument,refresh:(signal,current,revision)=>revision === undefined ? readPages(signal,0,null,current) : synchronizeConfirmation(signal,revision,current),message,setRetry:requestRunner.setRetry,
-  navigateHome:()=>history.pushState(null,'','/'),confirmDeletion:message=>confirm(message),
+  navigateHome:()=>history.pushState(null,'','/'),confirmDeletion:message=>requestConfirmation(message,{action:'Удалить'}),
 });
 function retryDeletion(){documentMutations.retryDeletion();}
 function renameDocument(retry=false){return documentMutations.renameDocument(retry);}
@@ -959,6 +963,7 @@ const workspaceNavigation = createWorkspaceNavigation({
   deletingId:()=>documentMutations.deletingId,
   replaceCatalogRoute:()=>history.replaceState(null,'','/'),
   transition:id=>{
+    confirmation.cancel();
     if(id!==null){shellState.patch({view:'none'});document.title='FigVam — открытие документа';}
     workspace.transition(id);
   },
@@ -1006,8 +1011,9 @@ function submitBearerToken(supplied: string) {
   requestAnimationFrame(() => element('content').focus());
 }
 async function signOut() {
-  if(datasets.hasDirtyDraft()&&!confirm('Есть несохранённые датасеты. Выйти без сохранения?'))return;
   const epoch = sessionState.sessionEpoch;
+  if(datasets.hasDirtyDraft()&&!(await requestConfirmation('Есть несохранённые датасеты. Выйти без сохранения?',{action:'Выйти'})))return;
+  if(epoch!==sessionState.sessionEpoch)return;
   if (auth.isGoogleMode()) {
     try {
       await logoutGoogleSession(auth, sessionState.signal);
@@ -1043,14 +1049,20 @@ const navigatorView = createDocumentNavigator(views.navigator, {
     if (kind === 'page') void pageCommand('rename-page', {pageId:id, name});
     else void pageCommand('rename-screen', {screenId:id, name});
   },
-  deletePage(item) {
-    if (revisions.revision !== null && confirm('Удалить страницу «' + item.name + '»?\nВсе экраны страницы и их содержимое будут удалены.'))
-      void pageCommand('delete-page', {pageId:item.id, expectedRevision: revisions.revision});
+  async deletePage(item) {
+    const revision = revisions.revision, doc = workspace.documentId, epoch = sessionState.navigationEpoch, session = sessionState.sessionEpoch;
+    if (revision === null || !doc || !navigatorCanEdit()) return;
+    if (!(await requestConfirmation('Удалить страницу «' + item.name + '»?\nВсе экраны страницы и их содержимое будут удалены.',{action:'Удалить'}))) return;
+    if (revision !== revisions.revision || doc !== workspace.documentId || epoch !== sessionState.navigationEpoch || session !== sessionState.sessionEpoch || !navigatorCanEdit()) return;
+    void pageCommand('delete-page', {pageId:item.id, expectedRevision: revision});
   },
-  deleteScreen(item) {
+  async deleteScreen(item) {
     const name = item.name ?? 'Экран ' + (selectionState.screens.indexOf(item) + 1);
-    if (revisions.revision !== null && confirm('Удалить экран «' + name + '»?\nВсе элементы и варианты экрана будут удалены.'))
-      void pageCommand('delete-screen', {screenId:item.id, expectedRevision: revisions.revision});
+    const revision = revisions.revision, doc = workspace.documentId, epoch = sessionState.navigationEpoch, session = sessionState.sessionEpoch;
+    if (revision === null || !doc || !navigatorCanEdit()) return;
+    if (!(await requestConfirmation('Удалить экран «' + name + '»?\nВсе элементы и варианты экрана будут удалены.',{action:'Удалить'}))) return;
+    if (revision !== revisions.revision || doc !== workspace.documentId || epoch !== sessionState.navigationEpoch || session !== sessionState.sessionEpoch || !navigatorCanEdit()) return;
+    void pageCommand('delete-screen', {screenId:item.id, expectedRevision: revision});
   },
   duplicateScreen(item) {
     const pageId = selectionState.selectedPage;

@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import {useEffect,useState} from 'react';
 import {Button} from '../../ui/Button';
 import {page,errorMessage,requiredRecord} from '../../api/decode';
@@ -107,7 +108,7 @@ export function ComponentLifecyclePanel(p:Props){
     {error&&<p role="alert">{error}</p>}
     {lifecycle&&<><Button type="button" disabled={!valid||checking} onClick={()=>void check()}>Проверить совместимость</Button>
       {validation?.key===validationKey&&<p role="status">{validation.compatible?'Операция совместима.':validation.message||'Операция несовместима.'}</p>}</>}
-    <Button type="button" disabled={!p.editable||!valid||lifecycle&&(checking||validation?.key!==validationKey||!validation.compatible)} onClick={()=>{if(!lifecycle||confirm(resetting?'Сбросить выбранные шаблоны и их индивидуальное оформление?':'Подтвердить операцию над компонентом?'))submit();}}>Подтвердить</Button>
+    <Button type="button" disabled={!p.editable||!valid||lifecycle&&(checking||validation?.key!==validationKey||!validation.compatible)} onClick={async()=>{if(!lifecycle||await requestConfirmation(resetting?'Сбросить выбранные шаблоны и их индивидуальное оформление?':'Подтвердить операцию над компонентом?',{action:resetting?'Сбросить':'Подтвердить'}))submit();}}>Подтвердить</Button>
     <Button type="button" onClick={p.close}>Отмена</Button>
   </section>;
 }

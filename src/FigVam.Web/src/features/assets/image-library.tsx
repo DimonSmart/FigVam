@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import {ResourceFolderTree,startResourceDrag,endResourceDrag} from '../../ui/ResourceFolderTree';
 import {buildResourceFolders,folderPath,pathSegments,findResourceFolder,relativeResourceName,resourceNameDiagnostics,type FolderEdit} from '../../core/resource-folders';
 import {readResourceFolders} from '../../api/resource-folders';
@@ -201,7 +202,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
       if(context.signal.aborted||scope.current.revision!==original)return;
       setReports(old=>({...old,...data}));allowed=selected.filter(a=>data[a.id]?.complete===true&&!data[a.id]?.usages.length).map(a=>a.id);
       if(!allowed.length){setShowUsages(true);setEditError('Нет изображений с подтверждённым отсутствием зависимостей.');return;}
-      if(!confirm('Удалить '+allowed.length+' из '+selected.length+' выбранных изображений? Будут удалены только ресурсы без подтверждённых зависимостей.'))return;
+      if(!(await requestConfirmation('Удалить '+allowed.length+' из '+selected.length+' выбранных изображений?\nБудут удалены только ресурсы без подтверждённых зависимостей.',{action:'Удалить'})))return;
     }catch(e){setEditError(errorText(e));return;}finally{setEditBusy(false);}
     if(allowed.length&&!context.signal.aborted&&scope.current.revision===original)void mutate(prepareAssetDeletion(context.documentId,original,allowed));
   }
@@ -209,7 +210,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
     try{
       const original=context.revision,report=await readUsage(a.id);
       if(context.signal.aborted||scope.current.revision!==original)return;
-      if(confirm('Заменить содержимое? Изменение затронет '+report.usages.length+' известных ссылок'+(report.complete?'':'; внешние использования могут быть не учтены')+'.'))
+      if(await requestConfirmation('Заменить содержимое?\nИзменение затронет '+report.usages.length+' известных ссылок'+(report.complete?'':'; внешние использования могут быть не учтены')+'.',{action:'Заменить'})&&!context.signal.aborted&&scope.current.revision===original)
         void mutate(prepareAssetReplacement(context.documentId,original,a.id,file));
     }catch(e){setEditError(errorText(e));}
   }
@@ -248,7 +249,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
       if(context.signal.aborted)return;
       let hash:string|undefined;
       if(file.size<=5*1024*1024&&crypto.subtle){hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
-        const existing=known.get(hash);if(existing&&!confirm('Такое изображение уже есть. Импортировать отдельную копию?')){setSelection(new Set([existing]));continue;} }
+        const existing=known.get(hash);if(existing&&!(await requestConfirmation('Такое изображение уже есть. Импортировать отдельную копию?',{action:'Импортировать',destructive:false}))){setSelection(new Set([existing]));continue;} }
       if(context.signal.aborted||scope.current.editable?.()===false)return;
       const assetId=crypto.randomUUID();if(hash)known.set(hash,assetId);next.push({name:file.name,assetId,state:'ready',operation:prepareAssetUpload(context.documentId,assetId,file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))});
     }

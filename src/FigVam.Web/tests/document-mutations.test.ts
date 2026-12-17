@@ -18,7 +18,7 @@ function fixture(send: (options: RequestInit) => Promise<unknown>) {
   const openDocument = vi.fn(async (id: string) => { workspace.transition(id); });
   const mutations = createDocumentMutations({ sessionState, shellState, documentShell, deletionView, request,
     getDocumentId: () => workspace.documentId, getRevision: () => workspace.revisions.revision,
-    loadList, openDocument, refresh: vi.fn(), message: vi.fn(), setRetry: vi.fn(), navigateHome: vi.fn(), confirmDeletion: () => true });
+    loadList, openDocument, refresh: vi.fn(), message: vi.fn(), setRetry: vi.fn(), navigateHome: vi.fn(), confirmDeletion: async () => true });
   return { mutations, workspace, subscription, deletionView, loadList, openDocument };
 }
 function confirmation(options: RequestInit) {
@@ -31,17 +31,17 @@ describe('open document deletion', () => {
   it('keeps the subscription on rejection and closes it after confirmation', async () => {
     const send = vi.fn().mockRejectedValueOnce(new ApiError(400, {})).mockImplementationOnce(async (options: RequestInit) => confirmation(options));
     const f = fixture(send);
-    f.mutations.deleteDocument();
+    await f.mutations.deleteDocument();
     await vi.waitFor(() => expect(f.deletionView.getSnapshot().status).toBe('idle'));
     expect(f.workspace.phase).toBe('Ready'); expect(f.subscription.stop).not.toHaveBeenCalled();
-    f.mutations.deleteDocument();
+    await f.mutations.deleteDocument();
     await vi.waitFor(() => expect(f.workspace.phase).toBe('Closed'));
     expect(f.subscription.start).toHaveBeenCalledOnce(); expect(f.subscription.stop).toHaveBeenCalledOnce();
   });
   it('retries an uncertain deletion with the original command and closes on confirmation', async () => {
     const send = vi.fn().mockRejectedValueOnce(new Error('offline')).mockImplementationOnce(async (options: RequestInit) => confirmation(options));
     const f = fixture(send);
-    f.mutations.deleteDocument();
+    await f.mutations.deleteDocument();
     await vi.waitFor(() => expect(f.deletionView.getSnapshot().status).toBe('uncertain'));
     expect(f.subscription.stop).not.toHaveBeenCalled();
     f.mutations.retryDeletion();
@@ -56,7 +56,7 @@ describe('open document deletion', () => {
       sent = options;
       return new Promise(resolve => { finish = resolve; });
     });
-    f.mutations.deleteDocument();
+    await f.mutations.deleteDocument();
     expect(f.deletionView.getSnapshot().status).toBe('pending');
     expect(f.mutations.detachDeletionOnAccessLoss('doc', () => {
       f.mutations.discardDocument('doc', true);
@@ -76,7 +76,7 @@ describe('open document deletion', () => {
       sent = options;
       return new Promise(resolve => { finish = resolve; });
     });
-    f.mutations.deleteDocument();
+    await f.mutations.deleteDocument();
     f.mutations.leaveDeletion();
     f.workspace.transition('other');
     finish(confirmation(sent));
@@ -92,7 +92,7 @@ describe('open document deletion', () => {
     const send = vi.fn().mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }))
       .mockImplementationOnce(async (options: RequestInit) => confirmation(options));
     const f = fixture(send);
-    f.mutations.deleteDocument();
+    await f.mutations.deleteDocument();
     f.mutations.leaveDeletion();
     f.workspace.transition('other');
     expect(f.deletionView.getSnapshot().status).toBe('pending');
@@ -107,7 +107,7 @@ describe('open document deletion', () => {
   });
   it.each([403, 404, 409])('handles deletion failure %i through workspace navigation', async status => {
     const f = fixture(async () => { throw new ApiError(status, {}); });
-    f.mutations.deleteDocument();
+    await f.mutations.deleteDocument();
     await vi.waitFor(() => expect(status === 409 ? f.openDocument : f.loadList).toHaveBeenCalledOnce());
     expect(f.subscription.stop).toHaveBeenCalledOnce();
     expect(f.workspace.documentId).toBe(status === 409 ? 'doc' : null);

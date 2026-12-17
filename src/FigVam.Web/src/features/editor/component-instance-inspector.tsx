@@ -1,4 +1,5 @@
-import { useEffect,useMemo,useState } from 'react';
+import { requestConfirmation } from '../../ui/confirmation';
+import { useEffect,useMemo,useRef,useState } from 'react';
 import { ApiError } from '../../api/api-client';
 import { errorMessage,requiredRecord } from '../../api/decode';
 import { createDocumentCommand, prepareDocumentCommand } from '../../api/document-commands';
@@ -78,6 +79,8 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
   },[p.decorateInstanceSlot,highlight,instance.nodeId,slotName,slotRegions]);
   const [detach,setDetach]=useState<{key:string;compatible:boolean;message:string}|null>(null);
   const detachKey=JSON.stringify([p.documentId,p.revision,instance.nodeId,component.id]);
+  const liveDetach=useRef<string|null>(detachKey);
+  useEffect(()=>{liveDetach.current=detachKey;return()=>{liveDetach.current=null;};},[detachKey]);
   useEffect(()=>{
     const controller=new AbortController(),active=()=>!controller.signal.aborted;
     const body=JSON.stringify({action:'detach-usages',definitionId:component.id,usageKeys:['instance:'+instance.nodeId]});
@@ -132,8 +135,8 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
           <Button type="button" disabled={p.node.canContainChildren!==true} onClick={()=>{const id=crypto.randomUUID();save({action:'set-instance-slot',targetId:slot.id,nodeIds:[...ids,id]},[{action:'add',nodeId:id,parentId:instance.nodeId,kind:'Frame',name:slot.name+' content'}]);}}>Добавить Frame в слот</Button>
         </fieldset>;
       })}
-      <Button type="button" disabled={detach?.key!==detachKey||!detach.compatible} onClick={()=>{
-        if(!confirm('Отсоединить экземпляр? Изменения исходного компонента больше не будут применяться.'))return;
+      <Button type="button" disabled={detach?.key!==detachKey||!detach.compatible} onClick={async()=>{
+        if(!(await requestConfirmation('Отсоединить экземпляр?\nИзменения исходного компонента больше не будут применяться.',{action:'Отсоединить'}))||liveDetach.current!==detachKey)return;
         if(!p.submit(createDocumentCommand(p.documentId,'detach-component-instance',{nodeId:instance.nodeId,expectedRevision:p.revision})))
           setError('Не удалось начать отсоединение.');
       }}>Отсоединить экземпляр</Button>

@@ -32,12 +32,12 @@ test('selects screens automatically, keeps valid selections and confirms targete
     const row = page.locator(`#screens .screen-row:has(> [data-screen-id="${id}"])`);
     await row.locator('summary').click();
     await expect(row.locator('.navigator-context-body input')).toHaveCount(3);
-    page.once('dialog', async dialog => {
-      expect(dialog.message()).toContain(name);
-      expect(dialog.message()).toContain('варианты');
-      if (accept) await dialog.accept(); else await dialog.dismiss();
-    });
     await row.getByRole('button',{name:'Удалить экран',exact:true}).click();
+    const dialog=page.getByRole('alertdialog');
+    await expect(dialog).toContainText(name);
+    await expect(dialog).toContainText('варианты');
+    await dialog.getByRole('button',{name:accept?'Удалить':'Отмена',exact:true}).click();
+    await expect(dialog).toBeHidden();
   };
   await active(first,a);
   await screenButton(c).click();
@@ -70,8 +70,8 @@ test('selects screens automatically, keeps valid selections and confirms targete
   await expect(page.locator('#canvas-empty')).toBeVisible();
   const row = page.locator(`#pages > li:has(> [data-page-id="${second}"])`);
   await row.locator(':scope > details > summary').click();
-  page.once('dialog', dialog => dialog.accept());
   await row.getByRole('button',{name:'Удалить страницу',exact:true}).click();
+  await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(pageButton(second)).toHaveCount(0);
   await active(first,a);
 });

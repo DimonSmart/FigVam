@@ -128,11 +128,12 @@ test('creates named interaction with multiple actions, overview, marker, and del
   await screen(page, 'Start'); await expect(card(page)).toHaveCount(1);
   await card(page).getByRole('button', { name: 'Source · По нажатию' }).click();
   await expect(page.getByRole('treeitem', { name: /Source, Button/ })).toHaveAttribute('aria-selected', 'true');
-  page.once('dialog', async dialog => { expect(dialog.message()).toContain('Source'); expect(dialog.message()).not.toMatch(guids); await dialog.dismiss(); });
   await card(page).getByRole('button', { name: /^Удалить сценарий/ }).click();
+  const dialog=page.getByRole('alertdialog'); await expect(dialog).toContainText('Source'); await expect(dialog).not.toContainText(guids);
+  await dialog.getByRole('button',{name:'Отмена',exact:true}).click();
   expect((await f.catalog()).items).toHaveLength(1);
-  page.once('dialog', dialog => dialog.accept());
   await card(page).getByRole('button', { name: /^Удалить сценарий/ }).click();
+  await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.locator('#scenario-command-status')).toContainText('подтверждено');
   await expect(card(page)).toHaveCount(0);
   await expect(page.getByRole('treeitem', { name: /Source, Button/ }).locator('.layer-interaction')).toHaveCount(0);
@@ -332,7 +333,7 @@ for (const kind of ['create', 'update', 'delete']) test('unknown ' + kind + ' re
   });
   if (kind === 'create') { await resetDraft(page); await save(page).click(); }
   if (kind === 'update') { await edit(page); await type(page, 0, 'Закрыть оверлей'); await expect(save(page)).toBeEnabled(); await save(page).click(); }
-  if (kind === 'delete') { await layer(page, 'Source'); page.once('dialog', d => d.accept()); await card(page).getByRole('button', { name: /^Удалить сценарий/ }).click(); }
+  if (kind === 'delete') { await layer(page, 'Source'); await card(page).getByRole('button', { name: /^Удалить сценарий/ }).click(); await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click(); }
   await expect(page.locator('#scenario-command-error')).toContainText('неизвестен');
   await page.locator('#scenario-command-retry').click();
   await expect(page.locator('#scenario-command-status')).toContainText('подтверждено');

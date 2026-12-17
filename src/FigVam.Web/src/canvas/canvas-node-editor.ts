@@ -689,7 +689,7 @@ export function createCanvasNodeEditor({
     if (event.altKey || event.ctrlKey || event.metaKey || !selectedWrapper || !writable()) return;
     if (event.key === 'Delete') {
       event.preventDefault();
-      if (!gesture && !isEditPending()) {const model=getModel(),ids=getContext().selectedIds??[];if(model&&ids.length>1){if(ids.some(id=>inheritedLock(model,id)))return;if(confirm('Удалить выбранные слои и их поддеревья?'))editBatch(selectionRoots(model,ids).map(nodeId=>({action:'delete',nodeId})),model.revision,()=>{});}else deleteSelected();}
+      if (!gesture && !isEditPending()) deleteSelected();
       return;
     }
     if (!delta) return;

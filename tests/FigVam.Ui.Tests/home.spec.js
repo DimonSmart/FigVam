@@ -133,8 +133,8 @@ test('incompatible documents remain visible and only owners can delete without o
   await expect(page.getByText('Несовместимый профиль: v2 (текущий v5)')).toHaveCount(2);
   await expect(page.getByRole('button', { name: 'Действия с документом «Shared old design»' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Действия с документом «Old design»' }).click();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('menuitem', { name: 'Удалить документ', exact: true }).click();
+  await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.getByText('Old design', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Shared old design', { exact: true })).toBeVisible();
 });
@@ -163,17 +163,16 @@ test('owner can delete a compatible document directly from its card after confir
   await page.getByRole('heading', { name: 'Документы', exact: true }).click();
   await expect(action).toBeHidden();
   await trigger.click();
-  page.once('dialog', async dialog => {
-    expect(dialog.message()).toContain('Catalog deletion target');
-    await dialog.dismiss();
-  });
   await action.click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Catalog deletion target');
+  await dialog.getByRole('button',{name:'Отмена',exact:true}).click();
   expect(count).toBe(0);
   await expect(link).toBeVisible();
   await expect(page.locator('#documents-view')).toBeVisible();
   await trigger.click();
-  page.once('dialog', dialog => dialog.accept());
   await action.click();
+  await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(link).toHaveCount(0);
   await expect(page.locator('#status')).toContainText('Документ удалён');
   expect(count).toBe(1);
@@ -205,8 +204,10 @@ test('catalog menu respects owner permissions and deletes an unavailable documen
   await page.getByRole('button', { name: 'Действия с документом «Unknown revision»' }).click();
   const action = page.getByRole('menuitem', { name: 'Удалить документ', exact: true });
   await expect(action).toBeEnabled();
-  page.once('dialog', async dialog => { expect(dialog.message()).toContain('Unknown revision'); await dialog.accept(); });
   await action.click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Unknown revision');
+  await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.getByText('Unknown revision', { exact: true })).toHaveCount(0);
   await expect(page.locator('#status')).toContainText('Документ удалён');
 });

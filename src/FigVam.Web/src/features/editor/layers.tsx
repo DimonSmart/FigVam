@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import { createLayersModel, type LayerItem, type MetadataKind } from './layer-views';
 export { createLayersModel } from './layer-views';
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
@@ -208,13 +209,16 @@ export function createLayers({
     if(!id)return false;const item=findLayer(id);if(!item)return false;
     return (includeSelf&&item.properties?.editorLocked?.value===true)||locked(item.parentId);
   }
-  function deleteNode() {
+  async function deleteNode() {
     if([...selectedIds].some(id=>locked(id)||id===authoringRoot))return;
-    if(selectedIds.size>1){if(confirm('Удалить выбранные слои и их поддеревья?'))deleteMultiple([...selectedIds]);return;}
+    const ids = [...selectedIds], epoch = workspace.navigationEpoch, screenEpoch = screenContextEpoch, token = workspace.token;
+    const current = () => epoch === workspace.navigationEpoch && screenEpoch === screenContextEpoch && token === workspace.token && workspace.isEditorVisible() && ['Owner','Editor'].includes(workspace.documentRole??'') && ids.length === selectedIds.size && ids.every(id=>selectedIds.has(id)&&!locked(id)&&id!==authoringRoot);
+    if(ids.length>1){if(await requestConfirmation('Удалить выбранные слои и их поддеревья?',{action:'Удалить'})&&current())deleteMultiple(ids);return;}
     const node = layerSelection, doc = workspace.documentId, screen = workspace.selectedScreen, key = `${doc}:${screen}`;
     if (!doc || !screen || !node || !['Owner', 'Editor'].includes(workspace.documentRole??'') || (nodeDeletions.has(key) && nodeDeletions.get(key)?.state !== 'rejected') || nodeOperations.has(nodeOperationKey(doc, node.id))) return;
     const name = node.name?.trim() || 'Без имени';
-    if (!confirm(`Удалить слой «${name}»? Будет удалено всё его поддерево.`)) return;
+    if (!(await requestConfirmation(`Удалить слой «${name}»?\nБудет удалено всё его поддерево.`,{action:'Удалить'}))) return;
+    if (!current() || layerSelection?.id !== node.id || workspace.documentId !== doc || workspace.selectedScreen !== screen || (nodeDeletions.has(key) && nodeDeletions.get(key)?.state !== 'rejected') || nodeOperations.has(nodeOperationKey(doc,node.id))) return;
     const op:DeleteOperation = { doc, screen, name, body: { commandId: crypto.randomUUID(), nodeId: node.id }, state: 'ready' };
     nodeDeletions.set(key, op); sendNodeDeletion(op);
   }

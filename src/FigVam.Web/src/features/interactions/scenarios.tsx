@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import { BehaviorInspector } from './behavior-inspector';
 import { describeExpression } from './behavior-expression-editor';
 import { toApiScenario, readScenario } from './scenario-codec';
@@ -206,7 +207,7 @@ export function createScenarios({
       pagination:rows.length>pageSize,pageNumber:rows.length>pageSize?(offset+1)+'–'+(offset+items.length)+' из '+rows.length:'',previousDisabled:offset===0,nextDisabled:offset+items.length>=rows.length});
     models.list.publish({items,c,catalog,collapsedGroups:new Set(collapsedGroups),blocked:opPending()||!!editor.draft,name,sourceName,description,actionText,selectSource,
       edit:(scenario,opener)=>{editor.open(scenario,opener);render();},
-      remove:scenario=>{if(confirm('Удалить взаимодействие «'+description(scenario)+'»?'))begin('delete',scenario,c.revision);},
+      remove:async scenario=>{if(await requestConfirmation('Удалить взаимодействие «'+description(scenario)+'»?',{action:'Удалить'})&&sameScreen(c))begin('delete',scenario,c.revision);},
       toggle:(id,open)=>{if(open)collapsedGroups.delete(id);else collapsedGroups.add(id);}});
     editor.refreshControls();
   }

@@ -121,6 +121,19 @@
   --ui-canvas-dot: #394659;
   --ui-canvas-outline: #8290ac;
 }
+.ui-confirmation-backdrop { position: fixed; inset: 0; z-index: 10000; background: rgb(0 0 0 / 48%); }
+.ui-confirmation-dialog { position: fixed; z-index: 10001; top: 50%; left: 50%; transform: translate(-50%, -50%);
+  width: min(440px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; box-sizing: border-box;
+  background: var(--ui-surface); color: var(--ui-text); border: 1px solid var(--ui-border); border-radius: var(--ui-card-radius);
+  box-shadow: 0 20px 70px var(--ui-shadow-color); padding: 24px; }
+.ui-confirmation-title { margin: 0; font-size: 18px; line-height: 1.4; font-weight: 650; overflow-wrap: anywhere; }
+.ui-confirmation-description { margin: 12px 0 0; font-size: 14px; line-height: 1.5; color: var(--ui-muted); white-space: pre-line; overflow-wrap: anywhere; }
+.ui-confirmation-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 24px; }
+.ui-confirmation-actions button { min-height: 34px; padding: 7px 16px; border-radius: var(--ui-radius); }
+.ui-confirmation-actions button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 3px; }
+.ui-confirmation-actions .ui-confirmation-accept { background: var(--ui-accent); color: var(--ui-on-accent); border-color: var(--ui-accent); }
+.ui-confirmation-actions .ui-confirmation-accept[data-destructive] { background: var(--ui-error-surface); color: var(--ui-destructive-text); border-color: var(--ui-destructive-text); }
+.ui-confirmation-actions button:hover { filter: brightness(.94); }
 #screen-boundary { color: var(--ui-text); }
 #preview-viewport { color: var(--ui-base-text); }
 .application-theme-select {

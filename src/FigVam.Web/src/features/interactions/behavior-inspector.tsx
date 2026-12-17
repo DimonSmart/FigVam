@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/Button';
 import type { ApiClient } from '../../api/api-client';
@@ -90,7 +91,7 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
         <span><strong>{v.name}</strong> · {v.scope===1?'Item · ':''}{valueTypes[v.type]} = {displayValue(v.initialValue)}</span>
         <div><Button type="button" disabled={disabled} onClick={()=>setVariable({creating:false,value:structuredClone(v)})}>Edit</Button>
         <Button type="button" disabled={busy} onClick={()=>void loadUsages(v)}>Usages</Button>
-        <Button type="button" disabled={disabled} onClick={()=>{if(confirm('Delete variable '+v.name+'?'))void commit(prepareDocumentCommand(documentId,'delete-variable',{...commandBase(),variableId:v.id}));}}>Delete</Button></div>
+        <Button type="button" disabled={disabled} onClick={async()=>{if(await requestConfirmation('Delete variable '+v.name+'?',{action:'Delete'})&&isCurrent())void commit(prepareDocumentCommand(documentId,'delete-variable',{...commandBase(),variableId:v.id}));}}>Delete</Button></div>
       </div>)}
       <Button type="button" disabled={disabled||(catalog.variables?.length??0)>=128} onClick={()=>setVariable({creating:true,value:{id:crypto.randomUUID(),name:'',type:0,initialValue:emptyValue(0),allowNull:false}})}>Add variable</Button>
       {variable&&<fieldset disabled={disabled}>

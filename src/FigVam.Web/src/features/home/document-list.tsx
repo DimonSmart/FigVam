@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import { useRef, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
 import type { DocumentListItem } from '../../api/document-list';
@@ -32,7 +33,7 @@ function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: De
   ].filter(Boolean);
   async function remove() {
     if (!isOwner || busy) return;
-    if (!command.current && !window.confirm(`Удалить документ «${item.name}»? Это действие нельзя отменить.`)) return;
+    if (!command.current && !(await requestConfirmation(`Удалить документ «${item.name}»?\nЭто действие нельзя отменить.`,{action:'Удалить'}))) return;
     command.current ??= { commandId: crypto.randomUUID(), expectedRevision };
     setBusy(true);
     try { await onDelete(item, command.current); }

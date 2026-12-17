@@ -21,10 +21,12 @@ test('keyboard assignment and confirmed removal use the real API', async ({ page
   await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: 'Назначить роль' })).toBeFocused();
   await page.keyboard.press('Enter'); await expect(page.locator('#member-status')).toContainText('Editor');
   let requests = 0; page.on('request', req => { if (req.method() === 'DELETE' && req.url().includes('/members/')) requests++; });
-  page.once('dialog', dialog => dialog.dismiss());
-  await page.getByRole('button', { name: 'Удалить участника' }).click(); expect(requests).toBe(0);
-  page.once('dialog', dialog => { expect(dialog.message()).toContain('another-user'); return dialog.accept(); });
   await page.getByRole('button', { name: 'Удалить участника' }).click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('another-user');
+  await dialog.getByRole('button',{name:'Отмена',exact:true}).click(); expect(requests).toBe(0);
+  await page.getByRole('button', { name: 'Удалить участника' }).click();
+  await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.locator('#member-status')).toContainText('Участник удалён'); expect(requests).toBe(1);
 });
 
@@ -34,8 +36,8 @@ test('last owner, malformed IDs and server denial are explained', async ({ page 
   await page.getByLabel('Роль участника').selectOption('Viewer');
   await page.getByRole('button', { name: 'Назначить роль' }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'последнего Owner' })).toBeVisible();
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Удалить участника' }).click();
+  await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.locator('#member-error')).toContainText('последнего Owner');
   await page.getByLabel('ID участника').fill('   ');
   await page.getByRole('button', { name: 'Назначить роль' }).click();
@@ -74,8 +76,8 @@ test('own removal leaves the document', async ({ page }) => {
   await page.getByRole('button', { name: 'Назначить роль' }).click();
   await expect(page.locator('#member-status')).toContainText('назначена');
   await page.getByLabel('ID участника').fill('local-developer');
-  page.once('dialog', dialog => dialog.accept());
   await page.getByRole('button', { name: 'Удалить участника' }).click();
+  await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.getByRole('heading', { name: 'Документы', exact: true })).toBeVisible();
   await expect(page.locator('#status')).toContainText('Доступ к документу больше не предоставлен');
 });

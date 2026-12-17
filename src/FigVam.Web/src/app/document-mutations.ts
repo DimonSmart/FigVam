@@ -14,7 +14,7 @@ interface Options {
   request:ApiClient; getDocumentId():string|null; getRevision():number|null;
   loadList():Promise<void>;openDocument(id:string):Promise<void>;refresh(signal:AbortSignal,current:()=>boolean,revision?:number):Promise<unknown>;
   message(status?:string,error?:string):void;setRetry(retry:()=>Promise<void>):void;
-  navigateHome():void;confirmDeletion(message:string):boolean;
+  navigateHome():void;confirmDeletion(message:string):Promise<boolean>;
 }
 export function createDocumentMutations({sessionState,shellState,documentShell,deletionView,request,getDocumentId,getRevision,loadList,openDocument,refresh,message,setRetry,navigateHome,confirmDeletion}:Options){
 const getDocumentRole=()=>documentShell.getSnapshot().role;
@@ -69,12 +69,13 @@ async function deleteCatalogDocument(item: DocumentListItem, command: DeleteCata
   }
 }
 
-function deleteDocument() {
+async function deleteDocument() {
   if (deletion || !getDocumentId() || getDocumentRole() !== 'Owner' || getRevision() === null || !Number.isSafeInteger(getRevision()) || shellState.getSnapshot().view !== 'editor') return;
-  if (!confirmDeletion(`Удалить документ «${documentShell.getSnapshot().title}»? Это действие нельзя отменить.`)) return;
-  const expectedRevision = getRevision()!;
-  deletion = { id: getDocumentId()!, name: documentShell.getSnapshot().title ?? '', expectedRevision,
-    operation: createDocumentCommand(getDocumentId()!,'delete-document',{expectedRevision}) };
+  const id = getDocumentId()!, expectedRevision = getRevision()!, epoch = sessionState.navigationEpoch, session = sessionState.sessionEpoch;
+  const name = documentShell.getSnapshot().title ?? '';
+  if (!(await confirmDeletion(`Удалить документ «${name}»?\nЭто действие нельзя отменить.`))) return;
+  if (deletion || id !== getDocumentId() || expectedRevision !== getRevision() || epoch !== sessionState.navigationEpoch || session !== sessionState.sessionEpoch || getDocumentRole() !== 'Owner' || shellState.getSnapshot().view !== 'editor') return;
+  deletion = { id, name, expectedRevision, operation: createDocumentCommand(id,'delete-document',{expectedRevision}) };
   void submitDeletion(deletion);
 }
 function retryDeletion() {

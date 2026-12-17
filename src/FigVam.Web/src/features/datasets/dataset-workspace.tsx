@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import { Database, Plus, Ellipsis, Copy, Check, ChevronDown, ChevronRight, Table2, Pencil, Link2, Upload, Download, Trash2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
@@ -188,8 +189,8 @@ function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(
     const key=prompt('Имя поля');if(key===null||!key.trim()||fields.includes(key))return;
     if(rows.length)change(rows.map(row=>Object.fromEntries([...Object.entries(row),[key,'']])));else setExtra(prev=>[...prev,key]);
   }
-  function removeField(key:string){
-    if(!confirm('Удалить поле «'+key+'» из всех записей?'))return;
+  async function removeField(key:string){
+    if(!(await requestConfirmation('Удалить поле «'+key+'» из всех записей?',{action:'Удалить'})))return;
     setExtra(prev=>prev.filter(k=>k!==key));change(rows.map(row=>Object.fromEntries(Object.entries(row).filter(([k])=>k!==key))));
   }
   function renameField(key:string){
@@ -275,11 +276,12 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
   const fixture=format==='table'?'[]':format==='object'?'{}':content;
   const preview=useMemo(()=>format==='csv'?null:parseFixture(fixture),[format,fixture]);
   const csvPreview=useMemo(()=>format==='csv'?previewCsv(fixture):null,[format,fixture]);
-  function onSubmit(e:FormEvent<HTMLFormElement>){
+  async function onSubmit(e:FormEvent<HTMLFormElement>){
     e.preventDefault();const parsed=format==='csv'?null:parseFixture(fixture);
     if(parsed&&!parsed.valid){setError(parsed.error);return;}
     if(csvPreview&&!csvPreview.valid){setError(csvPreview.error);return;}
-    if(!creating&&!confirm('Заменить содержимое датасета?'))return;
+    if(!creating&&!(await requestConfirmation('Заменить содержимое датасета?',{action:'Заменить',container:dialog.current})))return;
+    if(!dialog.current?.open)return;
     submit(name,format==='csv',fixture);close();
   }
   return <dialog ref={dialog} className="dataset-dialog" onCancel={e=>{e.preventDefault();close();}}><form onSubmit={onSubmit}>
@@ -327,10 +329,10 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import'
   function keyDown(e:KeyboardEvent){
     if(!(e.ctrlKey||e.metaKey))return;const key=e.key.toLowerCase();if(key==='s'){e.preventDefault();if(canSave)save();}else if(canEdit&&(key==='z'||key==='y')){e.preventDefault();if(key==='y'||e.shiftKey)redo();else undo();}
   }
-  function exportCsv(){
+  async function exportCsv(){
     if(!safeRows)return;
     const csv=csvExport(safeRows);if(!csv){alert('CSV требует непустые имена полей.');return;}
-    if(csv.lossy&&!confirm('CSV не сохраняет типы, вложенные значения и различия между null и отсутствующим полем. Продолжить?'))return;
+    if(csv.lossy&&!(await requestConfirmation('Экспортировать CSV?\nCSV не сохраняет типы, вложенные значения и различия между null и отсутствующим полем.',{action:'Экспортировать',destructive:false})))return;
     download((state.detail?.name??'dataset')+'.csv',csv.text,'text/csv;charset=utf-8');
   }
   return <main className="dataset-editor" onKeyDown={keyDown}>
@@ -345,7 +347,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import'
     <div className="dataset-tabs" role="tablist" aria-label="Представление датасета">
       {(['table','json','schema','usages'] as const).map(key=><Button role="tab" key={key} aria-selected={view===key} disabled={key==='table'&&!parsed.valid} title={key==='table'&&!parsed.valid?'Исправьте ошибки JSON, чтобы открыть таблицу.':undefined} onClick={()=>setTab(key)}>{{table:'Таблица',json:'JSON',schema:'Структура',usages:'Связи'}[key]}</Button>)}
     </div>
-    {state.draft?.conflict&&<div role="alert" className="dataset-conflict">Сохранённые данные изменились. Черновик сохранён локально. <Button onClick={()=>copy(text)}>Копировать черновик</Button><Button onClick={()=>{if(confirm('Отказаться от черновика?'))discard();}}>Загрузить актуальные данные</Button></div>}
+    {state.draft?.conflict&&<div role="alert" className="dataset-conflict">Сохранённые данные изменились. Черновик сохранён локально. <Button onClick={()=>copy(text)}>Копировать черновик</Button><Button onClick={async()=>{if(await requestConfirmation('Отказаться от черновика?',{action:'Отказаться'}))discard();}}>Загрузить актуальные данные</Button></div>}
     {parsed.valid&&source&&sourceValue!==undefined&&<div className="dataset-view-panel" hidden={view!=='table'}>
       <div className="dataset-toolbar"><label>Источник строк <select aria-label="Источник строк" value={pathKey(source.path)} onChange={e=>setSelectedSource(e.currentTarget.value)}>{sources.map(s=><option key={pathKey(s.path)} value={pathKey(s.path)}>{s.label} · {s.kind==='records'?'записи':s.kind==='items'?'элементы':s.kind==='object'?'поля':'значение'}</option>)}</select></label></div>
       {!parsed.lossless&&<p role="status">Таблица только для чтения: JSON содержит числа, которые нельзя безопасно преобразовать в JavaScript Number. Исходные значения показаны без округления. Для редактирования используйте JSON.</p>}
@@ -355,7 +357,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import'
     {view==='schema'&&(parsed.valid?<div className="dataset-schema"><ul><SchemaTree node={describeSchema([parsed.value])} sources={sourceKeys} openTable={openTable} showExamples={parsed.lossless}/></ul></div>:<p>Исправьте JSON для анализа структуры.</p>)}
     {view==='usages'&&<DatasetUsages state={state} parsed={parsed} busy={busy} openUsage={props.openUsage}/>}
     <footer className="dataset-footer"><span role="status">{!parsed.valid?parsed.error:state.draft?'Несохранённые изменения':'Данные валидны'}</span><small>{new TextEncoder().encode(text).length} Б</small>
-      {state.draft&&!state.draft.conflict&&<Button disabled={busy} onClick={()=>{if(confirm('Отказаться от изменений?')){discard();setHistory({past:[],future:[]});}}}>Отменить изменения</Button>}</footer>
+      {state.draft&&!state.draft.conflict&&<Button disabled={busy} onClick={async()=>{if(await requestConfirmation('Отказаться от изменений?',{action:'Отказаться'})){discard();setHistory({past:[],future:[]});}}}>Отменить изменения</Button>}</footer>
     {importOpen&&<ImportDialog creating={false} busy={busy} close={()=>setImportOpen(false)} submit={(_name,csv,content)=>csv?props.replace(true,content):change(content)}/>}
   </main>;
 }

@@ -57,7 +57,7 @@ test('table and JSON share one draft; save, rename, duplicate and delete',async 
  await expect(page.locator('#dataset-title')).toHaveText('Copy');
  await expect(await json(page)).toHaveValue('[{"name":"Anna","active":false},{"name":"Bob","active":null}]');
  await page.getByRole('tab',{name:'Связи',exact:true}).click();await expect(page.getByText('Датасет не используется.')).toBeVisible();
- await menu(page,'Copy');page.once('dialog',d=>d.accept());await page.getByRole('menuitem',{name:'Удалить датасет',exact:true}).click();
+ await menu(page,'Copy');await page.getByRole('menuitem',{name:'Удалить датасет',exact:true}).click();await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
  await expect(page.locator('#datasets-list')).not.toContainText('Copy');
  await create(page,'CSV','name\nC','csv');await expect(page.locator('#dataset-title')).toHaveText('CSV');await expect(await json(page)).toHaveValue('[{"name":"C"}]');
 });

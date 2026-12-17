@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { DatasetWorkspace } from './dataset-workspace';
 import { parseFixture } from './dataset-values';
@@ -178,8 +179,11 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
     const name=prompt('Имя датасета',state.detail?.name??'')?.trim();
     if(name&&name!==state.detail?.name)submit({command:'rename-dataset',body:{commandId:crypto.randomUUID(),datasetId,expectedRevision:revision,name}},datasetId);
   }
-  function remove(){
-    const revision=state.detail?.revision,datasetId=state.selection;if(revision===undefined||!datasetId||state.usages.length||!state.usagesLoaded||!confirm('Удалить датасет «'+(state.detail?.name??'')+'»?'))return;
+  async function remove(){
+    const revision=state.detail?.revision,datasetId=state.selection,ctx=getContext(),selection=selectionEpoch;
+    if(revision===undefined||!datasetId||state.usages.length||!state.usagesLoaded||!editable())return;
+    if(!(await requestConfirmation('Удалить датасет «'+(state.detail?.name??'')+'»?',{action:'Удалить'})))return;
+    const now=getContext();if(now.documentId!==ctx.documentId||now.navigationEpoch!==ctx.navigationEpoch||now.token!==ctx.token||selection!==selectionEpoch||revision!==state.detail?.revision||state.usages.length||!state.usagesLoaded||!editable())return;
     submit({command:'delete-dataset',body:{commandId:crypto.randomUUID(),datasetId,expectedRevision:revision}},null,datasetId);
   }
   function duplicate(){

@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
 import { createViewModel } from '../../app/view-model';
@@ -43,8 +44,10 @@ export function createMembers({model,element,request,findRole,openDocument,loadL
     render({status:'',error:''});
     if(!memberId.trim()||memberId.length>256||(remove&&memberId.includes('/'))){render({error:'Укажите корректный ID участника (от 1 до 256 символов; для удаления без /).'});element('member-id').focus();return;}
     if(!remove&&!['Owner','Editor','Viewer'].includes(role)){render({error:'Выберите допустимую роль.'});return;}
-    if(remove&&!confirm('Удалить участника «'+memberId+'» из документа?'))return;
-    const op=new AbortController(),id=workspace.documentId,epoch=workspace.navigationEpoch,requestToken=workspace.token;
+    const id=workspace.documentId,epoch=workspace.navigationEpoch,requestToken=workspace.token;
+    if(remove&&!(await requestConfirmation('Удалить участника «'+memberId+'» из документа?',{action:'Удалить'})))return;
+    if(controller||id!==workspace.documentId||epoch!==workspace.navigationEpoch||requestToken!==workspace.token||workspace.documentRole!=='Owner'||!workspace.isEditorVisible())return;
+    const op=new AbortController();
     controller=op;
     const active=()=>controller===op&&!op.signal.aborted&&epoch===workspace.navigationEpoch&&workspace.token===requestToken&&id===workspace.documentId&&workspace.isEditorVisible();
     render({busy:true,status:'Сохранение…'});let accepted=false;

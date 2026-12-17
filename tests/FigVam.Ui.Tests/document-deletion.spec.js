@@ -15,8 +15,13 @@ async function createAndClose(page) {
 }
 async function remove(page, accept=true) {
   await page.getByRole('button',{name:'Действия с документом «Deletion target»'}).click();
-  page.once('dialog',async dialog=>{expect(dialog.message()).toContain('Deletion target');if(accept)await dialog.accept();else await dialog.dismiss();});
   await page.getByRole('menuitem',{name:'Удалить документ'}).click();
+  const dialog=page.getByRole('alertdialog');
+  await expect(dialog).toContainText('Deletion target');
+  await expect(dialog.getByRole('button',{name:'Отмена',exact:true})).toBeFocused();
+  if(accept)await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
+  else await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
 }
 test('close does not delete; catalog confirmation cancels or deletes exactly once',async({page})=>{
   let count=0,body;

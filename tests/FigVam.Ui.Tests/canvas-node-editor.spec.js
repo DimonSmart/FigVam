@@ -207,8 +207,8 @@ test('pans separately, blocks direct stack geometry edits and supports keyboard 
   expect(await transform()).not.toBe(beforeStackDrag);
   expect((await layout()).revision).toBe(original.revision + 2);
 
-  page.once('dialog', dialog => dialog.accept());
   await page.keyboard.press('Delete');
+  await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(node).toHaveCount(0);
   expect((await layout()).revision).toBe(original.revision + 3);
 });

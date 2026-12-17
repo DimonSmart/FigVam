@@ -1,3 +1,4 @@
+import { requestConfirmation } from '../../ui/confirmation';
 import { prepareDocumentCommand, type DocumentCommandOperation, type CommandState } from '../../api/document-commands';
 import { Fragment, useState } from 'react';
 import { Undo2, Redo2, Ellipsis } from 'lucide-react';
@@ -182,9 +183,10 @@ export function createDocumentHistory({models,request,pageSize,refreshPages,work
       if(valid())renderList({authors:new Map(users.filter(user=>user.name).map(user=>[user.id,user.name]))});
     }catch{ /* History is available even when the optional user directory is unavailable. */ }
   }
-  function beginRestore(version:Version){
-    const id=workspace.documentId;if(!id||!canEdit()||blocked(restoreOperations.get(id)))return;
-    if(!confirm('Восстановить версию «'+(version.name?.trim()||'Без имени')+'» (ревизия '+version.revision+')? Будет создана новая ревизия общего черновика; история сохранённых версий не удалится.'))return;
+  async function beginRestore(version:Version){
+    const id=workspace.documentId,token=workspace.token,epoch=workspace.navigationEpoch;if(!id||!canEdit()||blocked(restoreOperations.get(id)))return;
+    if(!(await requestConfirmation('Восстановить версию «'+(version.name?.trim()||'Без имени')+'» (ревизия '+version.revision+')?\nБудет создана новая ревизия общего черновика; история сохранённых версий не удалится.',{action:'Восстановить'})))return;
+    if(!active(id,token,epoch)||!workspace.isEditorVisible()||!canEdit()||blocked(restoreOperations.get(id)))return;
     const body={versionId:version.id,commandId:crypto.randomUUID()};
     const op:RestoreOperation={state:'pending',body,mutation:prepareDocumentCommand(id,'restore',body)};
     restoreOperations.set(id,op);void submitRestore(id,op);
