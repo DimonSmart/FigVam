@@ -46,12 +46,12 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
         [FromQuery] string? splitRatios = null, [FromQuery] string? tabSelections = null, [FromQuery] string? tabHeaderStates = null,
         [FromQuery] string? numericValues = null, [FromQuery] string? controlPartStates = null, [FromQuery] string? toggleValues = null,
         [FromQuery] Guid? previewSessionId = null, [FromQuery] long? previewSessionVersion = null,
-        [FromQuery] Guid? previewSurfaceId = null, [FromQuery] Guid? authoringRootId = null, [FromQuery] Guid? authoringVariantId = null, [FromQuery] bool designDataPreview = false, [FromQuery] int? designSampleIndex = null)
+        [FromQuery] Guid? previewSurfaceId = null, [FromQuery] Guid? authoringRootId = null, [FromQuery] Guid? authoringVariantId = null, [FromQuery] bool designDataPreview = false, [FromQuery] int? designSampleIndex = null, [FromQuery] string? geometryPreview = null)
     {
         if (Request.Query.TryGetValue("revision", out var revisions) && (revisions.Count != 1 || revision is null))
             return BadRequest(ApiErrors.Create(400, "INVALID_REVISION"));
         if (previewWidth.HasValue != previewHeight.HasValue || Request.Query.Any(parameter =>
-                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates", "numericValues", "controlPartStates", "toggleValues", "previewSessionId", "previewSessionVersion", "previewSurfaceId", "authoringRootId", "authoringVariantId", "designDataPreview", "designSampleIndex" }
+                !new[] { "revision", "offset", "limit", "previewWidth", "previewHeight", "variantId", "datasetId", "theme", "splitRatios", "tabSelections", "tabHeaderStates", "numericValues", "controlPartStates", "toggleValues", "previewSessionId", "previewSessionVersion", "previewSurfaceId", "authoringRootId", "authoringVariantId", "designDataPreview", "designSampleIndex", "geometryPreview" }
                     .Contains(parameter.Key, StringComparer.OrdinalIgnoreCase) ||
                 parameter.Value.Count != 1))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
@@ -64,6 +64,15 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             try { ratios = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, double>>(splitRatios); }
             catch (System.Text.Json.JsonException) { return BadRequest(ApiErrors.Create(400, "INVALID_QUERY")); }
             if (ratios is null) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+        }
+        Dictionary<Guid, Dictionary<string, double>>? geometry = null;
+        if (geometryPreview is not null)
+        {
+            if (geometryPreview.Length > 2048 || revision is null || previewSessionId is not null || viewport is not null)
+                return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
+            try { geometry = System.Text.Json.JsonSerializer.Deserialize<Dictionary<Guid, Dictionary<string, double>>>(geometryPreview); }
+            catch (System.Text.Json.JsonException) { return BadRequest(ApiErrors.Create(400, "INVALID_QUERY")); }
+            if (geometry is null) return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         }
         Dictionary<Guid, Guid?>? selectedTabs = null;
         Dictionary<Guid, FigVam.Domain.Components.ControlVisualState>? headerStates = null;
@@ -162,7 +171,7 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             toggles = session.ToggleValues().ToDictionary(p => p.Key, p => p.Value);
         }
         var result = await queries.ReadScreenLayoutAsync(documentId,
-            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, SemanticPartStates = semanticStates, ToggleValues = toggles, TextValues = textValues, PreviewSession = previewSession, AuthoringRootId = authoringRootId, AuthoringVariantId = authoringVariantId, DesignDataPreview = designDataPreview, DesignSampleIndex = designSampleIndex }, User.GetDocumentActor(), ct);
+            new(screenId, revision, offset, limit, viewport, variantId, datasetId, theme) { GeometryPreview = geometry, SplitRatios = ratios, TabSelections = selectedTabs, TabHeaderStates = headerStates, NumericValues = numbers, ControlPartStates = parts, SemanticPartStates = semanticStates, ToggleValues = toggles, TextValues = textValues, PreviewSession = previewSession, AuthoringRootId = authoringRootId, AuthoringVariantId = authoringVariantId, DesignDataPreview = designDataPreview, DesignSampleIndex = designSampleIndex }, User.GetDocumentActor(), ct);
         if (result.Response is { } response) return Ok(response);
         var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };

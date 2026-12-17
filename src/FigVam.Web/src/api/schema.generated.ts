@@ -15414,6 +15414,7 @@ export interface paths {
                     datasetId?: string;
                     designDataPreview?: boolean;
                     designSampleIndex?: number | string;
+                    geometryPreview?: string;
                     limit?: number | string;
                     numericValues?: string;
                     offset?: number | string;

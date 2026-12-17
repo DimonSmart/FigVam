@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planConstraintChange, translateOffsets, toggleAnchorEdge } from '../src/canvas/parent-constraints';
+import { offsetsForBounds, planConstraintChange, translateOffsets, toggleAnchorEdge } from '../src/canvas/parent-constraints';
 import type { CanvasModel, CanvasNode, LayoutBox } from '../src/canvas/canvas-model';
 
 const number=(value:number)=>({type:'number' as const,value});
@@ -38,6 +38,15 @@ describe('parent constraints',()=>{
       expect(planConstraintChange(model,node,'horizontalConstraint',mode)?.horizontalConstraint).toEqual(option(mode));
       expect(planConstraintChange(model,node,'verticalConstraint',mode)?.verticalConstraint).toEqual(option(mode));
     }
+  });
+  it('converts resized leading edges to anchor offsets without changing the opposite edge',()=>{
+    const {model,node}=fixture();
+    const bounds={x:60,y:50,width:30,height:15};
+    expect(offsetsForBounds(model,node,bounds,true,'Start')).toEqual({x:number(30)});
+    expect(offsetsForBounds(model,node,bounds,true,'End')).toEqual({x:number(110)});
+    expect(offsetsForBounds(model,node,bounds,true,'Center')).toEqual({x:number(-40)});
+    expect(offsetsForBounds(model,node,bounds,true,'Stretch')).toEqual({x:number(30),rightOffset:number(110)});
+    expect(offsetsForBounds(model,node,bounds,false,'Stretch')).toEqual({y:number(15),bottomOffset:number(50)});
   });
   it('moves an end anchor and both stretch margins without changing constraints',()=>{
     const {model,node}=fixture();Object.assign(node.properties,{positionMode:option('Absolute'),horizontalConstraint:option('Stretch'),verticalConstraint:option('End')});

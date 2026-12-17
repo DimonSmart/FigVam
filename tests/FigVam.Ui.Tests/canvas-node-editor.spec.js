@@ -94,7 +94,7 @@ test('moves and resizes a nested layer with an atomic command per gesture after 
   expect(moved.revision).toBe(original.revision + 1);
   expect(nodeBounds(moved, child)).toEqual({ x: 74, y: 67, width: 82, height: 42 });
 
-  const handle = node.locator('.canvas-resize-handle');
+  const handle = page.locator('.canvas-resize-handle[data-resize-handle=SE]');
   await expect(handle).toBeVisible();
   const resize = await startDrag(page, handle);
   await resize(30, 25);
@@ -182,7 +182,7 @@ test('pans separately, blocks direct stack geometry edits and supports keyboard 
   await stackDrag(36, 24);
   await page.mouse.up();
   await expect(stackNode).toHaveAttribute('data-selected', 'true');
-  await expect(stackNode.locator('.canvas-resize-handle')).toHaveCount(0);
+  await expect(page.locator('.canvas-resize-handle')).toHaveCount(8);
   await expect(page.locator('#canvas-edit-hint')).toContainText('задаёт стек');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('Shift+ArrowDown');
@@ -198,7 +198,7 @@ test('pans separately, blocks direct stack geometry edits and supports keyboard 
   const updated = await layout();
   expect(commands[0].properties).toEqual({ x: number(19) });
   expect(nodeBounds(updated, child).x).toBe(nodeBounds(original, child).x - 1);
-  await expect(node.locator('.canvas-resize-handle')).toBeVisible();
+  await expect(page.locator('.canvas-resize-handle[data-resize-handle=SE]')).toBeVisible();
   await page.keyboard.press('Shift+ArrowDown');
   await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
   await expect(node).toHaveCSS('height', '43px');
@@ -492,6 +492,10 @@ test('repeater rows extend the scroll range without materializing document nodes
     items:{path:[],expectedType:5}, bindings:[{nodeId:stackChild,property:'text',binding:{path:[],expectedType:1}}]
   }});
   const before = await layout();
+  // Inspect the source template, rather than the default data-expanded Design view.
+  const dataPreview=page.locator('#show-data-preview');
+  if(await dataPreview.getAttribute('aria-pressed')==='true')await dataPreview.click();
+  await expect(dataPreview).toHaveAttribute('aria-pressed','false');
   await expect(page.locator('#screen-boundary '+visual(empty))).toBeVisible();
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const host = page.locator('#preview-viewport '+visual(stack)+' > .visual-children');
@@ -643,7 +647,7 @@ test('manual guide snaps resize edges and supports the temporary modifier',async
   await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'create',guides:[{id,axis:'x',position:160}]});
   await expect(page.locator('[data-guide-id="'+id+'"]')).toBeVisible();
   await node.locator('.visual-surface').click({position:{x:50,y:25}});
-  const handle=node.locator('.canvas-resize-handle');
+  const handle=page.locator('.canvas-resize-handle[data-resize-handle=SE]');
   await expect(handle).toBeVisible();
   const resize=await startDrag(page,handle);
   await resize(20,0); // right edge 136 -> 156 -> 160
@@ -716,6 +720,20 @@ test('absolute and parent constraints preserve bounds and respond to parent resi
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50});
   await command('set-node-properties',{nodeId:stack,properties:{width:number(180)}});
   await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual({...original,x:original.x+50,width:original.width+20});
+  const before=await layout(), bounds=nodeBounds(before,stackChild);
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+before.revision);
+  const west=page.locator('[data-selection-for="'+stackChild+'"] .canvas-resize-handle[data-resize-handle=W]');
+  await expect(west).toBeVisible();
+  const resize=await startDrag(page,west);await resize(10,0);await page.mouse.up();
+  const changed={...bounds,x:bounds.x+10,width:bounds.width-10};
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(changed);
+  expect((await layout()).revision).toBe(before.revision+1);
+  await expect(horizontal).toHaveValue('Stretch');
+  await command('undo',{});
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(bounds);
+  await command('redo',{});
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild)).toEqual(changed);
+  await expect(horizontal).toHaveValue('Stretch');
 });
 
 test('nested splitters resize atomically in Design and independently in Preview', async ({page,request}) => {
@@ -775,4 +793,156 @@ test('nested splitters resize atomically in Design and independently in Preview'
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   await expect(preview.locator(visual(left))).toHaveCSS('width','237px');
   await expect(preview.locator(visual(top))).toHaveCSS('height',originalHeight+'px');
+});
+
+
+test('selection overlay is independent of sizing modes and handles use screen pixels',async({page,request})=>{
+  const {child,layout,command}=await openCanvas(page,request);
+  const node=page.locator(visual(child)), outline=page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline');
+  const handles=page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle');
+  await node.locator('.visual-surface').click({position:{x:50,y:25}});
+  for(const widthMode of ['Fixed','Content','Fill'])for(const heightMode of ['Fixed','Content','Fill']){
+    await command('set-node-properties',{nodeId:child,properties:{widthMode:option(widthMode),heightMode:option(heightMode)}});
+    const expected=widthMode==='Fixed'&&heightMode==='Fixed'?8:widthMode==='Fixed'||heightMode==='Fixed'?2:0;
+    const revision=(await layout()).revision;
+    await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+revision);
+    const directions=expected===8?['E','N','NE','NW','S','SE','SW','W']:expected===2?(widthMode==='Fixed'?['E','W']:['N','S']):[];
+    await expect.poll(()=>handles.evaluateAll(items=>items.map(e=>e.dataset.resizeHandle).sort())).toEqual(directions);
+    await expect(outline).toBeVisible();
+  }
+  await command('set-node-properties',{nodeId:child,properties:{widthMode:option('Fixed'),heightMode:option('Fixed')}});
+  await expect(handles).toHaveCount(8);
+  const marker=page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle[data-resize-handle=SE]');
+  const center=await point(node);
+  await page.mouse.move(center.x,center.y);
+  let scale=1;
+  for(const next of [.25,.5,1,2,4]){
+    await page.mouse.wheel(0,Math.log(scale/next)*1000);
+    await expect(page.locator('#zoom-level')).toHaveText(Math.round(next*100)+'%');
+    await expect.poll(async()=> (await marker.boundingBox())?.width).toBeCloseTo(12,1);
+    await expect(outline).toBeVisible();
+    scale=next;
+  }
+  expect((await layout()).boxes.some(b=>b.objectId===child)).toBeTruthy();
+});
+
+test('west and north handles preserve opposite edges; Alt is centered and Escape cancels',async({page,request})=>{
+  const {child,layout,path}=await openCanvas(page,request);
+  const node=page.locator(visual(child)), original=await layout(),before=nodeBounds(original,child);
+  let count=0;await page.route(path,async route=>{count++;await route.continue();});
+  await node.locator('.visual-surface').click({position:{x:50,y:25}});
+  const west=page.locator('.canvas-resize-handle[data-resize-handle=W]');
+  const drag=await startDrag(page,west);await drag(12,0);
+  await expect(node).toHaveCSS('width','70px');
+  await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),child)).toEqual({...before,x:before.x+12,width:before.width-12});
+  expect(count).toBe(1);
+  const north=page.locator('.canvas-resize-handle[data-resize-handle=N]');
+  await page.keyboard.down('Alt');
+  const centered=await startDrag(page,north);await centered(0,-5);
+  await expect(node).toHaveCSS('height','52px');
+  await page.keyboard.press('Escape');
+  await page.keyboard.up('Alt');await page.mouse.up();
+  await expect(node).toHaveCSS('height','42px');
+  expect(count).toBe(1);
+});
+
+test('fixed size flow child resizes and the reference preview moves its sibling before commit',async({page,request})=>{
+  const {stack,stackChild,layout,command}=await openCanvas(page,request);
+  const sibling=randomUUID();
+  await command('add-node',{nodeId:sibling,parentId:stack,kind:'Text',properties:geometry(0,0,80,20)});
+  const node=page.locator(visual(stackChild)),next=page.locator(visual(sibling));
+  await expect(next).toBeVisible();
+  const original=await layout(),oldTop=parseFloat(await next.evaluate(e=>e.style.top));
+  await node.locator('.visual-surface').click();
+  const south=page.locator('.canvas-resize-handle[data-resize-handle=S]');
+  const drag=await startDrag(page,south);await drag(0,10);
+  await expect.poll(async()=>parseFloat(await next.evaluate(e=>e.style.top))).toBe(oldTop+10);
+  expect(await layout()).toEqual(original);
+  await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),stackChild).height).toBe(40);
+  expect(nodeBounds(await layout(),sibling).y).toBe(nodeBounds(original,sibling).y+10);
+});
+
+test('Content button label with arrow remains single-line and has the same selection overlay as Fixed',async({page,request})=>{
+  const {child,frame,cover,command,layout}=await openCanvas(page,request);
+  const previous=randomUUID();
+  await command('add-node',{nodeId:previous,parentId:frame,kind:'Button',properties:{...geometry(0,78,140,42),text:{type:'string',value:'← Previous'}}});
+  await command('set-node-properties',{nodeId:child,properties:{text:{type:'string',value:'Next →'},widthMode:option('Content'),heightMode:option('Content'),fontSize:number(14)}});
+  await command('set-node-properties',{nodeId:cover,properties:{visible:{type:'boolean',value:false}}});
+  const node=page.locator(visual(child));
+  await expect(node.locator('button')).toHaveText('Next →');
+  await expect.poll(()=>node.locator('button').evaluate(e=>{
+    const range=document.createRange();range.selectNodeContents(e);
+    return new Set([...range.getClientRects()].map(r=>Math.round(r.top*10))).size;
+  })).toBe(1);
+  await page.locator(visual(previous)+' button').click();
+  await expect(page.locator('[data-selection-for="'+previous+'"] .canvas-selection-outline')).toBeVisible();
+  await node.locator('button').click();
+  await expect(page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline')).toBeVisible();
+  await expect(page.locator('.canvas-resize-handle')).toHaveCount(0);
+  const saved=await layout();
+  const bounds=nodeBounds(saved,child);
+  expect(bounds.width).toBeGreaterThan(0);
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const preview=page.locator('#preview-viewport '+visual(child));
+  await expect(preview.locator('button')).toHaveText('Next →');
+  await expect.poll(()=>preview.evaluate(e=>parseFloat(getComputedStyle(e).width))).toBeCloseTo(bounds.width,1);
+  await expect.poll(()=>preview.evaluate(e=>parseFloat(getComputedStyle(e).height))).toBeCloseTo(bounds.height,1);
+  await expect(page.locator('#preview-viewport .canvas-selection-overlay')).toHaveCount(0);
+  expect(await layout()).toEqual(saved);
+});
+
+test('all eight resize targets snap to manual guides and modifier gestures remain atomic',async({page,request})=>{
+  const {screen,child,cover,command,layout}=await openCanvas(page,request);
+  const node=page.locator(visual(child));
+  await command('set-node-properties',{nodeId:cover,properties:{visible:{type:'boolean',value:false}}});
+  const first=await layout(),bounds=nodeBounds(first,child);
+  const guides=[['x',bounds.x-20],['x',bounds.x+bounds.width+20],['y',bounds.y-20],['y',bounds.y+bounds.height+20]].map(([axis,position])=>({id:randomUUID(),axis,position}));
+  await command('edit-screen-guides',{screenId:screen,expectedRevision:first.revision,action:'import',guides});
+  const saved=await layout();
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+saved.revision);
+  await node.locator('.visual-surface').click();
+  const marker=direction=>page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle[data-resize-handle='+direction+']');
+  const readStyle=()=>node.evaluate(e=>['left','top','width','height'].map(k=>parseFloat(e.style[k])));
+  const start=await readStyle();
+  for(const direction of ['NW','N','NE','W','E','SW','S','SE']){
+    const x=direction.includes('W')?-1:direction.includes('E')?1:0;
+    const y=direction.includes('N')?-1:direction.includes('S')?1:0;
+    const drag=await startDrag(page,marker(direction));
+    await drag(16*x,16*y);
+    await expect.poll(readStyle).toEqual([start[0]+Math.min(0,x)*20,start[1]+Math.min(0,y)*20,start[2]+Math.abs(x)*20,start[3]+Math.abs(y)*20]);
+    await page.keyboard.press('Escape');await page.mouse.up();
+    await expect.poll(readStyle).toEqual(start);
+    expect((await layout()).revision).toBe(saved.revision);
+  }
+  await page.keyboard.down('Control');await page.keyboard.down('Shift');
+  const ratio=await startDrag(page,marker('SE'));await ratio(41,21);
+  await expect.poll(readStyle).toEqual([start[0],start[1],123,63]);
+  await page.keyboard.press('Escape');await page.mouse.up();
+  await page.keyboard.down('Alt');
+  const centered=await startDrag(page,marker('SE'));await centered(41,21);
+  await expect.poll(readStyle).toEqual([start[0]-41,start[1]-21,164,84]);
+  await page.keyboard.press('Escape');await page.mouse.up();
+  await page.keyboard.up('Alt');await page.keyboard.up('Shift');await page.keyboard.up('Control');
+  await expect.poll(readStyle).toEqual(start);
+  expect(await layout()).toEqual(saved);
+});
+
+test('a rotated node uses local resize axes and a locked node keeps its independent outline',async({page,request})=>{
+  const {child,cover,layout,command}=await openCanvas(page,request);
+  const node=page.locator(visual(child)), outline=page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline');
+  await node.locator('.visual-surface').click({position:{x:50,y:25}});
+  await command('set-node-properties',{nodeId:child,properties:{rotation:number(90)}});
+  const original=await layout(),before=nodeBounds(original,child);
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+original.revision);
+  const west=page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle[data-resize-handle=W]');
+  await expect(west).toBeVisible();
+  await expect(west).toHaveCSS('cursor','ns-resize');
+  const drag=await startDrag(page,west);await drag(0,10);await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),child)).toEqual({...before,y:before.y+10,width:before.width-10});
+  await command('set-node-properties',{nodeId:child,properties:{editorLocked:{type:'boolean',value:true}}});
+  await expect(node).toHaveAttribute('data-editor-locked','');
+  await expect(outline).toBeVisible();
+  await expect(page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle')).toHaveCount(0);
 });

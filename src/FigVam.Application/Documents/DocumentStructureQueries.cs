@@ -81,6 +81,8 @@ public sealed record DocumentProfileQueryResult(string Code, DocumentProfileResp
 public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int Offset = 0, int Limit = 100,
     ScreenDimensions? Viewport = null, Guid? VariantId = null, Guid? DatasetId = null, TokenTheme Theme = TokenTheme.Light)
 {
+    // Revision-pinned editor-only hypothetical geometry, never persisted or used by runtime Preview.
+    public IReadOnlyDictionary<Guid, Dictionary<string, double>>? GeometryPreview { get; init; }
     public IReadOnlyDictionary<Guid, double>? SplitRatios { get; init; }
     public IReadOnlyDictionary<Guid, Guid?>? TabSelections { get; init; }
     public IReadOnlyDictionary<Guid, ControlVisualState>? TabHeaderStates { get; init; }
@@ -138,6 +140,13 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (query.Offset < 0 || query.Limit is < 1 or > 100 || query.NodeId == Guid.Empty || !Enum.IsDefined(query.Theme) ||
             (query.Viewport is null ? query.DatasetId is not null : !ScreenDimensions.IsValid(query.Viewport)))
             return new("INVALID_QUERY");
+        if (query.GeometryPreview is { } geometry && (query.Revision is null || query.Viewport is not null ||
+            query.PreviewSession is not null || geometry.Count != 1 || geometry.Any(p => p.Key == Guid.Empty ||
+                p.Value is null || p.Value.Count is < 1 or > 7 || p.Value.Any(field =>
+                    field.Key is not ("x" or "y" or "width" or "height" or "rightOffset" or "bottomOffset" or "transformScale") ||
+                    !double.IsFinite(field.Value) || Math.Abs(field.Value) > 10000000 ||
+                    (field.Key is "width" or "height" or "transformScale") && field.Value < 0))))
+            return new("INVALID_QUERY");
         if (query.SplitRatios is { } ratios && (ratios.Count > 64 || ratios.Any(pair => pair.Key == Guid.Empty || !double.IsFinite(pair.Value) || pair.Value is < 0 or > 1)))
             return new("INVALID_QUERY");
         if (query.TabSelections is { } tabs && (tabs.Count > 64 || tabs.Any(p => p.Key == Guid.Empty || p.Value == Guid.Empty)) ||
@@ -161,6 +170,13 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 return new("PREVIEW_SURFACE_NOT_FOUND");
             var layout = CalculatePopupRows(popup);
             return new("OK", layout.Page(documentId, state.Revision, query));
+        }
+
+        // Pointer moves are ephemeral; do not evict accepted-layout cache entries.
+        if (query.GeometryPreview is not null)
+        {
+            var hypothetical = CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile);
+            return new(hypothetical.Code, hypothetical.Layout?.Page(documentId, state.Revision, query), hypothetical.StateDiagnostic);
         }
 
         // Disclosure drafts are session-local and deliberately excluded from the public session JSON.
@@ -245,6 +261,23 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                         overrides[id] = fields;
             }
             document = ScreenLayoutPreview.Project(document, screen, variant, query.DatasetId, selected!, overrides, diagnostics, query.Theme);
+            if (query.GeometryPreview is { Count: 1 } geometry)
+            {
+                var (id, fields) = geometry.Single();
+                var byId = document.Nodes.ToDictionary(n => n.Id);
+                var pending = new Stack<Guid>(screen.ChildIds);
+                var visited = new HashSet<Guid>();
+                while (pending.TryPop(out var child))
+                    if (visited.Add(child) && byId.TryGetValue(child, out var item))
+                        foreach (var nested in item.ChildIds) pending.Push(nested);
+                if (!visited.Contains(id) || !byId.TryGetValue(id, out var node))
+                    return new("INVALID_QUERY");
+                var changes = fields.ToDictionary(p => p.Key, p => (NodePropertyValue)new NodeNumberValue(p.Value), StringComparer.Ordinal);
+                document = document with { Nodes = document.Nodes.Select(n => n.Id == id
+                    ? n with { Properties = n.Properties.SetItems(changes) } : n).ToArray() };
+                if (!overrides.TryGetValue(id, out var effective)) overrides[id] = effective = new(StringComparer.Ordinal);
+                foreach (var field in changes) effective[field.Key] = field.Value;
+            }
         }
         IReadOnlyDictionary<Guid, NodeStructure>? renderNodes = null;
         Dictionary<Guid, Guid>? renderParents = null;

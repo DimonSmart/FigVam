@@ -161,19 +161,28 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   function clearSplitPreviewTimer(){clearTimeout(splitPreviewTimer);splitPreviewTimer=undefined;splitPreviewDirty=false;previewLayoutRequest=null;}
   let splitDesignRequest:AbortController|null=null;
-  let splitDesignTarget:{id:string;ratio:number}|null=null;
+  type DesignGestureTarget={id:string;ratio:number}|{id:string;properties:NodeProperties};
+  let splitDesignTarget:DesignGestureTarget|null=null;
   // Keep the accepted design model immutable until the atomic command succeeds.
   function setDesignSplitPreview(id:string,ratio:number|null) {
-    if(ratio===null){
+    setDesignGesturePreview(ratio===null?null:{id,ratio});
+  }
+  function setDesignGeometryPreview(id:string,properties:NodeProperties|null){
+    setDesignGesturePreview(properties&&Object.keys(properties).length?{id,properties}:null);
+  }
+  function setDesignGesturePreview(target:DesignGestureTarget|null) {
+    if(target===null){
+      if(!splitDesignTarget&&!splitDesignRequest)return;
       splitDesignTarget=null;splitDesignRequest?.abort();splitDesignRequest=null;
       if(!isPreview&&design.model&&design.model.revision===context?.revision){
         const drawing=renderScreen(isolateDrawing(projected(design.model),context?.authoringRoot),{preview:false,report:()=>{}});
-        reconcileScreen(design.host,drawing.root);paintAuthoringDecoration();
+        reconcileScreen(design.host,drawing.root);syncSelection();
       }
       return;
     }
     if(!context||isPreview||!design.model)return;
-    splitDesignTarget={id,ratio};
+    if(JSON.stringify(splitDesignTarget)===JSON.stringify(target))return;
+    splitDesignTarget=target;
     if(!splitDesignRequest)void drawDesignSplit();
   }
   async function drawDesignSplit() {
@@ -181,13 +190,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!target||!ctx||!baseline||isPreview)return;
     const active=splitDesignRequest=new AbortController();
     try {
-      const parameters:LayoutParameters={theme:activeTheme,splitRatios:JSON.stringify({[target.id]:target.ratio}),...(!ctx.authoringRoot&&showDataPreview?{designDataPreview:true}:{}),...(ctx.authoringRoot?{authoringRootId:ctx.authoringRoot,...(ctx.authoringSample!==undefined?{designSampleIndex:ctx.authoringSample}:{}),...(ctx.authoringVariant?{authoringVariantId:ctx.authoringVariant}:{})}:{})};
+      const parameters:LayoutParameters={theme:activeTheme,...tabParameters(false),...('ratio' in target?{splitRatios:JSON.stringify({[target.id]:target.ratio})}:{geometryPreview:JSON.stringify({[target.id]:Object.fromEntries(Object.entries(target.properties).flatMap(([name,value])=>value?.type==='number'?[[name,value.value]]:[]))})}),...(!ctx.authoringRoot&&showDataPreview?{designDataPreview:true}:{}),...(ctx.authoringRoot?{authoringRootId:ctx.authoringRoot,...(ctx.authoringSample!==undefined?{designSampleIndex:ctx.authoringSample}:{}),...(ctx.authoringVariant?{authoringVariantId:ctx.authoringVariant}:{})}:{})};
       if(ctx.variantId)parameters.variantId=ctx.variantId;
       const model=await readScreen(ctx.screen.id,parameters,activeTheme,active.signal);
       if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;
-      if(model.boxes.has(model.screen)){
+      if(model.boxes.has(model.screen)&&model.boxes.has(target.id)){
         const drawing=renderScreen(isolateDrawing(projected(model),context?.authoringRoot),{preview:false,report:()=>{}});
-        reconcileScreen(design.host,drawing.root);paintAuthoringDecoration();
+        reconcileScreen(design.host,drawing.root);syncSelection();
       }
     } catch { /* The committed command and normal layout refresh remain authoritative. */ }
     finally {
@@ -1879,5 +1888,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { setShowDataPreview, decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, changePreviewMode, changeResponsiveWidth, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { setShowDataPreview, decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, changePreviewMode, changeResponsiveWidth, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, setDesignGeometryPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

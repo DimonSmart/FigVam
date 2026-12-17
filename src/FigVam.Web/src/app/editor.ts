@@ -557,7 +557,7 @@ const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasView
   getRevision:()=>revisions.revision,
   canEditGuides:()=>!authoringRoot&&canEditDocument(getDocumentRole())&&!documentShell.getSnapshot().pageBusy,
   editGuides:(screenId,action,guides,expectedRevision,onAccepted,onSettled)=>{void pageCommand('edit-screen-guides',{screenId,action,guides:[...guides],expectedRevision},undefined,onAccepted,onSettled);},
-  onViewportChange: presence.render,
+  onViewportChange: () => { presence.render(); canvasNodes.paintOverlay(); },
   setPresenceCursor: presence.setCursor
 });
 const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreens({
@@ -599,7 +599,7 @@ const canvasNodes: ReturnType<typeof createCanvasNodeEditor> = createCanvasNodeE
   selectLayer: (node,_nodes,mode)=>layers.selectFromCanvas(node.id,mode),
   selectRegion:(items,_nodes,add)=>layers.selectRegion(items.map(node=>node.id),add), editGeometry: visualNodeEditor.editGeometry,
   editBatch: (operations,revision,settle)=>visualNodeEditor.editBatch(operations.map(op=>op.action==='set'&&screenVariants.selectedVariantId&&selectionState.selectedScreen?{...op,screenId:selectionState.selectedScreen,variantId:screenVariants.selectedVariantId}:op),revision,settle),
-  isEditPending: () => visualNodeEditor.editPending,previewSplit:visualScreens.setDesignSplitPreview,
+  isEditPending: () => visualNodeEditor.editPending,previewSplit:visualScreens.setDesignSplitPreview,previewGeometry:visualScreens.setDesignGeometryPreview,
   setHint:hint=>canvasChrome.patch({hint}),deleteSelected:layers.deleteNode,editCollectionTemplate:root=>{void openTemplateSource(root,0);},
   componentDrag:components.getDrag,finishComponentDrag:components.endDrag,
   insertComponent:(id,placement,revision)=>componentEditorContext().canEdit&&visualNodeEditor.insertComponent(id,placement,revision)
