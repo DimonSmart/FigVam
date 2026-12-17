@@ -557,7 +557,7 @@ const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasView
   getRevision:()=>revisions.revision,
   canEditGuides:()=>!authoringRoot&&canEditDocument(getDocumentRole())&&!documentShell.getSnapshot().pageBusy,
   editGuides:(screenId,action,guides,expectedRevision,onAccepted,onSettled)=>{void pageCommand('edit-screen-guides',{screenId,action,guides:[...guides],expectedRevision},undefined,onAccepted,onSettled);},
-  onViewportChange: presence.render,
+  onViewportChange: () => { presence.render(); canvasNodes.paintOverlay(); },
   setPresenceCursor: presence.setCursor
 });
 const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreens({
