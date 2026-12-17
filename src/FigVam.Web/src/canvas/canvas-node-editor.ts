@@ -620,7 +620,7 @@ export function createCanvasNodeEditor({
     if(trackSplit(event)||trackGrid(event))return;
     if(region?.pointer===event.pointerId){const b=regionBounds(event),v=viewport.getBoundingClientRect();if(b){marquee.hidden=false;Object.assign(marquee.style,{left:b.left-v.left+'px',top:b.top-v.top+'px',width:b.right-b.left+'px',height:b.bottom-b.top+'px'});}return;}
     if (gesture?.pointer !== event.pointerId) return;
-    if (gesture.scale !== getScale() || gesture.revision !== getContext().revision || gesture.model !== getModel()) {
+    if (gesture.scale !== getScale() || gesture.revision !== getContext().revision || gesture.model !== getModel() || !writable()) {
       cancel();
       return;
     }
@@ -633,7 +633,13 @@ export function createCanvasNodeEditor({
     if(snap&&!gesture.names.includes('width'))[deltaX,deltaY]=snapTranslation(gesture,deltaX,deltaY);
     preview(gesture,deltaX,deltaY,event.shiftKey,snap&&gesture.handle?snapTargets(gesture.targets):null,event.altKey);
     for(const edit of gesture.others)preview(edit,deltaX,deltaY);
-    if(gesture.handle)previewGeometry(gesture.node.id,gesture.properties);
+    if(gesture.handle){
+      const parent=gesture.model.nodes.get(gesture.node.parentId);
+      const automaticSize=(node:CanvasNode)=>['widthMode','heightMode'].some(name=>['Content','Fill'].includes(String(gridValue(gesture!.model,node,name))));
+      const needsLayout=gesture.inStack||gesture.node.kind==='Group'||!!gesture.node.childCount||
+        automaticSize(gesture.node)||!!parent&&(automaticSize(parent)||parent.kind==='Group');
+      if(needsLayout)previewGeometry(gesture.node.id,gesture.properties);
+    }
     paintOverlay();
   }
 

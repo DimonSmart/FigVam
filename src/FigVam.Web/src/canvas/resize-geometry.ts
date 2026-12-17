@@ -23,7 +23,7 @@ const clamp=(value:number,range:SizeRange)=>Math.max(0,range.min,Math.min(range.
 /** Local coordinates; clamp before moving the leading edge. Never flip a node. */
 export function resizeBounds(request:ResizeRequest):Bounds {
   const {initialBounds:b,handle,deltaX,deltaY,resizeFromCenter:center,capabilities:c}=request;
-  if(![b.x,b.y,b.width,b.height,deltaX,deltaY].every(Number.isFinite)||(!deltaX&&!deltaY))return {...b};
+  if(![b.x,b.y,b.width,b.height,deltaX,deltaY].every(Number.isFinite)||(!deltaX&&!deltaY)||request.horizontal.min>request.horizontal.max||request.vertical.min>request.vertical.max)return {...b};
   const axes=handleAxes(handle),x=c.horizontal?axes.x:0,y=c.vertical?axes.y:0;
   const multiplier=center?2:1;
   let width=x?clamp(b.width+x*deltaX*multiplier,request.horizontal):b.width;

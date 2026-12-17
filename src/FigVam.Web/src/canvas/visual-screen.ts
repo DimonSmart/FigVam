@@ -172,6 +172,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   function setDesignGesturePreview(target:DesignGestureTarget|null) {
     if(target===null){
+      if(!splitDesignTarget&&!splitDesignRequest)return;
       splitDesignTarget=null;splitDesignRequest?.abort();splitDesignRequest=null;
       if(!isPreview&&design.model&&design.model.revision===context?.revision){
         const drawing=renderScreen(isolateDrawing(projected(design.model),context?.authoringRoot),{preview:false,report:()=>{}});

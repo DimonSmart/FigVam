@@ -21,7 +21,7 @@ describe('directional canvas resize',()=>{
   });
   it('keeps the center with Alt, including when constrained',()=>{
     expect(resize('W',20,0,{resizeFromCenter:true})).toEqual({x:120,y:100,width:160,height:80});
-    expect(resize('NE',500,-500,{resizeFromCenter:true,horizontal:{min:0,max:220},vertical:{min:0,max:100}})).toEqual({x:90,y:90,width:220,height:100});
+    expect(resize('NE',500,-500,{resizeFromCenter:true,preserveAspectRatio:true,horizontal:{min:0,max:250},vertical:{min:0,max:100}})).toEqual({x:75,y:90,width:250,height:100});
   });
   it('preserves ratio around a corner or the center of the opposite edge',()=>{
     expect(resize('NW',50,0,{preserveAspectRatio:true})).toEqual({x:150,y:120,width:150,height:60});
