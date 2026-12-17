@@ -3,7 +3,7 @@ import { anchor } from './parent-constraints';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
 import { previewSurface, readSurfacePresentation, type SurfacePresentation } from './preview-surface';
-import { previewPresentation, previewScale, type PreviewPresentationMode, type PreviewSize } from './preview-presentation';
+import { previewPresentation, previewScale, clampResponsiveWidth, type ResponsiveWidth, type PreviewPresentationMode, type PreviewSize } from './preview-presentation';
 import { createDesignScreenTemplate, initializeScrollContainers, reconcileScreen, renderScreen, type DemoValue, type RenderModel, type RenderOptions } from './screen-renderer.js';
 import { resolvePropertyToken } from '../core/tokens/token-resolution';
 import { number, kind, token, nodeProperty } from './render-model';
@@ -60,6 +60,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const presentationHost = element('preview-presentation');
   const displayHost = element('preview-display');
   let presentationMode: PreviewPresentationMode = 'fit';
+  let responsiveWidth: ResponsiveWidth = 'auto';
+  let responsiveTimer: ReturnType<typeof setTimeout> | undefined;
   let requestedPresentationKey: string | null = null;
   let activeTheme:Theme = 'Light';
   function selectTheme(theme:Theme) {
@@ -369,6 +371,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     onDesignChange();
     if (!next) {
       clearTimeout(resizeTimer);
+      clearTimeout(responsiveTimer); responsiveTimer = undefined;
       requestedPresentationKey = null;
       viewport.style.removeProperty('transform');
       viewport.style.removeProperty('transform-origin');
@@ -673,7 +676,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       return {width,height};
     }
     const available = presentationHost.getBoundingClientRect();
-    const desired = previewPresentation(presentationMode, currentContext().screen.dimensions, available);
+    const desired = previewPresentation(presentationMode, currentContext().screen.dimensions, available, responsiveWidth);
+    if(presentationMode === 'responsive') chrome.patch({responsiveViewportWidth: desired.viewport.width});
     // Keep the mounted geometry aligned with the last confirmed runtime viewport
     // while a Responsive transition is in flight.
     const logical: PreviewSize = playback?.surfaces[0]?.bounds ?? desired.viewport;
@@ -1689,8 +1693,30 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     presentationMode=mode;
     chrome.patch({presentationMode:mode});
     clearTimeout(resizeTimer);
+    clearTimeout(responsiveTimer); responsiveTimer = undefined;
     presentationHost.scrollTo(0, 0);
     updatePresentation();
+  }
+  // Coalesce pointer moves while an existing command or layout transition is
+  // pending. Always submit the newest requested width, never a queue of drag samples.
+  function scheduleResponsivePresentation() {
+    if(responsiveTimer !== undefined)return;
+    responsiveTimer = setTimeout(()=>{
+      responsiveTimer = undefined;
+      if(!isPreview || playground || presentationMode !== 'responsive')return;
+      if(sessionController.pending || previewTransition){scheduleResponsivePresentation();return;}
+      updatePresentation();
+    }, 100);
+  }
+  function changeResponsiveWidth(width: ResponsiveWidth) {
+    if(!isPreview || playground || presentationMode !== 'responsive')return;
+    if(width !== 'auto' && !Number.isFinite(width))return;
+    const next = width === 'auto' ? width : clampResponsiveWidth(width);
+    if(responsiveWidth === next)return;
+    responsiveWidth = next;
+    chrome.patch({responsiveWidth: next});
+    sizePreview();
+    scheduleResponsivePresentation();
   }
   function updatePresentation() {
     if(!isPreview||!context||playground)return;
@@ -1820,9 +1846,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     if (!isPreview || !context) return;
     sizePreview();
-    if (presentationMode === 'responsive') resizeTimer = setTimeout(() => {
-      if(isPreview&&!playground)updatePresentation();
-    }, 120);
+    if (presentationMode === 'responsive') scheduleResponsivePresentation();
   });
   observer.observe(viewport);
   observer.observe(presentationHost);
@@ -1852,11 +1876,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     viewport.removeEventListener('contextmenu',scenarioContextMenu);
     document.removeEventListener('keydown',overlayKeydown,true);
     viewport.removeEventListener('click',overlayOutsideClick,true);
-    observer.disconnect(); clearTimeout(resizeTimer); cancelAnimationFrame(previewFrame);
+    observer.disconnect(); clearTimeout(resizeTimer); clearTimeout(responsiveTimer); responsiveTimer = undefined; cancelAnimationFrame(previewFrame);
     controller?.abort(); controller=null; sessionController.close();
     resetView(design); resetView(preview); context=null;contextKey=null;playback=null;draftEpochs.clear();
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { setShowDataPreview, decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, changePreviewMode, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { setShowDataPreview, decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, changePreviewMode, changeResponsiveWidth, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }
