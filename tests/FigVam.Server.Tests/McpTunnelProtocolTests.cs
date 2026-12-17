@@ -110,6 +110,15 @@ public sealed class McpTunnelProtocolTests
             (await alice.PostAsync(TunnelFor(a), null)).EnsureSuccessStatusCode();
             Assert.Equal(HttpStatusCode.Conflict, (await alice.PostAsync(TunnelFor(b), null)).StatusCode);
             Assert.Equal(HttpStatusCode.Conflict, (await bob.PostAsync(TunnelFor(foreign), null)).StatusCode);
+            var switchStatus = (await alice.GetFromJsonAsync<JsonElement>(PathFor(b))).GetProperty("tunnel");
+            Assert.True(switchStatus.GetProperty("occupied").GetBoolean());
+            Assert.Equal("A", switchStatus.GetProperty("previousDocumentName").GetString());
+            var selection = switchStatus.GetProperty("replaceSelectionId").GetGuid();
+            var foreignStatus = (await bob.GetFromJsonAsync<JsonElement>(PathFor(foreign))).GetProperty("tunnel");
+            Assert.True(foreignStatus.GetProperty("occupied").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, foreignStatus.GetProperty("replaceSelectionId").ValueKind);
+            Assert.Equal(JsonValueKind.Null, foreignStatus.GetProperty("previousDocumentName").ValueKind);
+            Assert.Equal(HttpStatusCode.Conflict, (await bob.PostAsync(TunnelFor(foreign) + $"?replaceSelectionId={selection}", null)).StatusCode);
             Assert.Equal(HttpStatusCode.Forbidden, (await bob.PostAsync(TunnelFor(a), null)).StatusCode);
             (await bob.DeleteAsync(TunnelFor(a))).EnsureSuccessStatusCode();
             (await alice.DeleteAsync(TunnelFor(b))).EnsureSuccessStatusCode();
@@ -132,9 +141,14 @@ public sealed class McpTunnelProtocolTests
             Assert.Equal(serverInfo.GetRawText(), (await Call(direct, "get_server_info")).GetRawText());
             var pageB = (await Call(direct, "create_page")).GetProperty("pageId").GetGuid();
             await Call(mcp, "create_screen", new { pageId = pageB, width = 800, height = 600 }, error: true);
-            (await alice.DeleteAsync(TunnelFor(a))).EnsureSuccessStatusCode();
-            await Denied(mcp);
+            (await alice.PostAsync(TunnelFor(b) + $"?replaceSelectionId={selection}", null)).EnsureSuccessStatusCode();
+            Assert.Equal(b, (await Call(mcp, "get_document")).GetProperty("documentId").GetGuid());
             Assert.Equal(b, (await Call(direct, "get_document")).GetProperty("documentId").GetGuid());
+            Assert.False((await alice.GetFromJsonAsync<JsonElement>(PathFor(a))).GetProperty("tunnel").GetProperty("enabled").GetBoolean());
+            Assert.Equal(HttpStatusCode.Conflict, (await alice.PostAsync(TunnelFor(a) + $"?replaceSelectionId={selection}", null)).StatusCode);
+            Assert.Equal(b, (await Call(mcp, "get_document")).GetProperty("documentId").GetGuid());
+            (await alice.DeleteAsync(TunnelFor(b))).EnsureSuccessStatusCode();
+            await Denied(mcp);
 
             (await alice.PostAsync(TunnelFor(b), null)).EnsureSuccessStatusCode();
             Assert.Equal(b, (await Call(mcp, "get_document")).GetProperty("documentId").GetGuid());
