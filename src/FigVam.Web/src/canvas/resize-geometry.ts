@@ -4,6 +4,10 @@ export const resizeHandles = ['NW','N','NE','W','E','SW','S','SE'] as const;
 export type ResizeHandle = typeof resizeHandles[number];
 export interface ResizeCapabilities { horizontal:boolean; vertical:boolean }
 export interface SizeRange { min:number; max:number }
+export function resizeAxisAvailable(mode:string|undefined,stretch:boolean,inFlow:boolean,editable:{size:boolean;leading:boolean;trailing:boolean}):boolean {
+  return !inFlow&&stretch?editable.leading&&editable.trailing:
+    editable.size&&(!mode||mode==='Fixed')&&(inFlow||editable.leading);
+}
 export const handleAxes = (handle:ResizeHandle) => ({
   x: handle.includes('W') ? -1 : handle.includes('E') ? 1 : 0,
   y: handle.includes('N') ? -1 : handle.includes('S') ? 1 : 0
@@ -37,5 +41,6 @@ export function resizeBounds(request:ResizeRequest):Bounds {
     width=b.width*factor;height=b.height*factor;
   }
   const offset=(direction:number,old:number,next:number)=>center||direction===0?(old-next)/2:direction<0?old-next:0;
-  return {x:b.x+offset(x,b.width,width),y:b.y+offset(y,b.height,height),width,height};
+  const result={x:b.x+offset(x,b.width,width),y:b.y+offset(y,b.height,height),width,height};
+  return Object.values(result).every(Number.isFinite)?result:{...b};
 }

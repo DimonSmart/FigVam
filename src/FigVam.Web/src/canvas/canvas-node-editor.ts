@@ -6,7 +6,7 @@ import { splitRatioAfterDelta } from './split-interaction';
 import { planGridDrop, planTrackResize, gridTracks, gridValue, type GridAxis } from './grid-edit';
 import type { NodeEdit } from '../features/editor/node-command';
 import { prioritizedSnap, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
-import { availableHandles, handleAxes, resizeBounds, type ResizeHandle, type ResizeCapabilities } from './resize-geometry';
+import { availableHandles, handleAxes, resizeAxisAvailable, resizeBounds, type ResizeHandle, type ResizeCapabilities } from './resize-geometry';
 import { createSelectionOverlay } from './selection-overlay';
 
 type Axis = keyof Bounds;
@@ -220,9 +220,9 @@ export function createCanvasNodeEditor({
     function axis(horizontal:boolean){
       const size=horizontal?'width':'height',coordinate=horizontal?'x':'y',trailing=horizontal?'rightOffset':'bottomOffset';
       const constraint=anchor(model,node,horizontal);
-      if(!inStack&&constraint==='Stretch')return unbound(coordinate)&&unbound(trailing);
       const mode=raw(size+'Mode');
-      return unbound(size)&&(!mode||mode.type==='enum'&&mode.value==='Fixed')&&(inStack||unbound(coordinate));
+      return resizeAxisAvailable(mode?.type==='enum'?mode.value:mode?'Unavailable':undefined,constraint==='Stretch',inStack,
+        {size:unbound(size),leading:unbound(coordinate),trailing:unbound(trailing)});
     }
     // A Split's flow children are sized by its splitter, not by dormant fixed dimensions.
     const parent=model.nodes.get(node.parentId);
@@ -384,7 +384,15 @@ export function createCanvasNodeEditor({
       guides(sx&&Math.abs(originX+actualX-sx.guide)<.01?sx.guide:undefined,sy&&Math.abs(originY+actualY-sy.guide)<.01?sy.guide:undefined);
     }
     const num=(value:number)=>({type:'number' as const,value:Math.round(value*1000000)/1000000});
-    const change=(name:keyof Geometry,value:number,old:number)=>{if(Math.abs(value-old)>1e-6)edit.properties[name]=num(value);};
+    let unavailable=false;
+    const change=(name:keyof Geometry,value:number,old:number)=>{
+      if(Math.abs(value-old)<=1e-6)return;
+      // Rotating a resize's local origin can affect the other coordinate.
+      // Never replace a token reference through that secondary adjustment.
+      const raw=edit.node.properties[name]??edit.definitions[name]?.defaultValue;
+      if(!edit.definitions[name]||raw?.type==='token'||!Number.isFinite(value)){unavailable=true;return;}
+      edit.properties[name]=num(value);
+    };
     edit.properties={};
     Object.assign(edit.wrapper.style,edit.style);
     const own=getComputedStyle(edit.wrapper).transform;
@@ -421,6 +429,7 @@ export function createCanvasNodeEditor({
       }
       if(resized)edit.wrapper.style[geometryStyles[size]]=targetBounds[size]+'px';
     }
+    if(unavailable){edit.properties={};guides();resizeLabel=undefined;restore(edit);return;}
     if(!Object.keys(edit.properties).length)restore(edit);
     resizeLabel=`${Math.round(desired.width*100)/100} × ${Math.round(desired.height*100)/100}`;
   }

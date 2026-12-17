@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { availableHandles, resizeBounds, type ResizeRequest, type ResizeHandle } from '../src/canvas/resize-geometry';
+import { availableHandles, resizeAxisAvailable, resizeBounds, type ResizeRequest, type ResizeHandle } from '../src/canvas/resize-geometry';
 
 const b={x:100,y:100,width:200,height:80};
 const range={min:0,max:1000};
@@ -36,9 +36,20 @@ describe('directional canvas resize',()=>{
     expect(availableHandles({horizontal:true,vertical:true})).toHaveLength(8);
     expect(resize('NW',20,20,{capabilities:{horizontal:true,vertical:false},preserveAspectRatio:true})).toEqual({x:120,y:100,width:180,height:80});
   });
+  it('does not edit token-bound dimensions or offsets and keeps flow and Stretch independent',()=>{
+    const all={size:true,leading:true,trailing:true};
+    for(const mode of ['Fixed','Content','Fill']){
+      expect(resizeAxisAvailable(mode,false,false,all)).toBe(mode==='Fixed');
+      expect(resizeAxisAvailable(mode,false,true,{...all,leading:false})).toBe(mode==='Fixed');
+    }
+    expect(resizeAxisAvailable('Fixed',false,false,{...all,size:false})).toBe(false);
+    expect(resizeAxisAvailable('Fill',true,false,{...all,size:false})).toBe(true);
+    expect(resizeAxisAvailable('Fixed',true,false,{...all,trailing:false})).toBe(false);
+  });
   it('does not change zero or invalid displacement',()=>{
     expect(resize('NW',0,0)).toEqual(b);
     expect(resize('SE',NaN,2)).toEqual(b);
     expect(resize('SE',2,Infinity)).toEqual(b);
+    expect(resize('SE',Number.MAX_VALUE,0,{resizeFromCenter:true,horizontal:{min:0,max:Infinity}})).toEqual(b);
   });
 });

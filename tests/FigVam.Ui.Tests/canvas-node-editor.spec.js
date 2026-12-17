@@ -887,7 +887,62 @@ test('Content button label with arrow remains single-line and has the same selec
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const preview=page.locator('#preview-viewport '+visual(child));
   await expect(preview.locator('button')).toHaveText('Next →');
-  await expect(preview).toHaveCSS('width',bounds.width+'px');
+  await expect.poll(()=>preview.evaluate(e=>parseFloat(getComputedStyle(e).width))).toBeCloseTo(bounds.width,1);
+  await expect.poll(()=>preview.evaluate(e=>parseFloat(getComputedStyle(e).height))).toBeCloseTo(bounds.height,1);
   await expect(page.locator('#preview-viewport .canvas-selection-overlay')).toHaveCount(0);
   expect(await layout()).toEqual(saved);
+});
+
+test('all eight resize targets snap to manual guides and modifier gestures remain atomic',async({page,request})=>{
+  const {screen,child,cover,command,layout}=await openCanvas(page,request);
+  const node=page.locator(visual(child));
+  await command('set-node-properties',{nodeId:cover,properties:{visible:{type:'boolean',value:false}}});
+  const first=await layout(),bounds=nodeBounds(first,child);
+  const guides=[['x',bounds.x-20],['x',bounds.x+bounds.width+20],['y',bounds.y-20],['y',bounds.y+bounds.height+20]].map(([axis,position])=>({id:randomUUID(),axis,position}));
+  await command('edit-screen-guides',{screenId:screen,expectedRevision:first.revision,action:'import',guides});
+  const saved=await layout();
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+saved.revision);
+  await node.locator('.visual-surface').click();
+  const marker=direction=>page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle[data-resize-handle='+direction+']');
+  const readStyle=()=>node.evaluate(e=>['left','top','width','height'].map(k=>parseFloat(e.style[k])));
+  const start=await readStyle();
+  for(const direction of ['NW','N','NE','W','E','SW','S','SE']){
+    const x=direction.includes('W')?-1:direction.includes('E')?1:0;
+    const y=direction.includes('N')?-1:direction.includes('S')?1:0;
+    const drag=await startDrag(page,marker(direction));
+    await drag(16*x,16*y);
+    await expect.poll(readStyle).toEqual([start[0]+Math.min(0,x)*20,start[1]+Math.min(0,y)*20,start[2]+Math.abs(x)*20,start[3]+Math.abs(y)*20]);
+    await page.keyboard.press('Escape');await page.mouse.up();
+    await expect.poll(readStyle).toEqual(start);
+    expect((await layout()).revision).toBe(saved.revision);
+  }
+  await page.keyboard.down('Control');await page.keyboard.down('Shift');
+  const ratio=await startDrag(page,marker('SE'));await ratio(41,21);
+  await expect.poll(readStyle).toEqual([start[0],start[1],123,63]);
+  await page.keyboard.press('Escape');await page.mouse.up();
+  await page.keyboard.down('Alt');
+  const centered=await startDrag(page,marker('SE'));await centered(41,21);
+  await expect.poll(readStyle).toEqual([start[0]-41,start[1]-21,164,84]);
+  await page.keyboard.press('Escape');await page.mouse.up();
+  await page.keyboard.up('Alt');await page.keyboard.up('Shift');await page.keyboard.up('Control');
+  await expect.poll(readStyle).toEqual(start);
+  expect(await layout()).toEqual(saved);
+});
+
+test('a rotated node uses local resize axes and a locked node keeps its independent outline',async({page,request})=>{
+  const {child,cover,layout,command}=await openCanvas(page,request);
+  const node=page.locator(visual(child)), outline=page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline');
+  await node.locator('.visual-surface').click({position:{x:50,y:25}});
+  await command('set-node-properties',{nodeId:child,properties:{rotation:number(90)}});
+  const original=await layout(),before=nodeBounds(original,child);
+  await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+original.revision);
+  const west=page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle[data-resize-handle=W]');
+  await expect(west).toBeVisible();
+  await expect(west).toHaveCSS('cursor','ns-resize');
+  const drag=await startDrag(page,west);await drag(0,10);await page.mouse.up();
+  await expect.poll(async()=>nodeBounds(await layout(),child)).toEqual({...before,y:before.y+10,width:before.width-10});
+  await command('set-node-properties',{nodeId:child,properties:{editorLocked:{type:'boolean',value:true}}});
+  await expect(node).toHaveAttribute('data-editor-locked','');
+  await expect(outline).toBeVisible();
+  await expect(page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle')).toHaveCount(0);
 });
