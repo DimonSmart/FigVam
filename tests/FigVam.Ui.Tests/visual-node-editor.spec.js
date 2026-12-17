@@ -989,8 +989,11 @@ test('parent constraints diagram and selectors stay synchronized', async ({ page
   const constraints = page.locator('#visual-inspector .parent-constraints');
   const horizontal = constraints.getByRole('combobox', { name: 'Горизонталь', exact: true });
   const vertical = constraints.getByRole('combobox', { name: 'Вертикаль', exact: true });
-  const horizontalDiagram = constraints.getByRole('group', { name: 'Горизонтальная привязка на схеме' });
-  const verticalDiagram = constraints.getByRole('group', { name: 'Вертикальная привязка на схеме' });
+  const diagram = constraints.getByRole('group', { name: 'Схема привязок к родителю' });
+  const left = diagram.getByRole('button', { name: 'Слева', exact: true });
+  const right = diagram.getByRole('button', { name: 'Справа', exact: true });
+  const top = diagram.getByRole('button', { name: 'Сверху', exact: true });
+  const bottom = diagram.getByRole('button', { name: 'Снизу', exact: true });
   const properties = async () => (await readNodes(request, base, screenId)).find(node => node.id === nodeId).properties;
 
   await page.setViewportSize({width:1200,height:900});
@@ -1000,21 +1003,34 @@ test('parent constraints diagram and selectors stay synchronized', async ({ page
   await expect(constraints.getByRole('group', { name: 'Режим позиционирования' })).toHaveCount(0);
   await expect(horizontal).toHaveValue('Start');
   await expect(vertical).toHaveValue('Start');
-  await expect(horizontalDiagram.getByRole('button', { name: 'Слева' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(left).toHaveAttribute('aria-pressed', 'true');
+  await expect(right).toHaveAttribute('aria-pressed', 'false');
+  await expect(top).toHaveAttribute('aria-pressed', 'true');
+  await expect(bottom).toHaveAttribute('aria-pressed', 'false');
 
-  await horizontalDiagram.getByRole('button', { name: 'К обоим краям' }).click();
+  await right.click();
   await expect(horizontal).toHaveValue('Stretch');
   await expect(constraints.locator('.constraint-tie--h-start')).toHaveCount(1);
   await expect(constraints.locator('.constraint-tie--h-end')).toHaveCount(1);
   await expect.poll(async () => (await properties()).horizontalConstraint).toEqual({ type: 'enum', value: 'Stretch' });
 
-  await horizontal.selectOption('Center');
-  await expect(horizontalDiagram.getByRole('button', { name: 'По центру' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(left).toHaveAttribute('aria-pressed', 'true');
+  await expect(right).toHaveAttribute('aria-pressed', 'true');
+  await left.click();
+  await expect(horizontal).toHaveValue('End');
+  await expect(left).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(async () => (await properties()).horizontalConstraint).toEqual({ type: 'enum', value: 'End' });
+  await right.focus();
+  await right.press('Space');
+  await expect(horizontal).toHaveValue('Center');
+  await expect(right).toHaveAttribute('aria-pressed', 'false');
   await expect(constraints.locator('.constraint-tie--h-center')).toHaveCount(1);
   await expect.poll(async () => (await properties()).horizontalConstraint).toEqual({ type: 'enum', value: 'Center' });
 
   await vertical.selectOption('End');
-  await expect(verticalDiagram.getByRole('button', { name: 'Снизу' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(bottom).toHaveAttribute('aria-pressed', 'true');
+  await expect(top).toHaveAttribute('aria-pressed', 'false');
+  await expect(horizontal).toHaveValue('Center');
   await expect(constraints.locator('.constraint-tie--v-end')).toHaveCount(1);
   await expect.poll(async () => (await properties()).verticalConstraint).toEqual({ type: 'enum', value: 'End' });
 });

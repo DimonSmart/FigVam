@@ -1,7 +1,7 @@
 import { useSyncExternalStore, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { parseTracks, type GridAxis, type TrackChange } from '../canvas/grid-edit';
 import { Button } from './Button';
-import type { Anchor, ConstraintField } from '../canvas/parent-constraints';
+import { toggleAnchorEdge, type Anchor, type ConstraintField } from '../canvas/parent-constraints';
 import { FieldValue } from './property-value-editor';
 import { isGeometryField, propertyLabel, type ValueField } from './property-value';
 import { createViewModel } from '../app/view-model';
@@ -137,9 +137,15 @@ interface ConstraintActions {
   change(field:ConstraintField,value:string):boolean;
 }
 const constraintChoices={
-  horizontalConstraint:[['Start','Слева','←'],['Center','По центру','◆'],['End','Справа','→'],['Stretch','К обоим краям','↔']],
-  verticalConstraint:[['Start','Сверху','↑'],['Center','По центру','◆'],['End','Снизу','↓'],['Stretch','К обоим краям','↕']]
+  horizontalConstraint:[['Start','Слева'],['Center','По центру'],['End','Справа'],['Stretch','К обоим краям']],
+  verticalConstraint:[['Start','Сверху'],['Center','По центру'],['End','Снизу'],['Stretch','К обоим краям']]
 } as const;
+const constraintEdges=[
+  ['left','horizontalConstraint','Start','Слева'],
+  ['right','horizontalConstraint','End','Справа'],
+  ['top','verticalConstraint','Start','Сверху'],
+  ['bottom','verticalConstraint','End','Снизу']
+] as const;
 function ConstraintTies({horizontal,vertical}:{horizontal:Anchor;vertical:Anchor}){
   const ties:string[]=[];
   if(horizontal==='Start'||horizontal==='Stretch')ties.push('h-start');
@@ -170,17 +176,18 @@ function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPrese
       </div>}
     </div>
     {actions.positioned&&<>
-      <div className="constraint-diagram" aria-label="Схема привязок к родителю">
+      <div className="constraint-diagram" role="group" aria-label="Схема привязок к родителю">
         <span className="constraint-parent-shape" aria-hidden="true"/><span className="constraint-child-shape" aria-hidden="true"/>
         <ConstraintTies horizontal={actions.horizontal} vertical={actions.vertical}/>
-        <div className="constraint-diagram-controls constraint-diagram-controls--horizontal" role="group" aria-label="Горизонтальная привязка на схеме">
-          {constraintChoices.horizontalConstraint.map(([value,label,glyph])=><Button key={value} aria-label={label} title={label} aria-pressed={actions.horizontal===value}
-            disabled={disabled||unavailable(value)} onClick={()=>actions.change('horizontalConstraint',value)}>{glyph}</Button>)}
-        </div>
-        <div className="constraint-diagram-controls constraint-diagram-controls--vertical" role="group" aria-label="Вертикальная привязка на схеме">
-          {constraintChoices.verticalConstraint.map(([value,label,glyph])=><Button key={value} aria-label={label} title={label} aria-pressed={actions.vertical===value}
-            disabled={disabled||unavailable(value)} onClick={()=>actions.change('verticalConstraint',value)}>{glyph}</Button>)}
-        </div>
+        {constraintEdges.map(([side,field,edge,label])=>{
+          const active=field==='horizontalConstraint'?actions.horizontal:actions.vertical;
+          const pressed=active===edge||active==='Stretch';
+          const next=toggleAnchorEdge(active,edge);
+          const nextLabel=constraintChoices[field].find(([value])=>value===next)?.[1];
+          return <Button key={side} className={'constraint-edge constraint-edge--'+side}
+            aria-label={label} aria-pressed={pressed} title={label+' · '+(pressed?'Отключить':'Включить')+' привязку → '+nextLabel}
+            disabled={disabled||unavailable(next)} onClick={()=>actions.change(field,next)}/>;
+        })}
       </div>
       <div className="constraint-axis-selects">{axis('horizontalConstraint',actions.horizontal)}{axis('verticalConstraint',actions.vertical)}</div>
       {actions.horizontal==='Stretch'&&fields.get('rightOffset')&&<PropertyRow entry={fields.get('rightOffset')!}/>}

@@ -4,6 +4,12 @@ import { gridValue } from './grid-edit';
 
 export type Anchor = 'Start'|'End'|'Center'|'Stretch';
 export type ConstraintField = 'positionMode'|'horizontalConstraint'|'verticalConstraint';
+
+export function toggleAnchorEdge(mode:Anchor,edge:'Start'|'End'):Anchor {
+  const start=(mode==='Start'||mode==='Stretch')!==(edge==='Start');
+  const end=(mode==='End'||mode==='Stretch')!==(edge==='End');
+  return start&&end?'Stretch':start?'Start':end?'End':'Center';
+}
 export const constraintFields:readonly ConstraintField[]=['positionMode','horizontalConstraint','verticalConstraint'];
 const number=(value:number)=>({type:'number' as const,value});
 const option=(value:string)=>({type:'enum' as const,value});
