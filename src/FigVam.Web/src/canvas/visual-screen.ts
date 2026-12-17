@@ -71,7 +71,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const design=newView(boundary,chrome.design);
   const preview=newView(viewport,chrome.preview);
   let context:Context|null=null,contextKey:string|null=null,controller:AbortController|null=null;
-  let isPreview=false,playback:Playback|null=null,resizeTimer:ReturnType<typeof setTimeout>|undefined;
+  let isPreview=false,playback:Playback|null=null;
   type ComponentSettings=Schema['ComponentPlaygroundStart'];
   interface Experiment {
     view:PlaygroundChromeState; initial:ComponentSettings; confirmed:ComponentSettings|null;
@@ -370,7 +370,6 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     publishMode(next);
     onDesignChange();
     if (!next) {
-      clearTimeout(resizeTimer);
       clearTimeout(responsiveTimer); responsiveTimer = undefined;
       requestedPresentationKey = null;
       viewport.style.removeProperty('transform');
@@ -1692,7 +1691,6 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!isPreview || playground || presentationMode===mode)return;
     presentationMode=mode;
     chrome.patch({presentationMode:mode});
-    clearTimeout(resizeTimer);
     clearTimeout(responsiveTimer); responsiveTimer = undefined;
     presentationHost.scrollTo(0, 0);
     updatePresentation();
@@ -1839,7 +1837,6 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   viewport.addEventListener('click',overlayOutsideClick,true);
 
   const observer = new ResizeObserver(() => {
-    clearTimeout(resizeTimer);
     if(playground){
       applyEnvironment(viewport,playground);const host=document.getElementById('playground-compare-viewport');if(otherExperiment&&host)applyEnvironment(host,otherExperiment);
       return;
@@ -1876,7 +1873,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     viewport.removeEventListener('contextmenu',scenarioContextMenu);
     document.removeEventListener('keydown',overlayKeydown,true);
     viewport.removeEventListener('click',overlayOutsideClick,true);
-    observer.disconnect(); clearTimeout(resizeTimer); clearTimeout(responsiveTimer); responsiveTimer = undefined; cancelAnimationFrame(previewFrame);
+    observer.disconnect(); clearTimeout(responsiveTimer); responsiveTimer = undefined; cancelAnimationFrame(previewFrame);
     controller?.abort(); controller=null; sessionController.close();
     resetView(design); resetView(preview); context=null;contextKey=null;playback=null;draftEpochs.clear();
     clearResourceReads();

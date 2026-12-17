@@ -27,11 +27,14 @@ function ResponsiveWidthSelect({shell,preview}:{shell:EditorShellController;prev
 }
 
 function ResponsiveWidthHandle({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}) {
-  const drag=useRef<{pointer:number;x:number;width:number}|null>(null);
+  const drag=useRef<{pointer:number;x:number;width:number;moved:boolean}|null>(null);
   const width=preview.responsiveViewportWidth??1;
   function move(pointer:number,x:number){
     const start=drag.current;
-    if(start?.pointer===pointer)shell.changeResponsiveWidth?.(start.width+x-start.x);
+    if(start?.pointer!==pointer)return;
+    if(!start.moved&&x===start.x)return;
+    start.moved=true;
+    shell.changeResponsiveWidth?.(start.width+x-start.x);
   }
   return <div id="preview-responsive-handle" role="slider" tabIndex={0} aria-label="Изменить ширину Preview"
     aria-orientation="horizontal" aria-valuemin={1} aria-valuemax={maxResponsiveWidth} aria-valuenow={width}
@@ -43,7 +46,7 @@ function ResponsiveWidthHandle({shell,preview}:{shell:EditorShellController;prev
       event.preventDefault();
       event.currentTarget.focus({preventScroll:true});
       event.currentTarget.setPointerCapture(event.pointerId);
-      drag.current={pointer:event.pointerId,x:event.clientX,width:screen.offsetWidth};
+      drag.current={pointer:event.pointerId,x:event.clientX,width:screen.offsetWidth,moved:false};
     }}
     onPointerMove={event=>move(event.pointerId,event.clientX)}
     onPointerUp={event=>{move(event.pointerId,event.clientX);drag.current=null;}}
