@@ -1,0 +1,92 @@
+/* Document renderer only: shared by Design, Preview, component thumbnails and PNG capture.
+   Do not use application UI tokens or depend on an editor ancestor. The reference
+   layout determines the wrapper dimensions; native controls must fit them. */
+:where([data-visual-node], [data-visual-node] *) { box-sizing: border-box; }
+.visual-node { font: 16px/1.25 sans-serif; color: #202b3b; color-scheme: light; }
+.visual-node :is(button,input,select,textarea) { font: inherit; }
+.visual-node[hidden], .visual-node [hidden] { display: none !important; }
+.visual-node { position: absolute; pointer-events: none; }
+.visual-children { position: absolute; inset: 0; pointer-events: none; }
+.visual-children[data-scroll-origin-x]::after { content: ""; position: absolute; left: var(--scroll-origin-x); top: var(--scroll-origin-y); width: 100%; height: 100%; pointer-events: none; }
+.visual-children[data-scrollbar-visibility=Always]::-webkit-scrollbar { width: 12px; height: 12px; }
+.visual-children[data-scrollbar-visibility=Always]::-webkit-scrollbar-track { background: Canvas; }
+.visual-children[data-scrollbar-visibility=Always]::-webkit-scrollbar-thumb { background: GrayText; border: 2px solid Canvas; border-radius: 6px; }
+.visual-children[data-scrollbar-visibility=Hidden] { scrollbar-width: none; }
+.visual-children[data-scrollbar-visibility=Hidden]::-webkit-scrollbar { display: none; }
+.visual-surface { position: absolute; box-sizing: border-box; inset: 0; width: 100%; height: 100%; min-width: 0; min-height: 0; padding: 0; margin: 0; border: 0 solid transparent; border-radius: 0; background: transparent; color: inherit; pointer-events: auto; }
+.visual-surface:disabled, .visual-surface[data-disabled=true] { cursor: default; opacity: .55; }
+:root:not([data-render-status]) .visual-surface:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline: 2px solid #7c2eb8; outline-offset: -3px; }
+/* Native Button labels are measured as a single line by PortableContentMeasurement.
+   Use the same intrinsic chrome, not the editor shell's generic button padding. */
+.visual-node[data-semantic-role=Button] > button.visual-surface { padding: 4px; white-space: nowrap; line-height: 1.25; }
+.visual-node[data-semantic-role=TextInput] > .visual-surface { padding-inline: 4px; resize: none; box-sizing: border-box; }
+.visual-node[data-semantic-role=TextInput] > .visual-surface::placeholder { color: var(--figvam-placeholder-color, revert); }
+:root:not([data-render-status]) .preview-screen .visual-surface[data-custom-focus=true]:focus:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, #7c2eb8); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
+:root:not([data-render-status]) .preview-screen .visual-surface[data-custom-focus=true]:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]) { outline-width: max(1px, var(--figvam-focus-width, 2px)); }
+.visual-node[data-semantic-role=Text] > .visual-surface { overflow: hidden; white-space: pre-wrap; overflow-wrap: anywhere; }
+.visual-node[data-semantic-role=Image] > .visual-surface { display: block; }
+
+.visual-node[data-control] > .visual-surface { box-sizing: border-box; accent-color: var(--figvam-active-color, #2f57bf); }
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:hover:not(:disabled):not([data-disabled]):not([data-runtime-state]),
+.visual-node[data-control] > .visual-surface[data-design-state~=Hover]:not(:disabled):not([data-disabled]) { background-color: var(--figvam-hover-bg, rgba(47,87,191,.08)) !important; }
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:active:not(:disabled):not([data-disabled]):not([data-runtime-state]),
+.visual-node[data-control] > .visual-surface[data-design-state~=Pressed]:not(:disabled):not([data-disabled]) { background-color: var(--figvam-pressed-bg, rgba(47,87,191,.14)) !important; }
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]),
+:root:not([data-render-status]) .preview-screen .visual-node[data-control=Button] > .visual-surface:focus:not(:disabled):not([data-disabled]):not([data-runtime-state]),
+.visual-node[data-control] > .visual-surface[data-design-state~=Focused]:not(:disabled):not([data-disabled]) { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, #7c2eb8); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
+.visual-node[data-control] > .visual-surface[data-invalid=true],
+.visual-node[data-control] > .visual-surface[data-design-state=Invalid] { border-color: var(--figvam-invalid-color, #be3737) !important; }
+.visual-node[data-control] > .visual-surface[data-design-state=Disabled] { opacity: .55; }
+.visual-node[data-control]:not([data-control-role=PresetSwatch]) > .visual-surface[data-design-state~=Selected]:not([data-part-state*="Disabled"]) { background-color: var(--figvam-active-color, #2f57bf) !important; color: white !important; }
+.visual-node[data-control]:not([data-control-role=PresetSwatch]) > .visual-surface[data-design-state~=Active]:not([data-design-state~=Selected]):not(:disabled) { background-color: var(--figvam-hover-bg, rgba(47,87,191,.08)) !important; }
+.visual-node[data-control-role=PresetSwatch] > .visual-surface:is([data-design-state~=Selected],[data-design-state~=Active]) { outline: 2px solid var(--figvam-active-color, #2f57bf); outline-offset: -2px; }
+.visual-node[data-control] > .visual-surface[data-design-state~=Today] { outline: 1px solid var(--figvam-active-color, #2f57bf); outline-offset: -2px; }
+.visual-node[data-control] > .visual-surface[data-design-state~=AdjacentMonth]:not([data-design-state~=Selected]) { opacity: .65; }
+.visual-node[data-control=Checkbox] > button,
+.visual-node[data-control=RadioButton] > button,
+.visual-node[data-control=Switch] > button { display: flex; align-items: center; gap: .55em; padding-inline: .65em; text-align: left; }
+.visual-node[data-control=Checkbox] > button::before,
+.visual-node[data-control=RadioButton] > button::before,
+.visual-node[data-control=Switch] > button::before { content: ''; flex: 0 0 auto; width: 1em; height: 1em; border: 1px solid currentColor; box-sizing: border-box; }
+.visual-node[data-control=Checkbox] > button::before { border-radius: .2em; }
+.visual-node[data-control=Checkbox] > button[data-checked=true]::before { content: '✓'; display: grid; place-items: center; border-color: var(--figvam-active-color, #2f57bf); background: var(--figvam-active-color, #2f57bf); color: white; font-size: .78em; line-height: 1; }
+.visual-node[data-control=Checkbox] > button[data-checked=mixed]::before { content: '−'; display: grid; place-items: center; border-color: var(--figvam-active-color, #2f57bf); background: var(--figvam-active-color, #2f57bf); color: white; font-size: .8em; line-height: 1; }
+.visual-node[data-control=RadioButton] > button::before { border-radius: 50%; }
+.visual-node[data-control=RadioButton] > button[data-checked=true]::before { border-color: var(--figvam-active-color, #2f57bf); background: var(--figvam-active-color, #2f57bf); box-shadow: inset 0 0 0 .25em white; }
+.visual-node[data-control=Switch] > button::before { width: 1.8em; border-radius: 1em; background: #c5cbd4; box-shadow: inset -.72em 0 0 .12em white; }
+.visual-node[data-control=Switch] > button[data-checked=true]::before { border-color: var(--figvam-active-color, #2f57bf); background: var(--figvam-active-color, #2f57bf); box-shadow: inset .72em 0 0 .12em white; }
+.visual-node[data-control=Slider] > input[data-orientation=Vertical] { writing-mode: vertical-lr; direction: rtl; }
+.visual-node[data-control=ProgressBar] > progress { border: 0; background: var(--figvam-track-color, #d6dce6); overflow: hidden; }
+.visual-node[data-control=ProgressBar] > progress::-webkit-progress-bar { background: var(--figvam-track-color, #d6dce6); }
+.visual-node[data-control=ProgressBar] > progress::-webkit-progress-value { background: var(--figvam-active-color, #2f57bf); }
+.visual-node[data-control=ProgressBar] > progress::-moz-progress-bar { background: var(--figvam-active-color, #2f57bf); }
+.preview-screen .visual-node[data-control=ProgressBar] > progress:not([value]) {
+  appearance: none;
+  background: linear-gradient(90deg, var(--figvam-track-color, #d6dce6) 0 30%, var(--figvam-active-color, #2f57bf) 30% 55%, var(--figvam-track-color, #d6dce6) 55% 100%);
+  background-size: 200% 100%;
+  animation: figvam-progress-indeterminate 1.2s linear infinite;
+}
+@keyframes figvam-progress-indeterminate { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .preview-screen .visual-node[data-control=ProgressBar] > progress:not([value]) { animation: none; }
+}
+.visual-node[data-control=ColorPicker] > [data-composite-control=color] { display: grid; grid-template-columns: minmax(2.5rem, 1fr) minmax(3rem, 2fr); gap: .35rem; align-items: center; padding: .2rem .4rem; }
+.visual-node[data-control=ColorPicker] > [data-composite-control=color] > input { width: 100%; min-width: 0; height: 100%; padding: 0; border: 0; }
+.visual-node[data-control=ComboBox] > datalist { position: absolute; z-index: 1000; }
+.preview-screen .visual-node:has(> [data-composite-control=color]:focus-within) { z-index: 1000; }
+
+#preview-viewport { isolation: isolate; transform-style: flat; position: relative; min-height: 1px; overflow: hidden; margin-inline: auto; background: white; }
+.preview-screen { position: absolute; left: 0; top: 0; background: white; overflow: clip; }
+.preview-screen + .preview-screen { background: transparent; }
+
+/* A Group is a transform/stacking host, not a painted surface. */
+.visual-node[data-group] > .visual-children { overflow: visible; }
+
+
+.visual-splitter:focus-visible { outline: 2px solid #7c2eb8; outline-offset: -2px; }
+
+/* The numeric role's visual increment/decrement controls are supplied by the template. */
+.visual-node input[data-numeric-editor] { appearance: textfield; -moz-appearance: textfield; }
+.visual-node input[data-numeric-editor]::-webkit-inner-spin-button,
+.visual-node input[data-numeric-editor]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+

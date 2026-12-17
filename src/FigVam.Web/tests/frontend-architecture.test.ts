@@ -209,3 +209,19 @@ describe('frontend architecture', () => {
     expect(cycles).toEqual([]);
   });
 });
+
+describe('CSS ownership',()=>{
+  it('keeps application styles behind the renderer boundary and capture independent',()=>{
+    for(const name of ['editor.css','editor-shell.css','home.css']){
+      const css=readFileSync(join(root,'../FigVam.Server/wwwroot',name),'utf8');
+      expect(css).toContain('@scope (:root) to ([data-visual-node]) {');
+    }
+    const renderer=readFileSync(join(root,'../FigVam.Server/wwwroot/document-renderer.css'),'utf8');
+    expect(renderer).not.toMatch(/var\(--ui-/);
+    const render=readFileSync(join(root,'public/render.html'),'utf8');
+    expect([...render.matchAll(/<link rel="stylesheet" href="([^"]+)"/g)].map(m=>m[1])).toEqual(['document-renderer.css']);
+    const app=readFileSync(join(root,'../FigVam.Server/wwwroot/index.html'),'utf8');
+    expect(app).toContain('/document-renderer.css');
+    expect(app).toContain('/editor-canvas-chrome.css');
+  });
+});

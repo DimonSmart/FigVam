@@ -68,7 +68,7 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
         context.SetDefaultTimeout(30000);
         var files = new Dictionary<string, (string Path, string ContentType)>(StringComparer.Ordinal);
         var root = Path.Combine(AppContext.BaseDirectory, "wwwroot");
-        foreach (var name in new[] { "editor.css", "editor-shell.css", "home.css", "headless-preview.js" })
+        foreach (var name in new[] { "document-renderer.css", "headless-preview.js" })
             files.Add(Origin + name, (Path.Combine(root, name), name.EndsWith(".css") ? "text/css" : "text/javascript"));
         foreach (var chunk in FigVam.Server.Editor.FrontendAssets.Chunks())
             files.Add(Origin + Path.GetFileName(chunk), (chunk, "text/javascript"));

@@ -1,3 +1,5 @@
+/* Application UI only. The shared renderer owns [data-visual-node] and its descendants. */
+@scope (:root) to ([data-visual-node]) {
 /* Start-page workspace. Uses the same UI tokens as editor-shell.css. */
 body:has(#documents-view:not([hidden])) { background: var(--ui-home-bg); }
 body:has(#documents-view:not([hidden])) > #figvam-app > .brand {
@@ -210,3 +212,4 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 .document-card-menu-delete[data-highlighted] { background: var(--ui-hover); }
 .document-card-menu-delete[data-disabled] { color: var(--ui-muted); cursor: default; opacity: .65; }
 .document-card-menu-note { padding: 4px 10px 6px; font-size: 11px; color: var(--ui-muted); }
+}
