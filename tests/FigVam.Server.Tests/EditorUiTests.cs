@@ -19,7 +19,7 @@ public sealed class EditorUiTests
         var id = Guid.NewGuid();
         var routes = new Queue<string>(new[]
         {
-            "/", $"/documents/{id}", "/editor.css", "/editor-shell.css", "/home.css", "/editor.js"
+            "/", $"/documents/{id}", "/editor.css", "/editor-shell.css", "/home.css", "/document-renderer.css", "/editor-canvas-chrome.css", "/editor.js"
         });
         var visited = new HashSet<string>(StringComparer.Ordinal);
         while (routes.TryDequeue(out var route))
@@ -29,6 +29,13 @@ public sealed class EditorUiTests
             Assert.True(response.IsSuccessStatusCode, $"{route}: {(int)response.StatusCode}");
             if (route.EndsWith(".css", StringComparison.Ordinal))
                 Assert.Equal("text/css", response.Content.Headers.ContentType?.MediaType);
+            if (route == "/" || route == $"/documents/{id}")
+            {
+                // Verify every linked stylesheet, not just the initial known asset list.
+                var html = await response.Content.ReadAsStringAsync();
+                foreach (Match link in Regex.Matches(html, """<link\b[^>]*\brel="stylesheet"[^>]*\bhref="(?<href>/[^"]+)"[^>]*>"""))
+                    routes.Enqueue(link.Groups["href"].Value);
+            }
             if (route.EndsWith(".js", StringComparison.Ordinal))
             {
                 Assert.Equal("text/javascript", response.Content.Headers.ContentType?.MediaType);
@@ -40,6 +47,8 @@ public sealed class EditorUiTests
             Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
             Assert.Contains("frame-ancestors 'none'", response.Headers.GetValues("Content-Security-Policy").Single());
         }
+        Assert.Contains("/document-renderer.css", visited);
+        Assert.Contains("/editor-canvas-chrome.css", visited);
         Assert.Contains(visited, route => route.StartsWith("/figvam-chunk-", StringComparison.Ordinal));
         Assert.False((await client.GetAsync("/figvam-chunk-nonexistent.js")).IsSuccessStatusCode);
         Assert.Equal(401, (int)(await client.GetAsync($"/api/v1/documents/{id}?fields=name")).StatusCode);
