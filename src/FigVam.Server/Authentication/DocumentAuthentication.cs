@@ -14,6 +14,9 @@ namespace FigVam.Server.Authentication;
 
 public static class DocumentAuthentication
 {
+    /// <summary>Bearer value for the simulated Development user. Only accepted in debug builds in the Development environment on loopback.</summary>
+    public const string SimulatedToken = "figvam-development-simulation-bearer-token";
+
     public static void AddDocumentAuthentication(this WebApplicationBuilder builder)
     {
         var configuration = builder.Configuration.GetSection("Authentication");
@@ -28,14 +31,37 @@ public static class DocumentAuthentication
         }
 
         // Test identities and local development are never deployable authentication modes.
-        if (mode is not ("Local" or "Test") ||
+        // Under Aspire DCP the child project receives its loopback URL through the
+        // ASPNETCORE_URLS environment variable rather than the urls configuration,
+        // so the binding check also accepts that variable; anything else stays rejected.
+        var developmentMode = mode == "Development";
+        if (mode is not ("Local" or "Development" or "Test") ||
             (mode == "Local" && (!builder.Environment.IsDevelopment() || !localEnabled)) ||
+            (developmentMode && (!builder.Environment.IsDevelopment() || !IsDebugBuild())) ||
             (mode == "Test" && (!builder.Environment.IsEnvironment("Testing") || localEnabled)))
-            throw new InvalidOperationException("Only Google, isolated Local or test-only authentication is permitted.");
+            throw new InvalidOperationException("Only Google, isolated Local, simulated Development or test-only authentication is permitted.");
 
-        RestrictToLoopback(builder);
+        RestrictToLoopback(builder, allowImplicitBinding: developmentMode);
         var authentication = builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
-        if (mode == "Local")
+        if (mode == "Development")
+        {
+            // Simulated equal-privileged user for debug runs. The user record lives in the
+            // same allowlist store as Google users, so the UI treats it as a real member.
+            var dataDir = builder.Configuration["Storage:Directory"];
+            if (string.IsNullOrWhiteSpace(dataDir)) throw new InvalidOperationException("Storage:Directory is required.");
+            var directory = Path.GetFullPath(dataDir, builder.Environment.ContentRootPath);
+            var store = new FigVamUserStore(directory);
+            var user = store.EnsureSimulatedUser();
+            builder.Services.AddSingleton(store);
+            builder.Services.AddSingleton(user);
+            authentication.AddScheme<LocalBearerOptions, LocalBearerHandler>(JwtBearerDefaults.AuthenticationScheme,
+                options =>
+                {
+                    options.Token = SimulatedToken;
+                    options.Subject = user.Id;
+                });
+        }
+        else if (mode == "Local")
         {
             var token = configuration["LocalDevelopment:Token"];
             if (string.IsNullOrWhiteSpace(token) || Encoding.UTF8.GetByteCount(token) < 32)
@@ -87,32 +113,58 @@ public static class DocumentAuthentication
             .RequireAuthenticatedUser().Build());
     }
 
-    private static void RestrictToLoopback(WebApplicationBuilder builder)
+    private static bool IsDebugBuild() =>
+        typeof(DocumentAuthentication).Assembly
+            .GetCustomAttributes(typeof(System.Diagnostics.DebuggableAttribute), false)
+            .Cast<System.Diagnostics.DebuggableAttribute>()
+            .Any(attribute => attribute.IsJITTrackingEnabled);
+
+    private static void RestrictToLoopback(WebApplicationBuilder builder, bool allowImplicitBinding = false)
     {
         var urls = builder.Configuration["urls"]?.Split(';', StringSplitOptions.RemoveEmptyEntries);
-        if (urls is not { Length: > 0 } || builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any())
-            throw new InvalidOperationException("Local and test authentication require explicit loopback URLs.");
-        var addresses = urls.Select(url =>
+        if (urls is { Length: > 0 })
         {
-            if (!Uri.TryCreate(url, UriKind.Absolute, out var address) ||
-                address.Scheme is not ("http" or "https") ||
-                !(address.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
-                  (IPAddress.TryParse(address.Host.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip))))
-                throw new InvalidOperationException("Local and test authentication permit only loopback listen addresses.");
-            return address;
-        }).ToArray();
-        builder.WebHost.ConfigureKestrel(options =>
-        {
-            foreach (var address in addresses)
+            if (builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any())
+                throw new InvalidOperationException("Local and test authentication require explicit loopback URLs.");
+            var addresses = urls.Select(url =>
             {
-                var ip = address.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-                    ? IPAddress.Loopback : IPAddress.Parse(address.Host.Trim('[', ']'));
-                options.Listen(ip, address.Port, listen =>
+                if (!Uri.TryCreate(url, UriKind.Absolute, out var address) ||
+                    address.Scheme is not ("http" or "https") ||
+                    !(address.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+                      (IPAddress.TryParse(address.Host.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip))))
+                    throw new InvalidOperationException("Local and test authentication permit only loopback listen addresses.");
+                return address;
+            }).ToArray();
+            builder.WebHost.ConfigureKestrel(options =>
+            {
+                foreach (var address in addresses)
                 {
-                    if (address.Scheme == "https") listen.UseHttps();
-                });
-            }
-        });
+                    var ip = address.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+                        ? IPAddress.Loopback : IPAddress.Parse(address.Host.Trim('[', ']'));
+                    options.Listen(ip, address.Port, listen =>
+                    {
+                        if (address.Scheme == "https") listen.UseHttps();
+                    });
+                }
+            });
+            return;
+        }
+        // The simulated Development mode may rely on the platform's implicit loopback
+        // binding: Aspire DCP allocates a localhost port and exposes it through
+        // ASPNETCORE_URLS / ASPNETCORE_HTTP_PORTS. Explicit Local and Test setups still
+        // demand loopback URLs; Kestrel:Endpoints always stays rejected.
+        var platformUrls = builder.Configuration["ASPNETCORE_URLS"]?.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var ports = builder.Configuration["ASPNETCORE_HTTP_PORTS"]?.Split(';', StringSplitOptions.RemoveEmptyEntries);
+        var implicitBinding = (platformUrls is { Length: > 0 } && platformUrls.All(url =>
+            Uri.TryCreate(url, UriKind.Absolute, out var address) &&
+            address.Scheme is "http" or "https" &&
+            (address.Host.Equals("localhost", StringComparison.OrdinalIgnoreCase) ||
+              (IPAddress.TryParse(address.Host.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip))))) ||
+            (ports is { Length: > 0 } && ports.All(port =>
+              int.TryParse(port, out var number) && number is > 0 and <= 65535));
+        if (!allowImplicitBinding || !implicitBinding ||
+            builder.Configuration.GetSection("Kestrel:Endpoints").GetChildren().Any())
+            throw new InvalidOperationException("Local and test authentication require explicit loopback URLs.");
     }
 
     public static DocumentActor GetDocumentActor(this ClaimsPrincipal principal)
@@ -132,6 +184,7 @@ public static class DocumentAuthentication
 public sealed class LocalBearerOptions : AuthenticationSchemeOptions
 {
     public string Token { get; set; } = "";
+    public string? Subject { get; set; }
 }
 
 public sealed class LocalBearerHandler(IOptionsMonitor<LocalBearerOptions> options, ILoggerFactory logger,
@@ -149,7 +202,8 @@ public sealed class LocalBearerHandler(IOptionsMonitor<LocalBearerOptions> optio
         var expected = SHA256.HashData(Encoding.UTF8.GetBytes(Options.Token));
         if (!CryptographicOperations.FixedTimeEquals(supplied, expected))
             return Task.FromResult(AuthenticateResult.Fail("Invalid local bearer token."));
-        var identity = new ClaimsIdentity([new Claim("sub", "local-developer")], Scheme.Name);
+        var subject = Options.Subject ?? "local-developer";
+        var identity = new ClaimsIdentity([new Claim("sub", subject)], Scheme.Name);
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)));
     }
 

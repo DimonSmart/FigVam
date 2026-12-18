@@ -6,7 +6,7 @@ import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Inputs';
 
 interface User {
-  id: string; email: string; name?: string | null; isBound: boolean; enabled: boolean; isAdmin: boolean;
+  id: string; email: string; name?: string | null; isBound: boolean; enabled: boolean; isAdmin: boolean; isSimulated?: boolean;
 }
 function isUser(value: unknown): value is User {
   if (!value || typeof value !== 'object') return false;
@@ -14,12 +14,13 @@ function isUser(value: unknown): value is User {
     && (!('name' in value) || value.name === null || typeof value.name === 'string')
     && 'isBound' in value && typeof value.isBound === 'boolean'
     && 'enabled' in value && typeof value.enabled === 'boolean'
-    && 'isAdmin' in value && typeof value.isAdmin === 'boolean';
+    && 'isAdmin' in value && typeof value.isAdmin === 'boolean'
+    && (!('isSimulated' in value) || typeof value.isSimulated === 'boolean');
 }
-async function call(auth: AuthPolicy, path: string, signal: AbortSignal, options: RequestInit = {}): Promise<unknown> {
+async function call(auth: AuthPolicy, token: () => string, path: string, signal: AbortSignal, options: RequestInit = {}): Promise<unknown> {
   const response = await fetch(path, {
     ...options, signal, cache: 'no-store', credentials: auth.credentialsMode(), redirect: 'error',
-    headers: { ...auth.authHeaders('', options.method), ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
+    headers: { ...auth.authHeaders(token(), options.method), ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
   });
   if (!response.ok) throw new Error(response.status === 409
     ? 'Конфликт: пользователь уже существует или это последний администратор.'
@@ -46,7 +47,7 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
     <div className="user-row-label">
       <strong>{user.name || user.email}</strong>
       <span className="user-row-details">{user.name ? user.email : 'Имя не указано'}</span>
-      <span className="user-row-binding">{user.isBound ? 'Google подключён' : 'Ожидает первого входа'}</span>
+      <span className="user-row-binding">{user.isSimulated ? 'Симуляция' : user.isBound ? 'Google подключён' : 'Ожидает первого входа'}</span>
     </div>
     <label>Доступ<Checkbox checked={draft?.enabled ?? user.enabled} disabled={pending}
       onChange={event => void change(event.target.checked, user.isAdmin)} /></label>
@@ -79,7 +80,7 @@ function UserAdminView({visible,epoch,...props}:{visible:boolean;epoch:number}&P
   return <section id="user-admin" hidden={!visible} aria-labelledby="user-admin-title"><UserAdmin key={epoch} {...props}/></section>;
 }
 export function createUserAdminModel(){return createViewModel(UserAdminView);}
-export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, auth: AuthPolicy) {
+export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, auth: AuthPolicy, token: () => string) {
   let visible=false;
   let controller: AbortController | null = null;
   let users: User[] = [], feedback = '';
@@ -88,7 +89,7 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
   const active = (current: AbortController) => controller === current && !current.signal.aborted;
   async function refresh(current: AbortController) {
     if (!active(current)) return;
-    const value = await call(auth, '/api/users', current.signal);
+    const value = await call(auth, token, '/api/users', current.signal);
     if (!active(current)) return;
     if (!value || typeof value !== 'object' || !('users' in value) || !Array.isArray(value.users) || !value.users.every(isUser))
       throw new TypeError('Некорректный список пользователей.');
@@ -99,7 +100,7 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
     const current = controller;
     if (!current) return false;
     try {
-      await call(auth, '/api/users', current.signal, { method: 'POST', body: JSON.stringify({ email }) });
+      await call(auth, token, '/api/users', current.signal, { method: 'POST', body: JSON.stringify({ email }) });
       if (!active(current)) return false;
       feedback = 'Приглашение добавлено.';
       await refresh(current);
@@ -113,7 +114,7 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
     const current = controller;
     if (!current) return;
     try {
-      await call(auth, '/api/users/' + encodeURIComponent(user.id), current.signal,
+      await call(auth, token, '/api/users/' + encodeURIComponent(user.id), current.signal,
         { method: 'PUT', body: JSON.stringify({ enabled, admin }) });
       if (active(current)) feedback = 'Изменения сохранены.';
     } catch (error) { if (active(current)) feedback = errorMessage(error); }

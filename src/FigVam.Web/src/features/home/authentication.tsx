@@ -20,7 +20,9 @@ function Authentication({ state, submit }: {
     <h1 id="authentication-title">Открыть рабочее пространство</h1>
     <p id="authentication-help">{state.mode === 'bearer'
       ? 'Для API-режима введите выданный Bearer-токен. Вход через Google настроен отдельно.'
-      : 'Войдите с помощью Google. Доступ предоставляется администратором FigVam.'}</p>
+      : state.mode === 'development'
+        ? 'Режим разработки: вход выполнен автоматически под тестовым пользователем TestUser.'
+        : 'Войдите с помощью Google. Доступ предоставляется администратором FigVam.'}</p>
     <InlineError id="authentication-error">{state.error}</InlineError>
     <a id="google-login" href="/api/auth/login" hidden={state.mode !== 'google'}>Войти через Google</a>
     <form id="authentication-form" autoComplete="off" hidden={state.mode !== 'bearer'} onSubmit={event => {

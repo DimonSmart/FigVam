@@ -1,11 +1,23 @@
 using System.Security.Cryptography;
 using Aspire.Hosting.ApplicationModel;
+using Microsoft.Extensions.Logging;
 
 var builder = DistributedApplication.CreateBuilder(args);
 var storageDirectory = Path.GetFullPath(builder.Configuration["Storage:Directory"] ??
     Path.Combine(builder.AppHostDirectory, "..", "FigVam.Server", "data", "documents"));
 var server = builder.AddProject<Projects.FigVam_Server>("server")
     .WithEnvironment("Storage__Directory", storageDirectory);
+
+// Launch mode is part of the local AppHost configuration (appsettings.json or user
+// secrets, key Authentication:Mode). Development selects the simulated TestUser
+// session; any other value (or none) keeps the Google flow. The mode is also echoed
+// to the Aspire console so the run mode is visible while the app starts.
+var authMode = builder.Configuration["Authentication:Mode"] ?? "Google";
+server.WithEnvironment("Authentication__Mode", authMode);
+var launchLogger = LoggerFactory.Create(options => options.AddSimpleConsole()).CreateLogger("FigVam.AppHost.LaunchMode");
+launchLogger.LogInformation(authMode == "Development"
+    ? "FigVam launch mode: Development - simulated TestUser (testuser@gmail.com), no Google sign-in."
+    : $"FigVam launch mode: {authMode} - Google sign-in.");
 
 if (builder.Configuration["Mcp:RenderConcurrency"] is { Length: > 0 } renderConcurrency)
     server.WithEnvironment("Mcp__RenderConcurrency", renderConcurrency);

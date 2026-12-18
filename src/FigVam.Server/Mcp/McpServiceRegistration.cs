@@ -261,7 +261,7 @@ public static class McpServiceRegistration
         var configuration = services.GetRequiredService<IConfiguration>();
         var environment = services.GetRequiredService<IHostEnvironment>();
         var value = configuration["Mcp:PublicEndpoint"];
-        if (string.IsNullOrWhiteSpace(value) && configuration["Authentication:Mode"] is "Local" or "Test")
+        if (string.IsNullOrWhiteSpace(value) && configuration["Authentication:Mode"] is "Local" or "Development" or "Test")
         {
             var server = services.GetRequiredService<Microsoft.AspNetCore.Hosting.Server.IServer>();
             var urls = server.Features.Get<Microsoft.AspNetCore.Hosting.Server.Features.IServerAddressesFeature>()?.Addresses.ToArray();

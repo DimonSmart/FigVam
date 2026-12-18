@@ -77,7 +77,15 @@ dotnet test FigVam.sln --no-build --no-restore
 dotnet run --project src/FigVam.AppHost
 ```
 
-Адрес и ссылка входа в Aspire Dashboard выводятся в консоль. AppHost запускает один серверный процесс.
+Адрес и ссылка входа в Aspire Dashboard выводятся в консоль. AppHost запускает один серверный процесс и печатает выбранный режим запуска (`FigVam launch mode: ...`).
+
+Режим запуска выбирается в локальной конфигурации AppHost — `src/FigVam.AppHost/appsettings.json` (или user secrets AppHost):
+
+```json
+{ "Authentication": { "Mode": "Development" } }
+```
+
+`Development` — отладочный режим: сервер автоматически создаёт и сразу впускает симулируемого пользователя **TestUser** (`testuser@gmail.com`) с правами администратора, без входа через Google и без запроса имени. Режим работает только в Development-окружении debug-сборки и только на loopback; в Production запуск завершается ошибкой. Подробности: [инструкция Google Sign-In](docs/google-auth.md).
 
 ## Headless для CI
 
@@ -99,6 +107,8 @@ dotnet run --project src/FigVam.Server --no-launch-profile --urls http://127.0.0
 Стандартный браузерный режим — **Google Sign-In** с защищённой cookie-сессией и локальным списком разрешённых пользователей. Настройка Google Cloud, Bootstrap Admin, локального HTTPS, Aspire и Production описана в [инструкции Google Sign-In](docs/google-auth.md).
 
 В Production поддерживается только Google Sign-In. Серверный OAuth подтверждает Google-пользователя, FigVam сверяет его с собственным списком доступа и создаёт HttpOnly/Secure cookie-сессию. Вся запись в API из браузера дополнительно требует CSRF-токен. Внешний Bearer/JWT API намеренно не поддерживается — его не требуется сохранять ради обратной совместимости.
+
+Режим **Development** (`Authentication:Mode=Development`) создаёт симулируемого равноправного администратора TestUser (`testuser@gmail.com`) в том же allowlist-хранилище, что и Google-пользователи; UI входит под ним автоматически без запроса имени. Он допустим только в Development-окружении debug-сборки, принимает единственный зашитый bearer-токен только на loopback и в Production отвергается.
 
 Для работы без внешнего identity provider локальный режим нужно явно включить через `Authentication:Mode=Local` и `Authentication:LocalDevelopment:Enabled=true` в окружении `Development` и задать `Authentication:LocalDevelopment:Token` (минимум 32 UTF-8 байта). Он разрешает только явно заданные loopback URL (`localhost`, `127.0.0.1`, `::1`), отвергает `Kestrel:Endpoints` и принудительно создаёт только loopback-сокеты. Wildcard/external URL и Production с локальным режимом завершают запуск ошибкой. Не публикуйте локальный режим через reverse proxy или туннель. Локальный bearer-токен даёт фиксированного актора `local-developer`; произвольный клиентский actorId не принимается.
 

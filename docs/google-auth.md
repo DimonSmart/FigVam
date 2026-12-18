@@ -34,7 +34,10 @@ dotnet run --project src/FigVam.Server --launch-profile https
 | Режим | Конфигурация | Применение |
 | --- | --- | --- |
 | Google (по умолчанию) | `Authentication:Mode=Google` | Браузер, HTTPS, серверные cookies |
+| Development | `Authentication:Mode=Development` | Отладка: симулируемый TestUser, только Development + debug-сборка |
 | Local | `Authentication:Mode=Local`, `LocalDevelopment:Enabled=true`, `LocalDevelopment:Token` | Только Development на loopback |
+
+В режиме Development сервер при старте создаёт (один раз) в том же SQLite-списке пользователя симулируемого **TestUser** с email `testuser@gmail.com` и правами администратора. Фронтенд входит под ним автоматически, без Google и без запроса имени; все операции API и UI трактуют его как обычного равноправного пользователя (строка помечена `isSimulated`). Единственный bearer-токен режима зашит в сервер и клиент, действует только на loopback и только в debug-сборке; в Production (и в release-сборке) запуск завершается ошибкой.
 
 В режиме Local используется HTTP-профиль `http://localhost:5210`. Он не принимает внешний трафик и не должен проксироваться в Internet. Локальный Bearer применяется исключительно на loopback в Development и недоступен в Production. Старый Production JWT-режим удалён.
 
@@ -42,7 +45,9 @@ dotnet run --project src/FigVam.Server --launch-profile https
 
 ## 4. Aspire
 
-Проект `FigVam.AppHost` запускает сервер FigVam. Его HTTPS endpoint может получить динамический адрес. Посмотрите фактический адрес `server` в Aspire Dashboard и добавьте соответствующий `https://localhost:<port>/signin-google` в Authorized redirect URIs, либо закрепите HTTPS endpoint на стабильном порту в AppHost. Не используйте `http://...` для Google OAuth callback.
+Проект `FigVam.AppHost` запускает сервер FigVam. Режим запуска выбирается в локальной конфигурации AppHost — ключ `Authentication:Mode` в `src/FigVam.AppHost/appsettings.json` или user secrets AppHost (`dotnet user-secrets set "Authentication:Mode" "Development" --project src/FigVam.AppHost`). Выбранный режим печатается в консоль Aspire (`FigVam launch mode: ...`) и передаётся серверу. Значение `Development` включает описанную выше симуляцию TestUser; любое другое (или отсутствующее) значение оставляет привычный вход через Google.
+
+Его HTTPS endpoint может получить динамический адрес. Посмотрите фактический адрес `server` в Aspire Dashboard и добавьте соответствующий `https://localhost:<port>/signin-google` в Authorized redirect URIs, либо закрепите HTTPS endpoint на стабильном порту в AppHost. Не используйте `http://...` для Google OAuth callback.
 
 Google User Secrets должны быть доступны процессу **FigVam.Server** внутри запуска Aspire. При необходимости вместо них передавайте `Authentication__Google__ClientId`, `Authentication__Google__ClientSecret`, `Authentication__Google__BootstrapAdminEmail` через защищённую конфигурацию окружения запуска.
 

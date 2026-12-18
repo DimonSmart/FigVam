@@ -123,7 +123,9 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = 429;
 });
 var app = builder.Build();
-var googleMode = builder.Configuration["Authentication:Mode"] == "Google";
+var mode = builder.Configuration["Authentication:Mode"] ?? "Google";
+var googleMode = mode == "Google";
+var simulatedMode = mode == "Development";
 app.UseExceptionHandler(handler => handler.Run(async context =>
 {
     var exception = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
@@ -145,6 +147,11 @@ app.UseAuthorization();
 app.MapDefaultEndpoints();
 app.MapGet("/api/identity", (System.Security.Claims.ClaimsPrincipal user) => user.GetDocumentActor());
 if (googleMode) app.MapGoogleAuth();
+else if (simulatedMode)
+{
+    app.MapGet("/api/auth/config", (FigVamUser user) =>
+        Results.Ok(new { mode = "development", email = user.Email, name = user.Name, admin = true })).AllowAnonymous();
+}
 else app.MapGet("/api/auth/config", () => Results.Ok(new { mode = "bearer" })).AllowAnonymous();
 app.MapControllers();
 app.MapDocumentMcp();

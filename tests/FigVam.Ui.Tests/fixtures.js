@@ -19,9 +19,13 @@ async function startServer(testInfo, logName, tunnelKey) {
     env: {
       ...process.env,
       ASPNETCORE_ENVIRONMENT: 'Development',
-      Authentication__Mode: 'Local',
-      Authentication__LocalDevelopment__Enabled: 'true',
-      Authentication__LocalDevelopment__Token: bearer,
+      ...(process.env.FIGVAM_TEST_AUTH_MODE === 'Development'
+        ? { Authentication__Mode: 'Development' }
+        : {
+            Authentication__Mode: 'Local',
+            Authentication__LocalDevelopment__Enabled: 'true',
+            Authentication__LocalDevelopment__Token: bearer,
+          }),
       Storage__Directory: testInfo.outputPath('storage'),
       McpTunnel__Key: tunnelKey,
       // An end-to-end editing session can exceed 300 validated GETs/minute.

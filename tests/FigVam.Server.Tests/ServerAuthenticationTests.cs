@@ -157,12 +157,60 @@ public sealed class ServerAuthenticationTests
     [InlineData("Test")]
     [InlineData("Local")]
     [InlineData("Jwt")]
+    [InlineData("Development")]
     public async Task ProductionRejectsAllNonGoogleModes(string mode)
     {
         var settings = Local();
         settings["ASPNETCORE_ENVIRONMENT"] = "Production";
         settings["Authentication__Mode"] = mode;
         await using var server = new ServerProcess(settings);
+        await server.AssertStartupFailureAsync();
+    }
+
+    [Fact]
+    public async Task DevelopmentSimulatesAnEqualPrivilegedAdminWithoutGoogleSignIn()
+    {
+        await using var server = new ServerProcess(Development(), isolateUserSecrets: true);
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+
+        using var config = await client.GetAsync("/api/auth/config");
+        Assert.Equal(HttpStatusCode.OK, config.StatusCode);
+        var payload = await config.Content.ReadAsStringAsync();
+        Assert.Contains("\"mode\":\"development\"", payload);
+        Assert.Contains("testuser@gmail.com", payload);
+        Assert.Contains("TestUser", payload);
+        Assert.Contains("\"admin\":true", payload);
+
+        using var anonymous = await client.GetAsync("/api/identity");
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", "wrong-token");
+        using var invalid = await client.GetAsync("/api/identity");
+        Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", DocumentAuthentication.SimulatedToken);
+        client.DefaultRequestHeaders.Add("X-Actor-Id", "attacker");
+        using var identity = await client.GetAsync("/api/identity?actorId=attacker");
+        Assert.Equal(HttpStatusCode.OK, identity.StatusCode);
+        var subject = await identity.Content.ReadAsStringAsync();
+        Assert.StartsWith("{\"id\":\"google:", subject);
+        Assert.EndsWith("\"}", subject);
+
+        using var users = await client.GetAsync("/api/users");
+        Assert.Equal(HttpStatusCode.OK, users.StatusCode);
+        var list = await users.Content.ReadAsStringAsync();
+        Assert.Contains("testuser@gmail.com", list);
+        Assert.Contains("\"isSimulated\":true", list);
+        Assert.Contains("\"isAdmin\":true", list);
+    }
+
+    [Theory]
+    [InlineData("Production")]
+    [InlineData("Staging")]
+    public async Task DevelopmentRefusesNonDevelopmentEnvironments(string environment)
+    {
+        var configuration = Development();
+        configuration["ASPNETCORE_ENVIRONMENT"] = environment;
+        await using var server = new ServerProcess(configuration, isolateUserSecrets: true);
         await server.AssertStartupFailureAsync();
     }
 
@@ -177,6 +225,11 @@ public sealed class ServerAuthenticationTests
     {
         ["ASPNETCORE_ENVIRONMENT"] = "Development", ["Authentication__Mode"] = "Local", ["Authentication__LocalDevelopment__Enabled"] = "true",
         ["Authentication__LocalDevelopment__Token"] = LocalToken
+    };
+
+    private static Dictionary<string, string> Development() => new()
+    {
+        ["ASPNETCORE_ENVIRONMENT"] = "Development", ["Authentication__Mode"] = "Development"
     };
 
 }

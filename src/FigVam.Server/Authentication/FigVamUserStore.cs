@@ -4,7 +4,7 @@ using Microsoft.Data.Sqlite;
 namespace FigVam.Server.Authentication;
 
 public sealed record FigVamUser(string Id, string Email, string? Name, bool Enabled, bool IsAdmin,
-    bool IsBound, string CreatedUtc, string? LastLoginUtc);
+    bool IsBound, string CreatedUtc, string? LastLoginUtc, bool IsSimulated = false);
 
 /// <summary>Independent allowlist and revocable browser sessions. Document membership remains in the document journal.</summary>
 public sealed class FigVamUserStore
@@ -23,12 +23,18 @@ public sealed class FigVamUserStore
         Sql(db, null, @"CREATE TABLE IF NOT EXISTS users (
             id TEXT PRIMARY KEY, google_sub TEXT UNIQUE, email TEXT NOT NULL COLLATE NOCASE UNIQUE,
             name TEXT, enabled INTEGER NOT NULL, is_admin INTEGER NOT NULL,
+            is_simulated INTEGER NOT NULL DEFAULT 0,
             created_utc TEXT NOT NULL, last_login_utc TEXT);
             CREATE TABLE IF NOT EXISTS sessions (
                 id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id),
                 expires_utc TEXT NOT NULL);
             CREATE INDEX IF NOT EXISTS ix_sessions_user ON sessions(user_id);
             CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);").ExecuteNonQuery();
+            // Migrate allowlists created before simulated users existed.
+            var migrated = (long)Sql(db, null, @"SELECT COUNT(*) FROM pragma_table_info('users') WHERE name='is_simulated'")
+                .ExecuteScalar()!;
+            if (migrated == 0)
+                Sql(db, null, "ALTER TABLE users ADD COLUMN is_simulated INTEGER NOT NULL DEFAULT 0").ExecuteNonQuery();
     }
 
     private SqliteConnection Open()
@@ -51,10 +57,11 @@ public sealed class FigVamUserStore
     private static FigVamUser Read(SqliteDataReader r) => new(
         r.GetString(0), r.GetString(1), r.IsDBNull(2) ? null : r.GetString(2),
         r.GetInt64(3) != 0, r.GetInt64(4) != 0, r.GetInt64(5) != 0,
-        r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7));
+        r.GetString(6), r.IsDBNull(7) ? null : r.GetString(7), r.GetInt64(8) != 0);
 
     private const string Fields = @"SELECT id,email,name,enabled,is_admin,
-        CASE WHEN google_sub IS NULL THEN 0 ELSE 1 END,created_utc,last_login_utc FROM users";
+        CASE WHEN google_sub IS NULL THEN 0 ELSE 1 END,created_utc,last_login_utc,
+        is_simulated FROM users";
 
     private static string NormalizeEmail(string email)
     {
@@ -99,7 +106,8 @@ public sealed class FigVamUserStore
         existing.Close();
         if (wasAdmin && (!enabled || !admin))
         {
-            var admins = (long)Sql(db, tx, "SELECT COUNT(*) FROM users WHERE enabled=1 AND is_admin=1 AND google_sub IS NOT NULL").ExecuteScalar()!;
+            var admins = (long)Sql(db, tx, @"SELECT COUNT(*) FROM users WHERE enabled=1 AND is_admin=1
+            AND (google_sub IS NOT NULL OR is_simulated=1)").ExecuteScalar()!;
             if (admins <= 1) throw new InvalidOperationException("Cannot disable or demote the last enabled administrator.");
         }
         Sql(db, tx, "UPDATE users SET enabled=$enabled,is_admin=$admin WHERE id=$id",
@@ -108,6 +116,36 @@ public sealed class FigVamUserStore
             Sql(db, tx, "DELETE FROM sessions WHERE user_id=$id", ("$id", id)).ExecuteNonQuery();
         tx.Commit();
         return true;
+    }
+
+    /// <summary>
+    /// Creates (once) the simulated Development user used for debug runs. It is a real
+    /// equal-privileged administrator in the same allowlist, so every UI and permission
+    /// path treats it like a Google-backed user. The Google sub stays unbound.
+    /// </summary>
+    public FigVamUser EnsureSimulatedUser(string email = "testuser@gmail.com", string name = "TestUser")
+    {
+        var existing = ResolveMember(email, includeDisabled: true);
+        if (existing is not null) return List().Single(u => u.Id == existing);
+        using var db = Open();
+        using var tx = db.BeginTransaction(deferred: false);
+        var id = "google:" + Guid.NewGuid().ToString("N");
+        var now = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        try
+        {
+            Sql(db, tx, @"INSERT INTO users(id,email,name,enabled,is_admin,is_simulated,created_utc)
+                VALUES($id,$email,$name,1,1,1,$now)", ("$id", id), ("$email", NormalizeEmail(email)),
+                ("$name", name), ("$now", now)).ExecuteNonQuery();
+            tx.Commit();
+        }
+        catch (SqliteException exception) when (exception.SqliteErrorCode == 19)
+        {
+            // Another process created the same simulated user first; reuse its row.
+            var existingId = ResolveMember(email, includeDisabled: true);
+            if (existingId is null) throw;
+            return List().Single(u => u.Id == existingId);
+        }
+        return List().Single(u => u.Id == id);
     }
 
     public string? ResolveMember(string value, bool includeDisabled = false)

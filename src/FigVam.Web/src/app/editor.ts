@@ -45,6 +45,8 @@ import { createDocumentWorkspace } from './document-workspace';
 import { createDocumentSync } from './document-sync';
 import { isValidBearerToken, logoutGoogleSession, readAuthenticationMode, restoreGoogleSession } from '../features/home/session-authentication';
 import { createDocumentNavigator, type NavigatorKind, type RenameDraft } from '../features/editor/document-navigator';
+/** Fixed bearer for the simulated Development user; mirrors DocumentAuthentication.SimulatedToken. */
+const FIGVAM_DEVELOPMENT_TOKEN = 'figvam-development-simulation-bearer-token';
 const sessionState = createSessionLifecycle();
 const auth = createAuthContext();
 const { setToken, startRequest } = sessionState;
@@ -77,7 +79,7 @@ mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views
 const authenticationView = createAuthenticationView(views.authentication, submitBearerToken);
 const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument);
 const homeNavigation = createHomeNavigation(views.homeNavigation, selectHomeView);
-const userAdmin = createUserAdmin(views.userAdmin, auth);
+const userAdmin = createUserAdmin(views.userAdmin, auth, () => sessionState.token);
 function selectHomeView(view: 'users' | 'documents') {
   const users = view === 'users' && homeNavigation.isAdmin();
   shellState.patch({ homeView: users ? 'users' : 'documents' });
@@ -1041,7 +1043,7 @@ async function signOut() {
   }
   if (epoch !== sessionState.sessionEpoch) return;
   clearSession();
-  if (!auth.isGoogleMode()) authenticationView.focusToken();
+  if (!auth.isGoogleMode() && !auth.isDevelopmentMode()) authenticationView.focusToken();
 }
 function createScreen() {
   if (documentShell.getSnapshot().pageBusy) return;
@@ -1110,12 +1112,29 @@ window.addEventListener('pageshow',event=>{if(event.persisted)void initializeAut
 async function initializeAuthentication() {
   const epoch = sessionState.sessionEpoch;
   try {
-    const mode = await readAuthenticationMode();
+    const config = await readAuthenticationMode();
     if (epoch !== sessionState.sessionEpoch) return;
+    const mode = config.mode;
     auth.configureAuth(mode);
     if (mode === 'bearer') {
       authenticationView.setMode('bearer');
       editorShell.setSignoutLabel('Забыть токен');
+      return;
+    }
+    if (mode === 'development') {
+      // Debug simulation: the server already created the equal-privileged TestUser,
+      // so enter the workspace immediately without asking for a name or token.
+      // The development bearer is a fixed server-side constant (DocumentAuthentication.SimulatedToken);
+      // it is never displayed and only accepted on loopback in a debug build.
+      authenticationView.setMode('development');
+      editorShell.setSignoutLabel('Завершить симуляцию');
+      setToken(FIGVAM_DEVELOPMENT_TOKEN);
+      editorShell.accountIdentity.publish({ email: config.email ?? '', name: config.name ?? null });
+      authenticationView.setVisible(false);
+      shellState.patch({ authenticated: true });
+      route();
+      homeNavigation.setAdmin(true);
+      await userAdmin.show(true);
       return;
     }
     authenticationView.setMode('google');
