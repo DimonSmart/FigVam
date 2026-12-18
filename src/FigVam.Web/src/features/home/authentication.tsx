@@ -16,13 +16,27 @@ function Authentication({ state, submit }: {
   submit: (token: string) => void;
 }) {
   const [draft, setDraft] = useState('');
+  const [password, setPassword] = useState('');
   return <section id="authentication" aria-labelledby="authentication-title" hidden={!state.visible}>
     <h1 id="authentication-title">Открыть рабочее пространство</h1>
     <p id="authentication-help">{state.mode === 'bearer'
       ? 'Для API-режима введите выданный Bearer-токен. Вход через Google настроен отдельно.'
-      : 'Войдите с помощью Google. Доступ предоставляется администратором FigVam.'}</p>
+      : 'Войдите с помощью Google или имени пользователя и пароля.'}</p>
     <InlineError id="authentication-error">{state.error}</InlineError>
     <a id="google-login" href="/api/auth/login" hidden={state.mode !== 'google'}>Войти через Google</a>
+    <form id="local-login-form" hidden={state.mode !== 'google'} onSubmit={async event => {
+      event.preventDefault();
+      const response = await fetch('/api/auth/password-login', { method: 'POST', credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({userName:draft, password}) });
+      if (response.ok) location.reload();
+      else document.getElementById('authentication-error')!.textContent = 'Неверное имя пользователя или пароль.';
+    }}>
+      <label htmlFor="login-name">Имя пользователя</label>
+      <input id="login-name" autoComplete="username" value={draft} required onChange={event => setDraft(event.target.value)} />
+      <label htmlFor="login-password">Пароль</label>
+      <input id="login-password" type="password" autoComplete="current-password" value={password} required onChange={event => setPassword(event.target.value)} />
+      <Button type="submit">Войти</Button>
+    </form>
     <form id="authentication-form" autoComplete="off" hidden={state.mode !== 'bearer'} onSubmit={event => {
       event.preventDefault();
       submit(draft.trim());
