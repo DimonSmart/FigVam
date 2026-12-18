@@ -85,6 +85,15 @@ public sealed class IdentityAuthenticationTests
     }
 
     [Fact]
+    public void ConfirmationResendThrottleAllowsOneRequestPerAccountPerCooldown()
+    {
+        var throttle = new FigVam.Server.Authentication.EmailConfirmationResendThrottle();
+        Assert.True(throttle.TryAcquire("user-1"));
+        Assert.False(throttle.TryAcquire("user-1"));
+        Assert.True(throttle.TryAcquire("user-2"));
+    }
+
+    [Fact]
     public async Task BothLoginMethodsDisabledRefusesStartup()
     {
         var settings = Configuration(passwordEnabled: false);
