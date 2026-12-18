@@ -234,6 +234,69 @@ public static class IdentityBrowserAuthentication
             return Results.Ok(new { signedOut = true });
         }).RequireAuthorization();
 
+        // External delivery is intentionally provided by a deployment-specific sender.
+        // Never return confirmation tokens or verification links in an HTTP response.
+        app.MapPost("/api/auth/request-email-confirmation", async (
+            ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users,
+            IIdentityEmailSender sender, IConfiguration configuration) =>
+        {
+            var user = await users.GetUserAsync(principal);
+            if (user is null || !user.Enabled) return Results.Unauthorized();
+            if (user.EmailConfirmed) return Results.Ok(new { requested = true });
+            if (string.IsNullOrWhiteSpace(user.Email)) return Results.BadRequest(new { code = "EMAIL_REQUIRED" });
+            if (!sender.IsConfigured) return Results.Problem("Email delivery is not configured.", statusCode: 503);
+            var token = await users.GenerateEmailConfirmationTokenAsync(user);
+            var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email",
+                ("userId", user.Id), ("token", token));
+            await sender.SendAsync(user.Email, "Confirm your FigVam email", url);
+            return Results.Ok(new { requested = true });
+        }).RequireAuthorization();
+
+        app.MapGet("/api/auth/confirm-email", async (
+            string userId, string token, UserManager<FigVamIdentityUser> users) =>
+        {
+            var user = await users.FindByIdAsync(userId);
+            if (user is null || !user.Enabled) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+            var result = await users.ConfirmEmailAsync(user, token);
+            return result.Succeeded ? Results.Redirect("/?email_confirmed=true") :
+                Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+        }).AllowAnonymous();
+
+        app.MapPost("/api/auth/request-email-change", async (
+            ChangeEmailRequest request, ClaimsPrincipal principal,
+            UserManager<FigVamIdentityUser> users, IIdentityEmailSender sender,
+            IConfiguration configuration) =>
+        {
+            var user = await users.GetUserAsync(principal);
+            if (user is null || !user.Enabled) return Results.Unauthorized();
+            if (!sender.IsConfigured) return Results.Problem("Email delivery is not configured.", statusCode: 503);
+            var email = request.NewEmail?.Trim();
+            if (string.IsNullOrWhiteSpace(email) || !new System.Net.Mail.MailAddress(email).Address.Equals(email, StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { code = "INVALID_EMAIL" });
+            if (await users.FindByEmailAsync(email) is not null)
+                return Results.Conflict(new { code = "EMAIL_IN_USE" });
+            var token = await users.GenerateChangeEmailTokenAsync(user, email);
+            var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email-change",
+                ("userId", user.Id), ("email", email), ("token", token));
+            await sender.SendAsync(email, "Confirm your new FigVam email", url);
+            return Results.Ok(new { requested = true });
+        }).RequireAuthorization();
+
+        app.MapGet("/api/auth/confirm-email-change", async (
+            string userId, string email, string token, UserManager<FigVamIdentityUser> users) =>
+        {
+            var user = await users.FindByIdAsync(userId);
+            if (user is null || !user.Enabled) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+            if (await users.FindByEmailAsync(email) is { } existing && existing.Id != user.Id)
+                return Results.Conflict(new { code = "EMAIL_IN_USE" });
+            var result = await users.ChangeEmailAsync(user, email, token);
+            if (!result.Succeeded) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+            // Changing the email invalidates prior sessions; the new address must be
+            // confirmed by the token delivered to that address.
+            await users.UpdateSecurityStampAsync(user);
+            return Results.Redirect("/?email_changed=true");
+        }).AllowAnonymous();
+
         app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request,
             UserManager<FigVamIdentityUser> users, SignInManager<FigVamIdentityUser> signIn,
             ClaimsPrincipal principal) =>
@@ -246,6 +309,18 @@ public static class IdentityBrowserAuthentication
             await signIn.RefreshSignInAsync(user);
             return Results.Ok(new { changed = true });
         }).RequireAuthorization();
+    }
+
+    private static string BuildConfirmationUrl(IConfiguration configuration, string path,
+        params (string Key, string Value)[] parameters)
+    {
+        var origin = configuration["Authentication:PublicOrigin"];
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            throw new InvalidOperationException("Authentication:PublicOrigin must be an HTTPS origin.");
+        var query = string.Join("&", parameters.Select(x =>
+            Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
+        return new Uri(uri, path + "?" + query).AbsoluteUri;
     }
 
     public static void UseIdentityCsrf(this WebApplication app)
@@ -269,6 +344,7 @@ public static class IdentityBrowserAuthentication
 }
 public sealed record PasswordLoginRequest(string UserName, string Password);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+public sealed record ChangeEmailRequest(string NewEmail);
 
 public sealed class IdentityUserDirectory(UserManager<FigVamIdentityUser> users)
 {
