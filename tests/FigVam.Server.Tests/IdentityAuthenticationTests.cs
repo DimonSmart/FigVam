@@ -51,6 +51,51 @@ public sealed class IdentityAuthenticationTests
     }
 
     [Fact]
+    public async Task DeveloperAuthenticationPrefillsSeededCredentialsAndUsesPasswordLogin()
+    {
+        var settings = Configuration();
+        settings["Authentication__DeveloperAuthentication"] = "true";
+        await using var server = new ServerProcess(settings);
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+
+        using var config = await client.GetAsync("/api/auth/config");
+        Assert.Equal(HttpStatusCode.OK, config.StatusCode);
+        var authConfig = await config.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(authConfig.GetProperty("developerAuthentication").GetBoolean());
+        Assert.False(authConfig.GetProperty("googleEnabled").GetBoolean());
+        Assert.Equal("test user", authConfig.GetProperty("developerUserName").GetString());
+        Assert.Equal("TestPassword123!", authConfig.GetProperty("developerUserPassword").GetString());
+
+        using var session = await client.GetAsync("/api/auth/session");
+        var csrf = (await session.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>())
+            .GetProperty("csrfToken").GetString();
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password-login")
+        {
+            Content = JsonContent.Create(new { userName = "test user", password = "TestPassword123!" })
+        };
+        request.Headers.Add("X-CSRF-TOKEN", csrf);
+        using var login = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+    }
+
+    [Fact]
+    public async Task DeveloperAuthenticationFalseHidesSeededCredentials()
+    {
+        var settings = Configuration();
+        settings["Authentication__DeveloperAuthentication"] = "false";
+        await using var server = new ServerProcess(settings);
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        using var config = await client.GetAsync("/api/auth/config");
+        Assert.Equal(HttpStatusCode.OK, config.StatusCode);
+        var authConfig = await config.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.False(authConfig.GetProperty("developerAuthentication").GetBoolean());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, authConfig.GetProperty("developerUserName").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, authConfig.GetProperty("developerUserPassword").ValueKind);
+    }
+
+    [Fact]
     public async Task FailedPasswordAttemptsEventuallyLockOutDevelopmentUser()
     {
         await using var server = new ServerProcess(Configuration());

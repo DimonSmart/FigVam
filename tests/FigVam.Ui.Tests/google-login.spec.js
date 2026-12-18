@@ -10,6 +10,19 @@ test('Google mode shows sign-in without a bearer input', async ({ page }) => {
   await expect(page.locator('#google-login')).toHaveAttribute('href', '/api/auth/login');
 });
 
+test('developer authentication prefills the ordinary local login form', async ({ page }) => {
+  await page.route('**/api/auth/config', route => route.fulfill({ json: {
+    mode: 'google', googleEnabled: false, passwordEnabled: true, developerAuthentication: true,
+    developerUserName: 'test user', developerUserPassword: 'TestPassword123!'
+  } }));
+  await page.route('**/api/auth/session', route => route.fulfill({ json: { authenticated: false } }));
+  await page.goto('/');
+  await expect(page.locator('#local-login-form')).toBeVisible();
+  await expect(page.locator('#login-name')).toHaveValue('test user');
+  await expect(page.locator('#login-password')).toHaveValue('TestPassword123!');
+  await expect(page.locator('#development-login-form')).toHaveCount(0);
+});
+
 test('Google cookie session restores workspace and logout sends CSRF header', async ({ page }) => {
   let logoutCsrf = null;
   await page.route('**/api/auth/config', route => route.fulfill({ json: { mode: 'google' } }));

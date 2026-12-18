@@ -1,5 +1,5 @@
 import { InlineError } from '../../ui/Feedback';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
 import type { AuthMode } from '../../api/auth-client';
 import { Button } from '../../ui/Button';
@@ -11,6 +11,9 @@ interface AuthenticationState {
   reset: number;
   googleEnabled: boolean;
   passwordEnabled: boolean;
+  developerAuthentication: boolean;
+  developerUserName: string;
+  developerUserPassword: string;
 }
 
 function Authentication({ state, submit }: {
@@ -22,6 +25,15 @@ function Authentication({ state, submit }: {
   const [csrfToken, setCsrfToken] = useState('');
   const [confirmationEmail, setConfirmationEmail] = useState('');
   const [confirmationStatus, setConfirmationStatus] = useState('');
+  useEffect(() => {
+    if (state.developerAuthentication && state.developerUserName && state.developerUserPassword) {
+      setDraft(state.developerUserName);
+      setPassword(state.developerUserPassword);
+    } else if (!state.developerAuthentication) {
+      setDraft('');
+      setPassword('');
+    }
+  }, [state.developerAuthentication, state.developerUserName, state.developerUserPassword]);
   async function getLoginCsrf(): Promise<string> {
     if (csrfToken) return csrfToken;
     const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
@@ -35,6 +47,10 @@ function Authentication({ state, submit }: {
     <h1 id="authentication-title">Открыть рабочее пространство</h1>
     <p id="authentication-help">{state.mode === 'bearer'
       ? 'Для API-режима введите выданный Bearer-токен. Вход через Google настроен отдельно.'
+      : state.developerAuthentication && state.passwordEnabled
+        ? state.googleEnabled
+          ? 'Войдите с помощью Google или имени пользователя и пароля. Данные тестового пользователя уже подставлены.'
+          : 'Войдите с помощью имени пользователя и пароля. Данные тестового пользователя уже подставлены.'
       : state.googleEnabled && state.passwordEnabled
         ? 'Войдите с помощью Google или имени пользователя и пароля.'
         : state.googleEnabled ? 'Войдите с помощью Google.' : 'Войдите с помощью имени пользователя и пароля.'}</p>
@@ -106,7 +122,8 @@ export function createAuthenticationModel() { return createViewModel(Authenticat
 
 export function createAuthenticationView(model: ReturnType<typeof createAuthenticationModel>, submit: (token: string) => void) {
   let state: AuthenticationState = { visible: true, mode: null, error: '', reset: 0,
-    googleEnabled: true, passwordEnabled: true };
+    googleEnabled: true, passwordEnabled: true, developerAuthentication: false,
+    developerUserName: '', developerUserPassword: '' };
   function update(patch: Partial<AuthenticationState>) {
     state = { ...state, ...patch };
     model.publish({ state, submit });
@@ -114,7 +131,9 @@ export function createAuthenticationView(model: ReturnType<typeof createAuthenti
   update({});
   return {
     setMode: (mode: AuthMode) => update({ mode }),
-    setMethods: (googleEnabled: boolean, passwordEnabled: boolean) => update({ googleEnabled, passwordEnabled }),
+    setMethods: (googleEnabled: boolean, passwordEnabled: boolean, developerAuthentication: boolean,
+      developerUserName = '', developerUserPassword = '') =>
+      update({ googleEnabled, passwordEnabled, developerAuthentication, developerUserName, developerUserPassword }),
     setVisible: (visible: boolean) => update({ visible }),
     setError: (error: string) => update({ error }),
     clearToken: () => update({ reset: state.reset + 1 }),

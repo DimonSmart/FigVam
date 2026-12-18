@@ -19,10 +19,17 @@ public static class DocumentAuthentication
         var configuration = builder.Configuration.GetSection("Authentication");
         var mode = configuration["Mode"] ?? "Google";
         var localEnabled = configuration.GetValue<bool>("LocalDevelopment:Enabled");
+        var developerAuthentication = configuration.GetValue<bool>("DeveloperAuthentication");
 
         if (mode == "Google")
         {
             if (localEnabled) throw new InvalidOperationException("Local authentication cannot be combined with Google.");
+            if (developerAuthentication)
+            {
+                if (!builder.Environment.IsDevelopment())
+                    throw new InvalidOperationException("Developer authentication is available only in Development.");
+                RestrictToLoopback(builder);
+            }
             IdentityBrowserAuthentication.Configure(builder);
             return;
         }

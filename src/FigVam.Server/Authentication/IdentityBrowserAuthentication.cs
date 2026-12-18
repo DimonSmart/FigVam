@@ -33,7 +33,10 @@ public static class IdentityBrowserAuthentication
     {
         var config = builder.Configuration.GetSection("Authentication");
         var google = config.GetSection("Google");
-        var googleEnabled = config.GetValue("GoogleEnabled", true);
+        var googleConfigured = !string.IsNullOrWhiteSpace(google["ClientId"]) &&
+                               !string.IsNullOrWhiteSpace(google["ClientSecret"]);
+        var developerAuthentication = config.GetValue<bool>("DeveloperAuthentication");
+        var googleEnabled = config.GetValue("GoogleEnabled", developerAuthentication ? googleConfigured : true);
         var passwordEnabled = config.GetValue("PasswordEnabled", true);
         if (!googleEnabled && !passwordEnabled)
             throw new InvalidOperationException("At least one authentication method must be enabled.");
@@ -130,12 +133,25 @@ public static class IdentityBrowserAuthentication
 
     public static void MapIdentityAuth(this WebApplication app)
     {
-        app.MapGet("/api/auth/config", (IConfiguration configuration) => Results.Ok(new
+        app.MapGet("/api/auth/config", (IConfiguration configuration, IWebHostEnvironment environment) =>
         {
-            mode = "google",
-            googleEnabled = configuration.GetValue("Authentication:GoogleEnabled", true),
-            passwordEnabled = configuration.GetValue("Authentication:PasswordEnabled", true)
-        })).AllowAnonymous();
+            var developerAuthentication = configuration.GetValue<bool>("Authentication:DeveloperAuthentication");
+            var passwordEnabled = configuration.GetValue("Authentication:PasswordEnabled", true);
+            var seedEnabled = developerAuthentication && passwordEnabled && environment.IsDevelopment() &&
+                configuration.GetValue<bool>("Authentication:DevelopmentUser:Enabled");
+            var seed = configuration.GetSection("Authentication:DevelopmentUser");
+            return Results.Ok(new
+            {
+                mode = "google",
+                googleEnabled = configuration.GetValue("Authentication:GoogleEnabled",
+                    !string.IsNullOrWhiteSpace(configuration["Authentication:Google:ClientId"]) &&
+                    !string.IsNullOrWhiteSpace(configuration["Authentication:Google:ClientSecret"])),
+                passwordEnabled,
+                developerAuthentication,
+                developerUserName = seedEnabled ? seed["UserName"] ?? "test user" : null,
+                developerUserPassword = seedEnabled ? seed["Password"] : null
+            });
+        }).AllowAnonymous();
 
         app.MapGet("/api/auth/session", async (HttpContext context, UserManager<FigVamIdentityUser> manager,
             IAntiforgery antiforgery) =>

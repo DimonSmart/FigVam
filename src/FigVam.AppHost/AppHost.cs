@@ -1,11 +1,34 @@
 using System.Security.Cryptography;
+using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 
 var builder = DistributedApplication.CreateBuilder(args);
 var storageDirectory = Path.GetFullPath(builder.Configuration["Storage:Directory"] ??
     Path.Combine(builder.AppHostDirectory, "..", "FigVam.Server", "data", "documents"));
+var developerAuthenticationDefault = bool.TryParse(
+    builder.Configuration["Authentication:DeveloperAuthentication"], out var configuredDeveloperAuthentication)
+    ? configuredDeveloperAuthentication
+    : true;
+var developerAuthentication = builder.AddParameter("developer-authentication",
+    developerAuthenticationDefault ? "true" : "false")
+    .WithCustomInput(parameter => new()
+    {
+        Name = parameter.Name,
+        InputType = InputType.Boolean,
+        Value = developerAuthenticationDefault ? "true" : "false",
+        Label = "Developer Authentication",
+        Description = "Enable the local developer authentication flow."
+    });
 var server = builder.AddProject<Projects.FigVam_Server>("server")
-    .WithEnvironment("Storage__Directory", storageDirectory);
+    .WithEnvironment("Storage__Directory", storageDirectory)
+    .WithEnvironment("Authentication__Mode", "Google")
+    .WithEnvironment("Authentication__GoogleEnabled",
+        builder.Configuration["Authentication:GoogleEnabled"] ?? "false")
+    .WithEnvironment("Authentication__DeveloperAuthentication", developerAuthentication)
+    .WithEnvironment("Authentication__DevelopmentUser__Enabled", developerAuthentication)
+    .WithEnvironment("Authentication__DevelopmentUser__UserName", "test user")
+    .WithEnvironment("Authentication__DevelopmentUser__Email", "test@example.invalid")
+    .WithEnvironment("Authentication__DevelopmentUser__Password", "TestPassword123!");
 
 if (builder.Configuration["Mcp:RenderConcurrency"] is { Length: > 0 } renderConcurrency)
     server.WithEnvironment("Mcp__RenderConcurrency", renderConcurrency);
