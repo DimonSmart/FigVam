@@ -6,13 +6,13 @@ import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Inputs';
 
 interface User {
-  id: string; email: string; name?: string | null; isBound: boolean; enabled: boolean; isAdmin: boolean;
+  id: string; email: string; name?: string | null; hasPassword: boolean; enabled: boolean; isAdmin: boolean;
 }
 function isUser(value: unknown): value is User {
   if (!value || typeof value !== 'object') return false;
   return 'id' in value && typeof value.id === 'string' && 'email' in value && typeof value.email === 'string'
     && (!('name' in value) || value.name === null || typeof value.name === 'string')
-    && 'isBound' in value && typeof value.isBound === 'boolean'
+    && 'hasPassword' in value && typeof value.hasPassword === 'boolean'
     && 'enabled' in value && typeof value.enabled === 'boolean'
     && 'isAdmin' in value && typeof value.isAdmin === 'boolean';
 }
@@ -30,7 +30,7 @@ function errorMessage(error: unknown) { return error instanceof Error ? error.me
 
 interface Props {
   users: User[]; feedback: string;
-  invite(email: string): Promise<boolean>;
+  invite(email: string, password: string): Promise<boolean>;
   save(user: User, enabled: boolean, admin: boolean): Promise<void>;
 }
 function UserRow({ user, save }: { user: User; save: Props['save'] }) {
@@ -46,7 +46,7 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
     <div className="user-row-label">
       <strong>{user.name || user.email}</strong>
       <span className="user-row-details">{user.name ? user.email : 'Имя не указано'}</span>
-      <span className="user-row-binding">{user.isBound ? 'Google подключён' : 'Ожидает первого входа'}</span>
+      <span className="user-row-binding">{user.hasPassword ? 'Локальный пароль настроен' : 'Локальный пароль не настроен'}</span>
     </div>
     <label>Доступ<Checkbox checked={draft?.enabled ?? user.enabled} disabled={pending}
       onChange={event => void change(event.target.checked, user.isAdmin)} /></label>
@@ -56,11 +56,12 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
 }
 function UserAdmin({ users, feedback, invite, save }: Props) {
   const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
   const [pending, setPending] = useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (pending) return;
     setPending(true);
-    try { if (await invite(email.trim())) setEmail(''); }
+    try { if (await invite(email.trim(), password)) { setEmail(''); setPassword(''); } }
     finally { setPending(false); }
   }
   return <>
@@ -68,6 +69,8 @@ function UserAdmin({ users, feedback, invite, save }: Props) {
     <form id="user-invite" onSubmit={event => void submit(event)}>
       <label htmlFor="user-email">Email приглашённого пользователя<input id="user-email" type="email" required
         maxLength={254} autoComplete="off" value={email} onChange={event => setEmail(event.target.value)} /></label>
+      <label htmlFor="user-password">Пароль (необязательно)<input id="user-password" type="password"
+        autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
       <Button type="submit" disabled={pending}>Добавить</Button>
     </form>
     <p id="user-admin-status" role="status">{feedback}</p>
@@ -95,11 +98,11 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
     users = value.users;
     render();
   }
-  async function invite(email: string): Promise<boolean> {
+  async function invite(email: string, password: string): Promise<boolean> {
     const current = controller;
     if (!current) return false;
     try {
-      await call(auth, '/api/users', current.signal, { method: 'POST', body: JSON.stringify({ email }) });
+      await call(auth, '/api/users', current.signal, { method: 'POST', body: JSON.stringify({ email, password: password || null }) });
       if (!active(current)) return false;
       feedback = 'Приглашение добавлено.';
       await refresh(current);
