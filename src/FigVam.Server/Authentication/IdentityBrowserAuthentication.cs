@@ -294,7 +294,8 @@ public static class IdentityBrowserAuthentication
             if (!result.Succeeded) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
             // Changing the email invalidates prior sessions; the new address must be
             // confirmed by the token delivered to that address.
-            await users.UpdateSecurityStampAsync(user);
+            if (!(await users.UpdateSecurityStampAsync(user)).Succeeded)
+                return Results.Problem("Email updated, but session revocation failed.");
             return Results.Redirect("/?email_changed=true");
         }).AllowAnonymous();
 
