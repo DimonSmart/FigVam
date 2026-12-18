@@ -73,8 +73,17 @@ public sealed class IdentityAuthenticationTests
         var json = await config.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
         Assert.True(json.GetProperty("googleEnabled").GetBoolean());
         Assert.False(json.GetProperty("passwordEnabled").GetBoolean());
-        using var login = await client.PostAsJsonAsync("/api/auth/password-login",
-            new { userName = "missing", password = "wrong" });
-        Assert.Equal(HttpStatusCode.BadRequest, login.StatusCode); // CSRF validation precedes disabled-method routing.
+        using var session = await client.GetAsync("/api/auth/session");
+        var csrf = (await session.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>())
+            .GetProperty("csrfToken").GetString();
+        var cookie = session.Headers.GetValues("Set-Cookie").Select(x => x.Split(';')[0]);
+        client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", cookie));
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password-login")
+        {
+            Content = JsonContent.Create(new { userName = "missing", password = "wrong" })
+        };
+        request.Headers.Add("X-CSRF-TOKEN", csrf);
+        using var login = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.NotFound, login.StatusCode);
     }
 }
