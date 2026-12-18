@@ -279,6 +279,7 @@ public static class IdentityBrowserAuthentication
             return Results.Ok(new { requested = true });
         }).AllowAnonymous();
 
+        // Anonymous confirmation resends are intentionally limited per recipient as well as by the global limiter.
         app.MapGet("/api/auth/confirm-email", async (
             string userId, string token, UserManager<FigVamIdentityUser> users) =>
         {
