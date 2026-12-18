@@ -23,7 +23,7 @@ public static class DocumentAuthentication
         if (mode == "Google")
         {
             if (localEnabled) throw new InvalidOperationException("Local authentication cannot be combined with Google.");
-            GoogleBrowserAuthentication.Configure(builder);
+            IdentityBrowserAuthentication.Configure(builder);
             return;
         }
 
