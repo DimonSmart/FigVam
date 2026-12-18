@@ -125,6 +125,7 @@ public static class IdentityBrowserAuthentication
                 .RequireAuthenticatedUser().Build());
         builder.Services.AddScoped<IdentityUserDirectory>();
         builder.Services.AddSingleton<IIdentityEmailSender, SmtpIdentityEmailSender>();
+        builder.Services.AddSingleton<EmailConfirmationResendThrottle>();
     }
 
     public static void MapIdentityAuth(this WebApplication app)
