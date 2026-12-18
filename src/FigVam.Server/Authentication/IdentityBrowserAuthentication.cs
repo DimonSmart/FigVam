@@ -236,7 +236,7 @@ public static class IdentityBrowserAuthentication
             var existing = await users.FindByEmailAsync(request.NewEmail);
             if (existing is not null && existing.Id != user.Id)
                 return Results.Conflict(new { code = "EMAIL_IN_USE" });
-            var result = await users.SetEmailAsync(user, request.NewEmail);
+            var result = await users.SetEmailAsync(user, request.NewEmail.Trim());
             if (!result.Succeeded)
                 return Results.BadRequest(new { code = "INVALID_EMAIL", errors = result.Errors.Select(x => x.Code) });
             user.EmailConfirmed = false;
