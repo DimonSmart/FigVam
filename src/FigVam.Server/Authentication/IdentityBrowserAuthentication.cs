@@ -223,24 +223,6 @@ public static class IdentityBrowserAuthentication
             return Results.Ok(new { signedOut = true });
         }).RequireAuthorization();
 
-        app.MapPost("/api/auth/request-email-change", async (ChangeEmailRequest request,
-            ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users) =>
-        {
-            var user = await users.GetUserAsync(principal);
-            if (user is null || !user.Enabled) return Results.Unauthorized();
-            if (!await users.CheckPasswordAsync(user, request.CurrentPassword))
-                return Results.BadRequest(new { code = "INVALID_PASSWORD" });
-            if (string.IsNullOrWhiteSpace(request.NewEmail))
-                return Results.BadRequest(new { code = "INVALID_EMAIL" });
-            var newEmail = request.NewEmail.Trim();
-            var existing = await users.FindByEmailAsync(newEmail);
-            if (existing is not null && existing.Id != user.Id)
-                return Results.Conflict(new { code = "EMAIL_IN_USE" });
-            // A confirmation transport is required before changing this account's email.
-            // Never mutate email from an unverified request.
-            return Results.StatusCode(StatusCodes.Status501NotImplemented);
-        }).RequireAuthorization();
-
         app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request,
             UserManager<FigVamIdentityUser> users, SignInManager<FigVamIdentityUser> signIn,
             ClaimsPrincipal principal) =>
@@ -276,7 +258,6 @@ public static class IdentityBrowserAuthentication
 }
 public sealed record PasswordLoginRequest(string UserName, string Password);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
-public sealed record ChangeEmailRequest(string CurrentPassword, string NewEmail);
 
 public sealed class IdentityUserDirectory(UserManager<FigVamIdentityUser> users)
 {
