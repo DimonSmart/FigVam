@@ -257,7 +257,8 @@ public static class IdentityBrowserAuthentication
         // The response intentionally does not disclose whether the address exists.
         app.MapPost("/api/auth/resend-confirmation", async (
             ResendConfirmationRequest request, UserManager<FigVamIdentityUser> users,
-            IIdentityEmailSender sender, IConfiguration configuration) =>
+            IIdentityEmailSender sender, IConfiguration configuration,
+            EmailConfirmationResendThrottle throttle) =>
         {
             // Respond identically for existing and unknown addresses, including when
             // delivery is unavailable, so an attacker cannot enumerate accounts.
@@ -265,7 +266,8 @@ public static class IdentityBrowserAuthentication
             if (sender.IsConfigured && !string.IsNullOrWhiteSpace(email))
             {
                 var user = await users.FindByEmailAsync(email);
-                if (user is { Enabled: true, EmailConfirmed: false } && !string.IsNullOrWhiteSpace(user.Email))
+                if (user is { Enabled: true, EmailConfirmed: false } && !string.IsNullOrWhiteSpace(user.Email) &&
+                    throttle.TryAcquire(user.Id))
                 {
                     var token = await users.GenerateEmailConfirmationTokenAsync(user);
                     var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email",
