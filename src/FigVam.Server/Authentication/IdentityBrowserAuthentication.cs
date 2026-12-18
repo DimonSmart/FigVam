@@ -223,6 +223,56 @@ public static class IdentityBrowserAuthentication
             return Results.Ok(new { signedOut = true });
         }).RequireAuthorization();
 
+        app.MapGet("/api/auth/email-confirmation-token", async (ClaimsPrincipal principal,
+            UserManager<FigVamIdentityUser> users) =>
+        {
+            var user = await users.GetUserAsync(principal);
+            if (user is null || !user.Enabled) return Results.Unauthorized();
+            // The token is returned only to an authenticated session for manual delivery.
+            // Production email delivery should replace this endpoint before enabling mandatory confirmation.
+            return Results.Ok(new { token = await users.GenerateEmailConfirmationTokenAsync(user) });
+        }).RequireAuthorization();
+
+        app.MapPost("/api/auth/confirm-email", async (ConfirmEmailRequest request,
+            UserManager<FigVamIdentityUser> users) =>
+        {
+            var user = await users.FindByIdAsync(request.UserId);
+            if (user is null || !user.Enabled) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+            var result = await users.ConfirmEmailAsync(user, request.Token);
+            return result.Succeeded ? Results.Ok(new { confirmed = true }) :
+                Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+        }).AllowAnonymous();
+
+        app.MapPost("/api/auth/change-email", async (ChangeEmailRequest request,
+            ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users,
+            SignInManager<FigVamIdentityUser> signIn) =>
+        {
+            var user = await users.GetUserAsync(principal);
+            if (user is null || !user.Enabled) return Results.Unauthorized();
+            if (!await users.CheckPasswordAsync(user, request.CurrentPassword))
+                return Results.BadRequest(new { code = "INVALID_PASSWORD" });
+            if (string.IsNullOrWhiteSpace(request.NewEmail))
+                return Results.BadRequest(new { code = "INVALID_EMAIL" });
+            var existing = await users.FindByEmailAsync(request.NewEmail);
+            if (existing is not null && existing.Id != user.Id)
+                return Results.Conflict(new { code = "EMAIL_IN_USE" });
+            var result = await users.SetEmailAsync(user, request.NewEmail);
+            if (!result.Succeeded)
+                return Results.BadRequest(new { code = "INVALID_EMAIL", errors = result.Errors.Select(x => x.Code) });
+            user.EmailConfirmed = false;
+            result = await users.UpdateAsync(user);
+            if (!result.Succeeded)
+                return Results.BadRequest(new { code = "EMAIL_UPDATE_FAILED" });
+            await users.UpdateSecurityStampAsync(user);
+            if (!await signIn.CanSignInAsync(user))
+            {
+                await signIn.SignOutAsync();
+                return Results.Ok(new { changed = true, requiresSignIn = true });
+            }
+            await signIn.RefreshSignInAsync(user);
+            return Results.Ok(new { changed = true, requiresSignIn = false });
+        }).RequireAuthorization();
+
         app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request,
             UserManager<FigVamIdentityUser> users, SignInManager<FigVamIdentityUser> signIn,
             ClaimsPrincipal principal) =>
@@ -258,6 +308,8 @@ public static class IdentityBrowserAuthentication
 }
 public sealed record PasswordLoginRequest(string UserName, string Password);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+public sealed record ConfirmEmailRequest(string UserId, string Token);
+public sealed record ChangeEmailRequest(string CurrentPassword, string NewEmail);
 
 public sealed class IdentityUserDirectory(UserManager<FigVamIdentityUser> users)
 {
