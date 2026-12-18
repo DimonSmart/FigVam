@@ -273,7 +273,16 @@ public static class IdentityBrowserAuthentication
                     var token = await users.GenerateEmailConfirmationTokenAsync(user);
                     var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email",
                         ("userId", user.Id), ("token", token));
-                    await sender.SendAsync(user.Email, "Confirm your FigVam email", url);
+                    try
+                    {
+                        await sender.SendAsync(user.Email, "Confirm your FigVam email", url);
+                    }
+                    catch (Exception exception)
+                    {
+                        // An anonymous caller must not infer the existence of an account
+                        // from transient SMTP failures. Log the cause on the server only.
+                        app.Logger.LogError(exception, "Unable to resend identity email confirmation.");
+                    }
                 }
             }
             return Results.Ok(new { requested = true });
