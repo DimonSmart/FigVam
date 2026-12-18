@@ -17,7 +17,7 @@ public sealed class FigVamUsersController(UserManager<FigVamIdentityUser> manage
     private static object ToDto(FigVamIdentityUser user) => new
     {
         user.Id, user.Email, Name = user.DisplayName, user.Enabled, user.IsAdmin,
-        IsBound = user.PasswordHash != null
+        HasPassword = user.PasswordHash != null
     };
 
     [HttpGet]
@@ -44,7 +44,9 @@ public sealed class FigVamUsersController(UserManager<FigVamIdentityUser> manage
             return Conflict(new { code = "USER_EXISTS" });
         var user = new FigVamIdentityUser { Id = Guid.NewGuid().ToString("N"),
             UserName = email, Email = email };
-        var result = await manager.CreateAsync(user);
+        var result = string.IsNullOrEmpty(request.Password)
+            ? await manager.CreateAsync(user)
+            : await manager.CreateAsync(user, request.Password);
         return result.Succeeded ? StatusCode(201, ToDto(user)) :
             BadRequest(new { code = "INVALID_EMAIL" });
     }
@@ -68,5 +70,5 @@ public sealed class FigVamUsersController(UserManager<FigVamIdentityUser> manage
         return Ok(new { code = "ACCEPTED" });
     }
 }
-public sealed record InviteUserRequest(string Email);
+public sealed record InviteUserRequest(string Email, string? Password = null);
 public sealed record UpdateUserRequest(bool Enabled, bool Admin);
