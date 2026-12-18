@@ -409,7 +409,7 @@ public sealed class UniversalControlTemplateTests
         var value = Role("Value");
         var placeholder = Role("Placeholder");
         var trigger = Role("Trigger");
-        var container = Assert.Single(template.Nodes.Where(node => node.ChildIds.Contains(value.Id)));
+        var container = Assert.Single(template.Nodes, node => node.ChildIds.Contains(value.Id));
         Assert.Contains(placeholder.Id, container.ChildIds);
         Assert.Contains(container.Id, trigger.ChildIds);
         Assert.Contains(Role("Chevron").Id, trigger.ChildIds);

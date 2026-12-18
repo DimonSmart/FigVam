@@ -131,7 +131,7 @@ public sealed class DocumentPreviewTests
         preview with { Session = ControlInteractionEngine.Execute(preview, interaction).Session };
 
     private static OverlaySurfaceLayout DisclosureSurface(DocumentPreview preview) =>
-        Assert.Single(preview.OverlaySurfaces.Where(s => s.ContentSource == "ControlTemplatePart"));
+        Assert.Single(preview.OverlaySurfaces, s => s.ContentSource == "ControlTemplatePart");
 
     private static ControlPopupLayoutProjection DisclosureLayout(DocumentPreview preview) =>
         Assert.IsType<ControlPopupLayoutProjection>(preview.Data.ProjectControlPopup(preview.Session,
@@ -879,7 +879,7 @@ public sealed class DocumentPreviewTests
         var second = ControlInteractionEngine.Execute(preview with { Session = first }, new(secondButton, "Click")).Session;
         Assert.Equal("s:b", Assert.Single(second.SelectedCollectionKeys(Guid.Empty, owner)));
         Assert.Equal("s:a", Assert.Single(first.SelectedCollectionKeys(Guid.Empty, owner)));
-        Assert.Equal(point, Assert.Single(second.ActionTrace.Where(a => a.Type == "interactionPoint")).InteractionPointId);
+        Assert.Equal(point, Assert.Single(second.ActionTrace, a => a.Type == "interactionPoint").InteractionPointId);
     }
 
     [Fact]
@@ -925,7 +925,7 @@ public sealed class DocumentPreviewTests
         var secondButton = Assert.Single(projection.Nodes.Single(n => n.Id == second).ChildIds);
         var changed = ControlInteractionEngine.Execute(preview, new(firstButton, "Click")).Session;
         Assert.Equal("first", changed.Values[input]);
-        var trace = Assert.Single(changed.ActionTrace.Where(a => a.Type == "interactionPoint"));
+        var trace = Assert.Single(changed.ActionTrace, a => a.Type == "interactionPoint");
         Assert.Equal(point, trace.InteractionPointId);
         Assert.Equal(first, trace.ConsumerNodeId);
         Assert.Equal(scenario, trace.ScenarioId);
@@ -964,7 +964,7 @@ public sealed class DocumentPreviewTests
         Assert.Equal("OK", opened.Code);
         var preview = opened.Preview!;
         var events = preview.PlaygroundScenarioEvents!;
-        var local = Assert.Single(events.Where(e => e.Diagnostic is null));
+        var local = Assert.Single(events, e => e.Diagnostic is null);
         var external = events.Where(e => e.Diagnostic == "PLAYGROUND_EXTERNAL_ACTION").ToArray();
         Assert.Equal(2, external.Length);
         Assert.NotEqual(button, local.NodeId);
@@ -2332,7 +2332,7 @@ public sealed class DocumentPreviewTests
         var changed = session.SelectTab(first, a.Tabs[1].ContentNodeId);
         Assert.Equal(a.Tabs[1].ContentNodeId, changed.TabSelections()[first]);
         Assert.DoesNotContain(second, changed.TabSelections().Keys);
-        Assert.Single(changed.Values.Where(v => v.Value == "Selected"));
+        Assert.Single(changed.Values, v => v.Value == "Selected");
         Assert.Same(changed, changed.SelectTab(first, a.Tabs[1].ContentNodeId));
         var firstContent = projected.Nodes.Single(n => n.Id == a.Tabs[0].ContentNodeId);
         var firstButton = Assert.Single(projected.Nodes, n => firstContent.ChildIds.Contains(n.Id) && n.Kind == "Button").Id;

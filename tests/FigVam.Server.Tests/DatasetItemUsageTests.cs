@@ -51,18 +51,18 @@ public sealed class DatasetItemUsageTests
         };
 
         var uses = DatasetDependencies.Find(document, dataset).ToArray();
-        var parameterUse = Assert.Single(uses.Where(u => u.Kind == "ComponentParameterBinding"));
+        var parameterUse = Assert.Single(uses, u => u.Kind == "ComponentParameterBinding");
         Assert.Equal(instance, parameterUse.NodeId); Assert.Equal(key, parameterUse.Property);
         Assert.Equal(title, parameterUse.Binding);
         Assert.Equal(new DataProperty("topics"), Assert.Single(parameterUse.ItemSource!.Path));
         Assert.Equal(DataExpectedType.Array, parameterUse.ItemSource.ExpectedType);
-        var sharedUse = Assert.Single(uses.Where(u => u.Kind == "PrototypeBinding"));
+        var sharedUse = Assert.Single(uses, u => u.Kind == "PrototypeBinding");
         Assert.Equal(root, sharedUse.NodeId); Assert.Equal(excerpt, sharedUse.Binding);
-        Assert.Equal(location, Assert.Single(uses.Where(u => u.Kind == "CollectionFilter")).Binding);
+        Assert.Equal(location, Assert.Single(uses, u => u.Kind == "CollectionFilter").Binding);
         Assert.DoesNotContain(uses, u => u.NodeId == otherInstance || u.NodeId == otherOwner);
         var otherUses = DatasetDependencies.Find(document, unrelated).ToArray();
-        Assert.Equal(otherInstance, Assert.Single(otherUses.Where(u => u.Kind == "ComponentParameterBinding")).NodeId);
-        Assert.Equal(new DataProperty("records"), Assert.Single(Assert.Single(otherUses.Where(u => u.Kind == "PrototypeBinding")).ItemSource!.Path));
+        Assert.Equal(otherInstance, Assert.Single(otherUses, u => u.Kind == "ComponentParameterBinding").NodeId);
+        Assert.Equal(new DataProperty("records"), Assert.Single(Assert.Single(otherUses, u => u.Kind == "PrototypeBinding").ItemSource!.Path));
     }
 
     [Fact]
@@ -88,13 +88,13 @@ public sealed class DatasetItemUsageTests
         ]);
 
         var outerUses = DatasetDependencies.Find(document, outer).Where(u => u.Kind == "PrototypeBinding").ToArray();
-        var outerRead = Assert.Single(outerUses.Where(u => u.NodeId == child));
+        var outerRead = Assert.Single(outerUses, u => u.NodeId == child);
         Assert.Equal(parentField, outerRead.Binding);
         Assert.Equal(new DataProperty("topics"), Assert.Single(outerRead.ItemSource!.Path));
-        var inherited = Assert.Single(outerUses.Where(u => u.NodeId == inheritedChild));
+        var inherited = Assert.Single(outerUses, u => u.NodeId == inheritedChild);
         Assert.Null(inherited.Binding); Assert.Null(inherited.ItemSource);
         Assert.DoesNotContain(outerUses, u => u.NodeId == outerEmpty);
-        var innerRead = Assert.Single(DatasetDependencies.Find(document, inner).Where(u => u.Kind == "PrototypeBinding"));
+        var innerRead = Assert.Single(DatasetDependencies.Find(document, inner), u => u.Kind == "PrototypeBinding");
         Assert.Equal(child, innerRead.NodeId); Assert.Equal(currentField, innerRead.Binding);
         Assert.Equal(new DataProperty("items"), Assert.Single(innerRead.ItemSource!.Path));
     }
