@@ -124,6 +124,7 @@ public static class IdentityBrowserAuthentication
             options.FallbackPolicy = new AuthorizationPolicyBuilder(IdentityConstants.ApplicationScheme)
                 .RequireAuthenticatedUser().Build());
         builder.Services.AddScoped<IdentityUserDirectory>();
+        builder.Services.AddSingleton<IIdentityEmailSender, SmtpIdentityEmailSender>();
     }
 
     public static void MapIdentityAuth(this WebApplication app)
@@ -271,7 +272,7 @@ public static class IdentityBrowserAuthentication
             if (user is null || !user.Enabled) return Results.Unauthorized();
             if (!sender.IsConfigured) return Results.Problem("Email delivery is not configured.", statusCode: 503);
             var email = request.NewEmail?.Trim();
-            if (string.IsNullOrWhiteSpace(email) || !new System.Net.Mail.MailAddress(email).Address.Equals(email, StringComparison.OrdinalIgnoreCase))
+            if (string.IsNullOrWhiteSpace(email) || !IsValidEmail(email))
                 return Results.BadRequest(new { code = "INVALID_EMAIL" });
             if (await users.FindByEmailAsync(email) is not null)
                 return Results.Conflict(new { code = "EMAIL_IN_USE" });
@@ -309,6 +310,12 @@ public static class IdentityBrowserAuthentication
             await signIn.RefreshSignInAsync(user);
             return Results.Ok(new { changed = true });
         }).RequireAuthorization();
+    }
+
+    private static bool IsValidEmail(string email)
+    {
+        try { return new System.Net.Mail.MailAddress(email).Address.Equals(email, StringComparison.OrdinalIgnoreCase); }
+        catch (FormatException) { return false; }
     }
 
     private static string BuildConfirmationUrl(IConfiguration configuration, string path,
