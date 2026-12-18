@@ -106,7 +106,7 @@ builder.Services.AddRateLimiter(options =>
     const int previewPermitLimit = 600;
     options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, (string Identity, bool Authenticated, bool Read, bool Mcp, bool Preview)>(context =>
     {
-        var actor = context.User.FindFirst("sub")?.Value;
+        var actor = context.User.FindFirst("sub")?.Value ?? context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         var read = actor is not null && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method));
         var identity = actor ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         var action = context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>();

@@ -21,7 +21,9 @@ public sealed class FigVamIdentityUser : IdentityUser
 }
 
 public sealed class FigVamIdentityDbContext(DbContextOptions<FigVamIdentityDbContext> options)
-    : IdentityDbContext<FigVamIdentityUser>(options);
+    : IdentityDbContext<FigVamIdentityUser>(options)
+{
+}
 
 public static class IdentityBrowserAuthentication
 {
@@ -190,9 +192,10 @@ public static class IdentityBrowserAuthentication
             UserManager<FigVamIdentityUser> users) =>
         {
             if (!config.GetValue("Authentication:PasswordEnabled", true)) return Results.NotFound();
-            var user = await users.FindByNameAsync(request.UserName ?? "");
+            if (string.IsNullOrWhiteSpace(request.UserName) || string.IsNullOrEmpty(request.Password)) return Results.Unauthorized();
+            var user = await users.FindByNameAsync(request.UserName);
             if (user is null || !user.Enabled) return Results.Unauthorized();
-            var result = await signIn.PasswordSignInAsync(user, request.Password ?? "", false, true);
+            var result = await signIn.PasswordSignInAsync(user, request.Password, false, true);
             if (!result.Succeeded) return Results.Unauthorized();
             user.LastLoginUtc = DateTime.UtcNow;
             await users.UpdateAsync(user);

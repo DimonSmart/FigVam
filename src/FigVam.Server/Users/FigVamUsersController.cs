@@ -12,7 +12,7 @@ public sealed class FigVamUsersController(UserManager<FigVamIdentityUser> manage
     IdentityUserDirectory directory, McpAccessRegistry registry) : ControllerBase
 {
     private async Task<bool> IsAdminAsync() =>
-        User.FindFirst("sub") is { Value: var id } && await directory.IsAdminAsync(id);
+        (User.FindFirst("sub") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)) is { Value: var id } && await directory.IsAdminAsync(id);
 
     private static object ToDto(FigVamIdentityUser user) => new
     {
