@@ -55,6 +55,7 @@ public static class IdentityBrowserAuthentication
             options.Password.RequiredLength = 8;
             options.Password.RequireNonAlphanumeric = false;
             options.SignIn.RequireConfirmedEmail = config.GetValue("RequireConfirmedEmail", false);
+            options.Lockout.AllowedForNewUsers = true;
             options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
             options.Lockout.MaxFailedAccessAttempts = 5;
         }).AddEntityFrameworkStores<FigVamIdentityDbContext>().AddDefaultTokenProviders();
@@ -80,7 +81,7 @@ public static class IdentityBrowserAuthentication
             options.Events.OnValidatePrincipal = async context =>
             {
                 await SecurityStampValidator.ValidatePrincipalAsync(context);
-                if (context.Principal is null) return;
+                if (context.Principal?.Identity?.IsAuthenticated != true) return;
                 var manager = context.HttpContext.RequestServices.GetRequiredService<UserManager<FigVamIdentityUser>>();
                 var user = await manager.GetUserAsync(context.Principal!);
                 if (user is null || !user.Enabled)
