@@ -39,6 +39,9 @@ public sealed class IdentityAuthenticationTests
         invalidRequest.Headers.Add("X-CSRF-TOKEN", "invalid");
         using var invalid = await client.SendAsync(invalidRequest);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        // Attach the antiforgery cookie returned by the session endpoint as well as the header.
+        var cookie = session.Headers.GetValues("Set-Cookie").Select(x => x.Split(';')[0]);
+        client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", cookie));
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password-login")
         {
             Content = JsonContent.Create(credentials)
