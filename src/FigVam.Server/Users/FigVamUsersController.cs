@@ -60,8 +60,9 @@ public sealed class FigVamUsersController(UserManager<FigVamIdentityUser> manage
             return Conflict(new { code = "LAST_ADMIN" });
         user.Enabled = request.Enabled;
         user.IsAdmin = request.Admin;
-        if (!request.Enabled) await manager.UpdateSecurityStampAsync(user);
         var result = await manager.UpdateAsync(user);
+        if (result.Succeeded && !request.Enabled)
+            result = await manager.UpdateSecurityStampAsync(user);
         if (!result.Succeeded) return Conflict(new { code = "UPDATE_FAILED" });
         if (!request.Enabled) await registry.RevokeUserAsync(id, CancellationToken.None);
         return Ok(new { code = "ACCEPTED" });
