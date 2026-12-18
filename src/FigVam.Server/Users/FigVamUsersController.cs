@@ -8,11 +8,16 @@ using Microsoft.EntityFrameworkCore;
 namespace FigVam.Server.Users;
 
 [ApiController, Authorize, Route("api/users")]
-public sealed class FigVamUsersController(UserManager<FigVamIdentityUser> manager,
-    IdentityUserDirectory directory, McpAccessRegistry registry) : ControllerBase
+public sealed class FigVamUsersController(IServiceProvider services) : ControllerBase
 {
+    private UserManager<FigVamIdentityUser> Manager => services.GetRequiredService<UserManager<FigVamIdentityUser>>();
+    private IdentityUserDirectory Directory => services.GetRequiredService<IdentityUserDirectory>();
+    private McpAccessRegistry Registry => services.GetRequiredService<McpAccessRegistry>();
+
+    private bool IsIsolatedBearerMode => services.GetService<UserManager<FigVamIdentityUser>>() is null;
+
     private async Task<bool> IsAdminAsync() =>
-        (User.FindFirst("sub") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)) is { Value: var id } && await directory.IsAdminAsync(id);
+        (User.FindFirst("sub") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)) is { Value: var id } && await Directory.IsAdminAsync(id);
 
     private static object ToDto(FigVamIdentityUser user) => new
     {
@@ -23,30 +28,36 @@ public sealed class FigVamUsersController(UserManager<FigVamIdentityUser> manage
     [HttpGet]
     public async Task<IActionResult> List()
     {
+        if (IsIsolatedBearerMode) return NotFound();
         if (!await IsAdminAsync()) return Forbid();
-        return Ok(new { users = (await directory.ListAsync()).Select(ToDto) });
+        return Ok(new { users = (await Directory.ListAsync()).Select(ToDto) });
     }
 
     [HttpGet("lookup")]
-    public async Task<IActionResult> Lookup() => Ok(new
+    public async Task<IActionResult> Lookup()
     {
-        users = (await directory.ListAsync(enabledOnly: true))
-            .Select(user => new { user.Id, user.Email, Name = user.DisplayName })
-    });
+        if (IsIsolatedBearerMode) return NotFound();
+        return Ok(new
+        {
+            users = (await Directory.ListAsync(enabledOnly: true))
+                .Select(user => new { user.Id, user.Email, Name = user.DisplayName })
+        });
+    }
 
     [HttpPost]
     public async Task<IActionResult> Invite(InviteUserRequest request)
     {
+        if (IsIsolatedBearerMode) return NotFound();
         if (!await IsAdminAsync()) return Forbid();
         if (string.IsNullOrWhiteSpace(request.Email)) return BadRequest(new { code = "INVALID_EMAIL" });
         var email = request.Email.Trim();
-        if (await manager.FindByEmailAsync(email) is not null)
+        if (await Manager.FindByEmailAsync(email) is not null)
             return Conflict(new { code = "USER_EXISTS" });
         var user = new FigVamIdentityUser { Id = Guid.NewGuid().ToString("N"),
             UserName = email, Email = email };
         var result = string.IsNullOrEmpty(request.Password)
-            ? await manager.CreateAsync(user)
-            : await manager.CreateAsync(user, request.Password);
+            ? await Manager.CreateAsync(user)
+            : await Manager.CreateAsync(user, request.Password);
         return result.Succeeded ? StatusCode(201, ToDto(user)) :
             BadRequest(new { code = "INVALID_EMAIL" });
     }
@@ -54,19 +65,20 @@ public sealed class FigVamUsersController(UserManager<FigVamIdentityUser> manage
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(string id, UpdateUserRequest request)
     {
+        if (IsIsolatedBearerMode) return NotFound();
         if (!await IsAdminAsync()) return Forbid();
-        var user = await manager.FindByIdAsync(id);
+        var user = await Manager.FindByIdAsync(id);
         if (user is null) return NotFound();
         if (user.Enabled && user.IsAdmin && (!request.Enabled || !request.Admin) &&
-            !await manager.Users.AnyAsync(u => u.Id != id && u.Enabled && u.IsAdmin))
+            !await Manager.Users.AnyAsync(u => u.Id != id && u.Enabled && u.IsAdmin))
             return Conflict(new { code = "LAST_ADMIN" });
         user.Enabled = request.Enabled;
         user.IsAdmin = request.Admin;
-        var result = await manager.UpdateAsync(user);
+        var result = await Manager.UpdateAsync(user);
         if (result.Succeeded && !request.Enabled)
-            result = await manager.UpdateSecurityStampAsync(user);
+            result = await Manager.UpdateSecurityStampAsync(user);
         if (!result.Succeeded) return Conflict(new { code = "UPDATE_FAILED" });
-        if (!request.Enabled) await registry.RevokeUserAsync(id, CancellationToken.None);
+        if (!request.Enabled) await Registry.RevokeUserAsync(id, CancellationToken.None);
         return Ok(new { code = "ACCEPTED" });
     }
 }
