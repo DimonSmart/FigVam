@@ -1,76 +1,51 @@
-# Google Sign-In в FigVam
+# Аутентификация FigVam (ASP.NET Core Identity)
 
-FigVam использует стандартный ASP.NET Core Google OAuth (AddGoogle), серверную cookie-сессию (AddCookie) и собственный SQLite-список разрешённых пользователей. Пароли и Google access tokens приложением не сохраняются. В Google-режиме запросы к документам используют стабильный внутренний идентификатор вида `google:<uuid>`, а не адрес электронной почты.
+FigVam использует ASP.NET Core Identity, Entity Framework Core и SQLite для единого хранилища пользователей. В браузере доступны Google OAuth и локальная форма username/password; обе используют cookie-сессию Identity. Способы входа включаются независимо настройками `Authentication:GoogleEnabled` и `Authentication:PasswordEnabled` (по умолчанию оба включены). Если оба выключены, сервер не запускается.
 
-## 1. Настройка Google Cloud
+> Эта документация описывает **текущий этап миграции** в ветке `feature/aspnet-core-identity`. PR #153 и Issue #154 остаются незавершёнными до успешной проверки полного CI и требований безопасности. Не используйте реализацию в Production до закрытия Issue.
 
-1. Откройте https://console.cloud.google.com/, создайте новый проект или выберите существующий.
-2. Откройте **Google Auth Platform** → **Branding** и заполните название FigVam, контакты поддержки и разработчика.
-3. В разделе **Audience** выберите External для обычных Google-аккаунтов. Если приложение в Testing, добавьте адреса нужных людей в **Test users**. Только указанные Google-пользователи смогут пройти OAuth в этом режиме; FigVam дополнительно проверяет собственный allowlist.
-4. В **Clients** создайте OAuth Client ID типа **Web application**.
-5. Добавьте **Authorized redirect URI**: `https://localhost:7146/signin-google`. Адрес должен совпадать символ в символ, включая схему, порт и путь.
-6. Сохраните **Client ID** и **Client Secret**. Не публикуйте секрет в репозитории или клиентском JavaScript. Для Production зарегистрируйте дополнительный redirect URI: `https://<your-domain>/signin-google`.
+## Google OAuth
 
-Используются стандартные scope Google (профиль и email) и проверка `email_verified=true` из Google userinfo. Контактный email Google не используется как постоянный ID.
-
-## 2. Первый администратор и секреты (локально)
-
-Из каталога репозитория (PowerShell):
+Зарегистрируйте в Google Cloud OAuth Client ID типа Web application и redirect URI `https://localhost:7146/signin-google` (или актуальный HTTPS URL сервера). Для локальной разработки храните секреты в user-secrets:
 
 ```powershell
 dotnet user-secrets set "Authentication:Google:ClientId" "<client-id>" --project src/FigVam.Server
 dotnet user-secrets set "Authentication:Google:ClientSecret" "<client-secret>" --project src/FigVam.Server
 dotnet user-secrets set "Authentication:Google:BootstrapAdminEmail" "admin@example.com" --project src/FigVam.Server
-dotnet dev-certs https --trust
-dotnet run --project src/FigVam.Server --launch-profile https
 ```
 
-Откройте `https://localhost:7146`, нажмите **Войти через Google** и выберите аккаунт с подтверждённым email, который указан как `BootstrapAdminEmail`. Первый такой вход создаст администратора. Этот механизм применяется **один раз**; завершение bootstrap фиксируется в SQLite. Незнакомые аккаунты и другие email не получают автоматического доступа.
+Первый вход с подтверждённым Google email, соответствующим `BootstrapAdminEmail`, создаёт администратора, если хранилище пользователей пусто. Для уже созданных администратором аккаунтов привязка первого Google-входа разрешена **только** при отсутствии локального пароля и существующих внешних логинов. Привязка по совпадению email для пользователей с паролем намеренно запрещена. После привязки используется Google provider key, а не адрес email.
 
-После входа откройте раздел **Пользователи FigVam** на странице документов. Добавляйте людей по email, изменяйте доступ и роль Admin. Приглашённый пользователь должен впервые войти с тем же подтверждённым Google email. После привязки пользователя идентифицирует только Google `sub`; совпадение email не позволяет заменить уже привязанный аккаунт. Последнего активного Admin нельзя отключить или понизить.
+Для режима только локального входа установите `Authentication:GoogleEnabled=false`; при этом Google Client ID и Client Secret не требуются. Для режима только Google установите `Authentication:PasswordEnabled=false`. Свойство `Authentication:Mode=Google` определяет браузерный режим Identity; `Local` и `Test` пока сохранены как изолированные старые bearer-режимы для тестирования и требуют собственных ограничений окружения. Их совместимость с Identity остаётся пунктом проверки Issue #154.
 
-## 3. Режимы
+## Локальный вход
 
-| Режим | Конфигурация | Применение |
-| --- | --- | --- |
-| Google (по умолчанию) | `Authentication:Mode=Google` | Браузер, HTTPS, серверные cookies |
-| Local | `Authentication:Mode=Local`, `LocalDevelopment:Enabled=true`, `LocalDevelopment:Token` | Только Development на loopback |
+Пользователь входит с именем пользователя и паролем. Администратор может создать пользователя по email и, опционально, назначить ему первоначальный пароль. Установлены ограничения сложности пароля и блокировка после неуспешных входов. Для запросов с изменением данных и анонимного password login требуется CSRF-токен из `GET /api/auth/session`, передаваемый заголовком `X-CSRF-TOKEN`.
 
-В режиме Local используется HTTP-профиль `http://localhost:5210`. Он не принимает внешний трафик и не должен проксироваться в Internet. Локальный Bearer применяется исключительно на loopback в Development и недоступен в Production. Старый Production JWT-режим удалён.
+Development-only тестовый аккаунт создаётся настройками `Authentication:DevelopmentUser:Enabled=true`, `UserName`, `Email` и `Password`. Не включайте такой seed в Production. По умолчанию имя пользователя — `test user`, пароль обязательно задаётся явно. Если ещё нет активного администратора, тестовый пользователь становится администратором.
 
-Сервер при запуске требует Google Client ID, Client Secret и BootstrapAdminEmail в Google-режиме. Не создавайте Production-конфигурацию без них. Ошибки OAuth и отказ allowlist показываются на стартовой странице, не раскрывая внутренние детали.
+## Сессии и управление доступом
 
-## 4. Aspire
+Identity-cookie `__Host-FigVam` использует `HttpOnly`, `Secure`, `SameSite=Lax`, срок действия восемь часов. Блокировка пользователя обновляет Security Stamp и отзывает связанные MCP-разрешения. Безопасность входа и инвалидация сессий требуют полноценного тестирования перед выпуском.
 
-Проект `FigVam.AppHost` запускает сервер FigVam. Его HTTPS endpoint может получить динамический адрес. Посмотрите фактический адрес `server` в Aspire Dashboard и добавьте соответствующий `https://localhost:<port>/signin-google` в Authorized redirect URIs, либо закрепите HTTPS endpoint на стабильном порту в AppHost. Не используйте `http://...` для Google OAuth callback.
+В контроллере пользователей доступно создание аккаунтов и изменение флагов `Enabled` и `IsAdmin`; последний активный администратор защищён от отключения/понижения. Администратор приложения не становится автоматически владельцем документов.
 
-Google User Secrets должны быть доступны процессу **FigVam.Server** внутри запуска Aspire. При необходимости вместо них передавайте `Authentication__Google__ClientId`, `Authentication__Google__ClientSecret`, `Authentication__Google__BootstrapAdminEmail` через защищённую конфигурацию окружения запуска.
+Конфигурация `Authentication:RequireConfirmedEmail` поддерживается Identity, однако безопасная отправка токенов подтверждения email, подтверждение изменения email и UI этих операций **пока не реализованы**. Не включайте обязательное подтверждение email до завершения соответствующих механизмов. Самостоятельное восстановление пароля и автоматическая привязка Google к локальному аккаунту не входят в объём Issue #154.
 
-## 5. Production
+## Хранение данных
 
-- Публикуйте только через HTTPS и используйте соответствующий Google redirect URI.
-- Размещайте `Storage:Directory` в постоянном каталоге, доступном для записи только приложению. Здесь лежат документы, `figvam-users.sqlite` и Data Protection keys в `auth-keys`. Создавайте резервные копии этих данных, включая ключи.
-- Защитите ключи Data Protection средствами ОС или выделенного защищённого хранилища. При нескольких репликах сервера используйте единое защищённое хранилище ключей и SQLite с корректной организацией общего хранения. Для распределённой эксплуатации SQLite требует отдельной архитектурной проверки.
-- Если используется TLS-terminating reverse proxy, настройте ASP.NET Core Forwarded Headers **только от доверенного proxy**; иначе Google OAuth callback может сформировать неверную схему HTTP. Не доверяйте произвольным `X-Forwarded-*` от клиента.
-- `__Host-FigVam` cookie содержит серверно зашифрованный ticket: `HttpOnly`, `Secure`, `SameSite=Lax`, не более восьми часов. Cookies отзываются через сохранённые серверные сессии.
-- Browser storage не содержит Google токенов и cookie-секретов. `X-CSRF-TOKEN` выдаётся лишь после аутентификации и требуется для POST, PUT, PATCH, DELETE запросов к API.
+База Identity: `<Storage:Directory>/figvam-identity.sqlite`; ключи Data Protection: `<Storage:Directory>/auth-keys`. Защищайте каталог и ключи средствами ОС и сохраняйте их при резервном копировании. При TLS termination на reverse proxy разрешайте forwarded headers только доверенным прокси.
 
-## 6. Документы и миграция
-
-Права Owner/Editor/Viewer по-прежнему хранятся у самого документа. Роль Admin позволяет управлять пользователями, но **не** предоставляет Owner для всех документов. Для добавления участника документа используйте email из списка разрешённых пользователей, уже привязавших Google-аккаунт. При выборе сервер переводит email в постоянный идентификатор.
-
-Документы и права хранятся без автоматического удаления и подмены идентичностей, как требует ТЗ. При этом старый Production JWT-вход удалён: ради совместимости он не поддерживается. Google-пользователи не получают автоматически документы старых акторов. Механизм переноса прав, если он понадобится для конкретных данных, должен быть отдельной явно утверждённой операцией; новый вход сам ничего не объединяет по email.
-
-## 7. Проверки
+## Проверка
 
 ```powershell
-dotnet restore FigVam.sln
+dotnet restore FigVam.sln --locked-mode
 dotnet build FigVam.sln --no-restore
 dotnet test tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-build
-cd tests/FigVam.Ui.Tests
+cd src/FigVam.Web
 npm ci
-npx playwright install chromium
-npx playwright test
+npm run generate:api -- --no-build --check
+npm run build
 ```
 
-Автоматические тесты используются с локальным тестовым Bearer (без обращения к Google). Проверка реального Google Sign-In на localhost остаётся отдельным ручным smoke-test: открыть страницу, войти первым администратором, добавить второго пользователя, зайти вторым аккаунтом, проверить отказ неизвестному, отзыв доступа и выход.
+Полный CI, интеграционные тесты CSRF/блокировки/Google/bootstrap и OpenAPI должны пройти на **финальном HEAD** PR #153. Известные NuGet advisory GHSA-47j5-f64q-w7xc и GHSA-fq9x-gv3c-8fxr требуют обновления уязвимых зависимостей и lock-файлов без подавления предупреждений. Статус и недостающие действия ведутся в [Issue #154](https://github.com/DimonSmart/FigVam/issues/154).
