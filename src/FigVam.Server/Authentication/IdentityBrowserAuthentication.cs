@@ -259,9 +259,10 @@ public static class IdentityBrowserAuthentication
             ResendConfirmationRequest request, UserManager<FigVamIdentityUser> users,
             IIdentityEmailSender sender, IConfiguration configuration) =>
         {
-            if (!sender.IsConfigured) return Results.Problem("Email delivery is not configured.", statusCode: 503);
+            // Respond identically for existing and unknown addresses, including when
+            // delivery is unavailable, so an attacker cannot enumerate accounts.
             var email = request.Email?.Trim();
-            if (!string.IsNullOrWhiteSpace(email))
+            if (sender.IsConfigured && !string.IsNullOrWhiteSpace(email))
             {
                 var user = await users.FindByEmailAsync(email);
                 if (user is { Enabled: true, EmailConfirmed: false } && !string.IsNullOrWhiteSpace(user.Email))
