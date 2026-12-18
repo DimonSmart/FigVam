@@ -123,6 +123,26 @@ const documentCreation = createDocumentCreation({
 
 const diagnostics: ReturnType<typeof createScreenDiagnostics> = createScreenDiagnostics({ model: views.diagnostics,
   request, pageSize,
+  openLayer: (id, current) => {
+    const select = () => {
+      if (!current()) return;
+      if (!layers.currentSnapshot()) { message('', 'Слои ещё загружаются. Повторите переход.'); return; }
+      if (authoringRoot && !layers.findLayer(id)) clearAuthoring();
+      if (layers.selectFromCanvas(id)) {
+        editorShell.showEditor();
+        editorShell.rightTab.publish('design');
+      } else message('', 'Слой больше недоступен. Обновите страницы.');
+    };
+    if (scenarios.requestLeave(select)) select();
+  },
+  openDataset: (id, current) => {
+    const open = () => {
+      if (!current()) return;
+      if (previewChrome.getSnapshot().active) visualScreens.closePreview();
+      editorShell.showDatasets(); datasets.select(id);
+    };
+    if (scenarios.requestLeave(open)) open();
+  },
   getContext: () => ({ documentId: workspace.documentId, screen: selectionState.selectedScreen, revision: revisions.revision, token: sessionState.token, navigationEpoch: sessionState.navigationEpoch, isEditorVisible: isEditorVisible() })
 });
 const screenResize: ReturnType<typeof createScreenResize> = createScreenResize({ model: views.screenResize,

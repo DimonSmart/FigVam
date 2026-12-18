@@ -76,7 +76,7 @@ public sealed class DocumentDiagnosticsTests
         public Guid Repeater { get; } = Guid.NewGuid();
         public Guid Dataset { get; } = Guid.NewGuid();
 
-        public DocumentStateReadResult Revision(long revision, string fixture)
+        public DocumentStateReadResult Revision(long revision, string fixture, string datasetName = "Rows", bool itemBinding = false)
         {
             var template = Guid.NewGuid();
             var empty = Guid.NewGuid();
@@ -85,16 +85,19 @@ public sealed class DocumentDiagnosticsTests
                 [
                     new(Text, "Text", [])
                     {
+                        Name = "Bound title",
                         DataBindings = ImmutableSortedDictionary<string, NodeDataBinding>.Empty.Add("text",
                             new(Dataset, new([new DataProperty("title")], ExpectedType: DataExpectedType.String)))
                     },
                     new(Repeater, "Frame", [template, empty])
                     {
-                        Repeater = new(Dataset, new([new DataProperty("rows")], ExpectedType: DataExpectedType.Array), template, empty, [])
+                        Name = "Audit repeater",
+                        Repeater = new(Dataset, new([new DataProperty("rows")], ExpectedType: DataExpectedType.Array), template, empty,
+                            itemBinding ? [new(template, "text", new([new DataProperty("nested.name"), new DataIndex(0)], ExpectedType: DataExpectedType.String))] : [])
                     },
                     new(template, "Text", []),
                     new(empty, "Text", [])
-                ]) { Datasets = [new(Dataset, "Rows", fixture)] };
+                ]) { Datasets = [new(Dataset, datasetName, fixture)] };
             Assert.Empty(DocumentStructureValidator.Validate(document, new VisualNodeProfile()));
             return DocumentStateReadResult.FromValidatedImmutableRevision(new(document, revision));
         }
@@ -136,9 +139,20 @@ public sealed class DocumentDiagnosticsTests
         Assert.Equal("DATA_MISSING_VALUE", binding.Code);
         Assert.Equal($"/documents/{document.Id}/nodes/{document.Text}/properties/text", binding.Path);
         Assert.Equal(document.Dataset, binding.ReferenceId);
+        Assert.Equal(document.Text, binding.NodeId);
+        Assert.Equal("Bound title", binding.NodeName);
+        Assert.Equal(document.Dataset, binding.DatasetId);
+        Assert.Equal("Rows", binding.DatasetName);
+        Assert.Equal("$.title", binding.DataPath);
         var repeater = Assert.Single((await Read(document.SecondScreen, 2)).Response!.Items);
         Assert.Equal("DATA_MISSING_VALUE", repeater.Code);
         Assert.Equal($"/documents/{document.Id}/nodes/{document.Repeater}/properties/repeater", repeater.Path);
+        Assert.Equal(document.Repeater, repeater.NodeId);
+        Assert.Equal("Audit repeater", repeater.NodeName);
+        Assert.Equal(document.Dataset, repeater.DatasetId);
+        Assert.Equal("Rows", repeater.DatasetName);
+        Assert.Equal("$.rows", repeater.DataPath);
+        Assert.Null(repeater.ItemKey);
         var page = (await Read(offset: 1, limit: 1)).Response!;
         Assert.Equal(2, page.Total);
         Assert.Equal(repeater, Assert.Single(page.Items));
@@ -156,6 +170,25 @@ public sealed class DocumentDiagnosticsTests
         Assert.Equal("DOCUMENT_NOT_FOUND", (await Read()).Code);
         reader.Revisions = [document.Revision(2, """{"title":"Replacement","rows":[]}""")];
         Assert.Empty((await Read(selected: 2)).Response!.Items);
+    }
+
+    [Fact]
+    public async Task DescribesRelativeItemBindingAndUsesNamesFromRequestedRevision()
+    {
+        var document = new DiagnosticDocument();
+        var reader = new RevisionReader(document.Revision(2, """{"rows":[{}]}""", itemBinding: true),
+            document.Revision(3, """{"rows":[{}]}""", "Renamed rows", itemBinding: true));
+        var service = new DocumentDiagnostics(new Access(), reader, new VisualNodeProfile());
+        var old = Assert.Single((await service.ReadAsync(document.Id, document.SecondScreen, 2, 0, 100, new("reader"))).Response!.Items);
+        var current = Assert.Single((await service.ReadAsync(document.Id, document.SecondScreen, 3, 0, 100, new("reader"))).Response!.Items);
+        Assert.Equal("DATA_MISSING_VALUE", old.Code);
+        Assert.Equal(document.Repeater, old.NodeId);
+        Assert.Equal("Rows", old.DatasetName);
+        Assert.Equal("Renamed rows", current.DatasetName);
+        Assert.Equal("$[\"nested.name\"][0]", old.DataPath);
+        Assert.Equal("i:0", old.ItemKey);
+        Assert.Equal("text", old.BindingProperty);
+        Assert.Contains("Record i:0", old.Message);
     }
 
     [Fact]
