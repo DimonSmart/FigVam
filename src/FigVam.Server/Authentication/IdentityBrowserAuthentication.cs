@@ -51,6 +51,7 @@ public static class IdentityBrowserAuthentication
         builder.Services.AddIdentity<FigVamIdentityUser, IdentityRole>(options =>
         {
             options.User.RequireUniqueEmail = true;
+            options.User.AllowedUserNameCharacters += " ";
             options.Password.RequiredLength = 8;
             options.Password.RequireNonAlphanumeric = false;
             options.SignIn.RequireConfirmedEmail = config.GetValue("RequireConfirmedEmail", false);
@@ -78,6 +79,8 @@ public static class IdentityBrowserAuthentication
             };
             options.Events.OnValidatePrincipal = async context =>
             {
+                await SecurityStampValidator.ValidatePrincipalAsync(context);
+                if (context.Principal is null) return;
                 var manager = context.HttpContext.RequestServices.GetRequiredService<UserManager<FigVamIdentityUser>>();
                 var user = await manager.GetUserAsync(context.Principal!);
                 if (user is null || !user.Enabled)
@@ -137,7 +140,7 @@ public static class IdentityBrowserAuthentication
             context.Response.Headers.CacheControl = "no-store";
             var user = context.User.Identity?.IsAuthenticated == true
                 ? await manager.GetUserAsync(context.User) : null;
-            if (user is null || !user.Enabled) return Results.Ok(new { authenticated = false });
+            if (user is null || !user.Enabled) return Results.Ok(new { authenticated = false, csrfToken = antiforgery.GetAndStoreTokens(context).RequestToken });
             return Results.Ok(new
             {
                 authenticated = true, actorId = user.Id, email = user.Email, name = user.DisplayName,
