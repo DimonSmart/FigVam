@@ -141,7 +141,8 @@ public static class IdentityBrowserAuthentication
             context.Response.Headers.CacheControl = "no-store";
             var user = context.User.Identity?.IsAuthenticated == true
                 ? await manager.GetUserAsync(context.User) : null;
-            if (user is null || !user.Enabled) return Results.Ok(new { authenticated = false, csrfToken = antiforgery.GetAndStoreTokens(context).RequestToken });
+            if (user is null || !user.Enabled || await manager.IsLockedOutAsync(user))
+                return Results.Ok(new { authenticated = false, csrfToken = antiforgery.GetAndStoreTokens(context).RequestToken });
             return Results.Ok(new
             {
                 authenticated = true, actorId = user.Id, email = user.Email, name = user.DisplayName,
