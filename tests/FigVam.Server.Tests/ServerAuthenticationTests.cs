@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
 using System.Security.Claims;
@@ -58,6 +59,23 @@ public sealed class ServerAuthenticationTests
         Assert.Equal(HttpStatusCode.Unauthorized, cookie.StatusCode);
         using var queryToken = await client.GetAsync($"/api/identity?access_token={Token(key)}");
         Assert.Equal(HttpStatusCode.Unauthorized, queryToken.StatusCode);
+    }
+
+    [Fact]
+    public async Task IsolatedBearerModeDoesNotExposeIdentityUserManagement()
+    {
+        await using var server = new ServerProcess(Local());
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", LocalToken);
+
+        using var list = await client.GetAsync("/api/users");
+        Assert.Equal(HttpStatusCode.NotFound, list.StatusCode);
+        using var lookup = await client.GetAsync("/api/users/lookup");
+        Assert.Equal(HttpStatusCode.NotFound, lookup.StatusCode);
+        using var invite = await client.PostAsJsonAsync("/api/users",
+            new { email = "test@example.invalid", password = "Password123!" });
+        Assert.Equal(HttpStatusCode.NotFound, invite.StatusCode);
     }
 
     [Fact]
