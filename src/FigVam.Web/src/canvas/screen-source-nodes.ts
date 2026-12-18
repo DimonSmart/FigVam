@@ -20,7 +20,7 @@ export async function readScreenSourceNodes(request: ApiClient, documentId: stri
     ensureCurrent();
     const query = new URLSearchParams({
       screenId, revision: String(revision), offset: String(nodes.length), limit: '100',
-      fields: 'kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate',
+      fields: 'kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate,repeater',
     });
     const response = await request(`${url}?${query}`, {}, signal, isCurrent);
     ensureCurrent();

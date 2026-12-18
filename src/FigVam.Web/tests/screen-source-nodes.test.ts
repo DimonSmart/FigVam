@@ -24,6 +24,25 @@ describe('screen source nodes', () => {
     })).toEqual([['/api/v1/documents/doc/nodes', 'screen', '7', '0'], ['/api/v1/documents/doc/nodes', 'screen', '7', '100']]);
   });
 
+  it('requests and preserves authored repeaters rather than deriving them from rendered occurrences', async () => {
+    const request = start(), signal = new AbortController().signal;
+    const repeater = {
+      datasetId: 'data', items: { path: [{ type: 'property', name: 'rows' }], expectedType: 5, operation: 0 },
+      templateNodeId: 'template', emptyViewNodeId: 'empty', bindings: [], itemKey: 'id',
+      useParentItem: false, view: { pageIndex: 1, pageSize: 2, selection: 1 },
+    };
+    request.mockImplementationOnce(async url => {
+      const fields = new URL(url, 'https://figvam.test').searchParams.get('fields')?.split(',') ?? [];
+      return page([
+        { ...source('owner', 'screen', 2), ...(fields.includes('repeater') ? { repeater } : {}) },
+        source('template', 'owner'), source('empty', 'owner'), source('other', 'screen'),
+      ]);
+    });
+    const nodes = await readScreenSourceNodes(request, 'doc', 'screen', 7, signal);
+    expect(nodes[0]?.repeater).toEqual(repeater);
+    expect(nodes[3]?.repeater).toBeUndefined();
+  });
+
   it('rejects mixed revisions, nodes from another screen and incomplete trees', async () => {
     const request = start(), signal = new AbortController().signal;
     request.mockResolvedValueOnce(page([source('parent', 'screen', 1)], 2));

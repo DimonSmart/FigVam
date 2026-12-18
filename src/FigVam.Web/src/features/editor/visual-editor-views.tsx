@@ -45,7 +45,7 @@ function InspectorView(p:InspectorViewProps){return (              <section id="
                 <h3 id="visual-inspector-title">{"Свойства элемента"}</h3>
                 <form id="visual-properties-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>
                   <div id="visual-properties"><p.Fields/></div>
-                  {p.repeaterInspector&&<RepeaterInspector {...p.repeaterInspector} key={p.repeaterInspector.node.id+':'+p.repeaterInspector.revision}/>}
+                  {p.repeaterInspector&&<RepeaterInspector {...p.repeaterInspector} key={p.repeaterInspector.snapshotKey+':'+p.repeaterInspector.node.id}/>}
                   {p.tabInspector&&<TabInspector {...p.tabInspector} key={p.tabInspector.nodeId}/>}
                   {p.controlTemplateInspector&&<ControlTemplateInspector {...p.controlTemplateInspector} key={p.controlTemplateInspector.nodeId}/>}
                   {p.componentSource&&<ComponentInspector {...p.componentSource} key={p.componentSource.authoringRoot??p.componentSource.node.id}/>}

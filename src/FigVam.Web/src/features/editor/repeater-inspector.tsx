@@ -7,7 +7,7 @@ import type { components } from '../../api/schema.generated';
 import type { CanvasKind,CanvasNode } from '../../canvas/canvas-model';
 import type { NodeEdit } from './node-command';
 type S=components['schemas'];type Repeater=S['NodeRepeater'];type Binding=S['DataBinding'];type View=S['CollectionView'];
-export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;request:ApiClient;blocked:boolean;openDataset?(id:string):void;openTemplate?(id:string,sample?:number):void;apply(operations:NodeEdit[]):boolean}
+export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind>;documentId:string;revision:number;snapshotKey:string;request:ApiClient;blocked:boolean;openDataset?(id:string):void;openTemplate?(id:string,sample?:number):void;apply(operations:NodeEdit[]):boolean}
 const pathText=(binding?:Binding|null)=>JSON.stringify(binding?.path??[]);
 function path(value:string,type:number):Binding{
   const path=JSON.parse(value);
@@ -23,7 +23,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
   const [groupHeader,setGroupHeader]=useState(old?.groupHeaderTemplateNodeId??(children.length===3?children[2]?.id??'':''));
   const [items,setItems]=useState(pathText(old?.items)),[key,setKey]=useState(old?.itemKey??''),[parent,setParent]=useState(old?.useParentItem??false);
   const [view,setView]=useState(!!old?.view),[search,setSearch]=useState(old?.view?.searchText??''),[fields,setFields]=useState(JSON.stringify(old?.view?.searchFields??[])),[sort,setSort]=useState(JSON.stringify(old?.view?.sort??[])),[filter,setFilter]=useState(JSON.stringify(old?.view?.filter??null)),[group,setGroup]=useState(JSON.stringify(old?.view?.groupBy??null));
-  const [size,setSize]=useState(old?.view?.pageSize==null?'':String(old.view.pageSize)),[selection,setSelection]=useState(old?.view?.selection??0),[bindings,setBindings]=useState(JSON.stringify(old?.bindings??[],null,2));
+  const [size,setSize]=useState(old?.view?.pageSize==null?'':String(old.view.pageSize)),[initialPage,setInitialPage]=useState(String(Number(old?.view?.pageIndex??0)+1)),[selection,setSelection]=useState(old?.view?.selection??0),[bindings,setBindings]=useState(JSON.stringify(old?.bindings??[],null,2));
   const [targetId,setTargetId]=useState(''),[targetProperty,setTargetProperty]=useState(''),[field,setField]=useState('[]'),[expected,setExpected]=useState<number|null>(null);
   const templateNodes=[...p.nodes.values()].filter(node=>{
     const seen=new Set<string>();let id:string|undefined=node.id;
@@ -81,9 +81,10 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
   if(!old&&children.length!==2&&children.length!==3)return null;
   const save=(clear=false)=>{
     try{
-      const config:Repeater|null=clear?null:{datasetId:dataset,templateNodeId:template,emptyViewNodeId:empty,groupHeaderTemplateNodeId:groupHeader||null,items:path(items,5),itemKey:key.trim()||null,useParentItem:parent,bindings:JSON.parse(bindings),
-        view:view?{searchText:search,searchFields:JSON.parse(fields),sort:JSON.parse(sort),filter:JSON.parse(filter),groupBy:JSON.parse(group),pageIndex:0,pageSize:size?Number(size):null,selection} as View:null};
+      const config:Repeater|null=clear?null:{...old,datasetId:dataset,templateNodeId:template,emptyViewNodeId:empty,groupHeaderTemplateNodeId:groupHeader||null,items:old&&items===pathText(old.items)?old.items:path(items,5),itemKey:key.trim()?key:null,useParentItem:parent,bindings:JSON.parse(bindings),
+        view:view?{...old?.view,searchText:search===(old?.view?.searchText??'')?old?.view?.searchText??null:search,searchFields:JSON.parse(fields),sort:JSON.parse(sort),filter:JSON.parse(filter),groupBy:JSON.parse(group),pageIndex:size?Number(initialPage)-1:0,pageSize:size?Number(size):null,selection} as View:null};
       if(config&&(!dataset||template===empty||!template||!empty||view&&!key.trim()||size&&(Number(size)<1||Number(size)>1000||!Number.isInteger(Number(size)))))throw Error('Choose a dataset, distinct template and empty view, stable item key for a view, and page size 1–1000.');
+      if(config?.view&&size&&(!Number.isInteger(Number(initialPage))||Number(initialPage)<1||Number(initialPage)>2147483648))throw Error('Choose a positive initial page number.');
       if(config&&groupHeader&&(!view||!config.view?.groupBy||!key.trim()||groupHeader===template||groupHeader===empty))
         throw Error('A group header requires a distinct child template, stable item key and group binding.');
       if(config&&children.length!==(groupHeader?3:2))throw Error('The repeater must exclusively own its two or three distinct templates.');
@@ -91,7 +92,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
       setError('');
     }catch(e){setError(errorMessage(e));}
   };
-  return <div>{old&&<div className="design-collection-actions"><Button onClick={()=>p.openTemplate?.(old.templateNodeId, sample)} disabled={!p.openTemplate}>Edit template</Button><Button onClick={()=>p.openDataset?.(old.datasetId)} disabled={!p.openDataset}>Edit data</Button><Button onClick={()=>{setOpened(true);setBindingsOpened(true);}}>Edit bindings</Button></div>}<details open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<>{!old&&p.openDataset&&<Button disabled={!dataset} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}<fieldset disabled={p.blocked}>
+  return <div>{old&&<div className="design-collection-actions"><Button onClick={()=>p.openTemplate?.(old.templateNodeId, sample)} disabled={!p.openTemplate}>Edit template</Button><Button onClick={()=>p.openDataset?.(old.datasetId)} disabled={!p.openDataset}>Edit data</Button><Button onClick={()=>{setOpened(true);setBindingsOpened(true);}}>Edit bindings</Button></div>}<details open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<>{p.openDataset&&<Button disabled={!datasets.some(d=>d.id===dataset)} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}<fieldset disabled={p.blocked}>
     <label>Dataset <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Choose dataset</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
     <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/> Read array from parent record</label>
     <label>Array path <input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
@@ -122,6 +123,7 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     {view&&<><label>Search <input value={search} maxLength={256} onChange={e=>setSearch(e.target.value)}/></label>
     <label>Search fields (typed bindings) <textarea rows={2} value={fields} onChange={e=>setFields(e.target.value)}/></label>
     <label>Page size <input type="number" min={1} max={1000} value={size} onChange={e=>setSize(e.target.value)}/></label>
+    <label>Initial page <input type="number" min={1} max={2147483648} disabled={!size} value={size?initialPage:'1'} onChange={e=>setInitialPage(e.target.value)}/></label>
     <label>Selection <select value={selection} onChange={e=>setSelection(Number(e.target.value))}><option value={0}>None</option><option value={1}>Single</option><option value={2}>Multiple</option></select></label>
     <details><summary>Filter, sort and group</summary><label>Boolean expression <textarea rows={3} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
     <label>Sort descriptors <textarea rows={3} value={sort} onChange={e=>setSort(e.target.value)}/></label><label>Group binding <textarea rows={2} value={group} onChange={e=>setGroup(e.target.value)}/></label></details></>}

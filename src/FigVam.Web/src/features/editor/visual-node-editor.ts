@@ -508,8 +508,9 @@ export function createVisualNodeEditor({
       submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
     }:undefined;
     const selectedNodeId=node?.id;
+    // The form draft belongs to the loaded snapshot, not a revision still being synchronized.
     const repeaterInspector=node&&model&&context.documentId&&context.revision!==null&&!context.variantId&&(node.repeater||model.kinds.get(node.kind)?.canContainChildren&&[2,3].includes([...model.nodes.values()].filter(child=>child.parentId===selectedNodeId).length))?{
-      node,nodes:model.nodes,kinds:model.kinds,documentId:context.documentId,revision:context.revision,request,openDataset,openTemplate,blocked:blocked||inheritedLock(model,node.id),apply:(operations:NodeEdit[])=>editBatch(operations,context.revision!),
+      node,nodes:model.nodes,kinds:model.kinds,documentId:context.documentId,revision:context.revision,snapshotKey:resolvedModelKey??'',request,openDataset,openTemplate,blocked:blocked||inheritedLock(model,node.id),apply:(operations:NodeEdit[])=>editBatch(operations,context.revision!),
     }:undefined;
     models.inspectorPanel.publish({repeaterInspector,tabInspector,controlTemplateInspector,componentSource,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,
       Fields:models.inspector.Component,submit:()=>finishApply(inspector),reset:resetInspector,loadRetryHidden:!loadError,loadRetry:retryLoad,
