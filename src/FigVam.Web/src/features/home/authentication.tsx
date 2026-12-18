@@ -9,6 +9,8 @@ interface AuthenticationState {
   mode: AuthMode | null;
   error: string;
   reset: number;
+  googleEnabled: boolean;
+  passwordEnabled: boolean;
 }
 
 function Authentication({ state, submit }: {
@@ -16,13 +18,74 @@ function Authentication({ state, submit }: {
   submit: (token: string) => void;
 }) {
   const [draft, setDraft] = useState('');
+  const [password, setPassword] = useState('');
+  const [csrfToken, setCsrfToken] = useState('');
+  const [confirmationEmail, setConfirmationEmail] = useState('');
+  const [confirmationStatus, setConfirmationStatus] = useState('');
+  async function getLoginCsrf(): Promise<string> {
+    if (csrfToken) return csrfToken;
+    const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
+    if (!response.ok) throw new Error('Не удалось получить токен защиты формы.');
+    const value = await response.json() as { csrfToken?: string };
+    if (!value.csrfToken) throw new Error('Не удалось получить токен защиты формы.');
+    setCsrfToken(value.csrfToken);
+    return value.csrfToken;
+  }
   return <section id="authentication" aria-labelledby="authentication-title" hidden={!state.visible}>
     <h1 id="authentication-title">Открыть рабочее пространство</h1>
     <p id="authentication-help">{state.mode === 'bearer'
       ? 'Для API-режима введите выданный Bearer-токен. Вход через Google настроен отдельно.'
-      : 'Войдите с помощью Google. Доступ предоставляется администратором FigVam.'}</p>
+      : state.googleEnabled && state.passwordEnabled
+        ? 'Войдите с помощью Google или имени пользователя и пароля.'
+        : state.googleEnabled ? 'Войдите с помощью Google.' : 'Войдите с помощью имени пользователя и пароля.'}</p>
     <InlineError id="authentication-error">{state.error}</InlineError>
-    <a id="google-login" href="/api/auth/login" hidden={state.mode !== 'google'}>Войти через Google</a>
+    <a id="google-login" href="/api/auth/login" hidden={state.mode !== 'google' || !state.googleEnabled}>Войти через Google</a>
+    <form id="local-login-form" hidden={state.mode !== 'google' || !state.passwordEnabled} onSubmit={async event => {
+      event.preventDefault();
+      try {
+        const csrf = await getLoginCsrf();
+        const response = await fetch('/api/auth/password-login', { method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+          body: JSON.stringify({userName:draft, password}) });
+        if (response.ok) { location.reload(); return; }
+        if (response.status === 400) setCsrfToken('');
+        document.getElementById('authentication-error')!.textContent = response.status === 400
+          ? 'Не удалось проверить защиту формы. Повторите вход.' : 'Неверное имя пользователя или пароль.';
+      } catch {
+        document.getElementById('authentication-error')!.textContent = 'Не удалось подключиться к серверу входа.';
+      }
+    }}>
+      <label htmlFor="login-name">Имя пользователя</label>
+      <input id="login-name" autoComplete="username" value={draft} required onChange={event => setDraft(event.target.value)} />
+      <label htmlFor="login-password">Пароль</label>
+      <input id="login-password" type="password" autoComplete="current-password" value={password} required onChange={event => setPassword(event.target.value)} />
+      <Button type="submit">Войти</Button>
+    </form>
+    <form id="resend-confirmation-form" hidden={state.mode !== 'google' || !state.passwordEnabled}
+      onSubmit={async event => {
+        event.preventDefault();
+        setConfirmationStatus('');
+        try {
+          const csrf = await getLoginCsrf();
+          const response = await fetch('/api/auth/resend-confirmation', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ email: confirmationEmail.trim() })
+          });
+          if (response.status === 400) setCsrfToken('');
+          setConfirmationStatus(response.ok
+            ? 'Если адрес зарегистрирован и ожидает подтверждения, письмо будет отправлено.'
+            : 'Не удалось отправить запрос. Повторите попытку.');
+        } catch {
+          setConfirmationStatus('Не удалось подключиться к серверу входа.');
+        }
+      }}>
+      <label htmlFor="confirmation-email">Повторно отправить письмо подтверждения</label>
+      <input id="confirmation-email" type="email" autoComplete="email" required
+        value={confirmationEmail} onChange={event => setConfirmationEmail(event.target.value)} />
+      <Button type="submit">Отправить письмо</Button>
+      <p role="status" aria-live="polite">{confirmationStatus}</p>
+    </form>
     <form id="authentication-form" autoComplete="off" hidden={state.mode !== 'bearer'} onSubmit={event => {
       event.preventDefault();
       submit(draft.trim());
@@ -42,7 +105,8 @@ function AuthenticationView(props: Parameters<typeof Authentication>[0]) {
 export function createAuthenticationModel() { return createViewModel(AuthenticationView); }
 
 export function createAuthenticationView(model: ReturnType<typeof createAuthenticationModel>, submit: (token: string) => void) {
-  let state: AuthenticationState = { visible: true, mode: null, error: '', reset: 0 };
+  let state: AuthenticationState = { visible: true, mode: null, error: '', reset: 0,
+    googleEnabled: true, passwordEnabled: true };
   function update(patch: Partial<AuthenticationState>) {
     state = { ...state, ...patch };
     model.publish({ state, submit });
@@ -50,6 +114,7 @@ export function createAuthenticationView(model: ReturnType<typeof createAuthenti
   update({});
   return {
     setMode: (mode: AuthMode) => update({ mode }),
+    setMethods: (googleEnabled: boolean, passwordEnabled: boolean) => update({ googleEnabled, passwordEnabled }),
     setVisible: (visible: boolean) => update({ visible }),
     setError: (error: string) => update({ error }),
     clearToken: () => update({ reset: state.reset + 1 }),

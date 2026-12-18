@@ -1,0 +1,410 @@
+using System.Security.Claims;
+using FigVam.Server.Mcp;
+using Microsoft.AspNetCore.Antiforgery;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.DataProtection;
+
+namespace FigVam.Server.Authentication;
+
+public sealed class FigVamIdentityUser : IdentityUser
+{
+    public string? DisplayName { get; set; }
+    public bool Enabled { get; set; } = true;
+    public bool IsAdmin { get; set; }
+    public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? LastLoginUtc { get; set; }
+}
+
+public sealed class FigVamIdentityDbContext(DbContextOptions<FigVamIdentityDbContext> options)
+    : IdentityDbContext<FigVamIdentityUser>(options)
+{
+}
+
+public static class IdentityBrowserAuthentication
+{
+    public const string CsrfHeader = "X-CSRF-TOKEN";
+
+    public static void Configure(WebApplicationBuilder builder)
+    {
+        var config = builder.Configuration.GetSection("Authentication");
+        var google = config.GetSection("Google");
+        var googleEnabled = config.GetValue("GoogleEnabled", true);
+        var passwordEnabled = config.GetValue("PasswordEnabled", true);
+        if (!googleEnabled && !passwordEnabled)
+            throw new InvalidOperationException("At least one authentication method must be enabled.");
+        if (googleEnabled && (string.IsNullOrWhiteSpace(google["ClientId"]) ||
+                              string.IsNullOrWhiteSpace(google["ClientSecret"])))
+            throw new InvalidOperationException("Google authentication requires ClientId and ClientSecret.");
+
+        var dataDir = builder.Configuration["Storage:Directory"];
+        if (string.IsNullOrWhiteSpace(dataDir))
+            throw new InvalidOperationException("Storage:Directory is required.");
+        var directory = Path.GetFullPath(dataDir, builder.Environment.ContentRootPath);
+        Directory.CreateDirectory(directory);
+        var dbPath = Path.Combine(directory, "figvam-identity.sqlite");
+        builder.Services.AddDbContext<FigVamIdentityDbContext>(options => options.UseSqlite($"Data Source={dbPath}"));
+        builder.Services.AddIdentity<FigVamIdentityUser, IdentityRole>(options =>
+        {
+            options.User.RequireUniqueEmail = true;
+            options.User.AllowedUserNameCharacters += " ";
+            options.Password.RequiredLength = 8;
+            options.Password.RequireNonAlphanumeric = false;
+            options.SignIn.RequireConfirmedEmail = config.GetValue("RequireConfirmedEmail", false);
+            options.Lockout.AllowedForNewUsers = true;
+            options.Lockout.DefaultLockoutTimeSpan = TimeSpan.FromMinutes(5);
+            options.Lockout.MaxFailedAccessAttempts = 5;
+        }).AddEntityFrameworkStores<FigVamIdentityDbContext>().AddDefaultTokenProviders();
+        builder.Services.ConfigureApplicationCookie(options =>
+        {
+            options.Cookie.Name = "__Host-FigVam";
+            options.Cookie.Path = "/";
+            options.Cookie.HttpOnly = true;
+            options.Cookie.SecurePolicy = CookieSecurePolicy.Always;
+            options.Cookie.SameSite = SameSiteMode.Lax;
+            options.ExpireTimeSpan = TimeSpan.FromHours(8);
+            options.SlidingExpiration = false;
+            options.Events.OnRedirectToLogin = context =>
+            {
+                context.Response.StatusCode = 401;
+                return Task.CompletedTask;
+            };
+            options.Events.OnRedirectToAccessDenied = context =>
+            {
+                context.Response.StatusCode = 403;
+                return Task.CompletedTask;
+            };
+            options.Events.OnValidatePrincipal = async context =>
+            {
+                await SecurityStampValidator.ValidatePrincipalAsync(context);
+                if (context.Principal?.Identity?.IsAuthenticated != true) return;
+                var manager = context.HttpContext.RequestServices.GetRequiredService<UserManager<FigVamIdentityUser>>();
+                var user = await manager.GetUserAsync(context.Principal!);
+                if (user is null || !user.Enabled || await manager.IsLockedOutAsync(user))
+                {
+                    context.RejectPrincipal();
+                    await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
+                }
+            };
+        });
+        if (googleEnabled)
+        {
+            builder.Services.AddAuthentication().AddGoogle(GoogleDefaults.AuthenticationScheme, options =>
+            {
+                options.ClientId = google["ClientId"]!;
+                options.ClientSecret = google["ClientSecret"]!;
+                options.SignInScheme = IdentityConstants.ExternalScheme;
+                options.CallbackPath = "/signin-google";
+                options.SaveTokens = false;
+                options.Events.OnCreatingTicket = context =>
+                {
+                    if (!context.User.TryGetProperty("email_verified", out var verified) ||
+                        verified.ValueKind != System.Text.Json.JsonValueKind.True)
+                        throw new InvalidOperationException("Google email verification is missing.");
+                    return Task.CompletedTask;
+                };
+                options.Events.OnRemoteFailure = context =>
+                {
+                    context.HandleResponse();
+                    context.Response.Redirect("/?auth_error=access_denied");
+                    return Task.CompletedTask;
+                };
+            });
+        }
+        builder.Services.AddAntiforgery(options => options.HeaderName = CsrfHeader);
+        var keys = Path.Combine(directory, "auth-keys");
+        Directory.CreateDirectory(keys);
+        builder.Services.AddDataProtection().SetApplicationName("FigVam")
+            .PersistKeysToFileSystem(new DirectoryInfo(keys));
+        builder.Services.AddAuthorization(options =>
+            options.FallbackPolicy = new AuthorizationPolicyBuilder(IdentityConstants.ApplicationScheme)
+                .RequireAuthenticatedUser().Build());
+        builder.Services.AddScoped<IdentityUserDirectory>();
+        builder.Services.AddSingleton<IIdentityEmailSender, SmtpIdentityEmailSender>();
+        builder.Services.AddSingleton<EmailConfirmationResendThrottle>();
+    }
+
+    public static void MapIdentityAuth(this WebApplication app)
+    {
+        app.MapGet("/api/auth/config", (IConfiguration configuration) => Results.Ok(new
+        {
+            mode = "google",
+            googleEnabled = configuration.GetValue("Authentication:GoogleEnabled", true),
+            passwordEnabled = configuration.GetValue("Authentication:PasswordEnabled", true)
+        })).AllowAnonymous();
+
+        app.MapGet("/api/auth/session", async (HttpContext context, UserManager<FigVamIdentityUser> manager,
+            IAntiforgery antiforgery) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var user = context.User.Identity?.IsAuthenticated == true
+                ? await manager.GetUserAsync(context.User) : null;
+            if (user is null || !user.Enabled || await manager.IsLockedOutAsync(user))
+                return Results.Ok(new { authenticated = false, csrfToken = antiforgery.GetAndStoreTokens(context).RequestToken });
+            return Results.Ok(new
+            {
+                authenticated = true, actorId = user.Id, email = user.Email, name = user.DisplayName,
+                admin = user.IsAdmin, csrfToken = antiforgery.GetAndStoreTokens(context).RequestToken
+            });
+        }).AllowAnonymous();
+
+        app.MapGet("/api/auth/login", (IConfiguration config) =>
+            !config.GetValue("Authentication:GoogleEnabled", true) ? Results.NotFound() :
+            Results.Challenge(new AuthenticationProperties { RedirectUri = "/api/auth/google-callback" },
+                [GoogleDefaults.AuthenticationScheme])).AllowAnonymous();
+
+        app.MapGet("/api/auth/google-callback", async (HttpContext context,
+            SignInManager<FigVamIdentityUser> signIn, UserManager<FigVamIdentityUser> users,
+            IConfiguration configuration) =>
+        {
+            var info = await signIn.GetExternalLoginInfoAsync();
+            if (!configuration.GetValue("Authentication:GoogleEnabled", true) ||
+                info is null || info.LoginProvider != GoogleDefaults.AuthenticationScheme ||
+                string.IsNullOrWhiteSpace(info.ProviderKey))
+                return Results.Redirect("/?auth_error=access_denied");
+            var emailClaim = info.Principal.FindFirstValue(ClaimTypes.Email);
+            if (string.IsNullOrWhiteSpace(emailClaim))
+                return Results.Redirect("/?auth_error=access_denied");
+            var user = await users.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
+            if (user is null)
+            {
+                var email = emailClaim;
+                user = await users.FindByEmailAsync(email);
+                if (user is null)
+                {
+                    var bootstrap = configuration["Authentication:Google:BootstrapAdminEmail"];
+                    if (string.IsNullOrWhiteSpace(bootstrap) ||
+                        !string.Equals(email, bootstrap, StringComparison.OrdinalIgnoreCase) ||
+                        await users.Users.AnyAsync())
+                        return Results.Redirect("/?auth_error=access_denied");
+                    user = new FigVamIdentityUser { Id = Guid.NewGuid().ToString("N"),
+                        UserName = email, Email = email, EmailConfirmed = true, IsAdmin = true };
+                    if (!(await users.CreateAsync(user)).Succeeded) return Results.Redirect("/?auth_error=access_denied");
+                }
+                else
+                {
+                    // An administrator-provisioned passwordless account may enroll its first Google login.
+                    // Never link accounts that have local credentials or any existing external login.
+                    if (!user.Enabled || user.PasswordHash is not null ||
+                        !await signIn.CanSignInAsync(user) ||
+                        (await users.GetLoginsAsync(user)).Count != 0)
+                        return Results.Redirect("/?auth_error=access_denied");
+                }
+                // Validate the target account before persisting an external login. Otherwise a
+                // locked account can be enrolled even though the callback later rejects sign-in.
+                if (!user.Enabled || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
+                    return Results.Redirect("/?auth_error=access_denied");
+                if (!(await users.AddLoginAsync(user, info)).Succeeded)
+                    return Results.Redirect("/?auth_error=access_denied");
+            }
+            if (!user.Enabled || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
+                return Results.Redirect("/?auth_error=access_denied");
+            user.LastLoginUtc = DateTime.UtcNow;
+            if (!(await users.UpdateAsync(user)).Succeeded)
+                return Results.Redirect("/?auth_error=access_denied");
+            await signIn.SignInAsync(user, isPersistent: false);
+            await context.SignOutAsync(IdentityConstants.ExternalScheme);
+            return Results.Redirect("/");
+        }).AllowAnonymous();
+
+        app.MapPost("/api/auth/password-login", async (PasswordLoginRequest request,
+            IConfiguration config, SignInManager<FigVamIdentityUser> signIn,
+            UserManager<FigVamIdentityUser> users) =>
+        {
+            if (!config.GetValue("Authentication:PasswordEnabled", true)) return Results.NotFound();
+            if (string.IsNullOrWhiteSpace(request.UserName) || string.IsNullOrEmpty(request.Password)) return Results.Unauthorized();
+            var user = await users.FindByNameAsync(request.UserName);
+            if (user is null || !user.Enabled) return Results.Unauthorized();
+            var result = await signIn.PasswordSignInAsync(user, request.Password, false, true);
+            if (!result.Succeeded) return Results.Unauthorized();
+            user.LastLoginUtc = DateTime.UtcNow;
+            if (!(await users.UpdateAsync(user)).Succeeded)
+            {
+                await signIn.SignOutAsync();
+                return Results.StatusCode(StatusCodes.Status500InternalServerError);
+            }
+            return Results.Ok(new { authenticated = true });
+        }).AllowAnonymous();
+
+        app.MapPost("/api/auth/logout", async (SignInManager<FigVamIdentityUser> signIn) =>
+        {
+            await signIn.SignOutAsync();
+            return Results.Ok(new { signedOut = true });
+        }).RequireAuthorization();
+
+        // External delivery is intentionally provided by a deployment-specific sender.
+        // Never return confirmation tokens or verification links in an HTTP response.
+        app.MapPost("/api/auth/request-email-confirmation", async (
+            ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users,
+            IIdentityEmailSender sender, IConfiguration configuration) =>
+        {
+            var user = await users.GetUserAsync(principal);
+            if (user is null || !user.Enabled) return Results.Unauthorized();
+            if (user.EmailConfirmed) return Results.Ok(new { requested = true });
+            if (string.IsNullOrWhiteSpace(user.Email)) return Results.BadRequest(new { code = "EMAIL_REQUIRED" });
+            if (!sender.IsConfigured) return Results.Problem("Email delivery is not configured.", statusCode: 503);
+            var token = await users.GenerateEmailConfirmationTokenAsync(user);
+            var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email",
+                ("userId", user.Id), ("token", token));
+            await sender.SendAsync(user.Email, "Confirm your FigVam email", url);
+            return Results.Ok(new { requested = true });
+        }).RequireAuthorization();
+
+        // An unauthenticated newly provisioned user may request a confirmation email.
+        // The response intentionally does not disclose whether the address exists.
+        app.MapPost("/api/auth/resend-confirmation", async (
+            ResendConfirmationRequest request, UserManager<FigVamIdentityUser> users,
+            IIdentityEmailSender sender, IConfiguration configuration,
+            EmailConfirmationResendThrottle throttle) =>
+        {
+            // Respond identically for existing and unknown addresses, including when
+            // delivery is unavailable, so an attacker cannot enumerate accounts.
+            var email = request.Email?.Trim();
+            if (sender.IsConfigured && !string.IsNullOrWhiteSpace(email))
+            {
+                var user = await users.FindByEmailAsync(email);
+                if (user is { Enabled: true, EmailConfirmed: false } && !string.IsNullOrWhiteSpace(user.Email) &&
+                    throttle.TryAcquire(user.Id))
+                {
+                    var token = await users.GenerateEmailConfirmationTokenAsync(user);
+                    var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email",
+                        ("userId", user.Id), ("token", token));
+                    try
+                    {
+                        await sender.SendAsync(user.Email, "Confirm your FigVam email", url);
+                    }
+                    catch (Exception exception)
+                    {
+                        // An anonymous caller must not infer the existence of an account
+                        // from transient SMTP failures. Log the cause on the server only.
+                        app.Logger.LogError(exception, "Unable to resend identity email confirmation.");
+                    }
+                }
+            }
+            return Results.Ok(new { requested = true });
+        }).AllowAnonymous();
+
+        // Anonymous confirmation resends are intentionally limited per recipient as well as by the global limiter.
+        app.MapGet("/api/auth/confirm-email", async (
+            string userId, string token, UserManager<FigVamIdentityUser> users) =>
+        {
+            var user = await users.FindByIdAsync(userId);
+            if (user is null || !user.Enabled) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+            var result = await users.ConfirmEmailAsync(user, token);
+            return result.Succeeded ? Results.Redirect("/?email_confirmed=true") :
+                Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+        }).AllowAnonymous();
+
+        app.MapPost("/api/auth/request-email-change", async (
+            ChangeEmailRequest request, ClaimsPrincipal principal,
+            UserManager<FigVamIdentityUser> users, IIdentityEmailSender sender,
+            IConfiguration configuration) =>
+        {
+            var user = await users.GetUserAsync(principal);
+            if (user is null || !user.Enabled) return Results.Unauthorized();
+            if (!sender.IsConfigured) return Results.Problem("Email delivery is not configured.", statusCode: 503);
+            var email = request.NewEmail?.Trim();
+            if (string.IsNullOrWhiteSpace(email) || !IsValidEmail(email))
+                return Results.BadRequest(new { code = "INVALID_EMAIL" });
+            if (await users.FindByEmailAsync(email) is not null)
+                return Results.Conflict(new { code = "EMAIL_IN_USE" });
+            var token = await users.GenerateChangeEmailTokenAsync(user, email);
+            var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email-change",
+                ("userId", user.Id), ("email", email), ("token", token));
+            await sender.SendAsync(email, "Confirm your new FigVam email", url);
+            return Results.Ok(new { requested = true });
+        }).RequireAuthorization();
+
+        app.MapGet("/api/auth/confirm-email-change", async (
+            string userId, string email, string token, UserManager<FigVamIdentityUser> users) =>
+        {
+            var user = await users.FindByIdAsync(userId);
+            if (user is null || !user.Enabled) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+            if (await users.FindByEmailAsync(email) is { } existing && existing.Id != user.Id)
+                return Results.Conflict(new { code = "EMAIL_IN_USE" });
+            var result = await users.ChangeEmailAsync(user, email, token);
+            if (!result.Succeeded) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+            // Changing the email invalidates prior sessions; the new address must be
+            // confirmed by the token delivered to that address.
+            if (!(await users.UpdateSecurityStampAsync(user)).Succeeded)
+                return Results.Problem("Email updated, but session revocation failed.");
+            return Results.Redirect("/?email_changed=true");
+        }).AllowAnonymous();
+
+        app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request,
+            UserManager<FigVamIdentityUser> users, SignInManager<FigVamIdentityUser> signIn,
+            ClaimsPrincipal principal) =>
+        {
+            var user = await users.GetUserAsync(principal);
+            if (user is null) return Results.Unauthorized();
+            var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+            if (!result.Succeeded)
+                return Results.BadRequest(new { code = "PASSWORD_CHANGE_FAILED", errors = result.Errors.Select(x => x.Code) });
+            await signIn.RefreshSignInAsync(user);
+            return Results.Ok(new { changed = true });
+        }).RequireAuthorization();
+    }
+
+    private static bool IsValidEmail(string email)
+    {
+        try { return new System.Net.Mail.MailAddress(email).Address.Equals(email, StringComparison.OrdinalIgnoreCase); }
+        catch (FormatException) { return false; }
+    }
+
+    private static string BuildConfirmationUrl(IConfiguration configuration, string path,
+        params (string Key, string Value)[] parameters)
+    {
+        var origin = configuration["Authentication:PublicOrigin"];
+        if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps ||
+            !string.IsNullOrEmpty(uri.Query) || !string.IsNullOrEmpty(uri.Fragment))
+            throw new InvalidOperationException("Authentication:PublicOrigin must be an HTTPS origin.");
+        var query = string.Join("&", parameters.Select(x =>
+            Uri.EscapeDataString(x.Key) + "=" + Uri.EscapeDataString(x.Value)));
+        return new Uri(uri, path + "?" + query).AbsoluteUri;
+    }
+
+    public static void UseIdentityCsrf(this WebApplication app)
+    {
+        app.Use(async (context, next) =>
+        {
+            if (context.Request.Path.StartsWithSegments("/api") &&
+                (HttpMethods.IsPost(context.Request.Method) || HttpMethods.IsPut(context.Request.Method) ||
+                 HttpMethods.IsPatch(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method)) &&
+                (context.User.Identity?.IsAuthenticated == true ||
+                 context.Request.Path.Equals("/api/auth/password-login", StringComparison.OrdinalIgnoreCase) ||
+                 context.Request.Path.Equals("/api/auth/resend-confirmation", StringComparison.OrdinalIgnoreCase)) &&
+                !await context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
+            {
+                context.Response.StatusCode = 400;
+                await context.Response.WriteAsJsonAsync(new { code = "INVALID_CSRF" });
+                return;
+            }
+            await next(context);
+        });
+    }
+}
+public sealed record PasswordLoginRequest(string UserName, string Password);
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+public sealed record ChangeEmailRequest(string NewEmail);
+public sealed record ResendConfirmationRequest(string Email);
+
+public sealed class IdentityUserDirectory(UserManager<FigVamIdentityUser> users)
+{
+    public async Task<FigVamIdentityUser[]> ListAsync(bool enabledOnly = false) =>
+        await users.Users.Where(user => !enabledOnly || user.Enabled).OrderBy(user => user.Email).ToArrayAsync();
+
+    public async Task<bool> IsAdminAsync(string id) =>
+        await users.Users.AnyAsync(user => user.Id == id && user.Enabled && user.IsAdmin);
+
+    public async Task<string?> ResolveMemberAsync(string value, bool includeDisabled = false)
+    {
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 256) return null;
+        return await users.Users.Where(user => (includeDisabled || user.Enabled) &&
+            (user.Id == value || user.NormalizedEmail == value.Trim().ToUpperInvariant()))
+            .Select(user => user.Id).FirstOrDefaultAsync();
+    }
+}

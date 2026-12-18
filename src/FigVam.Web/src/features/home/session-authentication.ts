@@ -1,12 +1,13 @@
 import type { AuthPolicy } from '../../api/auth-client';
 import { requiredRecord, text } from '../../api/decode';
 
-export async function readAuthenticationMode(): Promise<'bearer' | 'google'> {
+export async function readAuthenticationMode(): Promise<{ mode: 'bearer' | 'google'; googleEnabled: boolean; passwordEnabled: boolean }> {
   const config = await fetch('/api/auth/config', { credentials: 'same-origin', cache: 'no-store' });
   if (!config.ok) throw new Error('Режим аутентификации недоступен.');
   const info = requiredRecord(await config.json());
   if (info.mode !== 'bearer' && info.mode !== 'google') throw new TypeError('Некорректный режим аутентификации.');
-  return info.mode;
+  return { mode: info.mode, googleEnabled: info.googleEnabled !== false,
+    passwordEnabled: info.passwordEnabled !== false };
 }
 
 export async function restoreGoogleSession(): Promise<{ csrfToken: string; admin: boolean; email: string; name: string | null } | null> {

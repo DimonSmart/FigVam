@@ -18643,6 +18643,7 @@ export interface components {
         };
         InviteUserRequest: {
             email: string;
+            password?: null | string;
         };
         JsonElement: unknown;
         JsonObject: Record<string, never>;

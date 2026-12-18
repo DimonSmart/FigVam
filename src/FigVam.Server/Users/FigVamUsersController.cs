@@ -1,71 +1,86 @@
 using FigVam.Server.Authentication;
 using FigVam.Server.Mcp;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 
 namespace FigVam.Server.Users;
 
 [ApiController, Authorize, Route("api/users")]
-public sealed class FigVamUsersController : ControllerBase
+public sealed class FigVamUsersController(IServiceProvider services) : ControllerBase
 {
-    private FigVamUserStore? Store => HttpContext.RequestServices.GetService<FigVamUserStore>();
-    private bool IsAdmin(FigVamUserStore store) =>
-        User.FindFirst("sub") is { Value: var id } && store.IsAdmin(id);
+    private UserManager<FigVamIdentityUser> Manager => services.GetRequiredService<UserManager<FigVamIdentityUser>>();
+    private IdentityUserDirectory Directory => services.GetRequiredService<IdentityUserDirectory>();
+    private McpAccessRegistry Registry => services.GetRequiredService<McpAccessRegistry>();
+
+    private bool IsIsolatedBearerMode => services.GetService<UserManager<FigVamIdentityUser>>() is null;
+
+    private async Task<bool> IsAdminAsync() =>
+        (User.FindFirst("sub") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)) is { Value: var id } && await Directory.IsAdminAsync(id);
+
+    private static object ToDto(FigVamIdentityUser user) => new
+    {
+        user.Id, user.Email, Name = user.DisplayName, user.Enabled, user.IsAdmin,
+        HasPassword = user.PasswordHash != null
+    };
 
     [HttpGet]
-    public IActionResult List()
+    public async Task<IActionResult> List()
     {
-        if (Store is not { } store) return NotFound();
-        if (!IsAdmin(store)) return Forbid();
-        return Ok(new { users = store.List() });
+        if (IsIsolatedBearerMode) return NotFound();
+        if (!await IsAdminAsync()) return Forbid();
+        return Ok(new { users = (await Directory.ListAsync()).Select(ToDto) });
     }
 
     [HttpGet("lookup")]
-    public IActionResult Lookup()
+    public async Task<IActionResult> Lookup()
     {
-        if (Store is not { } store) return NotFound();
-        return Ok(new { users = store.List(enabledOnly: true)
-            .Select(u => new { u.Id, u.Email, u.Name }).ToArray() });
+        if (IsIsolatedBearerMode) return NotFound();
+        return Ok(new
+        {
+            users = (await Directory.ListAsync(enabledOnly: true))
+                .Select(user => new { user.Id, user.Email, Name = user.DisplayName })
+        });
     }
 
     [HttpPost]
-    public IActionResult Invite(InviteUserRequest request)
+    public async Task<IActionResult> Invite(InviteUserRequest request)
     {
-        if (Store is not { } store) return NotFound();
-        if (!IsAdmin(store)) return Forbid();
-        try
-        {
-            return StatusCode(201, store.Invite(request.Email));
-        }
-        catch (ArgumentException)
-        {
-            return BadRequest(new { code = "INVALID_EMAIL" });
-        }
-        catch (SqliteException exception) when (exception.SqliteErrorCode == 19)
-        {
+        if (IsIsolatedBearerMode) return NotFound();
+        if (!await IsAdminAsync()) return Forbid();
+        if (string.IsNullOrWhiteSpace(request.Email)) return BadRequest(new { code = "INVALID_EMAIL" });
+        var email = request.Email.Trim();
+        if (await Manager.FindByEmailAsync(email) is not null)
             return Conflict(new { code = "USER_EXISTS" });
-        }
+        var user = new FigVamIdentityUser { Id = Guid.NewGuid().ToString("N"),
+            UserName = email, Email = email };
+        var result = string.IsNullOrEmpty(request.Password)
+            ? await Manager.CreateAsync(user)
+            : await Manager.CreateAsync(user, request.Password);
+        return result.Succeeded ? StatusCode(201, ToDto(user)) :
+            BadRequest(new { code = "INVALID_EMAIL" });
     }
 
     [HttpPut("{id}")]
     public async Task<IActionResult> Update(string id, UpdateUserRequest request)
     {
-        if (Store is not { } store) return NotFound();
-        if (!IsAdmin(store)) return Forbid();
-        try
-        {
-            if (!store.Update(id, request.Enabled, request.Admin)) return NotFound();
-            if (!request.Enabled)
-                await HttpContext.RequestServices.GetRequiredService<McpAccessRegistry>().RevokeUserAsync(id, CancellationToken.None);
-            return Ok(new { code = "ACCEPTED" });
-        }
-        catch (InvalidOperationException)
-        {
+        if (IsIsolatedBearerMode) return NotFound();
+        if (!await IsAdminAsync()) return Forbid();
+        var user = await Manager.FindByIdAsync(id);
+        if (user is null) return NotFound();
+        if (user.Enabled && user.IsAdmin && (!request.Enabled || !request.Admin) &&
+            !await Manager.Users.AnyAsync(u => u.Id != id && u.Enabled && u.IsAdmin))
             return Conflict(new { code = "LAST_ADMIN" });
-        }
+        user.Enabled = request.Enabled;
+        user.IsAdmin = request.Admin;
+        var result = await Manager.UpdateAsync(user);
+        if (result.Succeeded && !request.Enabled)
+            result = await Manager.UpdateSecurityStampAsync(user);
+        if (!result.Succeeded) return Conflict(new { code = "UPDATE_FAILED" });
+        if (!request.Enabled) await Registry.RevokeUserAsync(id, CancellationToken.None);
+        return Ok(new { code = "ACCEPTED" });
     }
 }
-
-public sealed record InviteUserRequest(string Email);
+public sealed record InviteUserRequest(string Email, string? Password = null);
 public sealed record UpdateUserRequest(bool Enabled, bool Admin);

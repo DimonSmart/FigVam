@@ -23,7 +23,7 @@ public static class DocumentAuthentication
         if (mode == "Google")
         {
             if (localEnabled) throw new InvalidOperationException("Local authentication cannot be combined with Google.");
-            GoogleBrowserAuthentication.Configure(builder);
+            IdentityBrowserAuthentication.Configure(builder);
             return;
         }
 
@@ -119,13 +119,16 @@ public static class DocumentAuthentication
     {
         if (principal.Identity?.IsAuthenticated != true || !HasSingleSubject(principal))
             throw new InvalidOperationException("A verified identity with a unique subject is required.");
-        return new DocumentActor(principal.FindFirst("sub")!.Value);
+        return new DocumentActor(principal.FindFirst("sub")?.Value ?? principal.FindFirst(ClaimTypes.NameIdentifier)?.Value
+            ?? throw new InvalidOperationException("Subject is missing."));
     }
 
     private static bool HasSingleSubject(ClaimsPrincipal principal)
     {
         var subjects = principal.FindAll("sub").ToArray();
-        return subjects.Length == 1 && !string.IsNullOrWhiteSpace(subjects[0].Value);
+        if (subjects.Length == 1 && !string.IsNullOrWhiteSpace(subjects[0].Value)) return true;
+        var identitySubjects = principal.FindAll(ClaimTypes.NameIdentifier).ToArray();
+        return subjects.Length == 0 && identitySubjects.Length == 1 && !string.IsNullOrWhiteSpace(identitySubjects[0].Value);
     }
 }
 
