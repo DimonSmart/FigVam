@@ -85,6 +85,55 @@ public sealed class IdentityAuthenticationTests
     }
 
     [Fact]
+    public async Task AnonymousConfirmationResendRejectsMissingAndInvalidCsrf()
+    {
+        await using var server = new ServerProcess(Configuration());
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        using var session = await client.GetAsync("/api/auth/session");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        var csrf = (await session.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>())
+            .GetProperty("csrfToken").GetString();
+        Assert.False(string.IsNullOrEmpty(csrf));
+        var cookies = session.Headers.GetValues("Set-Cookie").Select(x => x.Split(';')[0]);
+        client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", cookies));
+
+        var data = new { email = "unknown@example.invalid" };
+        using var missing = await client.PostAsJsonAsync("/api/auth/resend-confirmation", data);
+        Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        using var invalidRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/resend-confirmation")
+        {
+            Content = JsonContent.Create(data)
+        };
+        invalidRequest.Headers.Add("X-CSRF-TOKEN", "invalid");
+        using var invalid = await client.SendAsync(invalidRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var validRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/resend-confirmation")
+        {
+            Content = JsonContent.Create(data)
+        };
+        validRequest.Headers.Add("X-CSRF-TOKEN", csrf);
+        using var valid = await client.SendAsync(validRequest);
+        Assert.Equal(HttpStatusCode.OK, valid.StatusCode);
+        var response = await valid.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(response.GetProperty("requested").GetBoolean());
+        Assert.False(response.TryGetProperty("token", out _));
+    }
+
+    [Fact]
+    public async Task InvalidEmailConfirmationLinksCannotConfirmAnAccount()
+    {
+        await using var server = new ServerProcess(Configuration());
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        using var unknown = await client.GetAsync("/api/auth/confirm-email?userId=missing&token=invalid");
+        Assert.Equal(HttpStatusCode.BadRequest, unknown.StatusCode);
+        using var invalidChange = await client.GetAsync(
+            "/api/auth/confirm-email-change?userId=missing&email=other%40example.invalid&token=invalid");
+        Assert.Equal(HttpStatusCode.BadRequest, invalidChange.StatusCode);
+    }
+
+    [Fact]
     public void ConfirmationResendThrottleAllowsOneRequestPerAccountPerCooldown()
     {
         var throttle = new FigVam.Server.Authentication.EmailConfirmationResendThrottle();
