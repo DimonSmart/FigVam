@@ -253,7 +253,7 @@ public sealed class IdentityUserDirectory(UserManager<FigVamIdentityUser> users)
 
     public async Task<string?> ResolveMemberAsync(string value, bool includeDisabled = false)
     {
-        if (string.IsNullOrWhiteSpace(value)) return null;
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 256) return null;
         return await users.Users.Where(user => (includeDisabled || user.Enabled) &&
             (user.Id == value || user.NormalizedEmail == value.Trim().ToUpperInvariant()))
             .Select(user => user.Id).FirstOrDefaultAsync();
