@@ -213,13 +213,16 @@ public static class IdentityBrowserAuthentication
         }).RequireAuthorization();
 
         app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request,
-            UserManager<FigVamIdentityUser> users, ClaimsPrincipal principal) =>
+            UserManager<FigVamIdentityUser> users, SignInManager<FigVamIdentityUser> signIn,
+            ClaimsPrincipal principal) =>
         {
             var user = await users.GetUserAsync(principal);
             if (user is null) return Results.Unauthorized();
             var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
-            return result.Succeeded ? Results.Ok(new { changed = true }) :
-                Results.BadRequest(new { code = "PASSWORD_CHANGE_FAILED", errors = result.Errors.Select(x => x.Code) });
+            if (!result.Succeeded)
+                return Results.BadRequest(new { code = "PASSWORD_CHANGE_FAILED", errors = result.Errors.Select(x => x.Code) });
+            await signIn.RefreshSignInAsync(user);
+            return Results.Ok(new { changed = true });
         }).RequireAuthorization();
     }
 
@@ -230,7 +233,8 @@ public static class IdentityBrowserAuthentication
             if (context.Request.Path.StartsWithSegments("/api") &&
                 (HttpMethods.IsPost(context.Request.Method) || HttpMethods.IsPut(context.Request.Method) ||
                  HttpMethods.IsPatch(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method)) &&
-                context.User.Identity?.IsAuthenticated == true &&
+                (context.User.Identity?.IsAuthenticated == true ||
+                 context.Request.Path.Equals("/api/auth/password-login", StringComparison.OrdinalIgnoreCase)) &&
                 !await context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
             {
                 context.Response.StatusCode = 400;
