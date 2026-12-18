@@ -223,25 +223,17 @@ public static class IdentityBrowserAuthentication
             return Results.Ok(new { signedOut = true });
         }).RequireAuthorization();
 
-        app.MapGet("/api/auth/email-confirmation-token", async (ClaimsPrincipal principal,
-            UserManager<FigVamIdentityUser> users) =>
+        app.MapPost("/api/auth/confirm-email", async (ConfirmOwnEmailRequest request,
+            ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users,
+            SignInManager<FigVamIdentityUser> signIn) =>
         {
             var user = await users.GetUserAsync(principal);
             if (user is null || !user.Enabled) return Results.Unauthorized();
-            // The token is returned only to an authenticated session for manual delivery.
-            // Production email delivery should replace this endpoint before enabling mandatory confirmation.
-            return Results.Ok(new { token = await users.GenerateEmailConfirmationTokenAsync(user) });
-        }).RequireAuthorization();
-
-        app.MapPost("/api/auth/confirm-email", async (ConfirmEmailRequest request,
-            UserManager<FigVamIdentityUser> users) =>
-        {
-            var user = await users.FindByIdAsync(request.UserId);
-            if (user is null || !user.Enabled) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
             var result = await users.ConfirmEmailAsync(user, request.Token);
-            return result.Succeeded ? Results.Ok(new { confirmed = true }) :
-                Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
-        }).AllowAnonymous();
+            if (!result.Succeeded) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
+            await signIn.RefreshSignInAsync(user);
+            return Results.Ok(new { confirmed = true });
+        }).RequireAuthorization();
 
         app.MapPost("/api/auth/change-email", async (ChangeEmailRequest request,
             ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users,
@@ -308,7 +300,7 @@ public static class IdentityBrowserAuthentication
 }
 public sealed record PasswordLoginRequest(string UserName, string Password);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
-public sealed record ConfirmEmailRequest(string UserId, string Token);
+public sealed record ConfirmOwnEmailRequest(string Token);
 public sealed record ChangeEmailRequest(string CurrentPassword, string NewEmail);
 
 public sealed class IdentityUserDirectory(UserManager<FigVamIdentityUser> users)
