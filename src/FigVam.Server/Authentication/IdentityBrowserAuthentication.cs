@@ -158,7 +158,8 @@ public static class IdentityBrowserAuthentication
             IConfiguration configuration) =>
         {
             var info = await signIn.GetExternalLoginInfoAsync();
-            if (info is null || info.LoginProvider != GoogleDefaults.AuthenticationScheme ||
+            if (!configuration.GetValue("Authentication:GoogleEnabled", true) ||
+                info is null || info.LoginProvider != GoogleDefaults.AuthenticationScheme ||
                 string.IsNullOrWhiteSpace(info.ProviderKey))
                 return Results.Redirect("/?auth_error=access_denied");
             var user = await users.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
