@@ -51,6 +51,40 @@ public sealed class IdentityAuthenticationTests
     }
 
     [Fact]
+    public async Task FailedPasswordAttemptsEventuallyLockOutDevelopmentUser()
+    {
+        await using var server = new ServerProcess(Configuration());
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        using var session = await client.GetAsync("/api/auth/session");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        var csrf = (await session.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>())
+            .GetProperty("csrfToken").GetString();
+        Assert.False(string.IsNullOrEmpty(csrf));
+        var cookies = session.Headers.GetValues("Set-Cookie").Select(x => x.Split(';')[0]);
+        client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", cookies));
+
+        async Task<HttpStatusCode> SignIn(string password)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password-login")
+            {
+                Content = JsonContent.Create(new { userName = "test user", password })
+            };
+            request.Headers.Add("X-CSRF-TOKEN", csrf);
+            using var response = await client.SendAsync(request);
+            return response.StatusCode;
+        }
+
+        for (var attempt = 0; attempt < 5; attempt++)
+            Assert.Equal(HttpStatusCode.Unauthorized, await SignIn("wrong-password"));
+        Assert.Equal(HttpStatusCode.Unauthorized, await SignIn("TestPassword123!"));
+        using var state = await client.GetAsync("/api/auth/session");
+        Assert.Equal(HttpStatusCode.OK, state.StatusCode);
+        Assert.False((await state.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>())
+            .GetProperty("authenticated").GetBoolean());
+    }
+
+    [Fact]
     public async Task BothLoginMethodsDisabledRefusesStartup()
     {
         var settings = Configuration(passwordEnabled: false);
