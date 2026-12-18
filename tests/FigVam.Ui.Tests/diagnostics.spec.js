@@ -147,3 +147,57 @@ test('discards an outstanding response after revision changes', async ({ page, r
   release();
   await expect(page.locator('#diagnostics-list')).not.toContainText('STALE-REVISION');
 });
+
+test('explains a real missing repeater path and navigates to its layer and dataset without mutations', async ({ page, request }) => {
+  const { id, screens, headers } = await setup(request);
+  const datasetId = randomUUID(), parentId = randomUUID(), nodeId = randomUUID(), templateNodeId = randomUUID(), emptyViewNodeId = randomUUID();
+  const command = async (name, data) => {
+    const response = await request.post(`/api/v1/documents/${id}/commands/${name}`, { headers, data: { commandId: randomUUID(), ...data } });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).revision;
+  };
+  const fixture = '{"rows":[{"title":"Test"}]}';
+  await command('add-dataset', { datasetId, name: 'Audit diagnostics fixture', fixtureJson: fixture });
+  await command('add-node', { nodeId: parentId, parentId: screens[0], kind: 'Frame', name: 'Parent' });
+  await command('add-node', { nodeId, parentId, kind: 'Frame', name: 'Audit repeater' });
+  await command('add-node', { nodeId: templateNodeId, parentId: nodeId, kind: 'Text', name: 'Item' });
+  let revision = await command('add-node', { nodeId: emptyViewNodeId, parentId: nodeId, kind: 'Text', name: 'Empty' });
+  revision = await command('set-node-repeater', { nodeId, expectedRevision: revision, repeater: {
+    datasetId, templateNodeId, emptyViewNodeId, bindings: [], items: { path: [{ type: 'property', name: 'rows' }], expectedType: 5, operation: 0 }
+  } });
+  await open(page, id);
+  await expect(page.locator('#diagnostics-status')).toHaveText('Диагностик для выбранного экрана нет.');
+  revision = await command('replace-dataset-fixture', { datasetId, expectedRevision: revision, fixtureJson: '{}' });
+  await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  const entry = page.locator('#diagnostics-list > li').filter({ hasText: 'Audit repeater' });
+  await expect(entry.getByText('Путь «$.rows» отсутствует в датасете «Audit diagnostics fixture».', { exact: true })).toBeVisible();
+  await expect(entry.getByText('Слой: Audit repeater', { exact: true })).toBeVisible();
+  const technical = entry.locator('details > div');
+  await expect(technical).toBeHidden();
+  await entry.getByText('Технические подробности').click();
+  await expect(technical).toBeVisible();
+  await expect(technical).toContainText('DATA_MISSING_VALUE');
+  await expect(technical).toContainText(`/nodes/${nodeId}/properties/repeater`);
+  await expect(technical).toContainText(datasetId);
+  const mutations = [];
+  page.on('request', r => { if (r.method() === 'POST' && r.url().includes('/commands/')) mutations.push(r.url()); });
+  await entry.getByRole('button', { name: 'Перейти к слою' }).click();
+  await expect(page.locator('#tab-design')).toHaveAttribute('aria-selected', 'true');
+  await show(page, 'layers');
+  await expect(page.locator(`[role=treeitem][data-id="${nodeId}"]`)).toHaveAttribute('aria-selected', 'true');
+  await show(page, 'diagnostics');
+  await entry.getByRole('button', { name: 'Открыть датасет' }).click();
+  await expect(page.locator('#dataset-title')).toHaveText('Audit diagnostics fixture');
+  expect(mutations).toEqual([]);
+  await page.locator('#document-mode-editor').click();
+  await show(page, 'diagnostics');
+  await page.locator('#screens button.screen-select').nth(1).click();
+  await expect(page.locator('#diagnostics-status')).toHaveText('Диагностик для выбранного экрана нет.');
+  await expect(page.locator('#diagnostics-list')).toBeEmpty();
+  await page.locator('#screens button.screen-select').first().click();
+  await expect(entry).toBeVisible();
+  await command('replace-dataset-fixture', { datasetId, expectedRevision: revision, fixtureJson: fixture });
+  await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  await expect(page.locator('#diagnostics-status')).toHaveText('Диагностик для выбранного экрана нет.');
+  await expect(page.locator('#diagnostics-list')).toBeEmpty();
+});

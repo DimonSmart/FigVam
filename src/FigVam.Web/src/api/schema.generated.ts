@@ -20179,9 +20179,18 @@ export interface components {
             value?: null | string;
         };
         StructureDiagnostic: {
+            bindingProperty?: null | string;
             /** @description Structure validator code: empty-id, duplicate-id, missing-reference, wrong-reference-type, INVALID_NODE_METADATA, unknown-node-kind, children-not-allowed, invalid-properties, UNSUPPORTED_PROPERTY, INVALID_PROPERTY_TYPE, INVALID_PROPERTY_VALUE, node-ownership, or cycle. */
             code: string;
+            dataPath?: null | string;
+            /** Format: uuid */
+            datasetId?: null | string;
+            datasetName?: null | string;
+            itemKey?: null | string;
             message: string;
+            /** Format: uuid */
+            nodeId?: null | string;
+            nodeName?: null | string;
             /** @description ID-based document element path; property names use JSON Pointer escaping. */
             path: string;
             property: null | string;

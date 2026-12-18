@@ -1654,3 +1654,11 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 /* Editor-only collection projection chrome; never participates in layout. */
 .design-collection-actions{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}
 }
+
+/* Screen diagnostics: readable summary first, raw identifiers on demand. */
+.app-shell #diagnostics-list { list-style: none; padding: 0; margin: 8px 0; }
+.app-shell #diagnostics-list > li { padding: 10px 0; border-bottom: 1px solid var(--ui-border); overflow-wrap: anywhere; }
+.app-shell #diagnostics-list > li > div { margin-top: 4px; }
+.app-shell #diagnostics-list .diagnostic-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.app-shell #diagnostics-list details { margin-top: 6px; color: var(--ui-muted); font-size: 11px; }
+.app-shell #diagnostics-list summary { cursor: pointer; }

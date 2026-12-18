@@ -6,7 +6,16 @@ namespace FigVam.Application.Documents;
 public sealed record StructureDiagnostic(
     [property: System.ComponentModel.Description("Structure validator code: empty-id, duplicate-id, missing-reference, wrong-reference-type, INVALID_NODE_METADATA, unknown-node-kind, children-not-allowed, invalid-properties, UNSUPPORTED_PROPERTY, INVALID_PROPERTY_TYPE, INVALID_PROPERTY_VALUE, node-ownership, or cycle.")] string Code,
     [property: System.ComponentModel.Description("ID-based document element path; property names use JSON Pointer escaping.")] string Path,
-    string Message, Guid? ReferenceId, string? Property);
+    string Message, Guid? ReferenceId, string? Property)
+{
+    public Guid? NodeId { get; init; }
+    public string? NodeName { get; init; }
+    public Guid? DatasetId { get; init; }
+    public string? DatasetName { get; init; }
+    public string? DataPath { get; init; }
+    public string? ItemKey { get; init; }
+    public string? BindingProperty { get; init; }
+}
 public sealed record StructureDiagnosticsResponse(Guid DocumentId, long Revision, Guid? ScreenId,
     IReadOnlyList<StructureDiagnostic> Items, int Offset, int Limit, int Total);
 public sealed record StructureDiagnosticsResult(string Code, StructureDiagnosticsResponse? Response = null);
@@ -18,24 +27,28 @@ public interface IDocumentDiagnostics
 
 public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, IDocumentStateReader reader, INodeProfile profile) : IDocumentDiagnostics
 {
+    private sealed record DiagnosticEntry(StructureError Error, Guid? DatasetId = null,
+        DataBinding? Binding = null, string? ItemKey = null, string? BindingProperty = null);
+
     private sealed class RevisionDiagnostics
     {
         private const long MaxEstimatedBytes = 512 * 1024;
         private readonly object gate = new();
-        private Task<StructureError[]>? calculation;
+        private Task<DiagnosticEntry[]>? calculation;
 
-        public Task<StructureError[]> GetOrCalculate(Func<StructureError[]> calculate)
+        public Task<DiagnosticEntry[]> GetOrCalculate(Func<DiagnosticEntry[]> calculate)
         {
             lock (gate) return calculation ??= Task.Run(() => Calculate(calculate));
         }
 
-        private StructureError[] Calculate(Func<StructureError[]> calculate)
+        private DiagnosticEntry[] Calculate(Func<DiagnosticEntry[]> calculate)
         {
             try
             {
                 var result = calculate();
-                var size = result.Sum(error => 128L + sizeof(char) *
-                    ((long)error.Code.Length + error.Message.Length + (error.Property?.Length ?? 0)));
+                var size = result.Sum(entry => 192L + sizeof(char) *
+                    ((long)entry.Error.Code.Length + entry.Error.Message.Length + (entry.Error.Property?.Length ?? 0)
+                    + (entry.ItemKey?.Length ?? 0) + (entry.BindingProperty?.Length ?? 0)));
                 if (size > MaxEstimatedBytes) Clear();
                 return result;
             }
@@ -82,11 +95,10 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
         if (screen is not null && diagnostics.Length != 0)
         {
             var scope = ScreenScope(state.Document, screen, model);
-            diagnostics = diagnostics.Where(error => scope.Contains(error.ObjectId)).ToArray();
+            diagnostics = diagnostics.Where(error => scope.Contains(error.Error.ObjectId)).ToArray();
         }
         var items = diagnostics.Skip(offset).Take(limit)
-            .Select(error => new StructureDiagnostic(error.Code, Path(state.Document, error),
-                error.Message, error.ReferenceId, error.Property)).ToArray();
+            .Select(entry => Describe(state.Document, model, entry)).ToArray();
         return new("OK", new(documentId, state.Revision, screenId, items, offset, limit, diagnostics.Length));
     }
 
@@ -120,7 +132,46 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
         return "/documents/" + document.Id + category + property;
     }
 
-    private StructureError[] CalculateDiagnostics(DocumentStructure document)
+    private static StructureDiagnostic Describe(DocumentStructure document, DocumentReadModel? model, DiagnosticEntry entry)
+    {
+        var error = entry.Error;
+        var node = model is null ? document.Nodes.FirstOrDefault(n => n.Id == error.ObjectId)
+            : model.NodesById.GetValueOrDefault(error.ObjectId);
+        // Structural validation may report an identical error before the evaluator.
+        // Recover its binding context without re-evaluating the fixture.
+        var sourceId = entry.DatasetId;
+        var binding = entry.Binding;
+        if (sourceId is null && node is not null && error.ReferenceId is Guid reference)
+        {
+            if (error.Property == "repeater" && node.Repeater is { } repeater && repeater.DatasetId == reference)
+                (sourceId, binding) = (reference, repeater.Items);
+            else if (error.Property is { } property && node.DataBindings is { } bindings &&
+                     bindings.TryGetValue(property, out var direct) && direct is not null && direct.DatasetId == reference)
+                (sourceId, binding) = (reference, direct.Binding);
+        }
+        var dataset = sourceId is Guid datasetId ? document.Datasets.FirstOrDefault(d => d.Id == datasetId) : null;
+        return new(error.Code, Path(document, error), error.Message, error.ReferenceId, error.Property)
+        {
+            NodeId = node?.Id,
+            NodeName = node is null ? null : string.IsNullOrWhiteSpace(node.Name) ? node.Kind : node.Name,
+            DatasetId = dataset?.Id,
+            DatasetName = dataset?.Name,
+            DataPath = binding?.Path is { } path ? FormatDataPath(path) : null,
+            ItemKey = entry.ItemKey,
+            BindingProperty = entry.BindingProperty
+        };
+    }
+
+    private static string FormatDataPath(IReadOnlyList<DataPathSegment> path) => "$" + string.Concat(path.Select(segment => segment switch
+    {
+        DataProperty p when !string.IsNullOrEmpty(p.Name) && (char.IsLetter(p.Name[0]) || p.Name[0] == '_')
+            && p.Name.All(c => char.IsLetterOrDigit(c) || c == '_') => "." + p.Name,
+        DataProperty p => "[" + System.Text.Json.JsonSerializer.Serialize(p.Name) + "]",
+        DataIndex i => "[" + i.Index.ToString(System.Globalization.CultureInfo.InvariantCulture) + "]",
+        _ => "[?]"
+    }));
+
+    private DiagnosticEntry[] CalculateDiagnostics(DocumentStructure document)
     {
         PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected);
         return DocumentStructureValidator.Validate(document, profile)
@@ -131,17 +182,23 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
                 .Where(o => selected is VisualNodeProfile visual &&
                     visual.IsUnknownIcon(document.Nodes.FirstOrDefault(n => n.Id == o.NodeId)?.Kind ?? "", o.Property, o.Value))
                 .Select(o => new StructureError("UNKNOWN_ICON_NAME", v.Id, o.NodeId, "Variant icon is not in the installed Lucide catalog.", "iconName"))))
+            .Select(error => new DiagnosticEntry(error))
             .Concat(document.Nodes.Where(n => selected is not null && n.DataBindings is not null).SelectMany(node => node.DataBindings.Select(pair =>
                 (pair.Key, Binding: pair.Value, Result: NodeDataBindingEvaluator.Evaluate(document, node, pair.Key, pair.Value, selected!)))
                 .Where(item => item.Result.Diagnostic is not null)
-                .Select(item => new StructureError(item.Result.Diagnostic!.Code, node.Id, item.Binding.DatasetId, item.Result.Diagnostic.Message, item.Key))))
+                .Select(item => new DiagnosticEntry(new StructureError(item.Result.Diagnostic!.Code, node.Id, item.Binding.DatasetId,
+                    item.Result.Diagnostic.Message, item.Key), item.Binding.DatasetId, item.Binding.Binding))))
             .Concat(document.Nodes.Where(n => selected is not null && n.Repeater is { UseParentItem: false }).Select(node =>
-                (Node: node, Result: NodeRepeaterEvaluator.Evaluate(document, node, node.Repeater!, selected!)))
+                (Node: node, Config: node.Repeater!, Result: NodeRepeaterEvaluator.Evaluate(document, node, node.Repeater!, selected!)))
                 .SelectMany(item => item.Result.Diagnostic is { } error
-                    ? new[] { error.ToStructureError(item.Node.Id, item.Node.Repeater!.DatasetId, "repeater") }
-                    : item.Result.ItemDiagnostics.Select(d => new StructureError(d.Code, item.Node.Id,
-                        item.Node.Repeater!.DatasetId, $"Record {d.ItemKey}, node {d.NodeId}, property {d.Property}: {d.Message}", "repeater"))))
-            .Distinct()
+                    ? new[] { new DiagnosticEntry(error.ToStructureError(item.Node.Id, item.Config.DatasetId, "repeater"),
+                        item.Config.DatasetId, item.Config.Items) }
+                    : item.Result.ItemDiagnostics.Select(d => new DiagnosticEntry(new StructureError(d.Code, item.Node.Id,
+                        item.Config.DatasetId, $"Record {d.ItemKey}, node {d.NodeId}, property {d.Property}: {d.Message}", "repeater"),
+                        item.Config.DatasetId,
+                        item.Config.Bindings.FirstOrDefault(b => b.NodeId == d.NodeId && b.Property == d.Property)?.Binding,
+                        d.ItemKey, d.Property))))
+            .DistinctBy(entry => entry.Error)
             .ToArray();
     }
 }
