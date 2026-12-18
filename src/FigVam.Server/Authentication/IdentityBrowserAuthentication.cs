@@ -182,7 +182,7 @@ public static class IdentityBrowserAuthentication
                 if (!(await users.AddLoginAsync(user, info)).Succeeded)
                     return Results.Redirect("/?auth_error=access_denied");
             }
-            if (!user.Enabled) return Results.Redirect("/?auth_error=access_denied");
+            if (!user.Enabled || (await signIn.CanSignInAsync(user)) == false) return Results.Redirect("/?auth_error=access_denied");
             user.LastLoginUtc = DateTime.UtcNow;
             await users.UpdateAsync(user);
             await signIn.SignInAsync(user, isPersistent: false);
