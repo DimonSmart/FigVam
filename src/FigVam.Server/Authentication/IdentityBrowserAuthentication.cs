@@ -223,18 +223,6 @@ public static class IdentityBrowserAuthentication
             return Results.Ok(new { signedOut = true });
         }).RequireAuthorization();
 
-        app.MapPost("/api/auth/confirm-email", async (ConfirmOwnEmailRequest request,
-            ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users,
-            SignInManager<FigVamIdentityUser> signIn) =>
-        {
-            var user = await users.GetUserAsync(principal);
-            if (user is null || !user.Enabled) return Results.Unauthorized();
-            var result = await users.ConfirmEmailAsync(user, request.Token);
-            if (!result.Succeeded) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
-            await signIn.RefreshSignInAsync(user);
-            return Results.Ok(new { confirmed = true });
-        }).RequireAuthorization();
-
         app.MapPost("/api/auth/change-email", async (ChangeEmailRequest request,
             ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users,
             SignInManager<FigVamIdentityUser> signIn) =>
@@ -300,7 +288,6 @@ public static class IdentityBrowserAuthentication
 }
 public sealed record PasswordLoginRequest(string UserName, string Password);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
-public sealed record ConfirmOwnEmailRequest(string Token);
 public sealed record ChangeEmailRequest(string CurrentPassword, string NewEmail);
 
 public sealed class IdentityUserDirectory(UserManager<FigVamIdentityUser> users)
