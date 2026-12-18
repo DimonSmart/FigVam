@@ -243,7 +243,8 @@ public static class IdentityBrowserAuthentication
             result = await users.UpdateAsync(user);
             if (!result.Succeeded)
                 return Results.BadRequest(new { code = "EMAIL_UPDATE_FAILED" });
-            await users.UpdateSecurityStampAsync(user);
+            result = await users.UpdateSecurityStampAsync(user);
+            if (!result.Succeeded) return Results.BadRequest(new { code = "EMAIL_UPDATE_FAILED" });
             if (!await signIn.CanSignInAsync(user))
             {
                 await signIn.SignOutAsync();
