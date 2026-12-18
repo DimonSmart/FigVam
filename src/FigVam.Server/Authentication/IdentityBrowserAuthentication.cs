@@ -201,7 +201,8 @@ public static class IdentityBrowserAuthentication
             if (!user.Enabled || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
                 return Results.Redirect("/?auth_error=access_denied");
             user.LastLoginUtc = DateTime.UtcNow;
-            await users.UpdateAsync(user);
+            if (!(await users.UpdateAsync(user)).Succeeded)
+                return Results.Redirect("/?auth_error=access_denied");
             await signIn.SignInAsync(user, isPersistent: false);
             await context.SignOutAsync(IdentityConstants.ExternalScheme);
             return Results.Redirect("/");
@@ -218,7 +219,11 @@ public static class IdentityBrowserAuthentication
             var result = await signIn.PasswordSignInAsync(user, request.Password, false, true);
             if (!result.Succeeded) return Results.Unauthorized();
             user.LastLoginUtc = DateTime.UtcNow;
-            await users.UpdateAsync(user);
+            if (!(await users.UpdateAsync(user)).Succeeded)
+            {
+                await signIn.SignOutAsync();
+                return Results.StatusCode(StatusCodes.Status500InternalServerError);
+            }
             return Results.Ok(new { authenticated = true });
         }).AllowAnonymous();
 
