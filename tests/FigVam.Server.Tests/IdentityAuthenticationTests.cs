@@ -32,6 +32,8 @@ public sealed class IdentityAuthenticationTests
         var credentials = new { userName = "test user", password = "TestPassword123!" };
         using var unprotected = await client.PostAsJsonAsync("/api/auth/password-login", credentials);
         Assert.Equal(HttpStatusCode.BadRequest, unprotected.StatusCode);
+        var cookie = session.Headers.GetValues("Set-Cookie").Select(x => x.Split(';')[0]);
+        client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", cookie));
         using var invalidRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password-login")
         {
             Content = JsonContent.Create(credentials)
@@ -39,9 +41,6 @@ public sealed class IdentityAuthenticationTests
         invalidRequest.Headers.Add("X-CSRF-TOKEN", "invalid");
         using var invalid = await client.SendAsync(invalidRequest);
         Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
-        // Attach the antiforgery cookie returned by the session endpoint as well as the header.
-        var cookie = session.Headers.GetValues("Set-Cookie").Select(x => x.Split(';')[0]);
-        client.DefaultRequestHeaders.Add("Cookie", string.Join("; ", cookie));
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password-login")
         {
             Content = JsonContent.Create(credentials)
@@ -76,6 +75,6 @@ public sealed class IdentityAuthenticationTests
         Assert.False(json.GetProperty("passwordEnabled").GetBoolean());
         using var login = await client.PostAsJsonAsync("/api/auth/password-login",
             new { userName = "missing", password = "wrong" });
-        Assert.Equal(HttpStatusCode.BadRequest, login.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, login.StatusCode); // CSRF validation precedes disabled-method routing.
     }
 }
