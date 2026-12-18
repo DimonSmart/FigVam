@@ -1110,7 +1110,7 @@ window.addEventListener('pageshow',event=>{if(event.persisted)void initializeAut
 async function initializeAuthentication() {
   const epoch = sessionState.sessionEpoch;
   try {
-    const mode = await readAuthenticationMode();
+    const { mode, googleEnabled, passwordEnabled } = await readAuthenticationMode();
     if (epoch !== sessionState.sessionEpoch) return;
     auth.configureAuth(mode);
     if (mode === 'bearer') {
@@ -1119,6 +1119,7 @@ async function initializeAuthentication() {
       return;
     }
     authenticationView.setMode('google');
+    authenticationView.setMethods(googleEnabled, passwordEnabled);
     const authError = new URLSearchParams(location.search).get('auth_error');
     if (authError) authenticationView.setError('Google-аккаунт не подтверждён или доступ к FigVam не разрешён.');
     const session = await restoreGoogleSession();
