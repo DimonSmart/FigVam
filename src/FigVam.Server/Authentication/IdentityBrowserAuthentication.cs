@@ -223,9 +223,8 @@ public static class IdentityBrowserAuthentication
             return Results.Ok(new { signedOut = true });
         }).RequireAuthorization();
 
-        app.MapPost("/api/auth/change-email", async (ChangeEmailRequest request,
-            ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users,
-            SignInManager<FigVamIdentityUser> signIn) =>
+        app.MapPost("/api/auth/request-email-change", async (ChangeEmailRequest request,
+            ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users) =>
         {
             var user = await users.GetUserAsync(principal);
             if (user is null || !user.Enabled) return Results.Unauthorized();
@@ -233,25 +232,13 @@ public static class IdentityBrowserAuthentication
                 return Results.BadRequest(new { code = "INVALID_PASSWORD" });
             if (string.IsNullOrWhiteSpace(request.NewEmail))
                 return Results.BadRequest(new { code = "INVALID_EMAIL" });
-            var existing = await users.FindByEmailAsync(request.NewEmail);
+            var newEmail = request.NewEmail.Trim();
+            var existing = await users.FindByEmailAsync(newEmail);
             if (existing is not null && existing.Id != user.Id)
                 return Results.Conflict(new { code = "EMAIL_IN_USE" });
-            var result = await users.SetEmailAsync(user, request.NewEmail.Trim());
-            if (!result.Succeeded)
-                return Results.BadRequest(new { code = "INVALID_EMAIL", errors = result.Errors.Select(x => x.Code) });
-            user.EmailConfirmed = false;
-            result = await users.UpdateAsync(user);
-            if (!result.Succeeded)
-                return Results.BadRequest(new { code = "EMAIL_UPDATE_FAILED" });
-            result = await users.UpdateSecurityStampAsync(user);
-            if (!result.Succeeded) return Results.BadRequest(new { code = "EMAIL_UPDATE_FAILED" });
-            if (!await signIn.CanSignInAsync(user))
-            {
-                await signIn.SignOutAsync();
-                return Results.Ok(new { changed = true, requiresSignIn = true });
-            }
-            await signIn.RefreshSignInAsync(user);
-            return Results.Ok(new { changed = true, requiresSignIn = false });
+            // A confirmation transport is required before changing this account's email.
+            // Never mutate email from an unverified request.
+            return Results.StatusCode(StatusCodes.Status501NotImplemented);
         }).RequireAuthorization();
 
         app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request,
