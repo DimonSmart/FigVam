@@ -249,8 +249,8 @@ public static class McpServiceRegistration
 
     internal static async ValueTask<bool> CanEditAsync(IServiceProvider services, Guid documentId, string userId, CancellationToken ct)
     {
-        if (services.GetService<FigVamUserStore>() is { } users &&
-            users.ResolveMember(userId) != userId)
+        if (services.GetService<IdentityUserDirectory>() is { } users &&
+            await users.ResolveMemberAsync(userId) != userId)
             return false;
         return await services.GetRequiredService<IDocumentAuthorization>()
             .CanEditAsync(new DocumentActor(userId), documentId, ct);

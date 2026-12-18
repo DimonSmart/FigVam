@@ -37,9 +37,9 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
     public async Task<IActionResult> SetMember(Guid documentId, SetDocumentMemberRequest request, CancellationToken cancellationToken)
     {
         var memberId = request.MemberId;
-        if (HttpContext.RequestServices.GetService<FigVamUserStore>() is { } users)
+        if (HttpContext.RequestServices.GetService<IdentityUserDirectory>() is { } users)
         {
-            memberId = users.ResolveMember(memberId) ?? "";
+            memberId = await users.ResolveMemberAsync(memberId) ?? "";
             if (memberId.Length == 0) return BadRequest(ApiErrors.Create(400, "INVALID_MEMBER"));
         }
         var role = Enum.Parse<DocumentRole>(request.Role);
@@ -56,7 +56,8 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
         [System.ComponentModel.DataAnnotations.StringLength(256, MinimumLength = 1)] string memberId,
         CancellationToken cancellationToken)
         {
-        var resolvedMemberId = HttpContext.RequestServices.GetService<FigVamUserStore>()?.ResolveMember(memberId, includeDisabled: true) ?? memberId;
+        var users = HttpContext.RequestServices.GetService<IdentityUserDirectory>();
+        var resolvedMemberId = users is null ? memberId : await users.ResolveMemberAsync(memberId, includeDisabled: true) ?? memberId;
         var result = await access.RemoveMemberAsync(documentId, resolvedMemberId, User.GetDocumentActor(), cancellationToken);
         if (result.Accepted)
             await HttpContext.RequestServices.GetRequiredService<McpAccessRegistry>().RevokeAsync(documentId, resolvedMemberId, CancellationToken.None);
