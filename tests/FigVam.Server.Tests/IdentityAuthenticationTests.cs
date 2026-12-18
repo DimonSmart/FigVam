@@ -1,0 +1,78 @@
+using System.Net;
+using System.Net.Http.Json;
+
+namespace FigVam.Server.Tests;
+
+[Collection(ProcessTestCollection.Name)]
+public sealed class IdentityAuthenticationTests
+{
+    private static Dictionary<string, string> Configuration(bool passwordEnabled = true, bool googleEnabled = false) => new()
+    {
+        ["ASPNETCORE_ENVIRONMENT"] = "Development",
+        ["Authentication__Mode"] = "Google",
+        ["Authentication__GoogleEnabled"] = googleEnabled.ToString(),
+        ["Authentication__PasswordEnabled"] = passwordEnabled.ToString(),
+        ["Authentication__DevelopmentUser__Enabled"] = "true",
+        ["Authentication__DevelopmentUser__UserName"] = "test user",
+        ["Authentication__DevelopmentUser__Email"] = "test@example.invalid",
+        ["Authentication__DevelopmentUser__Password"] = "TestPassword123!"
+    };
+
+    [Fact]
+    public async Task PasswordLoginRequiresCsrfAndAcceptsDevelopmentSeed()
+    {
+        await using var server = new ServerProcess(Configuration());
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        using var session = await client.GetAsync("/api/auth/session");
+        Assert.Equal(HttpStatusCode.OK, session.StatusCode);
+        var csrf = (await session.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>())
+            .GetProperty("csrfToken").GetString();
+        Assert.False(string.IsNullOrEmpty(csrf));
+        var credentials = new { userName = "test user", password = "TestPassword123!" };
+        using var unprotected = await client.PostAsJsonAsync("/api/auth/password-login", credentials);
+        Assert.Equal(HttpStatusCode.BadRequest, unprotected.StatusCode);
+        using var invalidRequest = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password-login")
+        {
+            Content = JsonContent.Create(credentials)
+        };
+        invalidRequest.Headers.Add("X-CSRF-TOKEN", "invalid");
+        using var invalid = await client.SendAsync(invalidRequest);
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/password-login")
+        {
+            Content = JsonContent.Create(credentials)
+        };
+        request.Headers.Add("X-CSRF-TOKEN", csrf);
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task BothLoginMethodsDisabledRefusesStartup()
+    {
+        var settings = Configuration(passwordEnabled: false);
+        settings["Authentication__DevelopmentUser__Enabled"] = "false";
+        await using var server = new ServerProcess(settings);
+        await server.AssertStartupFailureAsync();
+    }
+
+    [Fact]
+    public async Task PasswordLoginCanBeDisabledIndependently()
+    {
+        var settings = Configuration(passwordEnabled: false, googleEnabled: true);
+        settings["Authentication__Google__ClientId"] = "test-client";
+        settings["Authentication__Google__ClientSecret"] = "test-secret";
+        settings["Authentication__DevelopmentUser__Enabled"] = "false";
+        await using var server = new ServerProcess(settings);
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        using var config = await client.GetAsync("/api/auth/config");
+        var json = await config.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>();
+        Assert.True(json.GetProperty("googleEnabled").GetBoolean());
+        Assert.False(json.GetProperty("passwordEnabled").GetBoolean());
+        using var login = await client.PostAsJsonAsync("/api/auth/password-login",
+            new { userName = "missing", password = "wrong" });
+        Assert.Equal(HttpStatusCode.BadRequest, login.StatusCode);
+    }
+}
