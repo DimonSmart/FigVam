@@ -84,7 +84,7 @@ public static class IdentityBrowserAuthentication
                 if (context.Principal?.Identity?.IsAuthenticated != true) return;
                 var manager = context.HttpContext.RequestServices.GetRequiredService<UserManager<FigVamIdentityUser>>();
                 var user = await manager.GetUserAsync(context.Principal!);
-                if (user is null || !user.Enabled)
+                if (user is null || !user.Enabled || await manager.IsLockedOutAsync(user))
                 {
                     context.RejectPrincipal();
                     await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
