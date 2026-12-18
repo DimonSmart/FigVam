@@ -191,6 +191,10 @@ public static class IdentityBrowserAuthentication
                         (await users.GetLoginsAsync(user)).Count != 0)
                         return Results.Redirect("/?auth_error=access_denied");
                 }
+                // Validate the target account before persisting an external login. Otherwise a
+                // locked account can be enrolled even though the callback later rejects sign-in.
+                if (!user.Enabled || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
+                    return Results.Redirect("/?auth_error=access_denied");
                 if (!(await users.AddLoginAsync(user, info)).Succeeded)
                     return Results.Redirect("/?auth_error=access_denied");
             }
