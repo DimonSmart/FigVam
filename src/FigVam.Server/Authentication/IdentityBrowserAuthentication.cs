@@ -163,11 +163,13 @@ public static class IdentityBrowserAuthentication
                 info is null || info.LoginProvider != GoogleDefaults.AuthenticationScheme ||
                 string.IsNullOrWhiteSpace(info.ProviderKey))
                 return Results.Redirect("/?auth_error=access_denied");
+            var emailClaim = info.Principal.FindFirstValue(ClaimTypes.Email);
+            if (string.IsNullOrWhiteSpace(emailClaim))
+                return Results.Redirect("/?auth_error=access_denied");
             var user = await users.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
             if (user is null)
             {
-                var email = info.Principal.FindFirstValue(ClaimTypes.Email);
-                if (string.IsNullOrWhiteSpace(email)) return Results.Redirect("/?auth_error=access_denied");
+                var email = emailClaim;
                 user = await users.FindByEmailAsync(email);
                 if (user is null)
                 {
