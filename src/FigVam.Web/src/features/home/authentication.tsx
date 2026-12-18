@@ -33,7 +33,9 @@ function Authentication({ state, submit }: {
     <h1 id="authentication-title">Открыть рабочее пространство</h1>
     <p id="authentication-help">{state.mode === 'bearer'
       ? 'Для API-режима введите выданный Bearer-токен. Вход через Google настроен отдельно.'
-      : 'Войдите с помощью Google или имени пользователя и пароля.'}</p>
+      : state.googleEnabled && state.passwordEnabled
+        ? 'Войдите с помощью Google или имени пользователя и пароля.'
+        : state.googleEnabled ? 'Войдите с помощью Google.' : 'Войдите с помощью имени пользователя и пароля.'}</p>
     <InlineError id="authentication-error">{state.error}</InlineError>
     <a id="google-login" href="/api/auth/login" hidden={state.mode !== 'google' || !state.googleEnabled}>Войти через Google</a>
     <form id="local-login-form" hidden={state.mode !== 'google' || !state.passwordEnabled} onSubmit={async event => {
