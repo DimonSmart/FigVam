@@ -253,6 +253,28 @@ public static class IdentityBrowserAuthentication
             return Results.Ok(new { requested = true });
         }).RequireAuthorization();
 
+        // An unauthenticated newly provisioned user may request a confirmation email.
+        // The response intentionally does not disclose whether the address exists.
+        app.MapPost("/api/auth/resend-confirmation", async (
+            ResendConfirmationRequest request, UserManager<FigVamIdentityUser> users,
+            IIdentityEmailSender sender, IConfiguration configuration) =>
+        {
+            if (!sender.IsConfigured) return Results.Problem("Email delivery is not configured.", statusCode: 503);
+            var email = request.Email?.Trim();
+            if (!string.IsNullOrWhiteSpace(email))
+            {
+                var user = await users.FindByEmailAsync(email);
+                if (user is { Enabled: true, EmailConfirmed: false } && !string.IsNullOrWhiteSpace(user.Email))
+                {
+                    var token = await users.GenerateEmailConfirmationTokenAsync(user);
+                    var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email",
+                        ("userId", user.Id), ("token", token));
+                    await sender.SendAsync(user.Email, "Confirm your FigVam email", url);
+                }
+            }
+            return Results.Ok(new { requested = true });
+        }).AllowAnonymous();
+
         app.MapGet("/api/auth/confirm-email", async (
             string userId, string token, UserManager<FigVamIdentityUser> users) =>
         {
@@ -339,7 +361,8 @@ public static class IdentityBrowserAuthentication
                 (HttpMethods.IsPost(context.Request.Method) || HttpMethods.IsPut(context.Request.Method) ||
                  HttpMethods.IsPatch(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method)) &&
                 (context.User.Identity?.IsAuthenticated == true ||
-                 context.Request.Path.Equals("/api/auth/password-login", StringComparison.OrdinalIgnoreCase)) &&
+                 context.Request.Path.Equals("/api/auth/password-login", StringComparison.OrdinalIgnoreCase) ||
+                 context.Request.Path.Equals("/api/auth/resend-confirmation", StringComparison.OrdinalIgnoreCase)) &&
                 !await context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
             {
                 context.Response.StatusCode = 400;
@@ -353,6 +376,7 @@ public static class IdentityBrowserAuthentication
 public sealed record PasswordLoginRequest(string UserName, string Password);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
 public sealed record ChangeEmailRequest(string NewEmail);
+public sealed record ResendConfirmationRequest(string Email);
 
 public sealed class IdentityUserDirectory(UserManager<FigVamIdentityUser> users)
 {
