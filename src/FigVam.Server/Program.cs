@@ -36,7 +36,7 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
 builder.Services.AddOpenApi("v1", options => options.AddDocumentTransformer((document, _, _) =>
 {
     document.Info.Title = "FigVam document API";
-    document.Info.Description = "Document access and typed command API. Google browser sessions are required in the deployed application. " +
+    document.Info.Description = "Document access and typed command API. Identity cookie sessions are required in the deployed application. " +
         "This is not the complete design API or a verified portable profile. Errors: " +
         string.Join("; ", ApiErrors.Codes.Select(code => code + ": " + ApiErrors.Create(400, code).Detail));
     document.Components ??= new OpenApiComponents();
@@ -123,7 +123,7 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = 429;
 });
 var app = builder.Build();
-var googleMode = builder.Configuration["Authentication:Mode"] == "Google";
+var googleMode = (builder.Configuration["Authentication:Mode"] ?? "Google") == "Google";
 app.UseExceptionHandler(handler => handler.Run(async context =>
 {
     var exception = context.Features.Get<Microsoft.AspNetCore.Diagnostics.IExceptionHandlerFeature>()?.Error;
@@ -138,19 +138,20 @@ app.UseStatusCodePages(async status =>
     await status.HttpContext.Response.WriteAsJsonAsync(ApiErrors.Create(status.HttpContext.Response.StatusCode)));
 app.UseAuthentication();
 app.UseDocumentMcpAuthentication();
-if (googleMode) app.UseGoogleCsrf();
+if (googleMode) app.UseIdentityCsrf();
 app.UseRateLimiter();
 app.UseDocumentMcpAccess();
 app.UseAuthorization();
 app.MapDefaultEndpoints();
 app.MapGet("/api/identity", (System.Security.Claims.ClaimsPrincipal user) => user.GetDocumentActor());
-if (googleMode) app.MapGoogleAuth();
+if (googleMode) app.MapIdentityAuth();
 else app.MapGet("/api/auth/config", () => Results.Ok(new { mode = "bearer" })).AllowAnonymous();
 app.MapControllers();
 app.MapDocumentMcp();
 app.MapOpenApi();
 app.MapDocumentSchemas();
 app.MapEditor();
+if (googleMode) await app.InitializeIdentityAsync();
 app.Run();
 
 public partial class Program;

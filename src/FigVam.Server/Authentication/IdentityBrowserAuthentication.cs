@@ -221,12 +221,6 @@ public static class IdentityBrowserAuthentication
         app.Use(async (context, next) =>
         {
             if (context.Request.Path.StartsWithSegments("/api") &&
-                HttpMethods.IsPost(context.Request.Method) || false)
-            {
-                // A credential-bearing login has no established session and must be
-                // protected separately from authenticated API mutations.
-            }
-            if (context.Request.Path.StartsWithSegments("/api") &&
                 (HttpMethods.IsPost(context.Request.Method) || HttpMethods.IsPut(context.Request.Method) ||
                  HttpMethods.IsPatch(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method)) &&
                 context.User.Identity?.IsAuthenticated == true &&
