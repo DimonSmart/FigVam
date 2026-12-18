@@ -171,15 +171,23 @@ public static class IdentityBrowserAuthentication
                 if (user is null)
                 {
                     var bootstrap = configuration["Authentication:Google:BootstrapAdminEmail"];
-                    if (!string.Equals(email, bootstrap, StringComparison.OrdinalIgnoreCase) ||
+                    if (string.IsNullOrWhiteSpace(bootstrap) ||
+                        !string.Equals(email, bootstrap, StringComparison.OrdinalIgnoreCase) ||
                         await users.Users.AnyAsync())
                         return Results.Redirect("/?auth_error=access_denied");
                     user = new FigVamIdentityUser { Id = Guid.NewGuid().ToString("N"),
                         UserName = email, Email = email, EmailConfirmed = true, IsAdmin = true };
                     if (!(await users.CreateAsync(user)).Succeeded) return Results.Redirect("/?auth_error=access_denied");
                 }
-                // Do not automatically link an existing local account to Google.
-                else return Results.Redirect("/?auth_error=access_denied");
+                else
+                {
+                    // An administrator-provisioned passwordless account may enroll its first Google login.
+                    // Never link accounts that have local credentials or any existing external login.
+                    if (!user.Enabled || user.PasswordHash is not null ||
+                        !await signIn.CanSignInAsync(user) ||
+                        (await users.GetLoginsAsync(user)).Count != 0)
+                        return Results.Redirect("/?auth_error=access_denied");
+                }
                 if (!(await users.AddLoginAsync(user, info)).Succeeded)
                     return Results.Redirect("/?auth_error=access_denied");
             }
