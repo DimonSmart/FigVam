@@ -20,6 +20,8 @@ function Authentication({ state, submit }: {
   const [draft, setDraft] = useState('');
   const [password, setPassword] = useState('');
   const [csrfToken, setCsrfToken] = useState('');
+  const [confirmationEmail, setConfirmationEmail] = useState('');
+  const [confirmationStatus, setConfirmationStatus] = useState('');
   async function getLoginCsrf(): Promise<string> {
     if (csrfToken) return csrfToken;
     const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
@@ -58,6 +60,31 @@ function Authentication({ state, submit }: {
       <label htmlFor="login-password">Пароль</label>
       <input id="login-password" type="password" autoComplete="current-password" value={password} required onChange={event => setPassword(event.target.value)} />
       <Button type="submit">Войти</Button>
+    </form>
+    <form id="resend-confirmation-form" hidden={state.mode !== 'google' || !state.passwordEnabled}
+      onSubmit={async event => {
+        event.preventDefault();
+        setConfirmationStatus('');
+        try {
+          const csrf = await getLoginCsrf();
+          const response = await fetch('/api/auth/resend-confirmation', {
+            method: 'POST', credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf },
+            body: JSON.stringify({ email: confirmationEmail.trim() })
+          });
+          if (response.status === 400) setCsrfToken('');
+          setConfirmationStatus(response.ok
+            ? 'Если адрес зарегистрирован и ожидает подтверждения, письмо будет отправлено.'
+            : 'Не удалось отправить запрос. Повторите попытку.');
+        } catch {
+          setConfirmationStatus('Не удалось подключиться к серверу входа.');
+        }
+      }}>
+      <label htmlFor="confirmation-email">Повторно отправить письмо подтверждения</label>
+      <input id="confirmation-email" type="email" autoComplete="email" required
+        value={confirmationEmail} onChange={event => setConfirmationEmail(event.target.value)} />
+      <Button type="submit">Отправить письмо</Button>
+      <p role="status" aria-live="polite">{confirmationStatus}</p>
     </form>
     <form id="authentication-form" autoComplete="off" hidden={state.mode !== 'bearer'} onSubmit={event => {
       event.preventDefault();
