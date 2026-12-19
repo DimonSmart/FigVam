@@ -44,7 +44,7 @@ function Authentication({ state, submit }: {
     return value.csrfToken;
   }
   return <section id="authentication" aria-labelledby="authentication-title" hidden={!state.visible}>
-    <h1 id="authentication-title">Открыть рабочее пространство</h1>
+    <h1 id="authentication-title">Вход</h1>
     <p id="authentication-help">{state.mode === 'bearer'
       ? 'Для API-режима введите выданный Bearer-токен. Вход через Google настроен отдельно.'
       : state.developerAuthentication && state.passwordEnabled

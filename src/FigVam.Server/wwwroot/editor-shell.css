@@ -136,21 +136,7 @@
 .ui-confirmation-actions button:hover { filter: brightness(.94); }
 #screen-boundary { color: var(--ui-text); }
 #preview-viewport { color: var(--ui-base-text); }
-.application-theme-select {
-  display: inline-flex; align-items: center; gap: 6px; color: var(--ui-muted);
-  font-size: 12px; white-space: nowrap;
-}
-.application-theme-select select {
-  font: inherit; padding: 5px 7px; color: var(--ui-text);
-  background: var(--ui-surface); border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius); max-width: 100%;
-}
-.app-shell .application-theme-select select { width: auto; margin: 0; }
-.brand .application-theme-select { margin-left: auto; }
-@media (max-width: 560px) {
-  .brand .application-theme-select { gap: 3px; }
-  .brand .application-theme-select > span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-}
+.brand .theme-segments { margin-left: auto; }
 body:has(#editor-view:not([hidden])) { height: 100dvh; overflow: hidden; background: var(--ui-bg); }
 body:has(#editor-view:not([hidden])) > #figvam-app > .brand { display: none; }
 body:has(#editor-view:not([hidden])) #content { height: 100dvh; min-height: 0; }
@@ -1207,7 +1193,6 @@ label.ui-checkbox-row:has(input:disabled) { cursor: default; }
 
 .app-shell .file-command-trigger { border-color:transparent; }
 .app-shell .file-command-trigger[data-popup-open] { background:var(--ui-selected); }
-.app-toolbar .settings-menu .menu-body .application-theme-select { display:grid; }
 .app-toolbar .settings-menu .menu-body select { width:100%; }
 /* Desktop uses a single header. On smaller viewports only, let commands wrap
    without clipping the navigation, document identity or menus. */

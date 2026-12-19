@@ -5,7 +5,7 @@ import { ConfirmationDialog } from '../ui/ConfirmationDialog';
 import { RenderFeedback } from '../features/editor/render-feedback';
 import { TextInput } from '../ui/Inputs';
 import { ThemeSwitch } from '../ui/ThemeSwitch';
-import { ApplicationThemeProvider, ApplicationThemeSelect } from '../ui/ApplicationTheme';
+import { ApplicationThemeProvider, ApplicationThemeSwitch } from '../ui/ApplicationTheme';
 import type { ApplicationShellModel, ApplicationShellActions } from './application-shell-state';
 import type { components } from '../api/schema.generated';
 import type { PreviewChromeState } from '../canvas/chrome-contracts';
@@ -191,8 +191,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
         <span className="brand-symbol" aria-hidden="true">{"F"}</span>
         {"FigVam"}
       </a>
-      <span className="brand-section">{"Рабочее пространство"}</span>
-      <ApplicationThemeSelect/>
+      <ApplicationThemeSwitch id="application-theme-root"/>
       <Button id="disconnect" hidden={!state.authenticated} onClick={shell.signOut}>
         {signoutLabel}
       </Button>
@@ -205,8 +204,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
       </section>
       <div id="documents-view" hidden={state.view !== 'documents'}>
         <div className="home-layout">
-          <aside className="home-sidebar" aria-label="Разделы рабочего пространства">
-            <p className="home-sidebar-title">{"Рабочее пространство"}</p>
+          <aside className="home-sidebar" aria-label="Основные разделы">
             <nav id="home-navigation" className="home-navigation" aria-label="Навигация"><views.homeNavigation.Component/></nav>
             <div className="home-sidebar-footer">
               {"FigVam"}
@@ -299,10 +297,13 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
               <option value="responsive">Responsive</option>
             </select>}
             {!preview.playground&&preview.presentationMode==='responsive'&&<ResponsiveWidthSelect shell={shell} preview={preview}/>}
-            <ApplicationThemeSelect/>
+            <div className="preview-theme-control">
+              <span>Тема приложения</span>
+              <ApplicationThemeSwitch id="application-theme-preview"/>
+            </div>
             <div className="preview-theme-control">
               <span id="preview-theme-label">{preview.playground?'Тема эксперимента':'Тема документа'}</span>
-              <ThemeSwitch id="preview-theme" label="Тема" theme={preview.theme} onChange={shell.changePreviewTheme}/>
+              <ThemeSwitch id="preview-theme" label={preview.playground?'Тема эксперимента':'Тема документа'} theme={preview.theme} onChange={shell.changePreviewTheme}/>
             </div>
           </header>
           <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>

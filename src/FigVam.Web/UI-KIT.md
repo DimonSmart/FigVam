@@ -33,7 +33,7 @@ Shared Button, IconButton, Inputs, Feedback, Pagination and ResourceUsages compo
 
 ### Application appearance
 
-`ApplicationThemeProvider` is the single owner of Light / Dark / System preference (browser-local storage). `ApplicationThemeSelect` is the shared native selector for the home header, editor File menu and Preview header. The effective scheme is exposed declaratively through the shell; both sidebars, menus, token and prototype workspaces inherit the central semantic palette in `editor-shell.css`. No feature-specific OS dark palette is allowed. Rendered Design/Preview surfaces retain independent renderer defaults and document token resolution; the application preference never sends document commands.
+`ApplicationThemeProvider` is the single owner of the application theme preference (browser-local storage). When no explicit theme is saved, it follows the system theme; choosing Light or Dark overrides that default. `ApplicationThemeSwitch` uses the shared Light/Dark segmented switch in the home header, editor settings and Preview header. The effective scheme is exposed declaratively through the shell; both sidebars, menus, token and prototype workspaces inherit the central semantic palette in `editor-shell.css`. No feature-specific OS dark palette is allowed. Rendered Design/Preview surfaces retain independent renderer defaults and document token resolution; the application preference never sends document commands.
 
 ### DockableToolbar / DockingSurface
 

@@ -11,7 +11,7 @@ import type { ApplicationViews } from '../../app/application-views';
 import { DrawingTools, type DrawingToolKind } from './drawing-tools';
 import { Button } from '../../ui/Button';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
-import { ApplicationThemeSelect } from '../../ui/ApplicationTheme';
+import { ApplicationThemeSwitch } from '../../ui/ApplicationTheme';
 import { RenderFeedback } from './render-feedback';
 import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
@@ -44,7 +44,7 @@ interface ShellActions {
 }
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
-  const signoutLabel=createPanelStore('Выйти');
+  const signoutLabel=createPanelStore('Выйти из аккаунта');
   const accountIdentity=createPanelStore<{ email: string; name: string | null } | 'bearer' | null>(null);
   const componentLibraryIntent=createPanelStore(0);
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
@@ -287,7 +287,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           </div>
           <details className="editor-menu settings-menu" data-editor-menu="settings" open={activeMenu==='settings'}>
             <summary title="Настройки приложения" aria-label="Настройки приложения" onClick={menuClick('settings')}><Settings size={17} aria-hidden="true"/></summary>
-            <div className="menu-body"><h2>Настройки приложения</h2><ApplicationThemeSelect/></div>
+            <div className="menu-body"><h2>Настройки приложения</h2><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-settings"/></div>
           </details>
           <details className="editor-menu account-menu" data-editor-menu="account" open={activeMenu==='account'}>
             <summary title="Учётная запись" aria-label="Учётная запись" onClick={menuClick('account')}><UserRound size={17} aria-hidden="true"/></summary>
@@ -298,6 +298,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                   <span>{accountIdentity.email}</span>
                 </>}
               </div>}
+              <Button id="editor-close-document" type="button" onClick={shell.closeDocument}>К документам</Button>
               <Button id="editor-signout" type="button" onClick={shell.signOut}>{signoutLabel}</Button>
             </div>
           </details>

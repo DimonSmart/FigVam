@@ -1,4 +1,6 @@
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ThemeSwitch } from './ThemeSwitch';
+import type { Theme } from '../core/tokens/token-model';
 
 export type ApplicationThemePreference = 'Light' | 'Dark' | 'System';
 const storageKey = 'figvam.applicationTheme';
@@ -21,6 +23,7 @@ function systemIsDark() { return window.matchMedia(darkQuery).matches; }
 
 const ThemeContext = createContext<{
   preference: ApplicationThemePreference;
+  effective: Theme;
   change: (value: ApplicationThemePreference) => void;
 } | null>(null);
 
@@ -32,24 +35,14 @@ export function ApplicationThemeProvider({ children }: { children: ReactNode }) 
     setPreference(value);
     try { window.localStorage.setItem(storageKey, value); } catch { /* Keep the session choice. */ }
   }
-  return <ThemeContext.Provider value={{ preference, change }}>
+  return <ThemeContext.Provider value={{ preference, effective, change }}>
     <span id="application-theme-state" data-theme={effective} hidden/>
     {children}
   </ThemeContext.Provider>;
 }
 
-export function ApplicationThemeSelect() {
+export function ApplicationThemeSwitch({ id }: { id: string }) {
   const theme = useContext(ThemeContext);
   if (!theme) throw new Error('Missing application theme provider');
-  return <label className="application-theme-select">
-    <span>Тема приложения</span>
-    <select value={theme.preference} onChange={event => {
-      const value = event.currentTarget.value;
-      if (value === 'Light' || value === 'Dark' || value === 'System') theme.change(value);
-    }}>
-      <option value="System">Системная</option>
-      <option value="Light">Светлая</option>
-      <option value="Dark">Тёмная</option>
-    </select>
-  </label>;
+  return <ThemeSwitch id={id} label="Тема приложения" theme={theme.effective} onChange={theme.change} />;
 }
