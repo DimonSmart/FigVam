@@ -672,6 +672,31 @@ public sealed class DocumentPreviewTests
         Assert.Empty(preview.Session.Values);
     }
 
+    [Theory]
+    [InlineData(0, "Decrement")]
+    [InlineData(100, "Increment")]
+    public async Task HoverAtNumericBoundaryDoesNotActOrChangeVisualState(int boundary, string role)
+    {
+        var screen = Guid.NewGuid();
+        var owner = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, owner, "NumericInput");
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
+        var preview = (await factory.CreateAsync(document.Id, 7, selection, new("viewer"))).Preview!;
+        preview = preview with { Session = preview.Session.WithNumericInput(owner, boundary) };
+
+        var result = ControlInteractionEngine.Execute(preview, new(owner, "Hover", Role: role));
+
+        Assert.Same(preview.Session, result.Session);
+        Assert.Empty(result.PartStates);
+        Assert.Empty(result.Scenarios);
+        Assert.Equal(role, result.Role);
+        var click = Assert.Throws<PreviewInteractionException>(() =>
+            ControlInteractionEngine.Execute(preview, new(owner, "Click", Role: role)));
+        Assert.Equal("NUMERIC_RANGE_LIMIT", click.Code);
+    }
+
     [Fact]
     public async Task ToggleActionsUseOneTransitionAndDispatchChangeOnlyWhenValueChanges()
     {

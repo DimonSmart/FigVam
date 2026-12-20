@@ -240,6 +240,70 @@ public sealed class McpControlTemplatePreviewTests
     }
 
     [Fact]
+    public async Task NumericBoundaryHoverIsNotAnMcpRejection()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-numeric-hover-" + Guid.NewGuid().ToString("N"));
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
+        var doc = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Numeric hover" })).EnsureSuccessStatusCode();
+        using var grant = await user.PostAsync($"/api/v1/documents/{doc}/mcp-access", null);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+
+        async Task<JsonElement> Call(string name, object args)
+        {
+            var values = JsonSerializer.SerializeToElement(args).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            var result = await mcp.CallToolAsync(name, values);
+            Assert.False(result.IsError == true, result.StructuredContent?.GetRawText());
+            return result.StructuredContent!.Value;
+        }
+
+        var pageId = (await Call("create_page", new { name = "Page" })).GetProperty("pageId").GetGuid();
+        var screenId = (await Call("create_screen", new { pageId, name = "Screen", width = 320, height = 120 })).GetProperty("screenId").GetGuid();
+        var nodeId = (await Call("create_node", new { parentId = screenId, kind = "NumericInput",
+            properties = new { x = 20, y = 20, minimum = 1, maximum = 10, step = 1, value = 5 } })).GetProperty("nodeId").GetGuid();
+
+        foreach (var (value, role) in new[] { ("1", "Decrement"), ("10", "Increment") })
+        {
+            var hovered = await Call("simulate_preview", new { screenId, responseMode = "Full", events = new object[]
+            {
+                new { nodeId, role = "ValueEditor", @event = "Change", value },
+                new { nodeId, role, @event = "Hover" }
+            } });
+            Assert.Equal("Completed", hovered.GetProperty("simulationStatus").GetString());
+            Assert.Equal(2, hovered.GetProperty("completedEventCount").GetInt32());
+            Assert.Empty(hovered.GetProperty("diagnostics").EnumerateArray());
+            Assert.Equal(value, hovered.GetProperty("demoValues").GetProperty(nodeId.ToString()).GetString());
+            var part = Assert.Single(hovered.GetProperty("functionalParts").EnumerateArray(), p =>
+                p.GetProperty("nodeId").GetGuid() == nodeId && p.GetProperty("role").GetString() == role);
+            Assert.False(part.GetProperty("enabled").GetBoolean());
+            Assert.Equal("Disabled", part.GetProperty("state").GetString());
+
+            var clicked = await Call("simulate_preview", new
+            {
+                screenId,
+                sessionId = hovered.GetProperty("sessionId").GetGuid(),
+                sessionVersion = hovered.GetProperty("sessionVersion").GetInt64(),
+                operationId = Guid.NewGuid(),
+                events = new[] { new { nodeId, role, @event = "Click" } }
+            });
+            Assert.Equal("Rejected", clicked.GetProperty("simulationStatus").GetString());
+            Assert.Equal("NUMERIC_RANGE_LIMIT", Assert.Single(clicked.GetProperty("diagnostics").EnumerateArray()).GetProperty("code").GetString());
+        }
+    }
+
+    [Fact]
     public async Task SemanticActionsAreIndependentAndImagesUseTheSameProjection()
     {
         using var key = RSA.Create(2048);

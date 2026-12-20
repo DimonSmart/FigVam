@@ -683,11 +683,18 @@ public sealed class PreviewRuntimeProjection
         }
         if (contract?.Parts.Any(p => p.Name == role && p.IsFunctional && (address.PartKey is null || p.IsDynamic)) != true)
             throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", $"The control does not support role '{role}'.");
-        var part = RequirePart(address.NodeId, role, address.TabId, requireAvailability && flags != ControlVisualState.Default, address.PartKey);
+        // Hover cannot step the value. At a numeric boundary the arrow stays Disabled.
+        var ignoreBoundaryHover = flags == ControlVisualState.Hover;
+        var part = RequirePart(address.NodeId, role, address.TabId, requireAvailability && flags != ControlVisualState.Default,
+            address.PartKey, allowNumericBoundary: ignoreBoundaryHover);
+        if (ignoreBoundaryHover && IsNumericBoundary(part)) flags = ControlVisualState.Default;
         return address with { Role = role, State = flags.ToString(), TabId = part.TabHeader?.TabId };
     }
 
     public NodeStructure RequirePart(Guid id, string role, Guid? tabId = null, bool requireAvailable = true, string? partKey = null)
+        => RequirePart(id, role, tabId, requireAvailable, partKey, allowNumericBoundary: false);
+
+    private NodeStructure RequirePart(Guid id, string role, Guid? tabId, bool requireAvailable, string? partKey, bool allowNumericBoundary)
     {
         var owner = RequireControl(id, requireAvailable);
         NodeStructure? part;
@@ -740,9 +747,12 @@ public sealed class PreviewRuntimeProjection
             if (part is null)
                 throw new PreviewInteractionException("CONTROL_ROLE_NOT_FOUND", "The requested functional role is not present.");
         }
-        if (requireAvailable) RequireAvailable(part);
+        if (requireAvailable && !(allowNumericBoundary && IsNumericBoundary(part))) RequireAvailable(part);
         return part;
     }
+
+    private static bool IsNumericBoundary(NodeStructure part) =>
+        part.NumericPart is { Enabled: false, ControlEnabled: true, Role: "Increment" or "Decrement" };
 
     public static void RequireAvailable(NodeStructure part)
     {
@@ -752,7 +762,7 @@ public sealed class PreviewRuntimeProjection
         if (part.NumericPart is { Enabled: false } p)
         {
             if (!p.ControlEnabled) throw new PreviewInteractionException("PREVIEW_CONTROL_DISABLED", "The control is disabled.");
-            if (p.Role is "Increment" or "Decrement")
+            if (IsNumericBoundary(part))
                 throw new PreviewInteractionException("NUMERIC_RANGE_LIMIT", "No further valid step is available in this direction.");
             throw new PreviewInteractionException("PREVIEW_PART_DISABLED", "The functional part is disabled.");
         }
