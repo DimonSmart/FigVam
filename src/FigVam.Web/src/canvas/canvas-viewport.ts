@@ -13,11 +13,12 @@ interface ViewportOptions {
   getRevision: () => number | null;
   canEditGuides: () => boolean;
   editGuides: (screenId: string, action: GuideAction, guides: readonly Guide[], revision: number, onAccepted?: () => void, onSettled?: () => void) => void;
+  onBackgroundClick: () => void;
   onViewportChange: () => void;
   setPresenceCursor: (point: Point | null, screenId: string | null) => void;
 }
 
-export function createCanvasViewport({ chrome, element: lookup, getScreen, getFocusBounds=()=>undefined, getSelectedScreen, getDocumentId, getRevision, canEditGuides, editGuides, onViewportChange, setPresenceCursor }: ViewportOptions) {
+export function createCanvasViewport({ chrome, element: lookup, getScreen, getFocusBounds=()=>undefined, getSelectedScreen, getDocumentId, getRevision, canEditGuides, editGuides, onBackgroundClick, onViewportChange, setPresenceCursor }: ViewportOptions) {
   const lifetime = new AbortController();
   const element = (id: string): HTMLElement => {
     const result = lookup(id);
@@ -242,23 +243,37 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
     if (!move) return;
     event.preventDefault(); viewport.x += move[0]; viewport.y += move[1]; paintViewport();
   }, { signal });
-  let drag: { id: number; x: number; y: number } | null = null;
+  const unmodifiedPrimary = (event: PointerEvent) =>
+    event.button === 0 && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
+  let drag: { id: number; x: number; y: number; clickScope: string | null } | null = null;
   canvasArea.addEventListener('pointerdown', event => {
     if (guideDrag || !getSelectedScreen() || event.defaultPrevented || !event.isPrimary || (event.button !== 0 && event.button !== 1)) return;
     if (event.button === 0 && !event.altKey && event.target instanceof Element && event.target.closest('[data-visual-node]')) return;
     event.preventDefault();
     canvasArea.focus({ preventScroll: true });
-    drag = { id: event.pointerId, x: event.clientX, y: event.clientY }; canvasArea.setPointerCapture(event.pointerId);
+    const background = event.target instanceof Element &&
+      !event.target.closest('[data-visual-node],[data-guide-id],[data-resize-handle],[data-grid-axis],[data-splitter]');
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY,
+      clickScope: background && unmodifiedPrimary(event) ? scope() : null };
+    canvasArea.setPointerCapture(event.pointerId);
   }, { signal });
   canvasArea.addEventListener('pointermove', event => {
     if (getSelectedScreen()) { const rect = canvasArea.getBoundingClientRect(); const x = (event.clientX - rect.left - viewport.x) / viewport.scale, y = (event.clientY - rect.top - viewport.y) / viewport.scale; setPresenceCursor(Math.abs(x) <= 10000000 && Math.abs(y) <= 10000000 ? { x, y } : null, getSelectedScreen()); }
     if (!drag || event.pointerId !== drag.id) return;
-    viewport.x += event.clientX - drag.x; viewport.y += event.clientY - drag.y;
+    const dx = event.clientX - drag.x, dy = event.clientY - drag.y;
+    if (dx || dy) drag.clickScope = null;
+    viewport.x += dx; viewport.y += dy;
     drag.x = event.clientX; drag.y = event.clientY; paintViewport();
   }, { signal });
   canvasArea.addEventListener('pointerleave', () => { setPresenceCursor(null, null); }, { signal });
   function endDrag(event: PointerEvent) { if (drag?.id === event.pointerId) drag = null; }
-  canvasArea.addEventListener('pointerup', endDrag, { signal });
+  canvasArea.addEventListener('pointerup', event => {
+    if (drag?.id !== event.pointerId) return;
+    const { clickScope, x, y } = drag;
+    endDrag(event);
+    if (clickScope && clickScope === scope() && unmodifiedPrimary(event) && x === event.clientX && y === event.clientY)
+      onBackgroundClick();
+  }, { signal });
   canvasArea.addEventListener('pointercancel', endDrag, { signal });
   canvasArea.addEventListener('lostpointercapture', endDrag, { signal });
 

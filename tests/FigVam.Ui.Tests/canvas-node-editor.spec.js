@@ -359,6 +359,37 @@ test('modifier selection on canvas is mirrored in the layer tree', async ({ page
   }
 });
 
+test('a background click clears canvas, layer tree and inspector selection without editing the document', async ({ page, request }) => {
+  const { child, layout } = await openCanvas(page, request);
+  const node = page.locator(visual(child));
+  const row = page.locator('#layers [data-id="' + child + '"]');
+  const outline = page.locator('[data-selection-for="' + child + '"] .canvas-selection-outline');
+  const inspector = page.locator('#visual-inspector');
+  const boundary = page.locator('#screen-boundary');
+  const revision = (await layout()).revision;
+  await node.locator('.visual-surface').click({ position: { x: 50, y: 25 } });
+  await expect(outline).toBeVisible();
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(inspector).toBeVisible();
+
+  const before = await boundary.evaluate(element => element.style.transform);
+  const blank = await point(boundary, 0.85, 0.85);
+  await page.mouse.move(blank.x, blank.y);
+  await page.mouse.down();
+  await page.mouse.move(blank.x + 24, blank.y + 16, { steps: 4 });
+  await page.mouse.up();
+  expect(await boundary.evaluate(element => element.style.transform)).not.toBe(before);
+  await expect(row).toHaveAttribute('aria-selected', 'true');
+  await expect(outline).toBeVisible();
+
+  const background = await point(boundary, 0.85, 0.85);
+  await page.mouse.click(background.x, background.y);
+  await expect(outline).toBeHidden();
+  await expect(page.locator('#layers [aria-selected="true"]')).toHaveCount(0);
+  await expect(inspector).toBeHidden();
+  expect((await layout()).revision).toBe(revision);
+});
+
 test('grouping with an empty saved variant preserves base and inherited geometry in one revision', async ({ page, request }) => {
   const { child, cover, variantId, layout, command } = await openCanvas(page, request, 0, true);
   const before = await layout(), variantBefore = await layout(variantId);
