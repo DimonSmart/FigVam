@@ -167,6 +167,7 @@ public static class DocumentScreenLayout
             GridRowSpan = (int)OptionalNumber("gridRowSpan", 1),
             GridColumnSpan = (int)OptionalNumber("gridColumnSpan", 1),
             Rotation = profile.GetProperty(node.Kind, "rotation") is null ? 0 : Number("rotation"),
+            RotateAroundCenter = EffectiveValue("rotationOrigin") is NodeEnumValue { Value: "Center" },
             TransformScale = profile.GetProperty(node.Kind, "transformScale") is null ? 1 : Number("transformScale")
         };
         // Empty buttons retain the legacy intrinsic text measurement. Structural

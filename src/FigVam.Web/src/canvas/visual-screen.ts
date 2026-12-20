@@ -303,7 +303,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const node = nodes.get(id), box = boxes.get(id);
       if (!node || !box) continue;
       const definitions = model.kinds.get(node.kind)?.properties ?? {};
-      const appearance = Object.fromEntries(Object.entries(properties).filter(([name]) => visualProperties.has(name)));
+      const appearance:NodeProperties = Object.fromEntries(Object.entries(properties).filter(([name]) => visualProperties.has(name)));
+      if(properties.rotation)appearance.rotationOrigin={type:'enum',value:'Center'};
       nodes.set(id, { ...node, properties: { ...node.properties, ...appearance } });
       overrides.set(id, { ...overrides.get(id), ...appearance });
       const parent = nodes.get(node.parentId);

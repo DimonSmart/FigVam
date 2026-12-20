@@ -1,3 +1,4 @@
+import { rotatesAroundCenter } from '../../canvas/node-transform';
 import type { NodePropertyValue } from '../../core/tokens/token-model';
 import type { CanvasModel, CanvasNode, Bounds, NodeProperties, PropertyDefinitions } from '../../canvas/canvas-model';
 import { positioned, translateOffsets } from '../../canvas/parent-constraints';
@@ -20,7 +21,12 @@ function bounds(model:CanvasModel,node:CanvasNode,screenSpace=false):Bounds|null
     const box=model.boxes.get(current.id);if(!box)return null;
     const pivot={x:box.bounds.x+(box.originX??0),y:box.bounds.y+(box.originY??0)};
     const angle=rotation(model,current),scale=Number(scalar(model,current,'transformScale')??1);
-    corners=corners.map(([x,y])=>{const [dx,dy]=rotate((x-pivot.x)*scale,(y-pivot.y)*scale,angle);return [pivot.x+dx,pivot.y+dy];}) as typeof corners;
+    const center = rotatesAroundCenter(current.properties.rotationOrigin)
+      ? {x:box.bounds.x+box.bounds.width/2,y:box.bounds.y+box.bounds.height/2} : pivot;
+    corners=corners.map(([x,y])=>{
+      const [dx,dy]=rotate((x-center.x)*scale,(y-center.y)*scale,angle);
+      return [pivot.x+(center.x-pivot.x)*scale+dx,pivot.y+(center.y-pivot.y)*scale+dy];
+    }) as typeof corners;
   }
   const xs=corners.map(p=>p[0]),ys=corners.map(p=>p[1]);
   return {x:Math.min(...xs),y:Math.min(...ys),width:Math.max(...xs)-Math.min(...xs),height:Math.max(...ys)-Math.min(...ys)};

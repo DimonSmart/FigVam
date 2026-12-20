@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
@@ -57,8 +58,10 @@ internal sealed partial class DocumentCommandOperations
                     if (properties is null || properties.Count is < 1 or > 100 ||
                         properties.Any(entry => string.IsNullOrWhiteSpace(entry.Key) || entry.Value is null))
                         return new(Result("INVALID_PROPERTY_VALUE"), null);
-                    var items = variant.Overrides.Where(o => o.NodeId != nodeId || !properties.ContainsKey(o.Property)).ToList();
-                    items.AddRange(properties.Select(entry => new ScreenPropertyOverride(nodeId!.Value, entry.Key, entry.Value)));
+                    var edits = DefaultRotationOrigin(ProfileFor(state.Document), target.Kind,
+                        properties.ToImmutableSortedDictionary(StringComparer.Ordinal));
+                    var items = variant.Overrides.Where(o => o.NodeId != nodeId || !edits.ContainsKey(o.Property)).ToList();
+                    items.AddRange(edits.Select(entry => new ScreenPropertyOverride(nodeId!.Value, entry.Key, entry.Value)));
                     variant = variant with { Overrides = items.OrderBy(o => o.NodeId).ThenBy(o => o.Property, StringComparer.Ordinal).ToArray() };
                 }
                 else
@@ -66,8 +69,14 @@ internal sealed partial class DocumentCommandOperations
                     if (string.IsNullOrWhiteSpace(property)) return new(Result("UNSUPPORTED_PROPERTY"), null);
                     if (operation == "REMOVE_SCREEN_VARIANT_OVERRIDE" && !variant.Overrides.Any(o => o.NodeId == nodeId && o.Property == property)) return new(Result("VARIANT_OVERRIDE_NOT_FOUND"), null);
                     if (operation == "SET_SCREEN_VARIANT_OVERRIDE" && value is null) return new(Result("INVALID_PROPERTY_TYPE"), null);
-                    var items = variant.Overrides.Where(o => o.NodeId != nodeId || o.Property != property).ToList();
-                    if (value is not null) items.Add(new(nodeId!.Value, property, value));
+                    var edits = value is null
+                        ? ImmutableSortedDictionary.Create<string, NodePropertyValue>(StringComparer.Ordinal)
+                        : DefaultRotationOrigin(ProfileFor(state.Document), target.Kind,
+                            ImmutableSortedDictionary.Create<string, NodePropertyValue>(StringComparer.Ordinal).Add(property, value));
+                    var items = variant.Overrides.Where(o => o.NodeId != nodeId ||
+                        o.Property != property && !edits.ContainsKey(o.Property) &&
+                        !(value is null && property == "rotation" && o.Property == "rotationOrigin")).ToList();
+                    items.AddRange(edits.Select(entry => new ScreenPropertyOverride(nodeId!.Value, entry.Key, entry.Value)));
                     variant = variant with { Overrides = items.OrderBy(o => o.NodeId).ThenBy(o => o.Property, StringComparer.Ordinal).ToArray() };
                 }
             }

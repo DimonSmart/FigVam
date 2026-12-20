@@ -833,13 +833,19 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
                 return new(UnknownIcon(Result("INVALID_PROPERTY_VALUE", explanation: "Unknown Lucide icon; use list_icons.")), null);
             if (NodePropertyValidator.Validate(ProfileFor(state.Document), node.Kind, command.Property, command.Value) is { } error)
                 return new(Result(error.Code, explanation: error.Reason), null);
-            var next = new DocumentState(DocumentStructureEditor.SetNodeProperty(state.Document, node.Id, command.Property, command.Value),
+            var properties = ImmutableSortedDictionary.Create<string, NodePropertyValue>(StringComparer.Ordinal)
+                .Add(command.Property, command.Value);
+            var withOrigin = DefaultRotationOrigin(ProfileFor(state.Document), node.Kind, properties);
+            DocumentEvent change = withOrigin.Count == 1
+                ? new NodePropertySet(node.Id, command.Property, command.Value)
+                : new NodePropertiesSet(node.Id, withOrigin);
+            var next = new DocumentState(DocumentStructureEditor.SetNodeProperties(state.Document, node.Id, withOrigin),
                 checked(state.Revision + 1));
             if (CanValidateScalarTextEdit(state, node, [new(command.Property, command.Value)]))
                 next.MarkValidatedImmutable();
             else if (DocumentStructureValidator.Validate(next.Document, profile).FirstOrDefault() is { } validation)
                 return new(Result("INVALID_PROPERTY_VALUE", explanation: validation.Message), null);
-            return new(Result("ACCEPTED", next.Revision), next, new NodePropertySet(node.Id, command.Property, command.Value));
+            return new(Result("ACCEPTED", next.Revision), next, change);
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
@@ -876,7 +882,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             if (command.Properties is not { Count: > 0 })
                 return new(Result("INVALID_PROPERTY_VALUE", explanation: "At least one property is required."), null);
 
-            var properties = command.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal);
+            var properties = DefaultRotationOrigin(ProfileFor(document), node.Kind,
+                command.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal));
             if (ProfileFor(document) is VisualNodeProfile iconProfile && iconProfile.IsUnknownIcon(node.Kind, "iconName", properties.GetValueOrDefault("iconName")))
                 return new(UnknownIcon(Result("INVALID_PROPERTY_VALUE", explanation: "Unknown Lucide icon; use list_icons.", property: "iconName")), null);
             var updated = DocumentStructureEditor.SetNodeProperties(document, command.NodeId, properties);
@@ -890,6 +897,15 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }
+
+    // Stamp the new default into new writes, not into reads or historical event replay.
+    // Saved angles without an origin retain their historical placement.
+    internal static ImmutableSortedDictionary<string, NodePropertyValue> DefaultRotationOrigin(
+        INodeProfile profile, string kind, ImmutableSortedDictionary<string, NodePropertyValue> properties)
+        => properties.ContainsKey("rotation") && !properties.ContainsKey("rotationOrigin") &&
+            profile.GetProperty(kind, "rotationOrigin") is not null
+            ? properties.Add("rotationOrigin", new NodeEnumValue("Center"))
+            : properties;
 
     // Text literals and literal font sizes on Text do not affect ownership, references,
     // component contracts, layout modes, scenario constraints or control combinations.
@@ -1219,7 +1235,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             if (string.IsNullOrWhiteSpace(command.Kind) || !nodeProfile.IsKnownKind(command.Kind))
                 return new(Result("UNSUPPORTED_NODE_KIND"), null);
             var properties = command.Properties is { Count: > 0 }
-                ? command.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal) : null;
+                ? DefaultRotationOrigin(nodeProfile, command.Kind,
+                    command.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal)) : null;
             if (command.Name is not null && !NodeMetadataValidator.IsValidName(command.Name)) return new(Result("INVALID_NODE_METADATA"), null);
             if (nodeProfile is VisualNodeProfile iconProfile && iconProfile.IsUnknownIcon(command.Kind, "iconName", properties?.GetValueOrDefault("iconName")))
                 return new(UnknownIcon(Result("INVALID_PROPERTY_VALUE", diagnostic: new StructureError("INVALID_PROPERTY_VALUE", command.NodeId, null, "Unknown Lucide icon; use list_icons.", "iconName"))), null);

@@ -25,6 +25,7 @@ public sealed record LayoutNode(Guid Id, LayoutDimension Width, LayoutDimension 
 {
     public bool IsGroup { get; init; }
     public double Rotation { get; init; }
+    public bool RotateAroundCenter { get; init; }
     public double TransformScale { get; init; } = 1;
     public LayoutFlow Flow { get; init; } = LayoutFlow.Free;
     public LayoutPadding Padding { get; init; }

@@ -987,6 +987,47 @@ test('all eight resize targets snap to manual guides and modifier gestures remai
   expect(await layout()).toEqual(saved);
 });
 
+test('rotation from the inspector keeps the center and preserves a saved legacy rotation on undo', async ({page,request})=>{
+  const {frame,layout,command}=await openCanvas(page,request);
+  await command('set-node-properties',{nodeId:frame,properties:{width:number(200),height:number(100)}});
+  const node=page.locator(visual(frame));
+  await expect(node).toHaveCSS('width','200px');
+  await page.locator('#layers [data-id="'+frame+'"] .layer-name').first().click();
+  const field=page.locator('#visual-property-rotation');
+  const outline=page.locator('[data-selection-for="'+frame+'"] .canvas-selection-outline');
+  const read=()=>node.evaluate((element,id)=>{
+    const rect=x=>{const b=x.getBoundingClientRect();return [b.x,b.y,b.width,b.height];};
+    return {box:rect(element),outline:rect(document.querySelector('[data-selection-for="'+id+'"] .canvas-selection-outline'))};
+  },frame);
+  await expect(field).toHaveValue('0');
+  await expect(outline).toBeVisible();
+  const original=await layout(), before=(await read()).box;
+  await field.fill('90');
+  await field.press('Enter');
+  await expect.poll(async()=> (await layout()).revision).toBeGreaterThan(original.revision);
+  const turned=[before[0]+50,before[1]-50,100,200];
+  await expect.poll(read).toEqual({box:turned,outline:turned});
+  expect(nodeBounds(await layout(),frame)).toEqual(nodeBounds(original,frame));
+  await expect(page.locator('#visual-property-rotationOrigin')).toHaveCount(0);
+  const designTransform=await node.evaluate(el=>getComputedStyle(el).transform);
+  await page.locator('#open-preview').click();
+  await expect(page.locator('#preview-viewport '+visual(frame))).toHaveCSS('transform',designTransform);
+  await page.locator('#close-preview').click();
+  await expect(outline).toBeVisible();
+
+  // The old pivot remains valid for pre-existing geometry and survives replay.
+  await command('set-node-properties',{nodeId:frame,properties:{rotation:number(90),rotationOrigin:option('LayoutOrigin')}});
+  const old=[before[0]-100,before[1],100,200];
+  await expect.poll(read).toEqual({box:old,outline:old});
+  const saved=await layout();
+  await field.fill('-90');
+  await field.press('Enter');
+  await expect.poll(async()=> (await layout()).revision).toBeGreaterThan(saved.revision);
+  await expect.poll(read).toEqual({box:turned,outline:turned});
+  await page.locator('#undo').click();
+  await expect.poll(read).toEqual({box:old,outline:old});
+});
+
 test('a rotated node uses local resize axes and a locked node keeps its independent outline',async({page,request})=>{
   const {child,cover,layout,command}=await openCanvas(page,request);
   const node=page.locator(visual(child)), outline=page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline');
@@ -998,7 +1039,7 @@ test('a rotated node uses local resize axes and a locked node keeps its independ
   await expect(west).toBeVisible();
   await expect(west).toHaveCSS('cursor','ns-resize');
   const drag=await startDrag(page,west);await drag(0,10);await page.mouse.up();
-  await expect.poll(async()=>nodeBounds(await layout(),child)).toEqual({...before,y:before.y+10,width:before.width-10});
+  await expect.poll(async()=>nodeBounds(await layout(),child)).toEqual({...before,x:before.x+5,y:before.y+5,width:before.width-10});
   await command('set-node-properties',{nodeId:child,properties:{editorLocked:{type:'boolean',value:true}}});
   await expect(node).toHaveAttribute('data-editor-locked','');
   await expect(outline).toBeVisible();

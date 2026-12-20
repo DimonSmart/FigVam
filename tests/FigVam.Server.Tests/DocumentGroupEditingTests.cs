@@ -128,6 +128,28 @@ public sealed class DocumentGroupEditingTests
     }
 
     [Fact]
+    public void UngroupKeepsCenteredAndLegacyChildrenInPlaceAfterCenteredGroupRotation()
+    {
+        var a = Frame(10, 20);
+        a = a with { Properties = a.Properties.Add("rotationOrigin", new NodeEnumValue("Center")) };
+        var b = Frame(60, 30);
+        var id = Guid.NewGuid();
+        var grouped = Edit(Make(a, b), "group", id, a.Id, b.Id);
+        grouped = DocumentStructureEditor.SetNodeProperties(grouped, id,
+            [new("rotation", new NodeNumberValue(90)), new("rotationOrigin", new NodeEnumValue("Center"))]);
+
+        var flattened = Edit(grouped, "ungroup", id);
+        var centered = Box(flattened, a.Id).Bounds;
+        var legacy = Box(flattened, b.Id).Bounds;
+        Assert.Equal(40, centered.X, 8);
+        Assert.Equal(0, centered.Y, 8);
+        Assert.Equal(55, legacy.X, 8);
+        Assert.Equal(45, legacy.Y, 8);
+        Assert.Equal(new NodeNumberValue(90), flattened.Nodes.Single(n => n.Id == a.Id).Properties["rotation"]);
+        Assert.Equal(new NodeEnumValue("Center"), flattened.Nodes.Single(n => n.Id == a.Id).Properties["rotationOrigin"]);
+    }
+
+    [Fact]
     public void VariantGeometryAndNestedGroupsSurviveStructuralEdits()
     {
         var a = Frame(10, 20);

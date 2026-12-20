@@ -1,3 +1,4 @@
+import { nodeTransform, rotatesAroundCenter } from './node-transform';
 import { planComponentDrop, type ComponentPlacement } from './component-placement';
 import { resolvePropertyToken } from '../core/tokens/token-resolution.js';
 import { anchor, positioned, offsetsForBounds } from './parent-constraints';
@@ -397,18 +398,30 @@ export function createCanvasNodeEditor({
     Object.assign(edit.wrapper.style,edit.style);
     const own=getComputedStyle(edit.wrapper).transform;
     const ownMatrix=own==='none'?new DOMMatrixReadOnly():new DOMMatrixReadOnly(own);
-    const [shiftX,shiftY]=transform(ownMatrix,desired.x,desired.y);
+    let [shiftX,shiftY]=transform(ownMatrix,desired.x,desired.y);
+    const centered=rotatesAroundCenter(edit.node.properties.rotationOrigin);
+    if(centered&&!group){
+      const dx=(b.width-desired.width)/2,dy=(b.height-desired.height)/2;
+      const scale=Math.hypot(ownMatrix.a,ownMatrix.b);
+      const [rx,ry]=transform(ownMatrix,dx,dy);
+      shiftX+=scale*dx-rx;shiftY+=scale*dy-ry;
+    }
     // In a flow, layout owns position; only the fixed axis size may be edited.
     const targetBounds={x:b.x+(edit.inStack?0:shiftX),y:b.y+(edit.inStack?0:shiftY),width:desired.width,height:desired.height};
     if(group){
       const value=oldScale*desired.width/Math.max(b.width,1e-10);
       const box=edit.model.boxes.get(edit.node.id);
-      const [ox,oy]=transform(ownMatrix,(box?.originX??0)*(value/oldScale-1),(box?.originY??0)*(value/oldScale-1));
-      if(!edit.inStack){targetBounds.x+=ox;targetBounds.y+=oy;}
+      const originX=box?.originX??0,originY=box?.originY??0;
+      const cx=centered?b.width/2:originX,cy=centered?b.height/2:originY;
+      const [ox,oy]=transform(ownMatrix,cx*(value/oldScale-1),cy*(value/oldScale-1));
+      if(!edit.inStack){
+        targetBounds.x+=ox-(cx-originX)*(value-oldScale);
+        targetBounds.y+=oy-(cy-originY)*(value-oldScale);
+      }
       change('transformScale',value,oldScale);
       // Group geometry is derived from children; scale and translate, never edit width/height.
       const angle=rawNumber('rotation',0);
-      edit.wrapper.style.transform=edit.properties.transformScale?`rotate(${angle}deg) scale(${value})`:edit.style.transform??'';
+      edit.wrapper.style.transform=edit.properties.transformScale&&box?nodeTransform(box,angle,value,centered):edit.style.transform??'';
       targetBounds.width=b.width;targetBounds.height=b.height;
     }
     for(const horizontal of [true,false]){

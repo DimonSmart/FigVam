@@ -365,8 +365,13 @@ public static class ReferenceLayoutEngine
             var angle = node.Rotation * Math.PI / 180;
             var c = Math.Cos(angle) * node.TransformScale;
             var s = Math.Sin(angle) * node.TransformScale;
+            // Rotate around the chosen pivot, then scale about the structural origin.
+            // A group's structural origin is independent of its measured bounds.
+            var pivotX = node.RotateAroundCenter ? r.X + r.Width / 2 : 0;
+            var pivotY = node.RotateAroundCenter ? r.Y + r.Height / 2 : 0;
             var points = new[] { (r.X, r.Y), (r.X + r.Width, r.Y), (r.X, r.Y + r.Height), (r.X + r.Width, r.Y + r.Height) }
-                .Select(p => (X: p.Item1 * c - p.Item2 * s, Y: p.Item1 * s + p.Item2 * c)).ToArray();
+                .Select(p => (X: (p.Item1 - pivotX) * c - (p.Item2 - pivotY) * s + pivotX * node.TransformScale,
+                    Y: (p.Item1 - pivotX) * s + (p.Item2 - pivotY) * c + pivotY * node.TransformScale)).ToArray();
             var x = points.Min(p => p.X); var y = points.Min(p => p.Y);
             return new(x, y, points.Max(p => p.X) - x, points.Max(p => p.Y) - y);
         }

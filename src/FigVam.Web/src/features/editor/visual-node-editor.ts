@@ -300,7 +300,7 @@ export function createVisualNodeEditor({
   function renderFields(view:ReturnType<typeof createPropertyFieldModels>['inspector'],definitions:PropertyDefinitions|undefined,values:NodeProperties|null|undefined,state:Draft|undefined,prefix:string,existing=new Map<string,Field>()):Map<string,Field>{
     const fields=new Map<string,Field>(),entries:FieldPresentation[]=[];
     for(const [name,definition] of Object.entries(definitions??{})){
-      if(!model||!definition||!definition.type)continue;
+      if(name==='rotationOrigin'||!model||!definition||!definition.type)continue;
       const controlDefinition:ControlDefinition={...definition,type:definition.type};
       const choices=definition.type==='Asset'?[...model.assets.values()]:definition.type==='TokenReference'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
       const signature=JSON.stringify([definition,choices,Boolean(state),context.theme]);
@@ -793,7 +793,7 @@ export function createVisualNodeEditor({
       const first=nodes[0],data=model;
       if(first&&nodes.length===ids.length){
         for(const [name,def] of Object.entries(data.kinds.get(first.kind)?.properties??{})){
-          if(!def?.type||!nodes.every(n=>commonPropertyEligible(data,n,name)))continue;
+          if(name==='rotationOrigin'||!def?.type||!nodes.every(n=>commonPropertyEligible(data,n,name)))continue;
           const signature=(d:typeof def)=>{const {defaultValue,required,...rest}=d;return JSON.stringify(rest);};
           if(!nodes.every(n=>{const other=data.kinds.get(n.kind)?.properties[name];return !!other&&signature(other)===signature(def);}))continue;
           const values=nodes.map(n=>n.properties[name]??data.kinds.get(n.kind)?.properties[name]?.defaultValue);

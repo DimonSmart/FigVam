@@ -284,7 +284,7 @@ public sealed class VisualNodeProfile : INodeProfile
     }.Select(kind => kind with
     {
         Properties = kind.Properties.Where(entry => kind.Kind != "Group" ||
-            entry.Key is "x" or "y" or "rotation" or "transformScale" or "visible" or "editorLocked" or "gridRow" or "gridColumn" or "gridRowSpan" or "gridColumnSpan" or "positionMode" or "horizontalConstraint" or "verticalConstraint" or "rightOffset" or "bottomOffset")
+            entry.Key is "x" or "y" or "rotation" or "rotationOrigin" or "transformScale" or "visible" or "editorLocked" or "gridRow" or "gridColumn" or "gridRowSpan" or "gridColumnSpan" or "positionMode" or "horizontalConstraint" or "verticalConstraint" or "rightOffset" or "bottomOffset")
             .ToDictionary(entry => entry.Key, entry => TokenizedProperty(entry.Key, entry.Value))
             .ToFrozenDictionary(entry => entry.Key, entry => entry.Value, StringComparer.Ordinal)
     }).ToArray());
@@ -488,6 +488,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("controlSlot", String("") with { DefaultValue = null, MaxLength = 256 }),
             ("opacity", Number(1, 0, 1)),
             ("rotation", Number(0, -MaxGeometry, MaxGeometry)),
+            ("rotationOrigin", Options("LayoutOrigin", "Center")),
             ("transformScale", Number(1, 0.000001, MaxGeometry)),
             ("visible", Boolean(true)),
             ("editorLocked", Boolean(false)),

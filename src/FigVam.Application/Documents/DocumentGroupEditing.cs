@@ -193,11 +193,37 @@ public static class DocumentGroupEditing
                 var scale = Number(group, "transformScale", 1);
                 var angle = rotation * Math.PI / 180;
                 var c = Math.Cos(angle) * scale; var s = Math.Sin(angle) * scale;
+                bool Centered(NodeStructure n) => Value(n, "rotationOrigin") is NodeEnumValue { Value: "Center" };
+                Dictionary<Guid, LayoutBox>? rotationBoxes = null;
+                if (rotation % 360 != 0 && (Centered(group) || children.Any(Centered)))
+                {
+                    rotationBoxes = CurrentBoxes();
+                    if (rotationBoxes is null) return new("INVALID_LAYOUT_CONTEXT");
+                    if (Centered(group))
+                    {
+                        var box = rotationBoxes[group.Id];
+                        var px = box.Bounds.Width / 2 - (box.OriginX ?? 0);
+                        var py = box.Bounds.Height / 2 - (box.OriginY ?? 0);
+                        x += (scale - c) * px + s * py;
+                        y += (scale - c) * py - s * px;
+                    }
+                }
                 foreach (var child in children)
                 {
                     var cx = Number(child, "x"); var cy = Number(child, "y");
-                    N(child.Id, "x", x + c * cx - s * cy);
-                    N(child.Id, "y", y + s * cx + c * cy);
+                    var tx = x + c * cx - s * cy; var ty = y + s * cx + c * cy;
+                    if (rotationBoxes is not null && Centered(child))
+                    {
+                        // The child keeps its pivot when the parent's angle is baked into it.
+                        var box = rotationBoxes[child.Id];
+                        var px = box.Bounds.Width / 2 - (box.OriginX ?? 0);
+                        var py = box.Bounds.Height / 2 - (box.OriginY ?? 0);
+                        var childScale = Number(child, "transformScale", 1);
+                        tx += childScale * ((c - scale) * px - s * py);
+                        ty += childScale * ((c - scale) * py + s * px);
+                    }
+                    N(child.Id, "x", tx);
+                    N(child.Id, "y", ty);
                     if (!free)
                         Set(child.Id, "positionMode", new NodeEnumValue(Absolute(group) ? "Absolute" : "Auto"));
                     if (rotation != 0) N(child.Id, "rotation", rotation + Number(child, "rotation"));
