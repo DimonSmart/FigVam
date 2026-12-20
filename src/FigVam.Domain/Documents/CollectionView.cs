@@ -1,5 +1,6 @@
 using FigVam.Domain.Preview;
 using System.Globalization;
+using System.Text;
 
 namespace FigVam.Domain.Documents;
 
@@ -59,7 +60,7 @@ internal static class CollectionViewEvaluator
                 if (group.Operation != DataOperation.Value) return Invalid("Group requires a scalar value path.");
                 _ = PrototypeBehavior.DatasetType(group);
             }
-            if (!string.IsNullOrEmpty(view.SearchText) && view.SearchFields.Count == 0)
+            if (!string.IsNullOrWhiteSpace(view.SearchText) && view.SearchFields.Count == 0)
                 return Invalid("Nonempty search requires at least one field.");
             if (view.Filter is { } filter)
             {
@@ -81,6 +82,7 @@ internal static class CollectionViewEvaluator
     {
         if (view is null) return new(source, source.Count, 0) { FilteredKeys = source.Select(item => item.Key).ToArray() };
         if (Validate(view, variables) is { } invalid) return new([], 0, 0, invalid);
+        var query = NormalizeSearchText(view.SearchText);
         var defaults = variables.Where(v => v.Scope == PrototypeVariableScope.Global).ToDictionary(v => v.Id, v => v.InitialValue);
         long work = 0;
         var filterWork = view.Filter is null ? 0 : BehaviorExpressions.Descendants(view.Filter)
@@ -101,8 +103,9 @@ internal static class CollectionViewEvaluator
                 if (view.Filter is { } filter && !BehaviorExpressions.Evaluate(filter, new(
                     variableValue ?? (id => defaults.TryGetValue(id, out var value) ? value : throw InvalidSource()),
                     _ => throw InvalidSource(), (_, _) => throw InvalidSource(), Item: item)).RequireBoolean()) continue;
-                if (view.SearchText is { Length: > 0 } query && !view.SearchFields.Any(b =>
-                    PrototypeBehavior.ReadItem(item.Item, b).RequireString().Contains(query, StringComparison.OrdinalIgnoreCase))) continue;
+                if (query.Length > 0 && !view.SearchFields.Any(b =>
+                    NormalizeSearchText(PrototypeBehavior.ReadItem(item.Item, b).RequireString())
+                        .Contains(query, StringComparison.OrdinalIgnoreCase))) continue;
                 var keys = view.Sort.Select(s => PrototypeBehavior.ReadItem(item.Item, s.Binding)).ToArray();
                 var group = view.GroupBy is { } groupBinding ? PrototypeBehavior.ReadItem(item.Item, groupBinding) : null;
                 rows.Add((item, keys, group));
@@ -164,6 +167,28 @@ internal static class CollectionViewEvaluator
         {
             return new([], 0, work, new(error.Code == "DATA_REPEATER_LIMIT" ? error.Code : "DATA_COLLECTION_VIEW", error.Message));
         }
+    }
+
+    // Normalize only for matching; preserve authored values and the runtime query.
+    private static string NormalizeSearchText(string? text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        var normalized = new StringBuilder(text.Length);
+        Span<char> utf16 = stackalloc char[2];
+        var pendingSpace = false;
+        foreach (var rune in text.Normalize(NormalizationForm.FormD).EnumerateRunes())
+        {
+            if (Rune.GetUnicodeCategory(rune) == UnicodeCategory.NonSpacingMark) continue;
+            if (Rune.IsWhiteSpace(rune))
+            {
+                pendingSpace = normalized.Length > 0;
+                continue;
+            }
+            if (pendingSpace) normalized.Append(' ');
+            pendingSpace = false;
+            normalized.Append(utf16[..rune.EncodeToUtf16(utf16)]);
+        }
+        return normalized.ToString();
     }
 
     private static int Compare(PrototypeValue left, PrototypeValue right) => left.Type switch

@@ -490,7 +490,7 @@ public sealed class DocumentPreviewTests
         { ItemKey = "id", View = new() { SearchFields = [name], PageSize = 1, Selection = CollectionSelectionMode.Multiple } };
         document = document with
         {
-            Datasets = [new(dataset, "Users", """{"rows":[{"id":"a","name":"Alice"},{"id":"b","name":"Bob"}]}""")],
+            Datasets = [new(dataset, "Users", """{"rows":[{"id":"a","name":"Acaia\u00a0  Lu\u0301nar"},{"id":"b","name":"Bob"}]}""")],
             Nodes = document.Nodes.Select(n => n.Id == owner ? n with
             { Repeater = config, Properties = n.Properties.SetItem("layout", new NodeEnumValue("Vertical")) }
                 : n.Id == checkbox ? n with { PrototypeBindings = n.PrototypeBindings.SetItem("checked",
@@ -521,7 +521,18 @@ public sealed class DocumentPreviewTests
         Assert.Equal(1, preview.Session.CollectionInfo(Guid.Empty, owner)!.PageIndex);
         Interact(new(Guid.Empty, "Click") { CollectionAddress = new(owner, "s:b", checkbox) });
         Assert.DoesNotContain("s:b", preview.Session.SelectedCollectionKeys(Guid.Empty, owner));
-        Interact(new(search, "Change", "Alice"));
+        foreach (var query in new[] { "Acaia Lunar", "  aCaIa   LÚNAR  ", "Acaia\tLunar" })
+        {
+            Interact(new(search, "Change", query));
+            Assert.Equal("s:a", Assert.Single(preview.Session.CollectionInfo(Guid.Empty, owner)!.FilteredKeys));
+            Assert.Equal(query, preview.Session.PublicValues[search]);
+            Assert.Equal(query, preview.Session.ResolveCollectionView(Guid.Empty, owner, config.View)!.SearchText);
+        }
+        Interact(new(search, "Change", "Lunar Acaia"));
+        Assert.Equal(0, preview.Session.CollectionInfo(Guid.Empty, owner)!.FilteredCount);
+        Interact(new(search, "Change", " \t "));
+        Assert.Equal(2, preview.Session.CollectionInfo(Guid.Empty, owner)!.FilteredCount);
+        Interact(new(search, "Change", "Acaia Lunar"));
         Assert.Equal(0, preview.Session.CollectionInfo(Guid.Empty, owner)!.PageIndex);
         Assert.Equal(1, preview.Session.CollectionInfo(Guid.Empty, owner)!.FilteredCount);
         Assert.Contains("s:a", preview.Session.SelectedCollectionKeys(Guid.Empty, owner));
