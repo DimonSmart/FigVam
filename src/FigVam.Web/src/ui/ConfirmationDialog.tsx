@@ -15,7 +15,7 @@ export function ConfirmationDialog() {
         <AlertDialog.Title className="ui-confirmation-title">{request.title}</AlertDialog.Title>
         {request.description && <AlertDialog.Description className="ui-confirmation-description">{request.description}</AlertDialog.Description>}
         <div className="ui-confirmation-actions">
-          <AlertDialog.Close render={<Button ref={cancel}/>}>Отмена</AlertDialog.Close>
+          <AlertDialog.Close render={<Button ref={cancel}/>}>{request.cancelLabel}</AlertDialog.Close>
           <Button className="ui-confirmation-accept" data-destructive={request.destructive || undefined}
             onClick={() => confirmation.settle(request, true)}>{request.action}</Button>
         </div>

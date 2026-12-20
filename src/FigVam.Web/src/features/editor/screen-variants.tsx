@@ -9,7 +9,7 @@ import { requiredRecord, text, page, aborted, errorMessage } from '../../api/dec
 import type { components } from '../../api/schema.generated';
 type VariantCommand=components['schemas']['AddScreenVariantRequest'];
 interface Variant {id:string;name:string;empty:boolean}
-interface Workspace { isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;selectedScreen:string|null;revision:number|null;catalogRevision:number|null;token:string|null;navigationEpoch:number}
+interface Workspace {readonly screenName?:string; isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;selectedScreen:string|null;revision:number|null;catalogRevision:number|null;token:string|null;navigationEpoch:number}
 interface Options {model:ReturnType<typeof createScreenVariantsModel>;element(id:string):HTMLElement;request:ApiClient;refreshPages(revision?: number): Promise<unknown>;onSelectionChanged?():void;onStructureAvailabilityChanged?():void;pageSize:number;workspace:Workspace}
 interface Operation {body:VariantCommand;mutation:DocumentCommandOperation;selectionEpoch:number;state:'ready'|'pending'|'uncertain'|'sync'}
 interface State {items:Variant[];status:string;error:string;retry:boolean;offset:number;total:number;formKey:number;hasBase:boolean}
@@ -29,11 +29,17 @@ function View({state,selected,editable,enabled,op,pageSize,select,create,retry,r
     </form><Button id="screen-variant-command-retry" hidden={!editable||!(op?.state==='uncertain'||op?.state==='sync')} onClick={retryCommand}>Повторить создание варианта</Button>
   </>;
 }
-export function createScreenVariantsModel(){return createViewModel(View);}
+function ActiveVariant({screen,name,base}:{screen:string;name:string;base():void}){
+  return <div className="component-authoring-bar" role="region" aria-label="Активный вариант">
+    <strong>{screen} / {name}</strong><Button type="button" onClick={base}>Перейти к основе</Button>
+  </div>;
+}
+export function createScreenVariantsModel(){return {...createViewModel(View),active:createViewModel(ActiveVariant)};}
 export function createScreenVariants({model,element,request,refreshPages,onSelectionChanged,onStructureAvailabilityChanged,pageSize,workspace}:Options){
   const operations=new Map<string,Operation>();
   let readController:AbortController|null=null,selectionEpoch=0;
   let checkedRevision:number|null=null,structureSafe=false;
+  let selectedName='';
   let state=initial(),generation=0,screenId:string|null=null,selected:string|null=null,commandError:{key:string;message:string}|null=null;
   const key=(doc:string|null,screen:string|null)=>doc+'/'+screen;
   const currentKey=()=>key(workspace.documentId,workspace.selectedScreen);
@@ -41,11 +47,15 @@ export function createScreenVariants({model,element,request,refreshPages,onSelec
   function render(patch:Partial<State>={}){
     state={...state,...patch};
     const op=operations.get(currentKey()),error=op?.state==='uncertain'?'Результат создания неизвестен. Повторите ту же команду.':op?.state==='sync'?'Создание подтверждено. Повторите обновление.':commandError?.key===currentKey()?commandError.message:state.error;
+    if(selected){
+      selectedName=state.items.find(item=>item.id===selected)?.name??selectedName;
+      model.active.publish({screen:workspace.screenName??'Экран',name:selectedName,base:()=>selectVariant(null)});
+    }else model.active.clear();
     model.publish({state:{...state,error},selected,editable:canEdit(),enabled:!!workspace.selectedScreen,op,pageSize,
       select:selectVariant,create:name=>void create(name),retry:()=>void load(),retryCommand:()=>{const doc=workspace.documentId,screen=workspace.selectedScreen;if(doc&&screen&&(op?.state==='uncertain'||op?.state==='sync'))void send(doc,screen,op);},
       move:delta=>{state.offset=Math.max(0,state.offset+delta*pageSize);void load();}});
   }
-  function selectVariant(id:string|null){if(id===selected)return;selectionEpoch++;selected=id;render();onSelectionChanged?.();}
+  function selectVariant(id:string|null,name=''){if(id===selected)return;selectionEpoch++;selected=id;selectedName=name;render();onSelectionChanged?.();}
   function reset(){checkedRevision=null;structureSafe=false;readController?.abort();readController=null;generation++;selectionEpoch++;screenId=null;commandError=null;state={...initial(),formKey:state.formKey+1};if(selected!==null)selectVariant(null);else render();}
   async function load():Promise<void>{
     readController?.abort();const controller=new AbortController();readController=controller;
@@ -77,7 +87,7 @@ export function createScreenVariants({model,element,request,refreshPages,onSelec
     op.state='pending';if(visible()){commandError=null;render({error:''});}
     try{
       const result=await op.mutation.execute({request,isCurrent:active,synchronize:async confirmation=>{
-        if(visible()){render({formKey:state.formKey+1});if(selectionEpoch===op.selectionEpoch)selectVariant(op.body.variantId);}
+        if(visible()){render({formKey:state.formKey+1});if(selectionEpoch===op.selectionEpoch)selectVariant(op.body.variantId,op.body.name);}
         await refreshPages(confirmation.revision);
         return active()&&(workspace.revision??-1)>=confirmation.revision;
       }});

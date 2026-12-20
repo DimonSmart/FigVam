@@ -25,12 +25,12 @@ interface Target extends Context {documentId:string;screen:string;revision:numbe
 interface Model extends PropertyModel {authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface CommandSelection {intent:number;nodeIds:readonly string[]}
 interface Options {openDataset?(id:string):void;openPlayground?:ComponentInspectorProps['openPlayground'];findComponentUsages?(id:string,mode?:import('../components/catalog').UsageMode):void;createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string,sample?:number):void}
-interface Draft {values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
+interface Draft {linkedSize?:boolean;values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string}
 interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
-interface EditValue {raw:RawValue;value:NodePropertyValue}
-interface Automatic {target:Target;fields:Map<string,EditValue>;due:number;rejected:boolean}
-interface Operation {key:string;command:Command|'component-authoring';state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selection?:CommandSelection;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
+interface EditValue {raw:RawValue;value:NodePropertyValue;changes?:NodeEdit[]}
+interface Automatic {common:boolean;target:Target;fields:Map<string,EditValue>;due:number;rejected:boolean}
+interface Operation {completion?:Promise<void>;key:string;command:Command|'component-authoring';state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selection?:CommandSelection;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
 const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='sync';
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
 function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefined{
@@ -79,21 +79,23 @@ export function createVisualNodeEditor({
     return {screen:current.screen,revision:current.revision,theme:current.theme,nodes:model.nodes,
       orderedNodes:[...model.nodes.values()],kinds:model.kinds,boxes:new Map(),tokens:model.tokens};
   }
-  function scheduleApply(state:Draft,name:string,field:Field|undefined,immediate=false,previewOnly=false) {
-    if(!field||!node)return;
+  function scheduleApply(state:Draft,name:string,field:ValueField|undefined,immediate=false,previewOnly=false) {
+    if(!node)return;
     let entry=automatic.get(state);
     if (!entry) {
       const current = getContext();
       if(!current.documentId||!current.screen||current.revision===null)return;
-      entry={target:{...current,documentId:current.documentId,screen:current.screen,revision:current.revision,nodeId:node.id},fields:new Map(),due:0,rejected:false};
+      entry={common:(current.selectedIds?.length??0)>1,target:{...current,documentId:current.documentId,screen:current.screen,revision:current.revision,nodeId:node.id},fields:new Map(),due:0,rejected:false};
       automatic.set(state, entry);
     }
-    const result = field.validate(false);
-    const value=propertyValue(result.value);
-    if(state.values.has(name)&&value!==undefined&&!result.error)entry.fields.set(name,{raw:field.read(),value});
-    else entry.fields.delete(name);
+    const result = field?.validate(false);
+    const value=propertyValue(result?.value);
+    if(field&&state.values.has(name)&&value!==undefined&&!result?.error){
+      const changes=entry.common&&model?commonPropertyEdit(model,entry.target.selectedIds??[],name,value):undefined;
+      entry.fields.set(name,{raw:field.read(),value,changes});
+    }else entry.fields.delete(name);
     entry.rejected = false;
-    previewProperties(entry.target, Object.fromEntries([...entry.fields].map(([key, item]) => [key, item.value])));
+    if(!entry.common)previewProperties(entry.target, Object.fromEntries([...entry.fields].map(([key, item]) => [key, item.value])));
     entry.due = previewOnly ? Infinity : Date.now() + (immediate ? 0 : 500);
     planApply();
   }
@@ -108,6 +110,20 @@ export function createVisualNodeEditor({
       ![...operations.values()].some(op => op.documentId === entry.target.documentId));
     if (!ready.length) return;
     applyTimer = setTimeout(pumpApply, Math.max(0, Math.min(...ready.map(([, entry]) => entry.due)) - Date.now()));
+  }
+
+  function commonEdits(entry:Automatic):NodeEdit[] {
+    const {target}=entry;
+    const merged=new Map<string,NodeEdit>();
+    for(const {changes} of entry.fields.values()){
+      if(!changes?.length)return [];
+      for(const change of changes){
+        const previous=merged.get(change.nodeId);
+        merged.set(change.nodeId,{...previous,...change,properties:{...previous?.properties,...change.properties},
+          ...(target.variantId?{screenId:target.screen,variantId:target.variantId}:{})});
+      }
+    }
+    return [...merged.values()];
   }
 
   function pumpApply() {
@@ -132,7 +148,15 @@ export function createVisualNodeEditor({
         ? { screenId: target.screen, variantId: target.variantId, nodeId: target.nodeId, expectedRevision, properties }
         : { nodeId: target.nodeId, properties, expectedParentId: Object.hasOwn(properties, 'x') || Object.hasOwn(properties, 'y') ? state.coordinateParentId : undefined };
       const key=scopeKey(target);if(!key)continue;
-      const translated=target.authoringRoot&&current.authoringRoot===target.authoringRoot&&current.authoringVariant===target.authoringVariant?authoringEdits([{action:'set',nodeId:target.nodeId,properties}],current):null;
+      const changes:NodeEdit[]=entry.common?commonEdits(entry):[{action:'set',nodeId:target.nodeId,properties}];
+      if(!changes.length||changes.length>128){
+        entry.rejected=true;state.error='Изменение несовместимо с ограничениями выбранных элементов.';updateControls();continue;
+      }
+      let translated:NodeEdit[]|null=entry.common?changes:null;
+      if(target.authoringRoot){
+        const sameComponent=current.authoringRoot===target.authoringRoot&&current.authoringVariant===target.authoringVariant;
+        translated=sameComponent?authoringEdits(changes,current):null;
+      }
       if(target.authoringRoot&&!translated){entry.rejected=true;state.error='Изменение не разрешено в этом варианте или контекст компонента изменился.';updateControls();continue;}
       const op:Operation= { key, command: translated?'edit-nodes':target.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
         state: 'ready', draft: state, documentId: target.documentId, screen: target.screen,
@@ -141,6 +165,19 @@ export function createVisualNodeEditor({
       send(op);
     }
     // A new edit or completed operation will wake blocked entries; do not spin.
+  }
+
+  function cancelField(state:Draft,name:string,baseline:RawValue):RawValue {
+    const sent=[...operations.values()].find(op=>op.auto&&op.draft===state)?.sent.get(name);
+    const queued=automatic.get(state)?.fields;
+    if(sent){
+      state.values.set(name,sent.raw);
+      queued?.set(name,sent);
+      return sent.raw;
+    }
+    state.values.delete(name);
+    queued?.delete(name);
+    return baseline;
   }
 
   function finishApply(state:Draft|undefined){
@@ -211,7 +248,9 @@ export function createVisualNodeEditor({
     palette=scope?paletteDrafts.get(scope):undefined;
     node=selected?model?.nodes.get(selected.id):undefined;
     const definition=node?model?.kinds.get(node.kind):undefined;
-    const key = node && `${scope}:${context.variantId ?? "base"}:${context.authoringVariant??""}:${node.id}`;
+    const selectedIds=context.selectedIds??[];
+    const selectionKey=selectedIds.length>1?[...selectedIds].sort().join(','):node?.id;
+    const key = node && `${scope}:${context.variantId ?? "base"}:${context.authoringVariant??""}:${selectionKey}`;
     if (key && !inspectorDrafts.has(key)) inspectorDrafts.set(key, draft());
     inspector=key?inspectorDrafts.get(key):undefined;
     if(model?.kinds.size&&editable&&palette&&context.screen) {
@@ -301,6 +340,9 @@ export function createVisualNodeEditor({
               scheduleApply(state, name, field, false, true); updateControls(); return;
             }
             if((name==='width'||name==='height')&&isFixedAxis('width')&&isFixedAxis('height')&&node?.properties.aspectRatioLocked?.type==='boolean'&&node.properties.aspectRatioLocked.value&&model){
+              state.linkedSize=true;
+              const pending=automatic.get(state);
+              pending?.fields.delete('width');pending?.fields.delete('height');
               const otherName=name==='width'?'height':'width',other=inspectorFields.get(otherName),defs=model.kinds.get(node.kind)?.properties;
               const width=node.properties.width??defs?.width?.defaultValue,height=node.properties.height??defs?.height?.defaultValue;
               const changed=propertyValue(field.validate(false).value);
@@ -309,9 +351,12 @@ export function createVisualNodeEditor({
                 const size=proportionalSize(width.value,height.value,name==='width'?changed.value-width.value:0,name==='height'?changed.value-height.value:0,range('width'),range('height'));
                 if(size&&Math.abs(size[name==='width'?0:1]-changed.value)<1e-6){
                   const v={type:'number' as const,value:size[name==='width'?1:0]},otherDef=defs?.[otherName];
-                  if(otherDef?.type){const raw=createNodeValueSpec(otherName,{...otherDef,type:otherDef.type},model,v,prefix).initial;other.write(raw);other.lastRaw=raw;state.values.set(otherName,raw);scheduleApply(state,otherName,other,discrete);}
-                }else{state.error='Изменение нарушает ограничения пропорций.';updateControls();return;}
-              }else{state.error='Для сохранения пропорций оба размера должны быть числовыми, без привязок к токенам.';updateControls();return;}
+                  if(otherDef?.type){const raw=createNodeValueSpec(otherName,{...otherDef,type:otherDef.type},model,v,prefix).initial;other.write(raw);other.lastRaw=raw;
+                    if(!state.values.has(name)&&sameRaw(other.baseline,raw))state.values.delete(otherName);
+                    else state.values.set(otherName,raw);
+                    scheduleApply(state,otherName,other,discrete);}
+                }else{scheduleApply(state,name,undefined);state.error='Изменение нарушает ограничения пропорций.';updateControls();return;}
+              }else{scheduleApply(state,name,undefined);state.error='Для сохранения пропорций оба размера должны быть числовыми, без привязок к токенам.';updateControls();return;}
             }
             scheduleApply(state, name, field, discrete);
           }
@@ -339,10 +384,18 @@ export function createVisualNodeEditor({
           if(event.key==='Enter'&&event.target.matches('input:not([type=search])')){event.preventDefault();finishApply(state);}
           if(event.key==='Escape'&&event.target.matches('input, textarea')&&!event.target.closest('.token-value-popover')){
             const op=[...operations.values()].find(item=>item.auto&&item.draft===state);
-            if(op?.sent.has(name))return;
-            state.values.delete(name);automatic.get(state)?.fields.delete(name);
+            const names=state.linkedSize&&(name==='width'||name==='height')?['width','height']:[name];
+            if(names.every(key=>sameRaw(state.values.get(key),op?.sent.get(key)?.raw)))return;
+            for(const key of names){
+              const control=inspectorFields.get(key);
+              if(!control)continue;
+              control.write(cancelField(state,key,control.baseline));
+              control.lastRaw=control.read();
+              control.validate();
+            }
+            if(names.length===2&&!op?.sent.has(name))state.linkedSize=false;
             const pending=automatic.get(state);if(pending)previewProperties(pending.target,Object.fromEntries([...pending.fields].map(([key,item])=>[key,item.value])));
-            field.write(field.baseline);field.lastRaw=field.read();field.validate();state.error='';updateControls();planApply();
+            state.error='';updateControls();planApply();
           }
         };
       }
@@ -464,9 +517,9 @@ export function createVisualNodeEditor({
     const editable = canEdit(context.documentRole);
     // An old inspector snapshot is visible while synchronizing, but it must not submit stale edits.
     const blocked = !editable || Boolean(op) || Boolean(modelKey && resolvedModelKey !== modelKey);
-    paletteBlocked=blocked||!!context.authoringVariant;
-    for (const field of paletteFields.values()) field.setDisabled(blocked);
-    for (const field of paletteOptionalFields.values()) field.setDisabled(blocked);
+    paletteBlocked=blocked||!!context.authoringVariant||!!context.variantId;
+    for (const field of paletteFields.values()) field.setDisabled(paletteBlocked);
+    for (const field of paletteOptionalFields.values()) field.setDisabled(paletteBlocked);
     for (const [name, field] of inspectorFields) field.setDisabled(!editable || !!context.authoringVariant&&!boundParameter(node?.id,name) || Boolean(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked') || Boolean(op && !op.canvas && !op.auto) || ((name==='width'||name==='height')&&!isFixedAxis(name)));
     for(const [name,field] of inspectorFields)field.setActionsDisabled(blocked||!!context.authoringVariant||!!boundParameter(node?.id,name)||!!(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked'));
     const validParent = model?.kinds.size && eligibleParent();
@@ -487,21 +540,22 @@ export function createVisualNodeEditor({
     const kinds=[...model?.kinds.keys()??[]],parents=context.screen?[{value:context.authoringRoot??context.screen,text:context.authoringRoot?'Корень компонента':'Выбранный экран'}]:[];
     if(node&&context.selection&&node.id!==context.authoringRoot)parents.push({value:node.id,text:`Выбранный слой · ${context.selection.name?.trim()||context.selection.kind}`});
     const hidden=!scopeKey(context)||!editable,formHidden=!model?.kinds.size;
-    models.palette.publish({hidden,formHidden,blocked,addDisabled,kind:palette?.kind??'',kinds,parent:currentParent(),parents,optionalHidden,optionalOpen,
+    models.palette.publish({hidden,formHidden,blocked:paletteBlocked,addDisabled,kind:palette?.kind??'',kinds,parent:currentParent(),parents,optionalHidden,optionalOpen,
       Required:models.required.Component,Optional:models.optional.Component,changeKind,changeParent,toggleOptional:open=>{optionalOpen=open;},submit:submitPalette,
       loadRetryHidden:!loadError,loadRetry:retryLoad,retryHidden:!editable||!adding||!retryable(op),retry:()=>retryOperation(false),
       error:loadError||palette?.error||'',status:adding?operationStatus(op,'Добавление элемента…'):loading||[palette?.status,paletteStatus].filter(Boolean).join(' ')});
-    const tabInspector:TabInspectorProps|undefined = node?.tabControl&&context.documentId&&context.revision!==null&&!context.variantId?{
+    const single=(context.selectedIds?.length??0)<=1;
+    const tabInspector:TabInspectorProps|undefined = single&&node?.tabControl&&context.documentId&&context.revision!==null&&!context.variantId?{
       nodeId:node.id,config:node.tabControl,targetKey:context.usageTarget?.kind==='TabItemTemplate'?context.usageTarget.targetKey:undefined,showCommon:context.usageTarget?.kind==='TabHeaderTemplate',documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,openPlayground,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
-    const controlTemplateInspector:ControlTemplateInspectorProps|undefined = node&&['NumericInput','Button','Checkbox','RadioButton','Switch','TextInput','Slider','ProgressBar','Select','ComboBox','DatePicker','TimePicker','ColorPicker'].includes(node.kind)&&context.documentId&&context.revision!==null&&!context.variantId?{
+    const controlTemplateInspector:ControlTemplateInspectorProps|undefined = single&&node&&['NumericInput','Button','Checkbox','RadioButton','Switch','TextInput','Slider','ProgressBar','Select','ComboBox','DatePicker','TimePicker','ColorPicker'].includes(node.kind)&&context.documentId&&context.revision!==null&&!context.variantId?{
       nodeId:node.id,kind:node.kind,config:node.controlTemplate,targetRole:context.usageTarget?.kind==='ControlPartTemplate'?context.usageTarget.targetKey:undefined,showFull:context.usageTarget?.kind==='ControlFullTemplate',documentId:context.documentId,revision:context.revision,
       contentSlots:(node.kind==='Button'||node.kind==='TextInput')&&model?[...new Set([...model.nodes.values()].filter(child=>child.parentId===context.selection?.id).map(child=>child.properties.controlSlot?.type==='string'&&child.properties.controlSlot.value?child.properties.controlSlot.value:'Content'))]:[],
       request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,openPlayground,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
-    const componentSource:ComponentInspectorProps|undefined=node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
+    const componentSource:ComponentInspectorProps|undefined=single&&node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
       node, openDefinition:openTemplate,openPlayground,findUsages:findComponentUsages,authoringRoot:context.authoringRoot, authoringVariant:context.authoringVariant, selectVariant:selectAuthoringVariant, decorate:decorateAuthoring,decorateInstanceSlot, selectLayer:id=>selectCommandResult([id]), nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,theme:context.theme,
       documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),
       apply:operations=>editBatch(operations,context.revision!),
@@ -509,14 +563,14 @@ export function createVisualNodeEditor({
     }:undefined;
     const selectedNodeId=node?.id;
     // The form draft belongs to the loaded snapshot, not a revision still being synchronized.
-    const repeaterInspector=node&&model&&context.documentId&&context.revision!==null&&!context.variantId&&(node.repeater||model.kinds.get(node.kind)?.canContainChildren&&[2,3].includes([...model.nodes.values()].filter(child=>child.parentId===selectedNodeId).length))?{
+    const repeaterInspector=single&&node&&model&&context.documentId&&context.revision!==null&&!context.variantId&&(node.repeater||model.kinds.get(node.kind)?.canContainChildren&&[2,3].includes([...model.nodes.values()].filter(child=>child.parentId===selectedNodeId).length))?{
       node,nodes:model.nodes,kinds:model.kinds,documentId:context.documentId,revision:context.revision,snapshotKey:resolvedModelKey??'',request,openDataset,openTemplate,blocked:blocked||inheritedLock(model,node.id),apply:(operations:NodeEdit[])=>editBatch(operations,context.revision!),
     }:undefined;
-    models.inspectorPanel.publish({repeaterInspector,tabInspector,controlTemplateInspector,componentSource,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||(context.selectedIds?.length??0)>1,blocked,resetHidden:!editable||!inspector?.values.size,
+    models.inspectorPanel.publish({retrySync:op?.state==='sync',repeaterInspector,tabInspector,controlTemplateInspector,componentSource,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||!single,blocked,resetHidden:!editable||!inspector?.values.size,
       Fields:models.inspector.Component,submit:()=>finishApply(inspector),reset:resetInspector,loadRetryHidden:!loadError,loadRetry:retryLoad,
       retryHidden:!editable||!(editing&&retryable(op)||autoEntry?.rejected&&autoEntry.fields.size),retry:()=>retryOperation(true),error:loadError||inspector?.error||'',
       status:editing?operationStatus(op,'Сохранение свойств…'):loading||(autoEntry?.fields.size&&!autoEntry.rejected?'Сохранение свойств…':inspector?.status||'')});
-    publishCommonProperties(blocked);
+    publishCommonProperties(!editable||Boolean(op&&!op.auto));
     publishVisualActions(blocked);
     onDrawingToolsChanged(!hidden&&!formHidden&&!paletteBlocked?kinds:[]);
   }
@@ -552,7 +606,7 @@ export function createVisualNodeEditor({
   }
   function submitPalette() {
     const kind = model?.kinds.get(palette?.kind??'');
-    if(context.authoringVariant||!palette||!kind||!eligibleParent() || !canEdit(getContext().documentRole)) return;
+    if(context.variantId||context.authoringVariant||!palette||!kind||!eligibleParent() || !canEdit(getContext().documentRole)) return;
     const properties = readProperties(paletteFields, paletteFields.keys());
     if (!properties) return;
     const optionalNames = [...palette.values.keys()].filter(name => paletteOptionalFields.has(name));
@@ -583,9 +637,11 @@ export function createVisualNodeEditor({
   function resetInspector(){
     if (!inspector || operations.has(scopeKey(getContext())??'') || !canEdit(getContext().documentRole)) return;
     const entry = (inspector?automatic.get(inspector):undefined);
-    if (entry) previewProperties(entry.target, {});
+    if (entry&&!entry.common) previewProperties(entry.target, {});
     automatic.delete(inspector);
     inspector.values.clear();
+    inspector.linkedSize=false;
+    commonKey='';
     inspector.coordinateParentId = undefined;
     inspector.error = inspector.status = '';
     render();
@@ -600,6 +656,8 @@ export function createVisualNodeEditor({
 
   function begin(command:Operation['command'],body:Body,state:Draft|undefined,canvas:((confirmed:boolean)=>void)|null=null,mutation?:DocumentCommandOperation,selectCreated=false) {
     const current = getContext(), key = scopeKey(current);
+    if(context.variantId!==current.variantId||current.variantId&&command!=='edit-nodes'&&
+        command!=='set-screen-variant-properties'&&command!=='remove-screen-variant-override')return false;
     if(current.authoringRoot&&command==='remove-node-properties'&&Array.isArray(body.properties)&&(current.authoringVariant||body.properties.some(name=>!!boundParameter(body.nodeId,name))))return false;
     if(!state||!key||!current.documentId||!current.screen||scopeKey(context)!==key || context.revision !== current.revision ||
       context.selection?.id !== current.selection?.id || context.authoringRoot!==current.authoringRoot || context.authoringVariant!==current.authoringVariant || operations.has(key) ||
@@ -621,7 +679,10 @@ export function createVisualNodeEditor({
     return true;
   }
 
-  async function send(op:Operation) {
+  function send(op:Operation) {
+    if(op.state!=='pending')op.completion=executeOperation(op);
+  }
+  async function executeOperation(op:Operation) {
     const { token, navigationEpoch } = getContext(), adding = op.command === 'add-node';
     const visible = (view: Context) => view.documentId === op.documentId && view.navigationEpoch === navigationEpoch && view.token === token;
     const current = () => {
@@ -629,7 +690,6 @@ export function createVisualNodeEditor({
       return operations.get(op.key) === op && view.token === token &&
         (op.auto || visible(view) && canEdit(view.documentRole));
     };
-    if(op.state==='pending')return;
     op.state = 'pending';
     op.draft.error = op.draft.status = '';
     updateControls();
@@ -669,9 +729,10 @@ export function createVisualNodeEditor({
         }
         if (!op.draft.values.has('x') && !op.draft.values.has('y')) op.draft.coordinateParentId = undefined;
         if (entry) {
-          if (visible(view)) previewProperties(entry.target, Object.fromEntries([...entry.fields].map(([key, item]) => [key, item.value])));
+          if (!entry.common&&visible(view)) previewProperties(entry.target, Object.fromEntries([...entry.fields].map(([key, item]) => [key, item.value])));
           entry.target.revision = result.revision;
         }
+        if(!op.draft.values.has('width')&&!op.draft.values.has('height'))op.draft.linkedSize=false;
         if (!op.draft.values.size) automatic.delete(op.draft);
       } else {
         op.draft.values.clear();
@@ -690,7 +751,7 @@ export function createVisualNodeEditor({
         const property = error.property ? `${propertyLabel(error.property)} · ` : '';
         op.draft.error = property + (error.detail || error.message);
         if (op.auto && automatic.has(op.draft)) {
-          const entry=automatic.get(op.draft);if(entry){entry.rejected=true;if(visible(getContext()))previewProperties(entry.target,{});}
+          const entry=automatic.get(op.draft);if(entry){entry.rejected=true;if(!entry.common&&visible(getContext()))previewProperties(entry.target,{});}
         }
       }
     } finally {
@@ -716,32 +777,55 @@ export function createVisualNodeEditor({
   }
 
   function publishCommonProperties(blocked:boolean){
-    const ids=context.selectedIds??[],key=[context.documentId,context.revision,context.variantId,context.theme,...ids].join(':');
+    const ids=context.selectedIds??[],identity=inspectorControlKey??'';
+    const key=[identity,context.revision,context.theme].join(':');
+    if(ids.length<2||!inspector){
+      commonFields=[];commonKey='';models.commonProperties.clear();return;
+    }
+    const state=inspector;
     const nodes=ids.flatMap(id=>{const n=model?.nodes.get(id);return n?[n]:[];});
-    const commonBlocked=blocked||key!==commonKey&&resolvedModelKey!==modelKey||!model||nodes.length!==ids.length||nodes.some(n=>!!model&&inheritedLock(model,n.id));
-    if(model&&resolvedModelKey===modelKey&&(key!==commonKey||(!commonFields.length&&nodes.length===ids.length&&ids.length>1))){
+    const commonBlocked=blocked||!model||nodes.length!==ids.length||nodes.some(n=>!!model&&inheritedLock(model,n.id));
+    if(resolvedModelKey!==modelKey&&!commonKey.startsWith(identity+':')){
+      commonFields=[];commonKey='';models.commonProperties.clear();return;
+    }
+    if(model&&resolvedModelKey===modelKey&&key!==commonKey){
       commonKey=key;commonFields=[];
       const first=nodes[0],data=model;
-      if(first&&data&&ids.length>1&&nodes.length===ids.length){
+      if(first&&nodes.length===ids.length){
         for(const [name,def] of Object.entries(data.kinds.get(first.kind)?.properties??{})){
           if(!def?.type||!nodes.every(n=>commonPropertyEligible(data,n,name)))continue;
           const signature=(d:typeof def)=>{const {defaultValue,required,...rest}=d;return JSON.stringify(rest);};
           if(!nodes.every(n=>{const other=data.kinds.get(n.kind)?.properties[name];return !!other&&signature(other)===signature(def);}))continue;
           const values=nodes.map(n=>n.properties[name]??data.kinds.get(n.kind)?.properties[name]?.defaultValue);
           const mixed=values.some(v=>JSON.stringify(v)!==JSON.stringify(values[0]));
-          const field=createValueField(createNodeValueSpec(name,{...def,type:def.type},data,values[0],'visual-common'),'visual-common-'+name);
-          commonFields.push({name,field,mixed,apply:()=>{
-            const current=getContext();if(current.revision!==context.revision||key!==commonKey||!current.screen||current.revision===null||JSON.stringify(current.selectedIds)!==JSON.stringify(ids))return;
-            const validation=field.validate(),value=propertyValue(validation.value);if(validation.error||!value)return;
-            const operations=commonPropertyEdit(data,ids,name,value);
-            if(!operations.length){const scope=scopeKey(current);if(scope){if(!canvasDrafts.has(scope))canvasDrafts.set(scope,draft());const feedback=canvasDrafts.get(scope);if(feedback)feedback.error='Изменение несовместимо с ограничениями выбранных элементов.';updateControls();}return;}
-            editBatch(operations.map(op=>({...op,...(current.variantId?{screenId:current.screen??undefined,variantId:current.variantId}:{})})),current.revision);
+          const spec=createNodeValueSpec(name,{...def,type:def.type},data,values[0],'visual-common');
+          let lastRaw=state.values.has(name)?state.values.get(name):spec.initial;
+          const field=createValueField(spec,'visual-common-'+name,{onEdit(kind){
+            if(state!==inspector||commonKey!==key)return;
+            const raw=field.read(),immediate=kind==='commit'||kind==='discrete';
+            if(sameRaw(lastRaw,raw)&&kind!=='discrete'){
+              if(immediate)finishApply(state);
+              return;
+            }
+            lastRaw=raw;
+            const inFlight=[...operations.values()].some(op=>op.auto&&op.draft===state&&op.sent.has(name));
+            if(!mixed&&!inFlight&&sameRaw(raw,spec.initial))state.values.delete(name);
+            else state.values.set(name,raw);
+            state.error=state.status='';
+            field.validate();
+            scheduleApply(state,name,field,immediate,kind==='color-preview');
+            updateControls();
+          }});
+          if(state.values.has(name)){field.write(state.values.get(name)??null);field.validate();}
+          commonFields.push({name,field,mixed:mixed&&!state.values.has(name),finish:()=>finishApply(state),cancel:()=>{
+            lastRaw=cancelField(state,name,spec.initial);
+            field.write(lastRaw);field.validate();state.error='';commonKey='';updateControls();planApply();
           }});
         }
       }
     }
     for(const item of commonFields){item.field.setDisabled(commonBlocked);item.field.setActionsDisabled(commonBlocked);}
-    models.commonProperties.publish({keyValue:key,visible:ids.length>1,fields:commonFields,blocked:commonBlocked});
+    models.commonProperties.publish({keyValue:identity,visible:ids.length>1,fields:commonFields,blocked:commonBlocked});
   }
   const alignActions:AlignAction[]=['left','right','top','bottom','centerX','centerY','distributeX','distributeY'];
   function planAction(action:VisualAction,drawing:CanvasModel,ids:readonly string[]):NodeEdit[]{
@@ -770,12 +854,20 @@ export function createVisualNodeEditor({
     if(drawing&&drawing.revision===context.revision&&ids.length){
       if(ids.length===1){available.push('copy');if(drawing.nodes.get(ids[0]??'')?.kind==='Group')available.push('copy-group');}
       if(!blocked&&!context.authoringVariant&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','paste-group'] as VisualAction[]){
-        if(planAction(action,drawing,ids).length)available.push(action);
+        const changes=planAction(action,drawing,ids);
+        if(changes.length&&(!context.variantId||changes.every(op=>op.action==='set'||op.action==='remove')))available.push(action);
       }
     }
     models.visualActions.publish({visible:ids.length>0,available,selectedIds:ids,
       canCreateComponent:!!createSelectionComponent&&!blocked&&!context.authoringRoot&&!context.variantId&&ids.length>0,createComponent:createSelectionComponent,
-      canDelete:Boolean(removeSelection)&&!blocked&&!context.authoringVariant&&ids.length>0&&!ids.includes(context.authoringRoot??'')&&(!drawing||!ids.some(id=>inheritedLock(drawing,id))),remove:()=>removeSelection?.(),run:action=>{
+      variantVisibility:context.variantId&&context.screen&&node&&ids.length===1&&!blocked&&model&&!inheritedLock(model,node.id)
+        ?{visible:definitionValue(node.properties.visible)!==false,toggle:()=>{
+          const current=getContext();
+          if(!node||current.selection?.id!==node.id||!current.screen||!current.variantId||current.revision===null)return;
+          editBatch([{action:'set',nodeId:node.id,screenId:current.screen,variantId:current.variantId,
+            properties:{visible:{type:'boolean',value:definitionValue(node.properties.visible)===false}}}],current.revision);
+        }}:undefined,
+      canDelete:!context.variantId&&Boolean(removeSelection)&&!blocked&&!context.authoringVariant&&ids.length>0&&!ids.includes(context.authoringRoot??'')&&(!drawing||!ids.some(id=>inheritedLock(drawing,id))),remove:()=>removeSelection?.(),run:action=>{
       const current=getContext(),drawing=getCanvasModel(),ids=current.selectedIds??[];
       if(!drawing||drawing.revision!==current.revision||current.documentId!==context.documentId)return;
       if(action==='copy-group'){const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;if(current.documentId&&source?.kind==='Group'){groupClipboard={documentId:current.documentId,nodeId:source.id};updateControls();}return;}
@@ -841,6 +933,8 @@ export function createVisualNodeEditor({
       if(operations.some(op=>{if(op.action==='edit-component-contract'||op.action==='set-control-template-roles')return false;if(op.action==='add')return !op.parentId||!inside(op.parentId);if(op.action==='group'||op.action==='duplicate-group')return !op.nodeIds?.length||op.nodeIds.some(id=>id===root||!inside(id))||!!op.parentId&&!inside(op.parentId);return !inside(op.nodeId)||(op.nodeId===root&&['delete','move','ungroup','duplicate-group','convert-group'].includes(op.action))||!!op.parentId&&!inside(op.parentId);}))return false;
     }
     const current=getContext(),key=scopeKey(current);
+    if(current.variantId!==context.variantId||current.variantId&&operations.some(op=>
+      (op.action!=='set'&&op.action!=='remove')||op.screenId!==current.screen||op.variantId!==current.variantId))return false;
     const translated=authoringEdits(operations,current);if(!translated)return false;operations=translated;
     if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||[...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
@@ -866,7 +960,36 @@ export function createVisualNodeEditor({
       position:placement.position,expectedRevision,placement:toApiNodeProperties(placement.properties)});
     return begin('component-authoring',{nodeId,expectedRevision},canvasDrafts.get(key),()=>{},mutation,true);
   }
+  function hasDirtyDraft(){
+    const {documentId}=getContext();
+    return [...inspectorDrafts].some(([key,state])=>key.startsWith(documentId+':')&&state.values.size>0)||
+      [...operations.values()].some(op=>op.documentId===documentId&&op.auto);
+  }
+
+  async function flushDrafts(){
+    const origin=getContext();
+    while(hasDirtyDraft()){
+      const current=getContext();
+      if(current.documentId!==origin.documentId||current.navigationEpoch!==origin.navigationEpoch||
+        current.token!==origin.token||!canEdit(current.documentRole))return 'stale';
+      const operation=[...operations.values()].find(op=>op.documentId===current.documentId);
+      if(operation){
+        if(operation.state!=='pending'||!operation.completion)return operation.state;
+        await operation.completion;
+        continue;
+      }
+      const ready=[...automatic.values()].filter(entry=>entry.target.documentId===current.documentId&&
+        entry.target.token===current.token&&!entry.rejected&&entry.fields.size&&Number.isFinite(entry.due));
+      if(!ready.length)return 'unsaved';
+      for(const entry of ready)entry.due=0;
+      pumpApply();
+      if(![...operations.values()].some(op=>op.documentId===current.documentId))return 'unsaved';
+    }
+    return 'saved';
+  }
+
   return {
+    hasDirtyDraft,flushDrafts,
     refresh, editGeometry, editBatch, addFromToolbar, insertImage, insertComponent, editLibraryContract,
     get editPending() { return operations.has(scopeKey(getContext())??''); },
     clearDocument(id:string) {

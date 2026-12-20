@@ -1,4 +1,4 @@
-import { requestConfirmation } from '../../ui/confirmation';
+import { confirmation, requestConfirmation } from '../../ui/confirmation';
 import {ResourceFolderTree,startResourceDrag,endResourceDrag} from '../../ui/ResourceFolderTree';
 import {buildResourceFolders,folderPath,pathSegments,findResourceFolder,relativeResourceName,resourceNameDiagnostics,type FolderEdit} from '../../core/resource-folders';
 import {readResourceFolders} from '../../api/resource-folders';
@@ -152,7 +152,15 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
     }).catch(e=>{if(!signal.aborted)setError(errorText(e));}).finally(()=>{if(!signal.aborted)setLoading(false);});
     return()=>controller.abort();
   },[active,context.scope,context.revision,retry]);
-  useEffect(()=>{if(importOpen&&active&&canEdit)importDialog.current?.showModal();else importDialog.current?.close();},[importOpen,active,canEdit]);
+  useEffect(()=>{
+    const dialog=importDialog.current;
+    if(!dialog||!importOpen||!active||!canEdit)return;
+    dialog.showModal();
+    return ()=>{
+      if(confirmation.getSnapshot()?.container===dialog)confirmation.cancel();
+      dialog.close();
+    };
+  },[importOpen,active,canEdit]);
   const images=imageAssets(items),namedImages=images.map(a=>({id:a.id,name:assetName(a)})),tree=buildResourceFolders(namedImages,'images',folderPaths),visible=visibleAssets(items,search,format,sort,descending)
     .filter(a=>inGroup(a,group)&&(usageFilter==='all'||(usageFilter==='used'?(reports[a.id]?.usages.length??0)>0:reports[a.id]?.complete===true&&!reports[a.id]?.usages.length))),ids=visible.map(a=>a.id),selected=images.filter(a=>selection.has(a.id)),single=selected.length===1?selected[0]:undefined;
   const singleReport=single?reports[single.id]:undefined;
@@ -249,7 +257,17 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
       if(context.signal.aborted)return;
       let hash:string|undefined;
       if(file.size<=5*1024*1024&&crypto.subtle){hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',await file.arrayBuffer())),b=>b.toString(16).padStart(2,'0')).join('');
-        const existing=known.get(hash);if(existing&&!(await requestConfirmation('Такое изображение уже есть. Импортировать отдельную копию?',{action:'Импортировать',destructive:false}))){setSelection(new Set([existing]));continue;} }
+        const existing=known.get(hash);
+        if(existing){
+          const dialog=importDialog.current;
+          if(!dialog||context.signal.aborted)return;
+          const copy=await requestConfirmation('Такое изображение уже есть. Импортировать отдельную копию?',{
+            container:dialog,action:'Создать копию',cancelLabel:'Использовать существующее',destructive:false
+          });
+          if(!dialog.open||context.signal.aborted||scope.current.editable?.()===false)return;
+          if(!copy){setSelection(new Set([existing]));continue;}
+        }
+      }
       if(context.signal.aborted||scope.current.editable?.()===false)return;
       const assetId=crypto.randomUUID();if(hash)known.set(hash,assetId);next.push({name:file.name,assetId,state:'ready',operation:prepareAssetUpload(context.documentId,assetId,file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))});
     }

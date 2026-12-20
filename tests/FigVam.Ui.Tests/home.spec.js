@@ -38,7 +38,7 @@ test('small screens keep the document actions within the viewport', async ({ pag
 test('administration is a separate navigation section for permitted users', async ({ page }) => {
   await page.route('**/api/auth/config', route => route.fulfill({ json: { mode: 'google' } }));
   await page.route('**/api/auth/session', route => route.fulfill({ json: {
-    authenticated: true, csrfToken: 'test-csrf', actorId: 'google:admin', admin: true
+    authenticated: true, csrfToken: 'test-csrf', actorId: 'google:admin', email: 'admin@example.test', admin: true
   } }));
   await page.route('**/api/v1/documents?*', route => route.fulfill({ json: { items: [], nextCursor: null } }));
   await page.route('**/api/users', route => route.fulfill({ json: { users: [] } }));

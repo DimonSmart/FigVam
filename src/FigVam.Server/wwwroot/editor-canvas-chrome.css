@@ -9,3 +9,11 @@
 [data-design-collection]::after{content:'▦ ' attr(data-design-collection);position:absolute;top:0;left:0;transform:translateY(-100%);font:10px/1.3 sans-serif;color:white;background:#7c3aed;padding:2px 5px;white-space:nowrap;pointer-events:none;z-index:101}
 [data-design-collection][data-selected] [data-design-occurrence-root]{outline:1px dashed #7c3aed;outline-offset:-1px}
 [data-design-occurrence]{cursor:default}
+
+/* Grid guides are transient Design chrome, never part of Preview or exports. */
+#screen-boundary .canvas-grid-overlay{position:absolute;inset:0;pointer-events:none;z-index:1000}
+#screen-boundary .canvas-grid-track{position:absolute;box-sizing:border-box;border:1px dashed #5389d7;pointer-events:none}
+#screen-boundary .canvas-grid-track-handle{position:absolute;pointer-events:auto;background:transparent;touch-action:none}
+#screen-boundary .canvas-grid-track-handle:hover{background:#5389d766}
+#screen-boundary .canvas-grid-drop{position:absolute;box-sizing:border-box;pointer-events:none;border:2px solid #3475ce;background:#3475ce33}
+#screen-boundary .canvas-grid-drop[data-valid="false"]{border-color:#d23a3a;background:#d23a3a33}

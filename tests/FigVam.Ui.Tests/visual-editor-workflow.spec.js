@@ -226,7 +226,7 @@ test('uploads image formats and animates Image in Design and Preview', async ({ 
   const ids = [];
   const design = page.locator('#screen-boundary');
   for (const [name, mimeType, buffer, animated] of formats) {
-    const assetId=await uploadImage(page,{name,mimeType,buffer});
+    const assetId=await uploadImage(page,{name,mimeType,buffer},{duplicate:name==='image.apng'});
     const id=await addLayer(page,'Image',frame,assetId);
     await editLayer(page, position(20 + ids.length * 110, 30, 90, 90));
     ids.push({ id, animated, mimeType });
@@ -240,12 +240,15 @@ test('uploads image formats and animates Image in Design and Preview', async ({ 
       if (animated) {
         const first = await image.screenshot({ animations: 'allow' });
         await expect.poll(async () => !(await image.screenshot({ animations: 'allow' })).equals(first),
-          { timeout: 5000 }).toBe(true);
+          {message:'Expected animated frames for '+mimeType,intervals:[50,120,190,270],timeout:5000}).toBe(true);
       }
     }
     expect(await page.evaluate(() => window.__figvamSvgExecuted)).toBeUndefined();
     expect(externalRequests).toBe(0);
   }
+  const palette=page.locator('.palette-options[open] > summary');
+  if(await palette.isVisible())await palette.click();
+  await expect(page.locator('#visual-palette')).toBeHidden();
   await check(design);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await check(page.locator('#preview-viewport'));

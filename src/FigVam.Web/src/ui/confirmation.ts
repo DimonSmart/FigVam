@@ -1,5 +1,6 @@
 export interface ConfirmationOptions {
   action?: string;
+  cancelLabel?: string;
   destructive?: boolean;
   container?: HTMLElement | null;
 }
@@ -8,6 +9,7 @@ export interface ConfirmationRequest {
   title: string;
   description: string;
   action: string;
+  cancelLabel: string;
   destructive: boolean;
   container: HTMLElement | null;
 }
@@ -32,7 +34,7 @@ export function createConfirmationService() {
       const [title = '', ...description] = message.split('\n');
       return new Promise(resolve => {
         pending = { request: { title, description: description.join('\n'), action: options.action ?? 'Подтвердить',
-          destructive: options.destructive ?? true, container: options.container ?? null }, resolve };
+          cancelLabel: options.cancelLabel ?? 'Отмена', destructive: options.destructive ?? true, container: options.container ?? null }, resolve };
         publish();
       });
     },

@@ -81,7 +81,7 @@ test('editor shell gives the canvas first-screen priority and retains existing t
   await expect(page.locator('#zoom-level')).toHaveText(zoom);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.locator('#editor-preview')).toBeVisible();
-  const themes = page.getByRole('group', { name: 'Тема', exact: true });
+  const themes = page.getByRole('group', { name: 'Тема документа', exact: true });
   await expect(themes.getByRole('button', { name: 'Светлая тема' })).toHaveAttribute('aria-pressed', 'true');
   await page.screenshot({ path: testInfo.outputPath('editor-shell-preview.png') });
   await themes.getByRole('button', { name: 'Тёмная тема' }).click();
@@ -326,17 +326,20 @@ test('application theme is global, follows the system only in System mode and pe
     await expect(page.locator('.properties-sidebar')).toHaveCSS('color-scheme', scheme);
   }
   const menu = page.locator('.settings-menu > summary');
-  const preference = page.locator('.settings-menu').getByLabel('Тема приложения');
+  const preference = page.locator('.settings-menu').getByRole('group',{name:'Тема приложения'});
   async function selectTheme(theme) {
     await menu.click();
-    await preference.selectOption(theme);
+    const button=preference.locator('[data-theme="'+theme+'"]');
+    await button.click();
+    await expect(button).toHaveAttribute('aria-pressed','true');
     await page.keyboard.press('Escape');
   }
   const light = 'rgb(255, 255, 255)', dark = 'rgb(32, 40, 54)';
   await expectChrome('dark', dark);
-  await menu.click();
-  await expect(preference).toHaveValue('System');
-  await page.keyboard.press('Escape');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await expectChrome('light', light);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expectChrome('dark', dark);
   await selectTheme('Light');
   await expectChrome('light', light);
   await page.emulateMedia({ colorScheme: 'light' });
@@ -354,20 +357,16 @@ test('application theme is global, follows the system only in System mode and pe
   await page.getByRole('tab', { name: 'Prototype', exact: true }).click();
   await expect(page.locator('#shell-prototype')).toHaveCSS('color-scheme', 'dark');
   await page.getByRole('tab', { name: 'Дизайн', exact: true }).click();
-  await selectTheme('System');
-  await expectChrome('light', light);
-  await page.emulateMedia({ colorScheme: 'dark' });
-  await expectChrome('dark', dark);
   await selectTheme('Light');
   await page.reload();
   await expect(root).toHaveCSS('color-scheme', 'light');
   await page.goto('/');
-  const homeTheme = page.locator('.brand').getByLabel('Тема приложения');
-  await expect(homeTheme).toHaveValue('Light');
-  await homeTheme.selectOption('Dark');
+  const homeTheme = page.locator('.brand').getByRole('group',{name:'Тема приложения'});
+  await expect(homeTheme.locator('[data-theme=Light]')).toHaveAttribute('aria-pressed','true');
+  await homeTheme.locator('[data-theme=Dark]').click();
   await expect(root).toHaveCSS('color-scheme', 'dark');
   await expect(page.locator('.brand')).toHaveCSS('background-color', dark);
-  await homeTheme.selectOption('Light');
+  await homeTheme.locator('[data-theme=Light]').click();
   expect(await page.evaluate(() => localStorage.getItem('figvam.applicationTheme'))).toBe('Light');
 });
 
@@ -492,6 +491,9 @@ test('horizontal toolbars share a row, wrap on resize and return to one row', as
   await page.setViewportSize({ width: 2200, height: 900 });
   await expect.poll(sameRow).toBe(true);
   await page.reload();
+  await page.getByLabel('Bearer-токен', {exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await expect(page.locator('#editor-view')).toBeVisible();
   await expect(drawing).toHaveAttribute('data-placement', 'top');
   await expect(canvas).toHaveAttribute('data-placement', 'top');
   await expect.poll(sameRow).toBe(true);

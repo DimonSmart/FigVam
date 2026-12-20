@@ -19,7 +19,9 @@ export function createNavigation(options: NavigationOptions) {
     return id ? options.openDocument(id) : options.loadList();
   }
   function navigate(path: string) {
-    if (!options.requestLeave(() => navigate(path))) return;
+    if (options.requestLeave(() => commitNavigation(path))) commitNavigation(path);
+  }
+  function commitNavigation(path:string) {
     history.pushState(null, '', path);
     route();
     options.focusContent();
@@ -33,7 +35,7 @@ export function createNavigation(options: NavigationOptions) {
   }
   function onPopState() {
     const destination = location.pathname;
-    if (options.requestLeave(() => navigate(destination))) route();
+    if (options.requestLeave(() => commitNavigation(destination))) route();
     else {
       const id = options.currentDocument();
       history.replaceState(null, '', id ? '/documents/' + id : '/');

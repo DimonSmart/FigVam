@@ -385,6 +385,31 @@ test('grouping with an empty saved variant preserves base and inherited geometry
   expect((await layout(variantId)).boxes).toEqual(variantBefore.boxes);
 });
 
+test('group shortcuts require active editor focus and preserve selection across tabs',async ({page,request})=>{
+  const {child,cover,layout}=await openCanvas(page,request);
+  const a=await point(page.locator(visual(child)),0.75,0.75),b=await point(page.locator(visual(cover)));
+  await page.mouse.click(a.x,a.y);
+  await page.keyboard.down('Control');await page.mouse.click(b.x,b.y);await page.keyboard.up('Control');
+  await page.locator('#viewport').focus();
+  await page.keyboard.press('Control+g');
+  await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
+  const before=await layout(),writes=[];
+  page.on('request',r=>{if(r.url().endsWith('/commands/edit-nodes'))writes.push(r.postDataJSON());});
+  await page.locator('#document-mode-tokens').click();
+  for(const key of ['Control+d','Control+g','Control+c','Control+v'])await page.keyboard.press(key);
+  await page.locator('#document-mode-editor').click();
+  await page.locator('#open-preview').click();
+  await expect(page.locator('#preview-viewport')).toBeVisible();
+  await page.keyboard.press('Control+d');
+  await page.getByRole('button',{name:'Вернуться в Design'}).click();
+  expect(writes).toHaveLength(0);
+  await page.locator('#viewport').focus();
+  await page.keyboard.press('Control+d');
+  await expect.poll(async()=>(await layout()).revision).toBe(before.revision+1);
+  expect(writes).toHaveLength(1);
+  expect(writes[0].operations[0].action).toBe('duplicate-group');
+});
+
 test('scroll containers expose overflow in Design and keep nested native scrolling local to Preview', async ({ page, request }) => {
   const { frame, child, layout, command, base, headers } = await openCanvas(page, request);
   const vertical = randomUUID(), far = randomUUID(), horizontal = randomUUID(), right = randomUUID();
@@ -837,7 +862,9 @@ test('west and north handles preserve opposite edges; Alt is centered and Escape
   await page.mouse.up();
   await expect.poll(async()=>nodeBounds(await layout(),child)).toEqual({...before,x:before.x+12,width:before.width-12});
   expect(count).toBe(1);
+  await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
   const north=page.locator('.canvas-resize-handle[data-resize-handle=N]');
+  await expect(north).toBeVisible();
   await page.keyboard.down('Alt');
   const centered=await startDrag(page,north);await centered(0,-5);
   await expect(node).toHaveCSS('height','52px');
@@ -948,7 +975,7 @@ test('a rotated node uses local resize axes and a locked node keeps its independ
 });
 
 test('application CSS cannot change document control geometry or presentation', async ({page,request})=>{
-  const {screen,child,command,layout}=await openCanvas(page,request);
+  const {screen,frame,child,command,layout}=await openCanvas(page,request);
   const tiny=randomUUID(),input=randomUUID();
   await command('set-node-properties',{nodeId:child,properties:{
     text:{type:'string',value:'Next →'},fontSize:number(14),widthMode:option('Content'),heightMode:option('Content')
@@ -964,6 +991,8 @@ test('application CSS cannot change document control geometry or presentation', 
   const current=await layout();
   await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+current.revision);
   await expect(design.locator(visual(input))).toBeVisible();
+  const parent=page.locator('#layers [data-id="'+frame+'"]');
+  if(await parent.getAttribute('aria-expanded')!=='true')await parent.press('ArrowRight');
   await page.locator('#layers [data-id="'+child+'"] > .layer-label').click();
   const outline=page.locator('[data-selection-for="'+child+'"] .canvas-selection-outline');
   await expect(outline).toBeVisible();
@@ -982,7 +1011,13 @@ test('application CSS cannot change document control geometry or presentation', 
     expect(value.css[1]).toBe('none');
     designStyles.push(value.css);
   }
-  const surface=await design.locator(visual(child)+' > .visual-surface').boundingBox(),rect=await outline.boundingBox();
+  const surface=await design.locator(visual(child)+' > .visual-surface').boundingBox();
+  // Compare the polygon itself. The browser's painted bounds also include the stroke.
+  const rect=await outline.evaluate(polygon=>{
+    const transform=polygon.getScreenCTM();
+    const [a,,b]=Array.from(polygon.points,point=>point.matrixTransform(transform));
+    return {x:a.x,y:a.y,width:b.x-a.x,height:b.y-a.y};
+  });
   for(const key of ['x','y','width','height'])expect(Math.abs(surface[key]-rect[key])).toBeLessThan(.05);
   await expect(design.locator(visual(child)+' > .visual-surface')).toHaveCSS('white-space','nowrap');
   const shell=page.locator('.app-toolbar button').filter({hasText:'Preview'});

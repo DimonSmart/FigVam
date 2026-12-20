@@ -381,6 +381,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           </div>
         </aside>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
+          {!authoring&&<views.screenVariants.active.Component/>}
           {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>{authoring.sampleIndex!==undefined?'Collection template / ':'Components / '}{authoring.name}</strong> {authoring.sampleIndex!==undefined?<label>Sample record <input aria-label="Sample record" type="number" min={1} max={1000} value={authoring.sampleIndex+1} onChange={e=>shell.setAuthoringSample?.(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>:<small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small>}</div>}
           <h2 id="canvas-title" className="visually-hidden">{"Холст"}</h2>
           <p id="canvas-help" className="visually-hidden">{"Перетащите слой для перемещения или его нижний правый угол для изменения размера. Стрелки перемещают выбранный слой, Shift со стрелками меняет размер, Delete удаляет. Для панорамирования перетащите фон, удерживайте Alt или нажмите среднюю кнопку мыши. Alt со стрелками панорамирует с клавиатуры. Колесо меняет масштаб. Shift при изменении размера сохраняет пропорции. Ctrl или Command временно отключает привязку."}</p>
@@ -433,7 +434,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             </div>
           </div>
         </aside>
-        <views.propertyFields.visualActions.MenuComponent/>
+        {mode==='editor'&&!preview.active&&!documentPanel&&<views.propertyFields.visualActions.MenuComponent/>}
       </div>
       <TokenWorkspace active={mode==='tokens'} views={views}/>
       <section id="dataset-workspace" className="dataset-workspace" aria-label="Датасеты" hidden={mode!=='datasets'}><views.datasets.Component/></section>

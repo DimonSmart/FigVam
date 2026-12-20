@@ -226,11 +226,15 @@ const components: ReturnType<typeof createComponents> = createComponents({
 });
 const screenVariants: ReturnType<typeof createScreenVariants> = createScreenVariants({ model: views.screenVariants,
   element, request, refreshPages: revision => synchronizeWorkspace(revision, true),
-  onSelectionChanged: () => { selectionIntent++; renderCanvas(); }, onStructureAvailabilityChanged: () => visualNodeEditor.refresh(), pageSize,
+  onSelectionChanged: () => { selectionIntent++;layers.refreshEditingAccess();visualNodeEditor.refresh();components.refreshView();renderCanvas(); }, onStructureAvailabilityChanged: () => visualNodeEditor.refresh(), pageSize,
   workspace: {
     isEditorVisible,
     get documentId() { return workspace.documentId; }, get documentRole() { return getDocumentRole(); },
     get selectedScreen() { return selectionState.selectedScreen; }, get revision() { return revisions.revision; },
+    get screenName() {
+      const screen=selectionState.activeScreen;
+      return screen?.name||'Экран '+(screen?selectionState.screens.indexOf(screen)+1:'');
+    },
     get catalogRevision() { return revisions.catalogRevision; },
     get token() { return sessionState.token; }, get navigationEpoch() { return sessionState.navigationEpoch; }
   }
@@ -398,7 +402,7 @@ const layers: ReturnType<typeof createLayers> = createLayers({
   workspace: {
     isEditorVisible,
     get documentId() { return workspace.documentId; },
-    get documentRole() { return authoringVariant?'Viewer':getDocumentRole(); },
+    get documentRole() { return authoringVariant||screenVariants.selectedVariantId?'Viewer':getDocumentRole(); },
     get selectedScreen() { return selectionState.selectedScreen; },
     get revision() { return revisions.revision; },
     get navigationEpoch() { return sessionState.navigationEpoch; },
@@ -1006,13 +1010,35 @@ const workspaceNavigation = createWorkspaceNavigation({
   },
 });
 
+let leavingDocument=false;
+async function finishInspectorEdits(){
+  if(leavingDocument)return false;
+  const epoch=sessionState.navigationEpoch,token=sessionState.token,id=workspace.documentId;
+  const current=()=>epoch===sessionState.navigationEpoch&&token===sessionState.token&&id===workspace.documentId;
+  leavingDocument=true;
+  try{
+    const result=await visualNodeEditor.flushDrafts();
+    if(!current()||result==='stale')return false;
+    if(result==='saved')return true;
+    const message=result==='sync'?'Изменение подтверждено, но документ не обновился.':
+      result==='uncertain'?'Сервер не подтвердил сохранение. Изменение могло сохраниться.':'Часть изменений свойств не сохранена.';
+    return await requestConfirmation(message+'\nМожно остаться и проверить свойства. При выходе локальные изменения будут потеряны.',
+      {action:'Выйти без сохранения',cancelLabel:'Остаться'})&&current();
+  }finally{leavingDocument=false;}
+}
+
 const navigation = createNavigation({
   isAuthenticated: () => !!sessionState.token,
   openDocument, loadList,
-  requestLeave: resume => scenarios.requestLeave(resume),
+  requestLeave: resume => {
+    const finish=()=>{void finishInspectorEdits().then(allowed=>{if(allowed)resume();});};
+    if(!scenarios.requestLeave(finish))return false;
+    if(!visualNodeEditor.hasDirtyDraft())return true;
+    finish();return false;
+  },
   currentDocument: () => workspace.documentId,
   focusContent: () => element('content').focus(),
-  hasDirtyDraft: () => scenarios.hasDirtyDraft()||datasets.hasDirtyDraft(),
+  hasDirtyDraft: () => scenarios.hasDirtyDraft()||datasets.hasDirtyDraft()||visualNodeEditor.hasDirtyDraft(),
 });
 function route() { return navigation.route(); }
 function navigate(path: string) { navigation.navigate(path); }
@@ -1032,6 +1058,7 @@ function submitBearerToken(supplied: string) {
 }
 async function signOut() {
   const epoch = sessionState.sessionEpoch;
+  if(visualNodeEditor.hasDirtyDraft()&&!(await finishInspectorEdits()))return;
   if(datasets.hasDirtyDraft()&&!(await requestConfirmation('Есть несохранённые датасеты. Выйти без сохранения?',{action:'Выйти'})))return;
   if(epoch!==sessionState.sessionEpoch)return;
   if (auth.isGoogleMode()) {

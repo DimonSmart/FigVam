@@ -210,7 +210,7 @@ export function createLayers({
     return (includeSelf&&item.properties?.editorLocked?.value===true)||locked(item.parentId);
   }
   async function deleteNode() {
-    if([...selectedIds].some(id=>locked(id)||id===authoringRoot))return;
+    if(!['Owner','Editor'].includes(workspace.documentRole??'')||[...selectedIds].some(id=>locked(id)||id===authoringRoot))return;
     const ids = [...selectedIds], epoch = workspace.navigationEpoch, screenEpoch = screenContextEpoch, token = workspace.token;
     const current = () => epoch === workspace.navigationEpoch && screenEpoch === screenContextEpoch && token === workspace.token && workspace.isEditorVisible() && ['Owner','Editor'].includes(workspace.documentRole??'') && ids.length === selectedIds.size && ids.every(id=>selectedIds.has(id)&&!locked(id)&&id!==authoringRoot);
     if(ids.length>1){if(await requestConfirmation('Удалить выбранные слои и их поддеревья?',{action:'Удалить'})&&current())deleteMultiple(ids);return;}
@@ -589,6 +589,7 @@ export function createLayers({
       if (pending) drag.cancel();
       renderNodeOrder();
     },
+    refreshEditingAccess(){drag.cancel();renderNodeMetadata();renderNodeOrder();renderLayers();},
     setInteractiveNodes(ids:string[]) { interactiveNodes = new Set(ids); renderLayers(); },
     clearSelection() {
       if (!layerSelection) return;

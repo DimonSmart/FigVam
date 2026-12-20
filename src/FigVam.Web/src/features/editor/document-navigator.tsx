@@ -149,9 +149,15 @@ const PageRow = memo(function PageRow({item, canEdit, selected, expanded, draft,
 });
 
 function NavigatorView({state, actions}: {state: NavigatorState; actions: NavigatorActions}) {
+  const pages=useRef<HTMLUListElement>(null);
+  const menu=useSyncExternalStore(actions.menu.subscribe,actions.menu.getSnapshot);
+  const openedAt=useRef(0);
+  useLayoutEffect(()=>{openedAt.current=pages.current?.scrollTop??0;},[menu]);
   const nested = state.pageExpanded && state.pages.some(item => item.id === state.selectedPage);
   return <>
-    <ul id="pages" aria-label="Страницы и экраны" onScroll={()=>actions.menu.closeRows()}>
+    <ul ref={pages} id="pages" aria-label="Страницы и экраны" onScroll={event=>{
+      if(event.currentTarget.scrollTop!==openedAt.current)actions.menu.closeRows();
+    }}>
       {state.pages.map(item => {
         const selected = item.id === state.selectedPage;
         return <PageRow key={item.id} item={item} canEdit={state.canEdit} selected={selected}

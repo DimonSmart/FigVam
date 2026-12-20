@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 interface Feedback {status:string;error:string;retryHidden:boolean;retry():void}
 interface PaletteViewProps extends Feedback {hidden:boolean;formHidden:boolean;blocked:boolean;addDisabled:boolean;kind:string;kinds:string[];parent:string;parents:{value:string;text:string}[];optionalHidden:boolean;optionalOpen:boolean;loadRetryHidden:boolean;Required:ComponentType;Optional:ComponentType;changeKind(kind:string):void;changeParent(parent:string):void;toggleOptional(open:boolean):void;submit():void;loadRetry():void}
-interface InspectorViewProps extends Feedback {repeaterInspector?:RepeaterInspectorProps;tabInspector?:TabInspectorProps;controlTemplateInspector?:ControlTemplateInspectorProps;componentSource?:ComponentInspectorProps;hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
+interface InspectorViewProps extends Feedback {retrySync:boolean;repeaterInspector?:RepeaterInspectorProps;tabInspector?:TabInspectorProps;controlTemplateInspector?:ControlTemplateInspectorProps;componentSource?:ComponentInspectorProps;hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
 function PaletteView(p:PaletteViewProps){return (              <section id="visual-palette" aria-labelledby="visual-palette-title" hidden={p.hidden}>
                 <h2 id="visual-palette-title">{"Добавить элемент"}</h2>
                 <form id="visual-palette-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>
@@ -45,15 +45,15 @@ function InspectorView(p:InspectorViewProps){return (              <section id="
                 <h3 id="visual-inspector-title">{"Свойства элемента"}</h3>
                 <form id="visual-properties-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>
                   <div id="visual-properties"><p.Fields/></div>
-                  {p.repeaterInspector&&<RepeaterInspector {...p.repeaterInspector} key={p.repeaterInspector.snapshotKey+':'+p.repeaterInspector.node.id}/>}
-                  {p.tabInspector&&<TabInspector {...p.tabInspector} key={p.tabInspector.nodeId}/>}
-                  {p.controlTemplateInspector&&<ControlTemplateInspector {...p.controlTemplateInspector} key={p.controlTemplateInspector.nodeId}/>}
-                  {p.componentSource&&<ComponentInspector {...p.componentSource} key={p.componentSource.authoringRoot??p.componentSource.node.id}/>}
-                  <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>{"Сбросить изменения свойств"}</Button>
+                  {p.repeaterInspector&&<RepeaterInspector {...p.repeaterInspector} key={'repeater:'+p.repeaterInspector.snapshotKey+':'+p.repeaterInspector.node.id}/>}
+                  {p.tabInspector&&<TabInspector {...p.tabInspector} key={'tabs:'+p.tabInspector.nodeId}/>}
+                  {p.controlTemplateInspector&&<ControlTemplateInspector {...p.controlTemplateInspector} key={'control:'+p.controlTemplateInspector.nodeId}/>}
+                  {p.componentSource&&<ComponentInspector {...p.componentSource} key={'component:'+(p.componentSource.authoringRoot??p.componentSource.node.id)}/>}
                 </form>
+                <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>{"Сбросить изменения свойств"}</Button>
                 <p id="visual-inspector-status" role="status">{p.status}</p>
                 <p id="visual-inspector-error" role="alert">{p.error}</p>
-                <Button id="visual-save-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить сохранение свойств"}</Button>
+                <Button id="visual-save-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{p.retrySync?'Повторить обновление свойств':'Повторить сохранение свойств'}</Button>
                 <Button id="visual-data-retry" type="button" hidden={p.loadRetryHidden} onClick={p.loadRetry}>{"Повторить загрузку свойств"}</Button>
               </section>);}
 function CanvasFeedback(p:Feedback){return <>          <p id="canvas-edit-status" role="status">{p.status}</p>
@@ -70,6 +70,7 @@ const contextActions:readonly VisualAction[]=['group','ungroup','duplicate-group
 const actionShortcuts:Partial<Record<VisualAction,string>>={group:'Ctrl+G',ungroup:'Ctrl+Shift+G','duplicate-group':'Ctrl+D','copy-group':'Ctrl+C','paste-group':'Ctrl+V'};
 interface VisualActionsProps {
   visible:boolean;available:readonly VisualAction[];selectedIds:readonly string[];canDelete:boolean;canCreateComponent?:boolean;createComponent?():void;
+  variantVisibility?:{visible:boolean;toggle():void};
   run(action:VisualAction):void;remove():void;
 }
 interface SelectionMenuPosition {x:number;y:number;origin:HTMLElement|null}
@@ -98,6 +99,7 @@ function createSelectionActionsModel(){
     </section>;
   }
   function Menu(){
+    useEffect(()=>()=>close(),[]);
     const p=useView(),menu=usePosition(),menuElement=useRef<HTMLDivElement|null>(null);
     useEffect(()=>{
       const key=(event:KeyboardEvent)=>{
@@ -112,6 +114,8 @@ function createSelectionActionsModel(){
           }
           return;
         }
+        if(!(event.target instanceof Element)||!event.target.closest('#viewport,#layers,.visual-actions')||
+          event.target.closest('[role=menu],[role=dialog],[role=alertdialog],dialog,[hidden]')||event.isComposing)return;
         if(!p?.visible||event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey)||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]')))return;
         const letter=event.key.toLowerCase();
         const action=letter==='g'?(event.shiftKey?'ungroup':'group'):letter==='d'?'duplicate-group':letter==='c'?'copy-group':letter==='v'?'paste-group':null;
@@ -140,6 +144,7 @@ function createSelectionActionsModel(){
       {p.canCreateComponent&&<Button role="menuitem" onClick={()=>{close();p.createComponent?.();}}>Создать компонент из выделения</Button>}
       {selectionId&&<><div className="selection-menu-id" role="group" aria-label="Идентификатор"><span>ID</span><code title={selectionId}>{selectionId}</code></div>
         <Button role="menuitem" onClick={()=>{close(true);void navigator.clipboard?.writeText(selectionId).catch(()=>{});}}>Копировать ID</Button></>}
+      {p.variantVisibility&&<Button role="menuitem" onClick={()=>{close(true);p.variantVisibility?.toggle();}}>{p.variantVisibility.visible?'Скрыть в этом варианте':'Показать в этом варианте'}</Button>}
       {p.canDelete&&<Button role="menuitem" className="selection-menu-danger" onClick={()=>{close(true);p.remove();}}>Удалить</Button>}
     </div>;
   }
@@ -149,7 +154,21 @@ function createSelectionActionsModel(){
     view.publish(next);
   },clear(){close();view.publish(null);}};
 }
-export interface CommonField {name:string;field:ValueField;mixed:boolean;apply():void}
-function CommonProperty({entry,blocked}:{entry:CommonField;blocked:boolean}){const [open,setOpen]=useState(!entry.mixed);const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);return <div className="node-property"><div>{entry.mixed&&<span className="mixed-value">{entry.field.spec.label}: Mixed</span>}{!open&&<Button disabled={blocked} onClick={()=>setOpen(true)}>Изменить</Button>}</div>{open&&<><FieldValue field={entry.field}/><p role="alert" className="node-property-error">{state.validation.error??''}</p><Button disabled={blocked} onClick={entry.apply}>Применить</Button></>}</div>;}
+export interface CommonField {name:string;field:ValueField;mixed:boolean;finish():void;cancel():void}
+function CommonProperty({entry,blocked}:{entry:CommonField;blocked:boolean}){
+  const [open,setOpen]=useState(false);
+  const state=useSyncExternalStore(entry.field.store.subscribe,entry.field.store.getSnapshot);
+  return <div className="node-property" onBlur={event=>{
+    if(!event.currentTarget.contains(event.relatedTarget))entry.finish();
+  }} onKeyDown={event=>{
+    if(event.nativeEvent.isComposing||!(event.target instanceof Element)||event.target.closest('.token-value-popover'))return;
+    if(event.key==='Enter'&&event.target.matches('input:not([type=search])')){event.preventDefault();entry.finish();}
+    if(event.key==='Escape'){entry.cancel();setOpen(false);}
+  }}>
+    {entry.mixed&&!open?<div><span className="mixed-value">{entry.field.spec.label}: Разные</span>
+      <Button disabled={blocked} onClick={()=>setOpen(true)}>Изменить</Button></div>:
+      <><FieldValue field={entry.field}/><p role="alert" className="node-property-error">{state.validation.error??''}</p></>}
+  </div>;
+}
 function CommonProperties(p:{keyValue:string;fields:CommonField[];visible:boolean;blocked:boolean}){return <section id="common-properties" hidden={!p.visible}><h3>Общие свойства</h3>{p.fields.map(entry=><CommonProperty key={p.keyValue+':'+entry.name} entry={entry} blocked={p.blocked}/>)}</section>;}
 export function createVisualEditorViews(){return {commonProperties:createViewModel(CommonProperties),visualActions:createSelectionActionsModel(),palette:createViewModel(PaletteView),inspectorPanel:createViewModel(InspectorView),canvasFeedback:createViewModel(CanvasFeedback)};}

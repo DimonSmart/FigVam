@@ -98,6 +98,7 @@ async function openScreen(page, documentId) {
   await page.goto(`/documents/${documentId}`);
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await show(page,'layers');
   await page.locator('#screens button.screen-select').first().click();
 }
 
@@ -162,7 +163,7 @@ test('the inspector and Design/Preview share themed spacing without changing the
   const appMenu = page.locator('.settings-menu > summary');
   async function setAppTheme(theme) {
     await appMenu.click();
-    await appTheme.selectOption(theme);
+    await appTheme.locator('[data-theme="'+theme+'"]').click();
     await page.keyboard.press('Escape');
   }
   const inputSurface = design.locator(visual(input) + ' > .visual-surface');
@@ -203,13 +204,13 @@ test('the inspector and Design/Preview share themed spacing without changing the
     return [style.color, style.backgroundColor, style.borderColor, style.colorScheme];
   });
   const previewDarkDocumentColors = await previewColors();
-  await previewAppTheme.selectOption('Light');
+  await previewAppTheme.getByRole('button',{name:'Светлая тема'}).click();
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
   expect(await previewColors()).toEqual(previewDarkDocumentColors);
-  await previewAppTheme.selectOption('Dark');
+  await previewAppTheme.getByRole('button',{name:'Тёмная тема'}).click();
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
   expect(await previewColors()).toEqual(previewDarkDocumentColors);
-  const themes = page.getByRole('group', { name: 'Тема', exact: true });
+  const themes = page.getByRole('group', { name: 'Тема документа', exact: true });
   const light = themes.getByRole('button', { name: 'Светлая тема', exact: true });
   const dark = themes.getByRole('button', { name: 'Тёмная тема', exact: true });
   await expect(light).toHaveAttribute('aria-pressed', 'false');
@@ -217,10 +218,10 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await light.click();
   await expect(page.locator(preview).locator(visual(input))).toHaveCSS('top', '39px');
   const previewLightDocumentColors = await previewColors();
-  await previewAppTheme.selectOption('Light');
+  await previewAppTheme.getByRole('button',{name:'Светлая тема'}).click();
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
   expect(await previewColors()).toEqual(previewLightDocumentColors);
-  await previewAppTheme.selectOption('Dark');
+  await previewAppTheme.getByRole('button',{name:'Тёмная тема'}).click();
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
   expect(await previewColors()).toEqual(previewLightDocumentColors);
   await dark.click();
@@ -305,7 +306,7 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
   expect(previewLayout.boxes.map(box => box.objectId)).toEqual(
     designLayout.boxes.filter(box => box.objectId !== hidden).map(box => box.objectId));
   await expectLayout(page, `#preview-viewport ${screenRoot}`, previewLayout);
-  const themes = page.getByRole('group', { name: 'Тема', exact: true });
+  const themes = page.getByRole('group', { name: 'Тема документа', exact: true });
   const light = themes.getByRole('button', { name: 'Светлая тема', exact: true });
   const dark = themes.getByRole('button', { name: 'Тёмная тема', exact: true });
   await dark.focus();
@@ -758,10 +759,12 @@ test('Preview fits an oversized screen without clipping and Actual size scrolls 
   const mode = page.getByLabel('Режим Preview'), host = page.locator('#preview-presentation');
   const viewport = page.locator('#preview-viewport'), root = viewport.locator('[data-preview-screen]');
   const bottom = viewport.locator(visual(field)).getByRole('textbox');
+  // Fractional fit scales introduce rounding in IntersectionObserver's area ratio.
+  const fullyVisible={ratio:1-1e-5};
   await expect(mode).toHaveValue('fit');
   await expect(root).toHaveCSS('height', '1080px');
   await expect(root).toHaveCSS('width', '1440px');
-  await expect(bottom).toBeInViewport({ ratio: 1 });
+  await expect(bottom).toBeInViewport(fullyVisible);
   const sessionId = await viewport.getAttribute('data-preview-session-id');
   expect(sessionId).toBeTruthy();
   await bottom.fill('Preserved');
@@ -772,12 +775,12 @@ test('Preview fits an oversized screen without clipping and Actual size scrolls 
     return screen.width <= available.width + 1 && screen.height <= available.height + 1 &&
       screen.height < 1080 && screen.width < 1440;
   })).toBe(true);
-  await expect(bottom).toBeInViewport({ ratio: 1 });
+  await expect(bottom).toBeInViewport(fullyVisible);
   await mode.selectOption('actual');
   await expect(root).toHaveCSS('height', '1080px');
   await expect.poll(async () => host.evaluate(el => [el.scrollWidth > el.clientWidth, el.scrollHeight > el.clientHeight])).toEqual([true, true]);
   await bottom.scrollIntoViewIfNeeded();
-  await expect(bottom).toBeInViewport({ ratio: 1 });
+  await expect(bottom).toBeInViewport(fullyVisible);
   await expect(bottom).toHaveValue('Preserved');
   expect(presentations).toHaveLength(0);
   await mode.selectOption('responsive');
@@ -809,7 +812,7 @@ test('Preview fits an oversized screen without clipping and Actual size scrolls 
   await expect(width).toHaveCount(0);
   await expect(handle).toHaveCount(0);
   await expect(root).toHaveCSS('height', '1080px');
-  await expect(bottom).toBeInViewport({ ratio: 1 });
+  await expect(bottom).toBeInViewport(fullyVisible);
   await expect(bottom).toHaveValue('Preserved');
   await expect(viewport).toHaveAttribute('data-preview-session-id', sessionId);
   expect((await read('pages')).revision).toBe(revision);

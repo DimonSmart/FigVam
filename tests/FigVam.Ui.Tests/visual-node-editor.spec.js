@@ -280,6 +280,12 @@ test('retry after a lost acknowledgement reuses the identical atomic edit', asyn
   await text.fill('Сохранить один раз');
   const retry = panel.getByRole('button', { name: 'Повторить сохранение свойств', exact: true });
   await expect(retry).toBeVisible();
+  await show(page,'account');
+  await page.locator('#editor-close-document').click();
+  const warning=page.getByRole('alertdialog');
+  await expect(warning).toContainText('Сервер не подтвердил сохранение');
+  await warning.getByRole('button',{name:'Остаться'}).click();
+  expect(bodies).toHaveLength(1);
   await expect(text).toHaveValue('Сохранить один раз');
   await retry.click();
   await expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
@@ -795,6 +801,198 @@ test('padding editor preserves missing token feedback and read-only controls', a
   expect(result).toEqual({ invalid: true, invalidLink: 'true', disabled: true, linkEnabled: true });
 });
 
+async function openInspector(page, documentId, nodeId) {
+  await page.goto('/documents/' + documentId);
+  await login(page);
+  await page.locator('#screens button.screen-select').first().click();
+  await page.locator('#layers [data-id="' + nodeId + '"]').press('Enter');
+  await expect(page.locator('#visual-property-width')).toBeEditable();
+}
+
+async function holdFirstAck(page, path) {
+  let release, entered;
+  const gate = new Promise(resolve => { release = resolve; });
+  const held = new Promise(resolve => { entered = resolve; });
+  const bodies = [];
+  await page.route('**' + path, async route => {
+    bodies.push(route.request().postDataJSON());
+    if (bodies.length !== 1) return route.continue();
+    const response = await route.fetch();
+    entered();
+    await gate;
+    await route.fulfill({ response });
+  });
+  return { held, release, bodies };
+}
+
+for (const back of [false, true]) test('inspector drains newer input on ' + (back ? 'Back' : 'close'), async ({page,request}) => {
+  const {documentId,screenId,nodeId,base}=await seedText(request);
+  await openInspector(page,documentId,nodeId);
+  if(back)await page.evaluate(()=>{const path=location.pathname;history.replaceState(null,'','/');history.pushState(null,'',path);});
+  const field=page.locator('#visual-property-text');
+  const {held,release,bodies}=await holdFirstAck(page,base+'/commands/set-node-properties');
+  try {
+    await field.fill('First');
+    await held;
+    await field.fill('Second');
+    expect(await page.evaluate(()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true})))).toBe(true);
+    if(back)await page.evaluate(()=>new Promise(resolve=>{
+      window.addEventListener('popstate',()=>resolve(),{once:true});
+      history.back();
+    }));
+    else {await show(page,'account');await page.locator('#editor-close-document').click();}
+    await expect(page.locator('#editor-view')).toBeVisible();
+    release();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.locator('#editor-view')).toBeHidden();
+    expect(bodies.map(b=>b.properties.text.value)).toEqual(['First','Second']);
+    expect((await readNodes(request,base,screenId)).find(n=>n.id===nodeId).properties.text.value).toBe('Second');
+  } finally {release();}
+});
+
+test('inspector invalid draft requires explicit discard on close',async ({page,request})=>{
+  const {documentId,nodeId}=await seedText(request);
+  await openInspector(page,documentId,nodeId);
+  await page.locator('#visual-property-width').fill('-1');
+  for(const name of ['Остаться','Выйти без сохранения']){
+    await show(page,'account');
+    await page.locator('#editor-close-document').click();
+    await page.getByRole('alertdialog').getByRole('button',{name}).click();
+    if(name==='Остаться')await expect(page.locator('#visual-property-width')).toHaveValue('-1');
+  }
+  await expect(page.locator('#editor-view')).toBeHidden();
+});
+
+test('common inspector keeps both edits on original targets across delayed ACK and selection change',async ({page,request})=>{
+  const {documentId,screenId,nodeId,base}=await seedText(request);
+  const other=randomUUID(),third=randomUUID();
+  for(const id of [other,third])await post(request,base+'/commands/add-node',{commandId:randomUUID(),nodeId:id,parentId:screenId,kind:'Text'});
+  await openInspector(page,documentId,nodeId);
+  await page.locator('#layers [data-id="'+other+'"] > .layer-label').click({modifiers:['Control']});
+  const panel=page.locator('#common-properties');
+  await expect(panel).toBeVisible();
+  await expect(panel.getByRole('button',{name:'Применить',exact:true})).toHaveCount(0);
+  const {held,release,bodies}=await holdFirstAck(page,base+'/commands/edit-nodes');
+  try{
+    await page.locator('#visual-common-opacity').fill('0.4');
+    await page.locator('#visual-common-y').focus();
+    await held;
+    await page.locator('#visual-common-y').fill('35');
+    await page.locator('#layers [data-id="'+third+'"]').press('Enter');
+    release();
+    await expect.poll(async()=> (await readNodes(request,base,screenId)).filter(n=>n.id!==third).map(n=>[n.properties.opacity?.value,n.properties.y?.value])).toEqual([[0.4,35],[0.4,35]]);
+    expect(bodies.map(b=>b.operations.map(op=>op.nodeId).sort())).toEqual([[nodeId,other].sort(),[nodeId,other].sort()]);
+  }finally{release();}
+});
+
+test('common inspector leaves mixed values intact on blur and cancels an unsubmitted edit',async ({page,request})=>{
+  const {documentId,screenId,nodeId,base}=await seedText(request),other=randomUUID();
+  await post(request,base+'/commands/add-node',{commandId:randomUUID(),nodeId:other,parentId:screenId,kind:'Text',properties:{opacity:number(0.7)}});
+  await openInspector(page,documentId,nodeId);
+  const writes=[];
+  page.on('request',r=>{if(r.url().endsWith('/commands/edit-nodes'))writes.push(r.postDataJSON());});
+  await page.locator('#layers [data-id="'+other+'"] > .layer-label').click({modifiers:['Control']});
+  const mixed=page.locator('#common-properties .node-property').filter({hasText:'Разные'});
+  await mixed.getByRole('button',{name:'Изменить'}).click();
+  const opacity=page.locator('#visual-common-opacity');
+  await opacity.focus();
+  await opacity.press('Tab');
+  await opacity.fill('0.2');
+  await opacity.press('Escape');
+  await expect(mixed).toHaveCount(1);
+  const y=page.locator('#visual-common-y');
+  await y.fill('23');
+  await y.press('Enter');
+  await expect(page.locator('#visual-inspector-status')).toHaveText('Свойства сохранены.');
+  expect(writes).toHaveLength(1);
+  expect(writes[0].operations.map(op=>op.properties)).toEqual([{y:number(23)},{y:number(23)}]);
+  expect((await readNodes(request,base,screenId)).find(n=>n.id===other).properties.opacity.value).toBe(0.7);
+});
+
+test('linked size Escape restores both dimensions and typing keeps a single template inspector',async ({page,request})=>{
+  const {documentId,screenId,base}=await seedText(request),nodeId=randomUUID();
+  await post(request,base+'/commands/add-node',{nodeId,parentId:screenId,kind:'Button',commandId:randomUUID(),properties:{
+    width:number(120),height:number(40),aspectRatioLocked:{type:'boolean',value:true}
+  }});
+  await openInspector(page,documentId,nodeId);
+  const panel=page.locator('#visual-inspector');
+  const template=panel.locator('select[aria-label="Control Template"]');
+  await expect(template).toHaveCount(1);
+  const saved=[],profileReads=[];
+  page.on('request',r=>{
+    if(r.url().endsWith('/commands/set-node-properties'))saved.push(r.postDataJSON());
+    if(!saved.length&&r.url().includes('/profile?revision='))profileReads.push(r.url());
+  });
+  for(const [name,value] of [['width','240'],['height','80']]){
+    const field=page.locator('#visual-property-'+name);
+    await field.fill(value);
+    await expect(page.locator('#visual-property-'+(name==='width'?'height':'width'))).toHaveValue(name==='width'?'80':'240');
+    await field.press('Escape');
+    await expect(page.locator('#visual-property-width')).toHaveValue('120');
+    await expect(page.locator('#visual-property-height')).toHaveValue('40');
+  }
+  await panel.getByLabel('Текст',{exact:true}).fill('');
+  await panel.getByLabel('Текст',{exact:true}).pressSequentially('a'.repeat(50));
+  await panel.getByLabel('Текст',{exact:true}).press('Tab');
+  await expect(page.locator('#visual-inspector-status')).toHaveText('Свойства сохранены.');
+  await expect(template).toHaveCount(1);
+  expect(profileReads).toHaveLength(0);
+  expect(saved.length).toBeGreaterThan(0);
+  for(const body of saved)expect(Object.keys(body.properties)).toEqual(['text']);
+  const width=page.locator('#visual-property-width');
+  await width.fill('240');
+  await width.press('Enter');
+  await expect.poll(()=>saved.at(-1).properties).toEqual({width:number(240),height:number(80)});
+  await expect(page.locator('#visual-inspector-status')).toHaveText('Свойства сохранены.');
+  await expect(template).toHaveCount(1);
+});
+
+test('active screen variant protects base structure and saves visibility only in that variant',async ({page,request})=>{
+  const {documentId,screenId,nodeId,base}=await seedText(request),variantId=randomUUID();
+  await post(request,base+'/commands/add-screen-variant',{commandId:randomUUID(),screenId,variantId,name:'Ошибка'});
+  await openInspector(page,documentId,nodeId);
+  await show(page,'assets');
+  await page.locator('#screen-variants-list [data-variant-id="'+variantId+'"]').click();
+  await show(page,'layers');
+  await expect(page.getByRole('region',{name:'Активный вариант'})).toContainText('Ошибка');
+  const writes=[];
+  page.on('request',r=>{if(r.url().includes('/commands/')&&r.method()==='POST')writes.push(r.postDataJSON());});
+  await expect(page.locator('#visual-add')).toBeDisabled();
+  const layer=page.locator('#layers [data-id="'+nodeId+'"]');
+  await layer.press('Delete');
+  await expect(page.getByRole('alertdialog')).toHaveCount(0);
+  await expect(layer.locator('.layer-action').first()).toBeDisabled();
+  const actions=page.getByRole('button',{name:'Действия с выделением'});
+  await expect(page.locator('#visual-inspector-status')).not.toContainText('Загрузка');
+  await actions.click();
+  const menu=page.getByRole('menu',{name:'Действия с выделением'});
+  await expect(menu.getByRole('menuitem',{name:'Удалить'})).toHaveCount(0);
+  await menu.getByRole('menuitem',{name:'Скрыть в этом варианте'}).click();
+  await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
+  expect(writes).toHaveLength(1);
+  expect(writes[0].operations).toEqual([expect.objectContaining({nodeId,variantId,screenId,properties:{visible:{type:'boolean',value:false}}})]);
+  await page.getByRole('button',{name:'Перейти к основе'}).click();
+  await expect(layer.locator('.layer-action').first()).toBeEnabled();
+  expect((await readNodes(request,base,screenId)).find(n=>n.id===nodeId).properties.visible?.value).not.toBe(false);
+});
+
+test('duplicate image can reuse existing file by keyboard inside import dialog',async ({page,request})=>{
+  const {documentId,nodeId}=await seedText(request);
+  await openInspector(page,documentId,nodeId);
+  const puts=[];
+  page.on('request',r=>{if(r.method()==='PUT'&&r.url().includes('/assets/'))puts.push(r.url());});
+  const input=await openImport(page);
+  await input.setInputFiles(['one.png','two.png'].map(name=>({name,mimeType:'image/png',buffer:png})));
+  const dialog=page.locator('.asset-import-dialog[open]').getByRole('alertdialog');
+  const reuse=dialog.getByRole('button',{name:'Использовать существующее'});
+  await expect(reuse).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('.asset-import-dialog [data-upload-status="done"]')).toHaveCount(1);
+  expect(puts).toHaveLength(1);
+  await closeImport(page);
+});
+
 test('automatic inspector preserves a newer edit during a delayed acknowledgement and applies it to the original node', async ({ page, request }) => {
   const { documentId, screenId, nodeId, base } = await seedText(request);
   const other = randomUUID();
@@ -805,16 +1003,7 @@ test('automatic inspector preserves a newer edit during a delayed acknowledgemen
   await page.locator('[role=treeitem][data-id="' + nodeId + '"]').press('Enter');
   const panel = page.locator('#visual-inspector');
   const field = panel.getByLabel('Текст', { exact: true });
-  const bodies = [];
-  let release, entered;
-  const gate = new Promise(resolve => { release = resolve; });
-  const held = new Promise(resolve => { entered = resolve; });
-  await page.route('**' + base + '/commands/set-node-properties', async route => {
-    bodies.push(route.request().postDataJSON());
-    if (bodies.length === 1) {
-      const response = await route.fetch(); entered(); await gate; await route.fulfill({ response });
-    } else await route.continue();
-  });
+  const {held,release,bodies}=await holdFirstAck(page,base+'/commands/set-node-properties');
   try {
     await field.fill('First');
     await expect(page.locator('[data-visual-node="' + nodeId + '"] .visual-surface')).toHaveText('First');
