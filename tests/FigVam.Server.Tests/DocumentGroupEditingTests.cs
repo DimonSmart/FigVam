@@ -213,15 +213,46 @@ public sealed class DocumentGroupEditingTests
     }
 
     [Fact]
-    public void LegacyConversionIsExplicitAndRejectsStyledFrames()
+    public void ConvertsAnOrdinaryFrameWithoutMovingItsChildren()
+    {
+        var child = Frame(5, 6);
+        var frame = Frame(10, 20, 200, 150) with { ChildIds = [child.Id], Name = "Container" };
+        var doc = Make(frame) with { Nodes = [frame, child] };
+        var variant = new ScreenVariant(Guid.NewGuid(), "Offset", [new(child.Id, "x", new NodeNumberValue(20))]);
+        doc = doc with { Screens = [doc.Screens[0] with { Variants = [variant] }] };
+        Assert.Equal("UNSUPPORTED_NODE_KIND", DocumentGroupEditing.Apply(doc, profile, "ungroup", frame.Id).Code);
+
+        var converted = Edit(doc, "convert-group", frame.Id);
+        var group = Assert.Single(converted.Nodes, n => n.Id == frame.Id);
+        Assert.Equal("Group", group.Kind);
+        Assert.Equal(frame.Name, group.Name);
+        Assert.Equal(new[] { child.Id }, group.ChildIds);
+        Assert.Equal(Box(doc, child.Id).Bounds, Box(converted, child.Id).Bounds);
+        Assert.Equal(variant.Overrides.ToArray(), converted.Screens[0].Variants[0].Overrides.ToArray());
+    }
+
+    [Fact]
+    public void ConversionRejectsStylingLayoutAndExplicitlyEmptyFrames()
     {
         var child = Frame(0, 0);
-        var frame = Frame(10, 20);
-        frame = frame with { ChildIds = [child.Id], Properties = frame.Properties.Add("editorGroup", new NodeBooleanValue(true)) };
+        var frame = Frame(10, 20, 200, 150) with { ChildIds = [child.Id] };
         var doc = Make(frame) with { Nodes = [frame, child] };
-        Assert.Equal("Group", Assert.Single(Edit(doc, "convert-group", frame.Id).Nodes, n => n.Id == frame.Id).Kind);
+
         var styled = DocumentStructureEditor.SetNodeProperty(doc, frame.Id, "backgroundColor", new NodeColorValue(255, 0, 0));
-        Assert.Null(DocumentGroupEditing.Apply(styled, profile, "convert-group", frame.Id).Document);
+        Assert.Equal("FRAME_CONVERSION_INCOMPATIBLE", DocumentGroupEditing.Apply(styled, profile, "convert-group", frame.Id).Code);
+        var variant = new ScreenVariant(Guid.NewGuid(), "Styled", [new(frame.Id, "backgroundColor", new NodeColorValue(255, 0, 0))]);
+        var variantStyled = doc with { Screens = [doc.Screens[0] with { Variants = [variant] }] };
+        Assert.Null(DocumentGroupEditing.Apply(variantStyled, profile, "convert-group", frame.Id).Document);
+        var auto = DocumentStructureEditor.SetNodeProperty(doc, frame.Id, "layout", new NodeEnumValue("Horizontal"));
+        Assert.Null(DocumentGroupEditing.Apply(auto, profile, "convert-group", frame.Id).Document);
+        var empty = Make(frame with { ChildIds = [] });
+        Assert.Equal("FRAME_CONVERSION_EMPTY", DocumentGroupEditing.Apply(empty, profile, "convert-group", frame.Id).Code);
+
+        var centered = DocumentStructureEditor.SetNodeProperties(doc, frame.Id,
+            [new("rotation", new NodeNumberValue(90)), new("rotationOrigin", new NodeEnumValue("Center"))]);
+        var result = DocumentGroupEditing.Apply(centered, profile, "convert-group", frame.Id);
+        Assert.Equal("FRAME_CONVERSION_CHANGES_LAYOUT", result.Code);
+        Assert.Null(result.Document);
     }
 
     [Fact]

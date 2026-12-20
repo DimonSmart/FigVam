@@ -408,7 +408,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<SaveDocumentCommand, SaveVersionArguments>("save_version", "Document", "Save a named immutable version of the document.", true, StandaloneRevision.None, ["versionId"], []);
         RegisterStandalone<GroupEditCommand, GroupNodesArguments>("group_nodes", "Layout", "Atomically group sibling nodes into a structural Group in all screen variants. The new node ID may be supplied or generated. Supply an optional name to name the group in the same operation; omit it or pass null for the default Group name.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, UngroupNodesArguments>("ungroup_nodes", "Layout", "Atomically remove one Group level and preserve its children's transforms.", true, StandaloneRevision.Required, ["nodeId"], []);
-        RegisterStandalone<GroupEditCommand, ConvertLegacyGroupArguments>("convert_legacy_group", "Layout", "Convert a visually neutral legacy editorGroup Frame to Group without discarding styling or user data.", true, StandaloneRevision.Required, ["nodeId"], []);
+        RegisterStandalone<GroupEditCommand, ConvertFrameToGroupArguments>("convert_frame_to_group", "Layout", "Convert a neutral nonempty Frame to a structural Group in all screen variants. The command rejects conversions that would lose properties or move layers.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, DuplicateGroupArguments>("duplicate_group", "Layout", "Copy a Group and its entire subtree, including variant overrides and interactions, next to the source.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<UploadDocumentAssetCommand, UploadAssetArguments>("upload_asset", "Asset", "Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Use list_assets for supported MIME types and size limits. Original image bytes are preserved without conversion. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.", true, StandaloneRevision.None, ["assetId"], ["list_assets"]);
         RegisterStandalone<EditResourceFoldersCommand, EditResourceFoldersArguments>("edit_resource_folders", "Resource", "Atomically edit virtual resource folders or move resources. Folder paths are slash-separated; empty destination means root.", true, StandaloneRevision.Required, [], ["get_resource_folders"]);
@@ -814,10 +814,10 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required Guid GroupId { get; init; }
     }
 
-    private sealed class ConvertLegacyGroupArguments
+    private sealed class ConvertFrameToGroupArguments
     {
-        public ConvertLegacyGroupArguments() { }
-        public required Guid GroupId { get; init; }
+        public ConvertFrameToGroupArguments() { }
+        public required Guid FrameId { get; init; }
     }
 
     private sealed class DuplicateGroupArguments

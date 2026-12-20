@@ -6,7 +6,7 @@ import type { ControlDefinition, PropertyModel, RawValue, TokenControlOptions } 
 import { rawArray, rawText } from './property-control-contract';
 
 const labels:Record<string,string> = {
-  editorLocked:'Заблокирован', aspectRatioLocked:'Сохранять пропорции', editorGroup:'Группа',
+  editorLocked:'Заблокирован', aspectRatioLocked:'Сохранять пропорции',
   x: 'X', y: 'Y', width: 'Ширина', height: 'Высота',
   minWidth: 'Мин. ширина', maxWidth: 'Макс. ширина', minHeight: 'Мин. высота', maxHeight: 'Макс. высота',
   widthWeight: 'Вес ширины', heightWeight: 'Вес высоты',

@@ -60,7 +60,7 @@ function CanvasFeedback(p:Feedback){return <>          <p id="canvas-edit-status
           <p id="canvas-edit-error" role="alert">{p.error}</p>
           <Button id="canvas-edit-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить неподтверждённую команду"}</Button>
 </>;}
-const actionLabels:Record<VisualAction,string>={left:'По левому краю',right:'По правому краю',top:'По верхнему краю',bottom:'По нижнему краю',centerX:'По центру горизонтали',centerY:'По центру вертикали',distributeX:'Распределить горизонтально',distributeY:'Распределить вертикально',group:'Сгруппировать',ungroup:'Разгруппировать',copy:'Копировать оформление',paste:'Вставить оформление','duplicate-group':'Дублировать группу','convert-group':'Преобразовать старую группу','copy-group':'Копировать группу','paste-group':'Вставить группу'};
+const actionLabels:Record<VisualAction,string>={left:'По левому краю',right:'По правому краю',top:'По верхнему краю',bottom:'По нижнему краю',centerX:'По центру горизонтали',centerY:'По центру вертикали',distributeX:'Распределить горизонтально',distributeY:'Распределить вертикально',group:'Сгруппировать',ungroup:'Разгруппировать',copy:'Копировать оформление',paste:'Вставить оформление','duplicate-group':'Дублировать группу','convert-group':'Преобразовать в группу','copy-group':'Копировать группу','paste-group':'Вставить группу'};
 const alignmentActions:readonly {action:VisualAction;icon:LucideIcon}[]=[
   {action:'left',icon:AlignHorizontalJustifyStart},{action:'centerX',icon:AlignHorizontalJustifyCenter},{action:'right',icon:AlignHorizontalJustifyEnd},
   {action:'top',icon:AlignVerticalJustifyStart},{action:'centerY',icon:AlignVerticalJustifyCenter},{action:'bottom',icon:AlignVerticalJustifyEnd},

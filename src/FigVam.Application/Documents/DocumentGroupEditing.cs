@@ -46,33 +46,9 @@ public static class DocumentGroupEditing
         if (ordered.Length != selected.Count) return new("INVALID_LAYOUT_CONTEXT");
         var group = grouping ? new NodeStructure(groupId, "Group", ordered) { Name = name ?? "Group" } : nodes[groupId];
 
-        if (!grouping && group.Kind != "Group")
-        {
-            if (!CanConvert(group, screen, profile)) return new("UNSUPPORTED_NODE_KIND");
-            if (action == "convert-group" && nodes.TryGetValue(parentId, out var parent) && parent.Kind != "Group" &&
-                (parent.Properties.GetValueOrDefault("layout") is NodeEnumValue { Value: "Horizontal" or "Vertical" } ||
-                 screen.Variants.Any(v => v.Overrides.Any(o => o.NodeId == parentId && o.Property == "layout" &&
-                     o.Value is NodeEnumValue { Value: "Horizontal" or "Vertical" }))))
-                return new("INVALID_LAYOUT_CONTEXT");
-            var converted = group with { Kind = "Group", Properties = group.Properties
-                .Where(p => profile.GetProperty("Group", p.Key) is not null)
-                .ToImmutableSortedDictionary(StringComparer.Ordinal) };
-            document = document with
-            {
-                Nodes = document.Nodes.Select(n => n.Id == groupId ? converted : n).ToArray(),
-                Screens = document.Screens.Select(s => s.Id != screenId ? s : s with
-                {
-                    Variants = s.Variants.Select(v => v with
-                    {
-                        Overrides = v.Overrides.Where(o => o.NodeId != groupId || profile.GetProperty("Group", o.Property) is not null).ToArray()
-                    }).ToArray()
-                }).ToArray()
-            };
-            group = converted;
-            nodes[groupId] = group;
-            screen = document.Screens.Single(s => s.Id == screenId);
-        }
-        if (action == "convert-group") return Validate(document, profile);
+        if (action == "convert-group")
+            return ConvertFrame(document, screen, group, nodes.GetValueOrDefault(parentId), profile);
+        if (!grouping && group.Kind != "Group") return new("UNSUPPORTED_NODE_KIND");
         if (!grouping && (group.Repeater is not null || group.DataBindings.Count != 0))
             return new("INVALID_LAYOUT_CONTEXT");
 
@@ -378,14 +354,89 @@ public static class DocumentGroupEditing
             ? new(error.Code == "duplicate-id" ? "DUPLICATE_ID" : error.Code)
             : new("ACCEPTED", document);
 
-    private static bool CanConvert(NodeStructure node, ScreenStructure screen, INodeProfile profile)
+    private static Outcome ConvertFrame(DocumentStructure document, ScreenStructure screen, NodeStructure frame,
+        NodeStructure? parent, INodeProfile profile)
     {
-        if (node.Kind != "Frame" || node.Properties.GetValueOrDefault("editorGroup") is not NodeBooleanValue { Value: true } ||
-            node.Repeater is not null || node.DataBindings.Count != 0) return false;
+        if (frame.Kind != "Frame") return new("UNSUPPORTED_NODE_KIND");
+
+        bool Kept(string property) => profile.GetProperty("Group", property) is not null;
         bool Safe(string property, NodePropertyValue value) =>
-            profile.GetProperty("Group", property) is not null || ((property is "width" or "height") && value is NodeNumberValue) || property == "editorGroup" ||
+            Kept(property) || ((property is "width" or "height") && value is NodeNumberValue) ||
             Equals(profile.GetProperty("Frame", property)?.DefaultValue, value);
-        return node.Properties.All(p => Safe(p.Key, p.Value)) &&
-            screen.Variants.SelectMany(v => v.Overrides).Where(o => o.NodeId == node.Id).All(o => Safe(o.Property, o.Value));
+        if (frame.ChildIds.Count == 0) return new("FRAME_CONVERSION_EMPTY");
+        if (frame.Repeater is not null || frame.DataBindings.Count != 0 ||
+            !frame.Properties.All(p => Safe(p.Key, p.Value)) ||
+            screen.Variants.SelectMany(v => v.Overrides).Any(o => o.NodeId == frame.Id && !Safe(o.Property, o.Value)))
+            return new("FRAME_CONVERSION_INCOMPATIBLE");
+
+        var converted = frame with { Kind = "Group", Properties = frame.Properties
+            .Where(p => Kept(p.Key)).ToImmutableSortedDictionary(StringComparer.Ordinal) };
+        var replacement = screen with { Variants = screen.Variants.Select(v => v with
+        {
+            Overrides = v.Overrides.Where(o => o.NodeId != frame.Id || Kept(o.Property)).ToArray()
+        }).ToArray() };
+        var candidate = document with
+        {
+            Nodes = document.Nodes.Select(n => n.Id == frame.Id ? converted : n).ToArray(),
+            Screens = document.Screens.Select(s => s.Id == screen.Id ? replacement : s).ToArray()
+        };
+        // Invalid retained references or a dropped context leave the original intact.
+        if (Validate(candidate, profile).Document is null) return new("FRAME_CONVERSION_INCOMPATIBLE");
+
+        static NodePropertyValue? Effective(NodeStructure node, ScreenVariant? variant, string property) =>
+            variant?.Overrides.FirstOrDefault(o => o.NodeId == node.Id && o.Property == property)?.Value ??
+            node.Properties.GetValueOrDefault(property);
+        static DocumentStructure Project(DocumentStructure source, ScreenVariant? variant)
+        {
+            if (variant is null) return source;
+            var overrides = variant.Overrides.ToLookup(o => o.NodeId);
+            return source with { Nodes = source.Nodes.Select(n => n with
+            {
+                Properties = n.Properties.SetItems(overrides[n.Id].Select(o => KeyValuePair.Create(o.Property, o.Value)))
+            }).ToArray() };
+        }
+        static bool Near(double a, double b) => Math.Abs(a - b) < 1e-7;
+        static bool Same(LayoutRect a, LayoutRect b) =>
+            Near(a.X, b.X) && Near(a.Y, b.Y) && Near(a.Width, b.Width) && Near(a.Height, b.Height);
+        static bool SameClip(LayoutRect? a, LayoutRect? b) =>
+            a is { } left ? b is { } right && Same(left, right) : b is null;
+
+        ScreenVariant?[] baselineVariants = [null, .. screen.Variants];
+        ScreenVariant?[] candidateVariants = [null, .. replacement.Variants];
+        for (var i = 0; i < baselineVariants.Length; i++)
+        {
+            var variant = baselineVariants[i];
+            // A Frame reserves a fixed slot; a Group follows its children. Refuse
+            // conversion of in-flow items even if today's siblings happen to fit.
+            if (parent is not null && Effective(parent, variant, "layout") is NodeEnumValue { Value: not "Free" } &&
+                Effective(frame, variant, "positionMode") is not NodeEnumValue { Value: "Absolute" })
+                return new("FRAME_CONVERSION_CHANGES_LAYOUT");
+            var before = DocumentScreenLayout.Calculate(Project(document, variant), screen.Id, profile);
+            var after = DocumentScreenLayout.Calculate(Project(candidate, candidateVariants[i]), screen.Id, profile);
+            if (!before.IsSuccess || !after.IsSuccess || before.Boxes.Count != after.Boxes.Count)
+                return new("FRAME_CONVERSION_CHANGES_LAYOUT");
+            var boxes = after.Boxes.ToDictionary(b => b.ObjectId);
+            foreach (var old in before.Boxes)
+            {
+                if (!boxes.TryGetValue(old.ObjectId, out var next))
+                    return new("FRAME_CONVERSION_CHANGES_LAYOUT");
+                if (old.ObjectId != frame.Id && (!Same(old.Bounds, next.Bounds) || !SameClip(old.Clip, next.Clip)))
+                    return new("FRAME_CONVERSION_CHANGES_LAYOUT");
+                if (old.ObjectId != frame.Id) continue;
+                // The selected container's outline may tighten. Its transform
+                // origin must not move any rendered children when it does.
+                var oldX = old.Bounds.X + (old.OriginX ?? 0);
+                var oldY = old.Bounds.Y + (old.OriginY ?? 0);
+                var newX = next.Bounds.X + (next.OriginX ?? 0);
+                var newY = next.Bounds.Y + (next.OriginY ?? 0);
+                if (!Near(oldX, newX) || !Near(oldY, newY)) return new("FRAME_CONVERSION_CHANGES_LAYOUT");
+                if (Effective(frame, variant, "rotationOrigin") is NodeEnumValue { Value: "Center" } &&
+                    Effective(frame, variant, "rotation") is NodeNumberValue angle && angle.Value % 360 != 0 &&
+                    (!Near(old.Bounds.X + old.Bounds.Width / 2, next.Bounds.X + next.Bounds.Width / 2) ||
+                     !Near(old.Bounds.Y + old.Bounds.Height / 2, next.Bounds.Y + next.Bounds.Height / 2)))
+                    return new("FRAME_CONVERSION_CHANGES_LAYOUT");
+            }
+        }
+        return new("ACCEPTED", candidate);
     }
 }

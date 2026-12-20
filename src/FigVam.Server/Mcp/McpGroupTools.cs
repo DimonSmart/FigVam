@@ -18,9 +18,9 @@ public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchEx
     public Task<CallToolResult> UngroupNodes(Guid groupId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Execute("ungroup", groupId, null, expectedRevision, commandId, ct);
 
-    [McpServerTool(Name = "convert_legacy_group"), Description("Convert a visually neutral legacy editorGroup Frame to Group without discarding styling or user data.")]
-    public Task<CallToolResult> ConvertLegacyGroup(Guid groupId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
-        Execute("convert-group", groupId, null, expectedRevision, commandId, ct);
+    [McpServerTool(Name = "convert_frame_to_group"), Description("Convert a neutral nonempty Frame to a structural Group in all screen variants. The command rejects conversions that would lose properties or move layers.")]
+    public Task<CallToolResult> ConvertFrameToGroup(Guid frameId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Execute("convert-group", frameId, null, expectedRevision, commandId, ct);
 
     [McpServerTool(Name = "duplicate_group"), Description("Copy a Group and its entire subtree, including variant overrides and interactions, next to the source.")]
     public Task<CallToolResult> DuplicateGroup(Guid groupId, long expectedRevision, Guid? newGroupId = null,

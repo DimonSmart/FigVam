@@ -13,7 +13,7 @@ public static class ApiErrors
         "DOCUMENT_EXISTS", "LAST_OWNER", "REQUEST_TOO_LARGE", "UNSUPPORTED_MEDIA_TYPE", "RATE_LIMITED",
         "NOT_FOUND", "METHOD_NOT_ALLOWED", "INTERNAL_ERROR",
         "COMPONENT_IN_USE", "INVALID_COMPONENT_REPLACEMENT", "REVISION_CONFLICT", "NOT_COMPONENT_INSTANCE", "COMPONENT_NOT_FOUND", "DOCUMENT_NOT_FOUND", "TOKEN_NOT_FOUND", "PAGE_NOT_FOUND", "NODE_NOT_FOUND", "PARENT_NOT_FOUND", "VERSION_NOT_FOUND",
-        "DUPLICATE_ID", "INVALID_LAYOUT_CONTEXT", "INVALID_NODE_TYPE", "INVALID_PARENT_TYPE", "CHILDREN_NOT_ALLOWED",
+        "DUPLICATE_ID", "INVALID_LAYOUT_CONTEXT", "FRAME_CONVERSION_EMPTY", "FRAME_CONVERSION_INCOMPATIBLE", "FRAME_CONVERSION_CHANGES_LAYOUT", "INVALID_NODE_TYPE", "INVALID_PARENT_TYPE", "CHILDREN_NOT_ALLOWED",
         "CYCLE_NOT_ALLOWED", "INVALID_POSITION", "UNSUPPORTED_NODE_KIND", "UNSUPPORTED_PROPERTY", "INVALID_PROPERTY_TYPE",
         "INVALID_COMPONENT", "INVALID_TOKEN", "INVALID_NODE_METADATA", "INVALID_PROPERTY_VALUE", "INVALID_VERSION_NAME", "INVALID_DOCUMENT", "INVALID_VERSION", "UNDO_NOT_APPLICABLE", "REDO_NOT_APPLICABLE"
     });
@@ -115,6 +115,9 @@ public static class ApiErrors
             "VERSION_NOT_FOUND" => "The version does not exist in this document.",
             "DUPLICATE_ID" => "The object ID is already in use.",
             "INVALID_LAYOUT_CONTEXT" => "The node no longer has the expected parent.",
+            "FRAME_CONVERSION_EMPTY" => "An empty frame has no layers to group.",
+            "FRAME_CONVERSION_INCOMPATIBLE" => "The frame has styling, layout settings or references that a group cannot preserve.",
+            "FRAME_CONVERSION_CHANGES_LAYOUT" => "Converting the frame would change layer positions or dimensions.",
             "INVALID_NODE_TYPE" => "The target is not a node.",
             "INVALID_PARENT_TYPE" => "The target cannot be a parent.",
             "CHILDREN_NOT_ALLOWED" => "The parent cannot contain children.",

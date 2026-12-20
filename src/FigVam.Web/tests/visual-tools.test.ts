@@ -47,10 +47,9 @@ describe('visual edit planning',()=>{
     expect(alignment(m,['a','b'],'left')).toEqual([]);
     expect(grouping(m,['p','a'],'group')).toEqual([]);
   });
-  it('ungroups one structural group or a legacy marked Frame',()=>{
-    const m=model([make('g',30,40,100,100,'screen',{},'Group'),make('nested',5,7,10,10,'g',{},'Group'),make('old',0,0,20,20,'screen',{editorGroup:bool(true)}),make('frame',0,0,20,20)]);
+  it('ungroups one structural group but not a Frame',()=>{
+    const m=model([make('g',30,40,100,100,'screen',{},'Group'),make('nested',5,7,10,10,'g',{},'Group'),make('frame',0,0,20,20)]);
     expect(ungrouping(m,'g')).toEqual([{action:'ungroup',nodeId:'g',parentId:'screen'}]);
-    expect(ungrouping(m,'old')).toHaveLength(1);
     expect(ungrouping(m,'frame')).toEqual([]);
   });
   it('preserves token and style references but never transfers text or geometry',()=>{

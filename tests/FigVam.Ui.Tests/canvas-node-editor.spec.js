@@ -390,6 +390,41 @@ test('a background click clears canvas, layer tree and inspector selection witho
   expect((await layout()).revision).toBe(revision);
 });
 
+test('ordinary Frames convert through the context menu without a compatibility checkbox', async ({page,request})=>{
+  const {screen,frame:styled,command,layout,base,headers}=await openCanvas(page,request);
+  const frame=randomUUID(), child=randomUUID();
+  await command('add-node',{nodeId:frame,parentId:screen,kind:'Frame',name:'Neutral',properties:geometry(215,180,120,100)});
+  await command('add-node',{nodeId:child,parentId:frame,kind:'Frame',properties:geometry(5,7,50,45)});
+  const selector=id=>'#screen-boundary '+visual(id)+' > .visual-surface';
+  const inspect=page.locator('#visual-inspector');
+  const menu=page.getByRole('menuitem',{name:'Преобразовать в группу',exact:true});
+  const kind=async(id)=>{
+    const get=await request.get(base+'/nodes/'+id,{headers});
+    expect(get.ok()).toBeTruthy();
+    return (await get.json()).items[0].kind;
+  };
+  await expect(page.locator(selector(frame))).toBeVisible();
+  await page.locator(selector(frame)).click({position:{x:85,y:65},button:'right'});
+  await expect(menu).toBeVisible();
+  await expect(inspect.locator('#visual-property-editorGroup')).toHaveCount(0);
+  const before=await layout();
+  await menu.click();
+  await expect.poll(()=>kind(frame)).toBe('Group');
+  const after=await layout();
+  expect(after.revision).toBe(before.revision+1);
+  expect(nodeBounds(after,child)).toEqual(nodeBounds(before,child));
+  await page.locator('#undo').click();
+  await expect.poll(()=>kind(frame)).toBe('Frame');
+
+  await page.locator(selector(styled)).click({position:{x:125,y:105},button:'right'});
+  await expect(menu).toBeVisible();
+  const original=await layout();
+  await menu.click();
+  await expect(page.getByRole('alert').filter({hasText:'Фрейм нельзя преобразовать'})).toBeVisible();
+  expect(await kind(styled)).toBe('Frame');
+  expect((await layout()).revision).toBe(original.revision);
+});
+
 test('grouping with an empty saved variant preserves base and inherited geometry in one revision', async ({ page, request }) => {
   const { child, cover, variantId, layout, command } = await openCanvas(page, request, 0, true);
   const before = await layout(), variantBefore = await layout(variantId);
@@ -996,7 +1031,7 @@ test('rotation from the inspector keeps the center and preserves a saved legacy 
   const field=page.locator('#visual-property-rotation');
   const outline=page.locator('[data-selection-for="'+frame+'"] .canvas-selection-outline');
   const read=()=>node.evaluate((element,id)=>{
-    const rect=x=>{const b=x.getBoundingClientRect();return [b.x,b.y,b.width,b.height];};
+    const rect=x=>{if(!x)return null;const b=x.getBoundingClientRect();return [b.x,b.y,b.width,b.height];};
     return {box:rect(element),outline:rect(document.querySelector('[data-selection-for="'+id+'"] .canvas-selection-outline'))};
   },frame);
   await expect(field).toHaveValue('0');

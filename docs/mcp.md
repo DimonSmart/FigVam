@@ -271,7 +271,7 @@ Shadow принимает прежний прямой RGBA или вложенн
 - `group_nodes`: nodeIds (два или более ID с общим родителем), expectedRevision, необязательные groupId и commandId.
 - `ungroup_nodes`: groupId, expectedRevision, необязательный commandId.
 - `duplicate_group`: groupId, expectedRevision, необязательные newGroupId и commandId.
-- `convert_legacy_group`: groupId, expectedRevision, необязательный commandId; только для совместимого старого Frame с editorGroup.
+- `convert_frame_to_group`: frameId, expectedRevision, необязательный commandId; для непустого Frame, когда преобразование сохраняет оформление, данные и видимую геометрию.
 
 Операции используют общую транзакцию с REST `edit-nodes`, меняют структуру во всех вариантах экрана и занимают один шаг истории. Group также доступен как обычный kind для create_node; его свойства: x, y, rotation, transformScale, visible, editorLocked. Размер вычисляется сервером. transformScale=1 соответствует исходному размеру; x/y — логическое начало координат, layout box содержит originX/originY относительно своих границ. Не задавайте Group width/height, фон или layout.
 

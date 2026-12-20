@@ -148,8 +148,7 @@ export function grouping(model:CanvasModel,ids:readonly string[],groupId:string)
 export function ungrouping(model:CanvasModel,id:string):NodeEdit[]{
   const group=model.nodes.get(id);
   if(!group||inheritedLock(model,id))return [];
-  const legacy=group.kind==='Frame'&&scalar(model,group,'editorGroup')===true;
-  if(group.kind!=='Group'&&!legacy)return [];
+  if(group.kind!=='Group')return [];
   return [{action:'ungroup',nodeId:id,parentId:group.parentId}];
 }
 
@@ -158,7 +157,7 @@ function effective(model:PropertyModel,node:CanvasNode,name:string){
   return node.properties[name]??model.kinds.get(node.kind)?.properties[name]?.defaultValue;
 }
 export function commonPropertyEligible(model:PropertyModel,node:CanvasNode,name:string):boolean {
-  if(['editorGroup','editorLocked','positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'].includes(name))return false;
+  if(['editorLocked','positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'].includes(name))return false;
   if(name==='x'||name==='y'){
     const constraint=effective(model,node,name==='x'?'horizontalConstraint':'verticalConstraint');
     if(constraint?.type==='enum'&&constraint.value!=='Start')return false;

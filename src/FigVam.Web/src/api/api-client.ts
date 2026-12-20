@@ -62,6 +62,9 @@ const codes: Readonly<Partial<Record<string, string>>> = {
   INVALID_PLAYGROUND_TEMPLATE: 'Шаблон несовместим с выбранной функциональной ролью.',
   REVISION_UNAVAILABLE: 'Ревизия больше недоступна.',
   INVALID_PAGE: 'Не удалось сохранить страницу: проверьте имя и ограничения документа.',
+  FRAME_CONVERSION_EMPTY: 'В пустом фрейме нет слоёв для группировки.',
+  FRAME_CONVERSION_INCOMPATIBLE: 'Фрейм нельзя преобразовать без потери оформления, настроек компоновки или данных.',
+  FRAME_CONVERSION_CHANGES_LAYOUT: 'Фрейм нельзя преобразовать: это изменит положение или размеры слоёв в компоновке.',
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {

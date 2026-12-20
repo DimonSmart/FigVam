@@ -58,7 +58,6 @@ public sealed class VisualNodeProfile : INodeProfile
             .. Decoration(Transparent, 0, Transparent, 0),
             ("borderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)),
             .. ContainerLayout(button: false),
-            ("editorGroup", Boolean(false)),
             ("splitOrientation", Options(SplitOrientation.Horizontal, SplitOrientation.Vertical)),
             ("splitRatio", Number(0.5, 0, 1)),
             ("splitterThickness", Length(6)),

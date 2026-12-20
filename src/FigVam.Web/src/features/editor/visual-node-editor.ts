@@ -749,7 +749,8 @@ export function createVisualNodeEditor({
           return;
         }
         const property = error.property ? `${propertyLabel(error.property)} · ` : '';
-        op.draft.error = property + (error.detail || error.message);
+        const conversionError = error.code?.startsWith('FRAME_CONVERSION_');
+        op.draft.error = property + (conversionError ? error.message : error.detail || error.message);
         if (op.auto && automatic.has(op.draft)) {
           const entry=automatic.get(op.draft);if(entry){entry.rejected=true;if(!entry.common&&visible(getContext()))previewProperties(entry.target,{});}
         }
@@ -837,7 +838,7 @@ export function createVisualNodeEditor({
     }
     if(action==='convert-group'){
       const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;
-      return source?.kind==='Frame'&&source.properties.editorGroup?.type==='boolean'&&source.properties.editorGroup.value?[{action:'convert-group',nodeId:source.id,parentId:source.parentId}]:[];
+      return source?.kind==='Frame'&&(source.childCount??drawing.orderedNodes.filter(n=>n.parentId===source.id).length)>0?[{action:'convert-group',nodeId:source.id,parentId:source.parentId}]:[];
     }
     if(action==='paste'){
       if(!appearanceClipboard||appearanceClipboard.documentId!==context.documentId)return [];
