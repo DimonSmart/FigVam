@@ -32,7 +32,7 @@ const labels:Record<string,string> = {
   letterSpacing: 'Межбуквенный интервал', wrap: 'Перенос строк',
   enabled: 'Доступность', placeholder: 'Подсказка', value: 'Демонстрационное значение', multiline: 'Многострочный режим',
   placeholderColor: 'Цвет подсказки', focusBorderColor: 'Цвет рамки при фокусе', focusBorderWidth: 'Толщина рамки при фокусе',
-  inputType: 'Тип ввода', textStyle: 'Стиль текста', borderStyle: 'Стиль рамки',
+  validationPattern: 'Шаблон проверки (regex)', inputType: 'Тип ввода', textStyle: 'Стиль текста', borderStyle: 'Стиль рамки',
   typography: 'Типографика', shadow: 'Drop shadow',
   backgroundColor: 'Цвет фона', borderColor: 'Цвет рамки', borderWidth: 'Толщина рамки', cornerRadius: 'Радиус углов',
   rotation: 'Поворот (°)', transformScale: 'Масштаб', iconName: 'Иконка Lucide', strokeColor: 'Цвет линии', strokeWidth: 'Толщина линии',
@@ -178,6 +178,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
     case 'StyleReference':choices=[...(model.styles?.values()??[])].filter(s=>s.type===definition.styleType).map(s=>[s.id,s.name]);placeholder=choices.length?'Выберите стиль':'Нет стилей данного типа';break;
     case 'Enum':choices=(definition.enumValues??[]).map(v=>[v,v]);break;
   }
+  if (name === 'validationPattern') placeholder = '[0-9]{5}';
   if (name === 'iconName') choices = Object.keys(catalog).sort().map(name => [name, name]);
   const reference=['Asset','TokenReference','StyleReference'].includes(type);
   const raw=initial?.type==='asset'?initial.assetId:initial?.type==='token'?initial.tokenId:initial?.type==='style'?initial.styleId:
@@ -185,7 +186,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
   const initialRaw=type==='Boolean'?initial?.type==='boolean'&&initial.value:
     compactGeometry&&raw&&Number.isFinite(Number(raw))?String(Number(Number(raw).toFixed(2))):raw;
   const pattern=definition.pattern?new RegExp(definition.pattern,'u'):null;
-  return {kind:'scalar',type:type==='Asset'?'image':name==='iconName'?'catalog':choices?'select':type==='Number'?'number':type==='Boolean'?'checkbox':type==='String'&&!pattern?'textarea':'text',
+  return {kind:'scalar',type:type==='Asset'?'image':name==='iconName'?'catalog':choices?'select':type==='Number'?'number':type==='Boolean'?'checkbox':type==='String'&&!pattern&&name!=='validationPattern'?'textarea':'text',
     label,count:1,initial:initialRaw,choices,placeholder,required:type==='Number'||Boolean(reference&&definition.required),minimum:definition.minimum??undefined,maximum:definition.maximum??undefined,maxLength:definition.maxLength??undefined,round:compactGeometry,
     validate(raw){
       if(type==='Number'){

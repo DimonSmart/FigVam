@@ -771,6 +771,53 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task TextInputPatternChecksWholeValueWithoutRejectingInputOrBlockingNavigation()
+    {
+        var screen = Guid.NewGuid(); var next = Guid.NewGuid(); var input = Guid.NewGuid();
+        var plain = Guid.NewGuid(); var forced = Guid.NewGuid(); var button = Guid.NewGuid();
+        var doc = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(800, 600)), new(next, [], new(800, 600))], []);
+        foreach (var id in new[] { input, plain, forced })
+            doc = DocumentStructureEditor.AddNode(doc, screen, id, "TextInput");
+        doc = DocumentStructureEditor.SetNodeProperty(doc, input, "validationPattern", new NodeStringValue("[0-9]{5}"));
+        doc = DocumentStructureEditor.SetNodeProperty(doc, forced, "validationPattern", new NodeStringValue("[0-9]{5}"));
+        doc = DocumentStructureEditor.SetNodeProperty(doc, forced, "invalid", new NodeBooleanValue(true));
+        doc = DocumentStructureEditor.AddNode(doc, screen, button, "Button");
+        doc = doc with { Scenarios = [new(Guid.NewGuid(), screen, button, PreviewEvent.Click, [new Navigate(next)])] };
+        var profile = new VisualNodeProfile();
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(doc), profile, new NoRemoteReader());
+        var selection = new PreviewSelection(screen, null, null, TokenTheme.Light, new(800, 600));
+        var preview = (await factory.CreateAsync(doc.Id, 7, selection, new("viewer"))).Preview!;
+        TextInputPartOccurrence Part(Guid id) => PreviewRuntimeProjection.Create(doc, profile, preview.Session)
+            .Nodes.Single(n => n.TextInputPart?.ControlId == id && n.TextInputPart.Role == "InputEditor").TextInputPart!;
+
+        void Change(Guid id, string value)
+        {
+            preview = preview with { Session = ControlInteractionEngine.Execute(preview, new(id, "Change", value, "InputEditor")).Session };
+            Assert.Equal(value, preview.Session.Values[id]);
+        }
+
+        Assert.False(Part(input).Invalid);
+        Change(plain, "ABCDE");
+        Assert.False(Part(plain).Invalid);
+        Change(forced, "01234");
+        Assert.True(Part(forced).Invalid);
+        foreach (var value in new[] { "ABCDE", "A01234", "012345", "01234\n", "   " })
+        {
+            Change(input, value);
+            var part = Part(input);
+            Assert.Equal(value, part.Value);
+            Assert.True(part.Invalid);
+            Assert.True(part.State.HasFlag(ControlVisualState.Invalid));
+        }
+        Change(input, "01234");
+        Assert.False(Part(input).Invalid);
+        Change(input, "");
+        Assert.True(Part(input).Invalid);
+        var navigated = ControlInteractionEngine.Execute(preview, new(button, "Click"));
+        Assert.Equal(next, navigated.Session.Selection.ScreenId);
+    }
+
+    [Fact]
     public async Task PasswordValuesAreInternalEvenAfterVariantChangeAndReplaySerialization()
     {
         var screen = Guid.NewGuid(); var input = Guid.NewGuid(); var variant = Guid.NewGuid();

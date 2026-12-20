@@ -946,6 +946,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     if (node.textInputPart) {
       const p=node.textInputPart;
+      if(p.role==='InputEditor'&&isInput(surface))surface.setAttribute('aria-invalid',String(p.invalid));
       wrapper.dataset.controlPart=p.role;wrapper.dataset.controlOwner=p.controlId;
       wrapper.setAttribute('aria-disabled',String(!p.enabled));
       if(options.preview){

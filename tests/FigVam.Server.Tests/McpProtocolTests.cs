@@ -993,6 +993,7 @@ public sealed class McpProtocolTests
             verticalConstraint = "End", x = 12, y = 8, rightOffset = 14 });
         await RoundTrip("Text", new { text = "", wrap = false, fontWeight = 450, typography = new { tokenId = composite } });
         await RoundTrip("TextInput", new { placeholder = "Password", inputType = "Password", multiline = false });
+        await RoundTrip("TextInput", new { placeholder = "Postal code", validationPattern = "[0-9]{5}" });
         await RoundTrip("Checkbox", new { text = "Remember", @checked = true, allowIndeterminate = true, indeterminate = false });
         await RoundTrip("RadioButton", new { text = "Express", group = "shipping", @checked = false });
         await RoundTrip("Switch", new { text = "Notifications", @checked = true });

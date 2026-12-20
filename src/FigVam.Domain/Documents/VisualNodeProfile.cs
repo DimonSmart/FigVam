@@ -113,6 +113,13 @@ public sealed class VisualNodeProfile : INodeProfile
             ("value", String("")),
             ("multiline", Boolean(false)),
             ("inputType", Options("Text", "Password")),
+            ("validationPattern", String("") with
+            {
+                MaxLength = TextInputValidation.MaxPatternLength,
+                DiscoveryHint = TextInputValidation.Hint,
+                ValidateValue = v => v is NodeStringValue s && TextInputValidation.IsSupported(s.Value)
+                    ? null : TextInputValidation.Hint
+            }),
             ("textStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.TextStyle)),
             ("borderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)),
             ("typography", new(NodePropertyType.TokenReference, TokenType: TokenType.Typography)),
@@ -332,6 +339,10 @@ public sealed class VisualNodeProfile : INodeProfile
         if (node.Kind == "TextInput" && Effective("inputType") is NodeEnumValue { Value: "Password" }
             && Effective("multiline") is NodeBooleanValue { Value: true })
             return new("INVALID_PROPERTY_VALUE", "inputType", "Password input cannot be multiline.");
+
+        if (node.Kind == "TextInput" && Effective("inputType") is NodeEnumValue { Value: "Password" }
+            && Text("validationPattern").Length != 0)
+            return new("INVALID_PROPERTY_VALUE", "validationPattern", "Password inputs do not support validation patterns.");
 
         if (node.Kind is "Slider" or "NumericInput" or "ProgressBar")
         {

@@ -35,4 +35,21 @@ public sealed class TextInputProfileTests
             error => error.Code == "INVALID_PROPERTY_VALUE" && error.ObjectId == variantId && error.Property == "inputType");
     }
 
+    [Theory]
+    [InlineData("", true)]
+    [InlineData("[0-9]{5}", true)]
+    [InlineData("[", false)]
+    [InlineData("(?=ab)ab", false)]
+    public void TextInputPatternIsValidatedAsAnAuthoredProperty(string pattern, bool valid)
+    {
+        var profile = new VisualNodeProfile();
+        var screen = Guid.NewGuid();
+        var input = Guid.NewGuid();
+        var doc = new DocumentStructure(Guid.NewGuid(), [], [new(screen, [], new(640, 480))], []);
+        doc = DocumentStructureEditor.AddNode(doc, screen, input, "TextInput");
+        doc = DocumentStructureEditor.SetNodeProperty(doc, input, "validationPattern", new NodeStringValue(pattern));
+        var errors = DocumentStructureValidator.Validate(doc, profile);
+        Assert.Equal(valid, !errors.Any(e => e.Code == "INVALID_PROPERTY_VALUE" && e.Property == "validationPattern"));
+    }
+
 }

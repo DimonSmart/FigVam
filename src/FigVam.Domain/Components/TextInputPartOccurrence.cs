@@ -18,8 +18,12 @@ public sealed record TextInputPartOccurrence(Guid ControlId, string Role, string
         var initial = Str("value");
         var current = value ?? initial;
         var password = Property("inputType") is NodeEnumValue { Value: "Password" };
+        // An untouched empty field starts neutral. Clearing a field is an explicit value.
+        var pattern = Str("validationPattern");
+        var invalid = Flag("invalid") || (!password && pattern.Length != 0 &&
+            (value is not null || initial.Length != 0) && !TextInputValidation.Matches(pattern, current));
         return new(owner.Id, "InputEditor", password ? new string('•', current.Length) : current, Str("placeholder"),
-            current.Length != 0, Property("enabled") is not NodeBooleanValue { Value: false }, Flag("invalid"),
+            current.Length != 0, Property("enabled") is not NodeBooleanValue { Value: false }, invalid,
             !password && Flag("multiline"), password, owner.Id, ControlVisualState.Default, false) { AuthorValue = initial };
     }
 
