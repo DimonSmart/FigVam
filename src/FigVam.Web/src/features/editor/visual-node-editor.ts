@@ -39,7 +39,7 @@ function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefi
   return undefined;
 }
 function definitionValue(value:unknown):unknown{return value&&typeof value==='object'&&'value' in value?value.value:undefined;}
-import { createNodeValueSpec, createValueField, propertyLabel, shadowPreset, gradientPreset, type ValueField, type EditKind } from '../../ui/property-value';
+import { createNodeValueSpec, createValueField, styleReferenceChoices, propertyLabel, shadowPreset, gradientPreset, type ValueField, type EditKind } from '../../ui/property-value';
 import { createPropertyFieldModels, type FieldPresentation } from '../../ui/property-layout';
 
 const canEdit = (role:string|null) => role === 'Owner' || role === 'Editor';
@@ -302,7 +302,9 @@ export function createVisualNodeEditor({
     for(const [name,definition] of Object.entries(definitions??{})){
       if(name==='rotationOrigin'||!model||!definition||!definition.type)continue;
       const controlDefinition:ControlDefinition={...definition,type:definition.type};
-      const choices=definition.type==='Asset'?[...model.assets.values()]:definition.type==='TokenReference'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
+      const choices=definition.type==='Asset'?[...model.assets.values()]:
+        definition.type==='StyleReference'?styleReferenceChoices(model,definition.styleType):
+        definition.type==='TokenReference'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
       const signature=JSON.stringify([definition,choices,Boolean(state),context.theme]);
       const valueSignature=JSON.stringify(values?.[name]??definition.defaultValue);
       const previous=existing.get(name);

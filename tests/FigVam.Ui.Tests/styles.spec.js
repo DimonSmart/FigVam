@@ -80,6 +80,54 @@ test('border style editor supports partial fields and rejects invalid color with
   expect(persisted.items[0].fields.cornerRadius.value).toBe(8);
 });
 
+test('border style choices stay current while the same frame is selected', async ({ page, request }) => {
+  const { randomUUID } = require('node:crypto');
+  const documentId = randomUUID(), pageId = randomUUID(), screenId = randomUUID(), nodeId = randomUUID();
+  const base = `/api/v1/documents/${documentId}`;
+  const headers = { Authorization: `Bearer ${bearer}` };
+  const post = async (path, data) => {
+    const response = await request.post(path, { headers, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+  };
+  await post('/api/v1/documents', { documentId, name: 'Style choice refresh' });
+  await post(`${base}/commands/add-page`, { commandId: randomUUID(), pageId });
+  await post(`${base}/commands/add-screen`, { commandId: randomUUID(), pageId, screenId, dimensions: { width: 800, height: 600 } });
+  await post(`${base}/commands/add-node`, { commandId: randomUUID(), nodeId, parentId: screenId, kind: 'Frame' });
+  await page.goto(`/documents/${documentId}`);
+  await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await page.locator('#screens button.screen-select').first().click();
+  await show(page, 'layers');
+  const frame = page.locator(`[role=treeitem][data-id="${nodeId}"]`);
+  await frame.press('Enter');
+  const dropdown = page.locator('#visual-property-borderStyle');
+  await expect(dropdown).toContainText('Нет стилей данного типа');
+
+  await show(page, 'assets');
+  await page.locator('#styles-type').selectOption('BorderStyle');
+  const name = page.locator('#styles-name');
+  await name.fill('border.original');
+  await page.getByLabel('Толщина рамки: переопределить').check();
+  await page.getByRole('button', { name: 'Создать стиль' }).click();
+  await expect(page.locator('#styles-list')).toContainText('border.original');
+  await expect(dropdown).toContainText('border.original');
+
+  await name.fill('border.renamed');
+  await name.press('Enter');
+  await expect(page.locator('#styles-list')).toContainText('border.renamed');
+  await expect(dropdown).toContainText('border.renamed');
+  await expect(dropdown).not.toContainText('border.original');
+
+  await page.locator('#undo').click();
+  await expect(page.locator('#styles-list')).toContainText('border.original');
+  await expect(dropdown).toContainText('border.original');
+  await expect(dropdown).not.toContainText('border.renamed');
+  await page.locator('#undo').click();
+  await expect(page.locator('#styles-list')).not.toContainText('border.original');
+  await expect(dropdown).toContainText('Нет стилей данного типа');
+  await expect(frame).toHaveAttribute('aria-selected', 'true');
+});
+
 test('DTCG import is visible and imported typography can be applied to a reusable text style', async ({ page, request }) => {
   await open(page);
   const { randomUUID } = require('node:crypto');
