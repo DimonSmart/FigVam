@@ -180,6 +180,46 @@ test('inspector applies valid properties automatically, rejects invalid values a
   await expect(page.locator(`[data-visual-node="${nodeId}"] .visual-surface`)).toHaveCSS('color', 'rgba(51, 102, 153, 0.5)');
 });
 
+test('an invalid border HEX draft keeps the applied color in the picker and on canvas', async ({ page, request }) => {
+  const { documentId, screenId, base } = await seedText(request);
+  const frameId = randomUUID();
+  await post(request, `${base}/commands/add-node`, {
+    commandId: randomUUID(), nodeId: frameId, parentId: screenId, kind: 'Frame',
+    properties: { width: number(200), height: number(100), borderWidth: number(1), borderColor: color(60, 118, 98) }
+  });
+  await page.goto(`/documents/${documentId}`);
+  await login(page);
+  await page.locator('#screens button.screen-select').first().click();
+  await show(page, 'layers');
+  await page.locator(`[role=treeitem][data-id="${frameId}"]`).press('Enter');
+
+  const inspector = page.locator('#visual-inspector');
+  const picker = inspector.getByLabel('Цвет рамки — палитра', { exact: true });
+  const hex = inspector.getByLabel('Цвет рамки', { exact: true });
+  const surface = page.locator(`[data-visual-node="${frameId}"] > .visual-surface`);
+  await expect(picker).toHaveValue('#3c7662');
+
+  const saved = page.waitForResponse(response => response.url().endsWith('/commands/set-node-properties')
+    && response.request().postDataJSON().nodeId === frameId);
+  await hex.fill('#112233');
+  await hex.press('Enter');
+  expect((await saved).ok()).toBeTruthy();
+  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  await expect(surface).toHaveCSS('border-top-color', 'rgb(17, 34, 51)');
+
+  for (const draft of ['#11', '#ZZZZZZ']) {
+    await hex.fill(draft);
+    await hex.press('Tab');
+    await expect(hex).toHaveValue(draft);
+    await expect(hex).toHaveAttribute('aria-invalid', 'true');
+    await expect(inspector.getByText('Введите цвет в формате #RRGGBB.', { exact: true })).toBeVisible();
+    await expect(picker).toHaveValue('#112233');
+    await expect(surface).toHaveCSS('border-top-color', 'rgb(17, 34, 51)');
+  }
+  expect((await readNodes(request, base, screenId)).find(node => node.id === frameId).properties.borderColor)
+    .toEqual(color(17, 34, 51));
+});
+
 test('inspector displays geometry in two compact rows without rounding stored values', async ({ page, request }) => {
   const { documentId, screenId, nodeId, base } = await seedText(request);
   const geometry = { x: 60.625, y: 61.943999999999974, width: 336.60699999999997, height: 91.35400000000001 };

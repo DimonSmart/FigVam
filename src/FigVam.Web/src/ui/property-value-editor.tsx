@@ -9,12 +9,12 @@ import type { ValueSpec, ValueField, EditKind, ReferenceSpec, ScalarSpec, ColorS
 import { shadowDimensions, weightPresets } from './property-value';
 import { tokenValueText } from '../core/tokens/token-resolution';
 
-interface EditorProps {spec:ValueSpec;raw:RawValue;disabled:boolean;ids:readonly string[];invalid?:number;describedBy?:string;displayLabel?:string;bare?:boolean;onEdit(raw:RawValue,kind:EditKind):void}
+interface EditorProps {spec:ValueSpec;raw:RawValue;baseline?:RawValue;disabled:boolean;ids:readonly string[];invalid?:number;describedBy?:string;displayLabel?:string;bare?:boolean;onEdit(raw:RawValue,kind:EditKind):void}
 function propsFor(p:EditorProps,index=0){
   return {id:p.ids[index],disabled:p.disabled,'aria-invalid':p.invalid===index?true:undefined,'aria-describedby':p.describedBy};
 }
-function childProps(p:EditorProps,spec:ValueSpec,raw:RawValue,start:number,onEdit:EditorProps['onEdit']):EditorProps{
-  return {...p,spec,raw,ids:p.ids.slice(start,start+spec.count),invalid:p.invalid===undefined?undefined:p.invalid-start,onEdit,displayLabel:undefined,bare:false};
+function childProps(p:EditorProps,spec:ValueSpec,raw:RawValue,start:number,onEdit:EditorProps['onEdit'],baseline?:RawValue):EditorProps{
+  return {...p,spec,raw,baseline,ids:p.ids.slice(start,start+spec.count),invalid:p.invalid===undefined?undefined:p.invalid-start,onEdit,displayLabel:undefined,bare:false};
 }
 function Labeled({label,children}:{label:string;children:ReactNode}){return <label>{label}{children}</label>;}
 function replace(raw:RawValue,index:number,next:RawValue){const values=[...rawArray(raw)];values[index]=next;return values;}
@@ -42,7 +42,9 @@ function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
 function ColorEditor(p:EditorProps&{spec:ColorSpec}){
   const {spec,raw,onEdit}=p,[h,a]=rawArray(raw),hex=rawText(h),alpha=rawText(a);
   const [open,setOpen]=useState(false),alphaRef=useRef<HTMLInputElement>(null);
-  const pickerValue=/^#[0-9a-f]{6}$/i.test(hex)?hex:'#000000';
+  const validHex=/^#[0-9a-f]{6}$/i;
+  const savedHex=rawText(rawArray(p.baseline??spec.initial)[0]);
+  const pickerValue=validHex.test(hex)?hex:validHex.test(savedHex)?savedHex:'#000000';
   const picker=<input {...propsFor(p)} type="color" className={spec.compact?'token-color-picker':undefined} aria-label={spec.label+(spec.compact?' — палитра':'')} value={pickerValue}
     onInput={e=>onEdit([e.currentTarget.value,alpha],'color-preview')}
     onChange={e=>onEdit([e.currentTarget.value,alpha],nativeColorEvent(e))} onBlur={()=>onEdit(raw,'commit')}/>;
@@ -83,7 +85,7 @@ function ReferenceEditor(p:EditorProps&{spec:ReferenceSpec}){
   return <div ref={root} className={'token-value-layout'+(spec.direct.kind==='shadow'?' token-value-layout--shadow':'')+(linked?' is-linked':'')+(resolved?.error?' is-invalid':'')}>
     <span className="token-value-label" title={(p.displayLabel??spec.displayLabel)!==spec.label?spec.label:undefined}>{p.displayLabel??spec.displayLabel}</span>
     <div className="token-value-editor">
-      <div className="token-value-direct" hidden={linked}><ValueEditor {...childProps(p,spec.direct,literal??null,0,(value,kind)=>onEdit([source??spec.mode,value,tokenId],kind))} bare={spec.mode==='number'&&!spec.customDirect}/></div>
+      <div className="token-value-direct" hidden={linked}><ValueEditor {...childProps(p,spec.direct,literal??null,0,(value,kind)=>onEdit([source??spec.mode,value,tokenId],kind),rawArray(p.baseline??spec.initial)[1])} bare={spec.mode==='number'&&!spec.customDirect}/></div>
       <div className="token-value-reference" hidden={!linked} title={resolved?(resolved.error??(name+' · '+tokenValueText(resolved.value)+' · '+spec.theme)):undefined}>
         <span className="token-value-swatch" aria-hidden="true" hidden={!color} style={color?{backgroundColor:'rgba('+[color.red,color.green,color.blue,color.alpha/255].join(', ')+')'}:undefined}/>
         <span className="token-value-name">{name}</span><span className={'token-value-resolved'+(resolved?.error?' is-invalid':'')}>{resultText}</span>
@@ -126,7 +128,7 @@ export function GradientEditor(p:EditorProps&{spec:GradientSpec}){
   </section>;
 }
 function ValueEditor(p:EditorProps){
-  const {spec,raw,onEdit}=p,values=rawArray(raw);
+  const {spec,raw,onEdit}=p,values=rawArray(raw),baseline=rawArray(p.baseline??spec.initial);
   switch(spec.kind){
     case 'gradient':return <GradientEditor {...p} spec={spec}/>;
     case 'scalar':return <ScalarEditor {...p} spec={spec}/>;
@@ -139,7 +141,7 @@ function ValueEditor(p:EditorProps){
         <NumberInput {...propsFor(p,1)} aria-label={spec.label+' — числовое значение'} hidden={mode!=='Custom'} min={1} max={1000} step={1} required value={value} onChange={e=>onEdit([mode,e.currentTarget.value],'input')} onBlur={e=>onEdit([mode,e.currentTarget.value],'commit')}/></>;
     }
     case 'shadow':return <><div className="shadow-geometry">{shadowDimensions.map(([,label,min,max],index)=><Labeled key={label} label={label}><NumberInput {...propsFor(p,index)} aria-label={'Drop shadow '+label} min={min} max={max} required step="any" value={rawText(values[index])} onChange={e=>onEdit(replace(raw,index,e.currentTarget.value),'input')} onBlur={e=>onEdit(replace(raw,index,e.currentTarget.value),'commit')}/></Labeled>)}</div>
-      <ValueEditor {...childProps(p,spec.color,spec.nestedColor?values[4]??null:values.slice(4),4,(next,kind)=>onEdit([...values.slice(0,4),...(spec.nestedColor?[next]:rawArray(next))],kind))}/></>;
+      <ValueEditor {...childProps(p,spec.color,spec.nestedColor?values[4]??null:values.slice(4),4,(next,kind)=>onEdit([...values.slice(0,4),...(spec.nestedColor?[next]:rawArray(next))],kind),spec.nestedColor?baseline[4]??null:baseline.slice(4))}/></>;
     case 'token-scalar':{
       const value=rawText(raw);
       return <div className="token-scalar-direct">
@@ -152,12 +154,12 @@ function ValueEditor(p:EditorProps){
       </div>;
     }
     case 'composite':{
-      let offset=0;return <div className="token-composite-direct" id={spec.id}>{spec.children.map((child,index)=>{const start=offset;offset+=child.count;return <ValueEditor key={index} {...childProps(p,child,values[index]??null,start,(next,kind)=>onEdit(replace(raw,index,next),kind))}/>;})}</div>;
+      let offset=0;return <div className="token-composite-direct" id={spec.id}>{spec.children.map((child,index)=>{const start=offset;offset+=child.count;return <ValueEditor key={index} {...childProps(p,child,values[index]??null,start,(next,kind)=>onEdit(replace(raw,index,next),kind),baseline[index])}/>;})}</div>;
     }
   }
 }
 export function FieldValue({field,displayLabel,describedBy}:{field:ValueField;displayLabel?:string;describedBy?:string}){
   const state=useSyncExternalStore(field.store.subscribe,field.store.getSnapshot);
-  return <ValueEditor spec={field.spec} raw={state.raw} disabled={state.disabled} ids={Array.from({length:field.spec.count},(_,i)=>field.inputId(i))}
+  return <ValueEditor spec={field.spec} raw={state.raw} baseline={state.baseline} disabled={state.disabled} ids={Array.from({length:field.spec.count},(_,i)=>field.inputId(i))}
     invalid={state.validation.error?state.validation.index:undefined} displayLabel={displayLabel} describedBy={describedBy} onEdit={field.edit}/>;
 }

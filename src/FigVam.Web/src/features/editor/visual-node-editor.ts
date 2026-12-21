@@ -27,7 +27,7 @@ interface CommandSelection {intent:number;nodeIds:readonly string[]}
 interface Options {openDataset?(id:string):void;openPlayground?:ComponentInspectorProps['openPlayground'];findComponentUsages?(id:string,mode?:import('../components/catalog').UsageMode):void;createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string,sample?:number):void}
 interface Draft {linkedSize?:boolean;values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string}
-interface Field extends ValueField {baseline:RawValue;signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
+interface Field extends ValueField {signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
 interface EditValue {raw:RawValue;value:NodePropertyValue;changes?:NodeEdit[]}
 interface Automatic {common:boolean;target:Target;fields:Map<string,EditValue>;due:number;rejected:boolean}
 interface Operation {completion?:Promise<void>;key:string;command:Command|'component-authoring';state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selection?:CommandSelection;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
@@ -309,7 +309,7 @@ export function createVisualNodeEditor({
       let field:Field;
       if(!previous||previous.signature!==signature){
         const spec=createNodeValueSpec(name,controlDefinition,model,values?.[name],prefix);
-        field={...createValueField(spec,prefix+'-'+name,{onEdit:update,validateInitial:values?.[name]?.type==='token'}),baseline:spec.initial,signature,valueSignature};
+        field={...createValueField(spec,prefix+'-'+name,{onEdit:update,validateInitial:values?.[name]?.type==='token'}),signature,valueSignature};
         function update(kind:EditKind){
           if(!state||prefix==='visual-property'&&model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked')return;
           const raw = field.read();
@@ -326,7 +326,7 @@ export function createVisualNodeEditor({
           }
           field.lastRaw = raw;
           const inFlight = [...operations.values()].find(op => op.auto && op.draft === state)?.sent.has(name);
-          if (sameRaw(field.baseline, raw) && !inFlight && !((name === 'shadow' || name === 'linearGradient') && !field.hasValue && state.values.has(name))) state.values.delete(name);
+          if (sameRaw(field.readBaseline(), raw) && !inFlight && !((name === 'shadow' || name === 'linearGradient') && !field.hasValue && state.values.has(name))) state.values.delete(name);
           else state.values.set(name, raw);
           if (state === inspector && (name === 'x' || name === 'y')) {
             if (state.values.has('x') || state.values.has('y')) state.coordinateParentId??=node?.parentId;
@@ -352,7 +352,7 @@ export function createVisualNodeEditor({
                 if(size&&Math.abs(size[name==='width'?0:1]-changed.value)<1e-6){
                   const v={type:'number' as const,value:size[name==='width'?1:0]},otherDef=defs?.[otherName];
                   if(otherDef?.type){const raw=createNodeValueSpec(otherName,{...otherDef,type:otherDef.type},model,v,prefix).initial;other.write(raw);other.lastRaw=raw;
-                    if(!state.values.has(name)&&sameRaw(other.baseline,raw))state.values.delete(otherName);
+                    if(!state.values.has(name)&&sameRaw(other.readBaseline(),raw))state.values.delete(otherName);
                     else state.values.set(otherName,raw);
                     scheduleApply(state,otherName,other,discrete);}
                 }else{scheduleApply(state,name,undefined);state.error='Изменение нарушает ограничения пропорций.';updateControls();return;}
@@ -366,14 +366,14 @@ export function createVisualNodeEditor({
       }else{
         field=previous;
         if(field.valueSignature!==valueSignature){
-          field.baseline=createNodeValueSpec(name,controlDefinition,model,values?.[name],prefix).initial;
+          field.setBaseline(createNodeValueSpec(name,controlDefinition,model,values?.[name],prefix).initial);
           field.valueSignature=valueSignature;
         }
       }
       field.hasValue=values?.[name]!==undefined;
       if(state?.values.has(name)){
         const raw=state.values.get(name);if(!sameRaw(field.read(),raw))field.write(raw??null);field.validate();
-      }else if(!sameRaw(field.read(),field.baseline)){field.write(field.baseline);field.validate();}
+      }else if(!sameRaw(field.read(),field.readBaseline())){field.write(field.readBaseline());field.validate();}
       field.lastRaw=field.read();
       const entry:FieldPresentation={name,field};
       if(prefix==='visual-property'&&context.authoringRoot){const binding=boundParameter(node?.id,name);entry.componentParameter=model?.authoringDefinition?.parameters.find(p=>p.id===binding?.parameterId)?.name;entry.componentVariantOnly=!!context.authoringVariant&&!binding;}
@@ -389,7 +389,7 @@ export function createVisualNodeEditor({
             for(const key of names){
               const control=inspectorFields.get(key);
               if(!control)continue;
-              control.write(cancelField(state,key,control.baseline));
+              control.write(cancelField(state,key,control.readBaseline()));
               control.lastRaw=control.read();
               control.validate();
             }
