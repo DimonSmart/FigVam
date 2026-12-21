@@ -611,9 +611,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           const current=disclosureInteractions.get(button)?.part;
           if(current)send(0,dynamic?current.value:undefined,dynamic?current.key??undefined:undefined);
         });
-        if(options.preview&&['Trigger','OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption'].includes(part.role))
+        const monthNavigation=part.role==='PreviousMonth'||part.role==='NextMonth';
+        if(options.preview&&(monthNavigation||['Trigger','OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption'].includes(part.role)))
           button.addEventListener('keydown',event=>{
-            const keys=part.role==='Trigger'
+            // Month navigation uses native Enter/Space clicks, but Escape closes the picker.
+            const keys=monthNavigation?['Escape']:part.role==='Trigger'
               ? ['ArrowDown','ArrowUp','Home','End','Enter',' ','Escape','Tab']
               : part.role==='CalendarDay'
                 ? ['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Enter',' ','Escape','Tab']

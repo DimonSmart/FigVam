@@ -374,6 +374,14 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   await page.keyboard.press('Escape');
   await expect(popup.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]')).toHaveCount(0);
   await expect(dateInput).toBeFocused();
+  const authoredDate=await dateInput.inputValue();
+  const days=popup.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="CalendarDay"]');
+  for(const role of ['PreviousMonth','NextMonth']){
+    await dateInput.click();await expect(days).toHaveCount(42);
+    const nav=popup.locator('[data-control-owner="'+g.controls.datePicker+'"][data-control-role="'+role+'"] > button');
+    await nav.click();await nav.focus();await expect(nav).toBeFocused();await page.keyboard.press('Escape');
+    await expect(days).toHaveCount(0);await expect(dateInput).toHaveValue(authoredDate);await expect(dateInput).toBeFocused();
+  }
 
   await owner(g.controls.timePicker).locator('[data-control-role="InputEditor"] input').click();
   await expect(popup.locator('[data-control-owner="'+g.controls.timePicker+'"][data-control-role="HourOption"]')).toHaveCount(24);

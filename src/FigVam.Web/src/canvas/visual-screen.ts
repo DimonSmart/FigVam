@@ -1742,6 +1742,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const hasInteractiveConfiguredOverlay=playback.overlayInstances.some(o=>o.configuration!==null&&o.configuration.interactive!==false);
     if(!hasInteractiveConfiguredOverlay)return;
     if(event.key==='Escape'){
+      // Calendar navigation sends Escape to its own picker, not to the configured-overlay stack.
+      if(event.target instanceof Element && event.target.closest('.preview-screen[data-content-source="ControlTemplatePart"] :is([data-control-role="PreviousMonth"],[data-control-role="NextMonth"])'))return;
       event.preventDefault();event.stopPropagation();
       void executePreview(0,{nodeId:emptyOverlayTarget,event:'Escape',hasValue:false});
       return;
