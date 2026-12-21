@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileGuidedMarkdown, suggestedGuidedAlias, writeGuidedMarkdown } from '../src/canvas/guided-markdown';
-import { guidedStepDelay, parseGuidedScenario } from '../src/canvas/guided-preview';
+import { guidedSpeeds, guidedStepDelay, parseGuidedScenario, validGuidedSpeed } from '../src/canvas/guided-preview';
 
 const id=(n:number)=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const first=id(1), done=id(2), input=id(3), button=id(4), other=id(5);
@@ -88,4 +88,14 @@ it('round trips the visual table, screen guard, aliases and old variable expecta
   expect(source.text).toContain('require screen @details');
   const rebuilt=compileGuidedMarkdown(scenario.id,first,source,{screens,nodes});
   expect(rebuilt.steps).toEqual(scenario.steps);
+});
+
+it('scales automatic playback at quarter-step speeds through 5×',()=>{
+  const step=compile().steps[0]!;
+  expect(guidedSpeeds).toHaveLength(20);
+  expect(guidedSpeeds[0]).toBe(0.25);
+  expect(guidedSpeeds.at(-1)).toBe(5);
+  for(const speed of [0,0.1,1.1,5.25,NaN,'2'])expect(validGuidedSpeed(speed)).toBe(false);
+  expect(guidedStepDelay(step,{speed:0.25,highlights:true})).toBe(4000);
+  expect(guidedStepDelay(step,{speed:5,highlights:true})).toBe(200);
 });

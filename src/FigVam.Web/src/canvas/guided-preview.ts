@@ -2,8 +2,11 @@ import { requiredRecord } from '../api/decode';
 import type { ControlInteraction } from './preview-session-controller';
 
 export type GuidedMode = 'watch' | 'manual' | 'try';
-export type GuidedSpeed = 0.5 | 1 | 2;
-export interface GuidedPresentation {speed: GuidedSpeed; highlights: boolean}
+export const guidedSpeeds = Array.from({length:20},(_,index)=>(index+1)/4);
+export function validGuidedSpeed(speed:unknown):speed is number {
+  return typeof speed==='number'&&guidedSpeeds.includes(speed);
+}
+export interface GuidedPresentation {speed: number; highlights: boolean}
 export interface GuidedBinding {screenId: string; nodeId?: string}
 export interface GuidedMarkdown {text: string; bindings: Record<string, GuidedBinding>}
 export const guidedAlias = /^[a-z][a-z0-9_-]{0,63}$/;

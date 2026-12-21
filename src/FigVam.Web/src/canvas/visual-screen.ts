@@ -1,4 +1,4 @@
-import { guidedExpectationError, guidedNeedsScreen, guidedPresentationOnly, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
+import { guidedExpectationError, validGuidedSpeed, guidedNeedsScreen, guidedPresentationOnly, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
 import { inheritedLock } from './visual-geometry';
 import { anchor } from './parent-constraints';
 import { DocumentFontRegistry } from './document-font-registry';
@@ -1794,7 +1794,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     else { updatePresentation(); renderActive(); }
   }
 
-  function openGuidedPreview(scenario:GuidedScenario,mode:GuidedMode,screen:Screen){
+  function openGuidedPreview(scenario:GuidedScenario,mode:GuidedMode,screen:Screen,speed=1){
     const current=getContext();
     if(isPreview||!current.documentId||current.revision===null||current.authoringRoot||screen.id!==scenario.startScreenId)return false;
     const cancel=new AbortController(), documentId=current.documentId, revision=current.revision;
@@ -1803,7 +1803,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     guidedSource={context,key:contextKey,cancel};
     context={...current,documentId,revision,screen,sourceNodes:{nodes,signal:cancel.signal},variantId:null};
     if(!controller||controller.signal.aborted)controller=new AbortController();
-    guided={scenario,mode,index:0,paused:false,busy:false,settings:{speed:1,highlights:true}};lastGuidedView='';renderedGuidedScreen=null;
+    guided={scenario,mode,index:0,paused:false,busy:false,settings:{speed:validGuidedSpeed(speed)?speed:1,highlights:true}};lastGuidedView='';renderedGuidedScreen=null;
     chrome.patch({canGoBack:false});
     cancelView(design);
     showMode(true);startPreview();

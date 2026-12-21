@@ -652,10 +652,10 @@ async function writeDocumentGuides(changes:{id:string;definition:GuidedScenario|
   if(result.synchronization!=='synced')throw new Error('Сценарий записан, но рабочая копия не обновилась. Обновите документ.');
   return result.confirmation.revision;
 }
-function startGuide(scenario:GuidedScenario,mode:GuidedMode,screen:Awaited<ReturnType<typeof readGuideScreens>>[number]){
+function startGuide(scenario:GuidedScenario,mode:GuidedMode,screen:Awaited<ReturnType<typeof readGuideScreens>>[number],speed:number){
   if(authoringRoot)throw new Error('Завершите редактирование компонента.');
   if(visualNodeEditor.editPending)throw new Error('Дождитесь сохранения текущей правки.');
-  if(!visualScreens.openGuidedPreview(scenario,mode,screen))throw new Error('Не удалось начать сценарий из текущего состояния редактора.');
+  if(!visualScreens.openGuidedPreview(scenario,mode,screen,speed))throw new Error('Не удалось начать сценарий из текущего состояния редактора.');
 }
 function openComponentPlayground(id:string,variant:string|null,templateKind:string|null,sourceInstanceId?:string,sourceTemplate?:import('../canvas/chrome-contracts').PlaygroundTemplateSource){
   if(visualNodeEditor.editPending)return;

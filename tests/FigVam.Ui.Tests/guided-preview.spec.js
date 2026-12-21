@@ -62,26 +62,31 @@ async function saveFixture(request,f,definition){
 async function openGuide(page,name){
   await page.getByRole('table',{name:'Список сценариев'}).getByRole('button',{name,exact:true}).click();
 }
-async function launchGuide(page,name){
-  await page.getByRole('button',{name:/^(Сохранить и )?запустить/i}).click();
-  await page.getByRole('group',{name:'Режим запуска'}).getByRole('button',{name,exact:true}).click();
+function guideRow(page,name){
+  return page.getByRole('table',{name:'Список сценариев'}).getByRole('row').filter({has:page.getByRole('button',{name,exact:true})});
+}
+async function launchGuide(page,name,{manual=false,speed=1}={}){
+  const row=guideRow(page,name);
+  await row.getByRole('checkbox',{name:'По щелчку'}).setChecked(manual);
+  const selector=row.getByRole('combobox',{name:'Скорость показа'});
+  if(manual)await expect(selector).toBeDisabled();
+  else await selector.selectOption(String(speed));
+  await row.getByRole('button',{name:'Пуск',exact:true}).click();
 }
 test('guided Preview starts on its own screen and both modes use real Preview actions',async({page,request})=>{
   const f=await seed(request);
   await saveFixture(request,f,f.scenario);
   const before=await f.read();
   await editAtOtherScreen(page,f);
-  await openGuide(page,f.scenario.name);
-  await launchGuide(page,'Попробовать');
+  await launchGuide(page,f.scenario.name,{manual:true});
   const preview=page.locator('#preview-viewport'), guide=page.getByRole('complementary',{name:'Ход сценария'}), target=preview.locator('[data-guided-target]');
   await expect(target).toHaveAttribute('data-visual-node',f.add);
-  await preview.getByRole('button',{name:'Новый заказ'}).click();
+  await guide.getByRole('button',{name:'Дальше'}).click();
   await expect(target).toHaveAttribute('data-visual-node',f.input);
-  await preview.getByRole('textbox',{name:'Имя'}).fill('Мой заказ');
-  await preview.getByRole('textbox',{name:'Имя'}).press('Tab');
+  await guide.getByRole('button',{name:'Дальше'}).click();
   await expect(target).toHaveAttribute('data-visual-node',f.save);
-  await expect(preview.getByRole('textbox',{name:'Имя'})).toHaveValue('Мой заказ');
-  await preview.getByRole('button',{name:'Сохранить заказ'}).click();
+  await expect(preview.getByRole('textbox',{name:'Имя'})).toHaveValue('Тестовый заказ');
+  await guide.getByRole('button',{name:'Дальше'}).click();
   await expect(preview).toContainText('Заказ оформлен');
   await guide.getByRole('button',{name:'Дальше'}).click();
   await expect(guide).toContainText('Сценарий завершён');
@@ -89,7 +94,7 @@ test('guided Preview starts on its own screen and both modes use real Preview ac
   await expect(guide).toHaveCount(0);
   await expect(preview).toContainText('Заказ оформлен');
   await page.getByRole('button',{name:'Вернуться в Design'}).click();
-  await launchGuide(page,'Смотреть');
+  await launchGuide(page,f.scenario.name,{speed:2.25});
   await expect(guide).toContainText('Сценарий завершён',{timeout:15000});
   await expect(preview).toContainText('Заказ оформлен');
   await page.getByRole('button',{name:'Начать заново'}).click();
@@ -101,8 +106,7 @@ test('guided Preview reports a mismatch instead of declaring success',async({pag
   const step={...f.scenario.steps[0],expect:{screenId:f.done}};
   await saveFixture(request,f,{...f.scenario,steps:[step]});
   await editAtOtherScreen(page,f);
-  await openGuide(page,f.scenario.name);
-  await launchGuide(page,'Смотреть');
+  await launchGuide(page,f.scenario.name);
   const guide=page.getByRole('complementary',{name:'Ход сценария'});
   await expect(guide.getByRole('alert')).toHaveText('Ожидаемый экран не открылся.');
   await expect(page.locator('#preview-viewport').getByRole('textbox',{name:'Имя'})).toBeVisible();
@@ -132,15 +136,15 @@ test('authors and reopens a scenario using the workspace, without changing the d
   await expect(table.getByRole('row')).toHaveCount(5);
   await expect(table.getByText('Ожидаемый экран после шага')).toHaveCount(0);
   await page.getByRole('button',{name:'Сохранить сценарий'}).click();
-  await expect(page.getByRole('button',{name:'Запустить ▾',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'К списку',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Сохранить сценарий',exact:true})).toBeDisabled();
   await page.reload();
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.getByRole('button',{name:'Сценарии',exact:true}).click();
-  await openGuide(page,'Переход к форме');
-  await launchGuide(page,'Попробовать');
+  await launchGuide(page,'Переход к форме',{manual:true});
   await page.getByRole('complementary',{name:'Ход сценария'}).getByRole('button',{name:'Дальше'}).click();
-  await page.locator('#preview-viewport').getByRole('button',{name:'Новый заказ'}).click();
+  await page.getByRole('complementary',{name:'Ход сценария'}).getByRole('button',{name:'Дальше'}).click();
   await expect(page.getByRole('complementary',{name:'Ход сценария'})).toContainText('Сценарий завершён');
   const after=await f.read();
   expect(after.document.guides).toHaveLength(1);
@@ -165,15 +169,15 @@ test('Markdown picker binds a readable reference and manual playback waits befor
   await expect(source).toHaveValue(prose+'\nhighlight @client-name');
   await source.fill(prose+'\nhighlight @client-name 5s\nfill @client-name "Анна"\n\x60\x60\x60');
   await page.getByRole('button',{name:'Сохранить сценарий'}).click();
-  await expect(page.getByRole('button',{name:'Запустить ▾',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'К списку',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Сохранить сценарий',exact:true})).toBeDisabled();
   await expect(page.getByRole('button',{name:'Сохранить сценарий'})).toBeDisabled();
 
   await page.reload();
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.getByRole('button',{name:'Сценарии',exact:true}).click();
-  await openGuide(page,'Клиент');
-  await launchGuide(page,'По щелчку');
+  await launchGuide(page,'Клиент',{manual:true});
   const guide=page.getByRole('complementary',{name:'Ход сценария'}), preview=page.locator('#preview-viewport');
   await expect(guide).toContainText('Указать имя');
   await expect(guide).toContainText('Введите имя клиента.');
@@ -188,7 +192,8 @@ test('Markdown picker binds a readable reference and manual playback waits befor
   await expect(guide).toContainText('Сценарий завершён');
   await expect(field).toHaveValue('Анна');
   await page.getByRole('button',{name:'Вернуться в Design'}).click();
-  await launchGuide(page,'Смотреть');
+  await launchGuide(page,'Клиент',{speed:0.25});
+  await expect(guide.getByRole('combobox',{name:'Скорость показа'})).toHaveValue('0.25');
   await expect(mark).toHaveAttribute('data-visual-node',f.input);
   await expect(field).toHaveValue('');
   await guide.getByRole('button',{name:'Пауза',exact:true}).click();
@@ -209,8 +214,7 @@ test('an explicit screen precondition stops a guide instead of secretly navigati
   const {expect:_,...click}=f.scenario.steps[0];
   await saveFixture(request,f,{...f.scenario,steps:[click,{action:'require',text:'',screenId:f.done}]});
   await editAtOtherScreen(page,f);
-  await openGuide(page,f.scenario.name);
-  await launchGuide(page,'По щелчку');
+  await launchGuide(page,f.scenario.name,{manual:true});
   const banner=page.getByRole('complementary',{name:'Ход сценария'});
   await banner.getByRole('button',{name:'Дальше'}).click();
   await expect(banner.getByRole('alert')).toHaveText('Для этого шага нужен другой экран. Проверьте переход в прототипе.');
@@ -242,7 +246,8 @@ test('migrates a local guide once, hides the list while open and retains targets
   await expect(page.getByRole('table',{name:'Шаги сценария'})).toBeVisible();
   await expect(page.getByRole('textbox',{name:'Подсказка шага 2'})).toHaveValue('Введите имя.');
   await page.getByRole('button',{name:'Сохранить сценарий'}).click();
-  await expect(page.getByRole('button',{name:'Запустить ▾',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'К списку',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Сохранить сценарий',exact:true})).toBeDisabled();
   await expect(page.getByRole('button',{name:'Сохранить сценарий'})).toBeDisabled();
   const saved=await f.read();
   expect(saved.document.guides).toHaveLength(1);
@@ -251,7 +256,7 @@ test('migrates a local guide once, hides the list while open and retains targets
   expect(definition.steps[2].expect.variable.value).toBe(true);
 });
 
-test('saves before launching and persists through restart, undo and redo',async({page,request,server})=>{
+test('saves in the editor, launches from the list and persists through restart, undo and redo',async({page,request,server})=>{
   const f=await seed(request);
   await editAtOtherScreen(page,f);
   await page.getByRole('button',{name:'Новый сценарий',exact:true}).click();
@@ -260,8 +265,10 @@ test('saves before launching and persists through restart, undo and redo',async(
   await page.getByRole('button',{name:'Добавить шаг',exact:true}).click();
   await page.getByRole('button',{name:'Показать подсказку',exact:true}).click();
   await page.getByRole('textbox',{name:'Подсказка шага 1'}).fill('Покажите каталог.');
-  await expect(page.getByRole('button',{name:/Сохранить и запустить/})).toBeVisible();
-  await launchGuide(page,'По щелчку');
+  await expect(page.getByRole('button',{name:/Пуск|Запустить/i})).toHaveCount(0);
+  await page.getByRole('button',{name:'Сохранить сценарий'}).click();
+  await page.getByRole('button',{name:'К списку',exact:true}).click();
+  await launchGuide(page,'Новая подсказка',{manual:true});
   await expect(page.getByRole('complementary',{name:'Ход сценария'})).toContainText('Покажите каталог.');
   const saved=await f.read();
   expect(saved.document.guides).toHaveLength(1);
@@ -280,4 +287,39 @@ test('saves before launching and persists through restart, undo and redo',async(
   const recovered=await fetch(server.url+path+'/guides',{headers});
   expect(recovered.ok).toBeTruthy();
   expect((await recovered.json()).items[0].definition.name).toBe('Новая подсказка');
+});
+
+
+test('the list exposes both timing modes, all speed increments and independent saved settings', async({page,request})=>{
+  const f=await seed(request);
+  await saveFixture(request,f,f.scenario);
+  const another={...f.scenario,id:randomUUID(),name:'Другая демонстрация'};
+  await saveFixture(request,f,another);
+  await editAtOtherScreen(page,f);
+  const table=page.getByRole('table',{name:'Список сценариев'});
+  await expect(table.getByRole('columnheader',{name:'Шагов'})).toHaveCount(0);
+  const row=guideRow(page,f.scenario.name);
+  const speed=row.getByRole('combobox',{name:'Скорость показа'});
+  await expect(speed).toHaveValue('1');
+  await expect(speed.locator('option')).toHaveCount(20);
+  await speed.selectOption('4.75');
+  const manual=row.getByRole('checkbox',{name:'По щелчку'});
+  await manual.check();
+  await expect(speed).toBeDisabled();
+  await expect(guideRow(page,another.name).getByRole('combobox')).toHaveValue('1');
+  await page.reload();
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await page.getByRole('button',{name:'Сценарии',exact:true}).click();
+  await expect(manual).toBeChecked();
+  await manual.uncheck();
+  await expect(speed).toBeEnabled();
+  await expect(speed).toHaveValue('4.75');
+  await row.getByRole('button',{name:'Пуск',exact:true}).click();
+  const player=page.getByRole('complementary',{name:'Ход сценария'});
+  await expect(player.getByRole('combobox',{name:'Скорость показа'})).toHaveValue('4.75');
+  await expect(player).toContainText('Сценарий завершён');
+  await page.getByRole('button',{name:'Вернуться в Design'}).click();
+  await expect(table).toBeVisible();
+  await expect(page.getByRole('region',{name:'Редактор сценария'})).toHaveCount(0);
 });

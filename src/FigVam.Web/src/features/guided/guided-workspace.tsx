@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, Play, Plus, Trash2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
-import { NumberInput, TextInput } from '../../ui/Inputs';
+import { Checkbox, NumberInput, TextInput } from '../../ui/Inputs';
 import { requestConfirmation } from '../../ui/confirmation';
-import { guidedPresentationOnly, parseGuidedScenario, type GuidedPresentation, type GuidedMarkdown, type GuidedMode, type GuidedScenario, type GuidedStep, type GuidedView } from '../../canvas/guided-preview';
+import { guidedPresentationOnly, guidedSpeeds, validGuidedSpeed, parseGuidedScenario, type GuidedPresentation, type GuidedMarkdown, type GuidedMode, type GuidedScenario, type GuidedStep, type GuidedView } from '../../canvas/guided-preview';
 import type { ScreenItem } from '../../api/document-queries';
 import type { ScreenSourceNode } from '../../canvas/screen-source-nodes';
 
@@ -19,13 +19,41 @@ export interface GuidedActions {
   nodes(screenId:string,signal:AbortSignal):Promise<ScreenSourceNode[]>;
   geometry(screenId:string,signal:AbortSignal):Promise<(LayoutBox & {objectId:string})[]>;
   configure(patch:Partial<GuidedPresentation>):void;
-  start(scenario:GuidedScenario,mode:GuidedMode,screen:GuideScreen):void;
+  start(scenario:GuidedScenario,mode:GuidedMode,screen:GuideScreen,speed:number):void;
   pause():void;
   next():void;
   exit():void;
 }
 const explain=(error:unknown)=>error instanceof Error?error.message:'Не удалось выполнить действие.';
-const modes=[['watch','Смотреть'],['manual','По щелчку'],['try','Попробовать']] as const;
+type PlaybackSettings={manual:boolean;speed:number};
+function settingsKey(documentId:string,guideId:string){return 'figvam:guide-playback:'+documentId+':'+guideId;}
+function readPlayback(key:string):PlaybackSettings{
+  try {
+    const data:unknown=JSON.parse(localStorage.getItem(key)??'null');
+    if(data&&typeof data==='object'&&'manual' in data&&'speed' in data)
+      return {manual:data.manual===true,speed:validGuidedSpeed(data.speed)?data.speed:1};
+  }catch{/* Playback preferences are optional. */}
+  return {manual:false,speed:1};
+}
+function SpeedSelect({speed,disabled,change}:{speed:number;disabled?:boolean;change(speed:number):void}){
+  return <label className="guided-speed">Скорость <select aria-label="Скорость показа" disabled={disabled} value={speed}
+    onChange={event=>{const speed=Number(event.currentTarget.value);if(validGuidedSpeed(speed))change(speed);}}>
+    {guidedSpeeds.map(multiplier=><option key={multiplier} value={multiplier}>{String(multiplier).replace('.',',')}×</option>)}
+  </select></label>;
+}
+function GuidePlayback({documentId,guide,disabled,run}:{documentId:string;guide:GuidedScenario;disabled:boolean;run(settings:PlaybackSettings):void}){
+  const key=settingsKey(documentId,guide.id);
+  const [settings,setSettings]=useState(()=>readPlayback(key));
+  function update(patch:Partial<PlaybackSettings>){
+    const value={...settings,...patch};setSettings(value);
+    try{localStorage.setItem(key,JSON.stringify(value));}catch{/* The setting still applies in this tab. */}
+  }
+  return <div className="guided-list-playback">
+    <label className="guided-playback-manual"><Checkbox checked={settings.manual} onChange={e=>update({manual:e.currentTarget.checked})}/> По щелчку</label>
+    <SpeedSelect speed={settings.speed} disabled={settings.manual} change={speed=>update({speed})}/>
+    <Button disabled={disabled} onClick={()=>run(settings)}><Play size={15} aria-hidden="true"/> Пуск</Button>
+  </div>;
+}
 async function migrationChanges(local:GuidedScenario[],saved:GuidedScenario[]){
   const existing=new Map(saved.map(guide=>[guide.id,guide]));
   const changes:{id:string;definition:GuidedScenario;addOnly:true}[]=[];
@@ -131,7 +159,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
   const [items,setItems]=useState<GuidedScenario[]>([]),[draft,setDraft]=useState<GuidedScenario|null>(null);
   const [source,setSource]=useState<GuidedMarkdown|null>(null),[sourceEdited,setSourceEdited]=useState(false);
   const [mode,setMode]=useState<'visual'|'markdown'>('visual'),[base,setBase]=useState<GuidedScenario|null>(null);
-  const [baseRevision,setBaseRevision]=useState(revision),[addOpen,setAddOpen]=useState(false),[launch,setLaunch]=useState(false);
+  const [baseRevision,setBaseRevision]=useState(revision),[addOpen,setAddOpen]=useState(false);
   const [checking,setChecking]=useState(false),[screens,setScreens]=useState<GuideScreen[]>([]);
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[catalogError,setCatalogError]=useState(''),[refresh,setRefresh]=useState(0);
   const migration=useRef(false), busy=useRef(false);
@@ -166,7 +194,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
   const dirty=!!draft&&(draft!==base||sourceEdited);
   function open(data:GuidedScenario){
     setDraft(data);setBase(data);setBaseRevision(revision);setSource(data.markdown??null);setSourceEdited(false);
-    setMode('visual');setError('');setAddOpen(false);setLaunch(false);
+    setMode('visual');setError('');setAddOpen(false);
   }
   function newScenario(){
     open({id:crypto.randomUUID(),name:'',startScreenId:screens[0]?.id??'',steps:[],implicitHighlights:false});
@@ -204,7 +232,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
   }
   async function operation(action:()=>Promise<void>){
     if(busy.current)return;
-    busy.current=true;setChecking(true);setError('');setLaunch(false);
+    busy.current=true;setChecking(true);setError('');
     try{await action();}catch(error){setError(explain(error));}
     finally{busy.current=false;setChecking(false);}
   }
@@ -221,12 +249,12 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
       setMode(next);
     });
   }
-  function run(scenario:GuidedScenario,playMode:GuidedMode){
+  function run(scenario:GuidedScenario,settings:PlaybackSettings){
     const screen=screens.find(s=>s.id===scenario.startScreenId);
     if(!screen)throw new Error('Стартовый экран не найден.');
-    actions.start(scenario,playMode,screen);
+    actions.start(scenario,settings.manual?'manual':'watch',screen,settings.speed);
   }
-  function save(playMode?:GuidedMode){
+  function save(){
     if(!draft)return;
     void operation(async()=>{
       let result:GuidedScenario;
@@ -239,7 +267,6 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
       const accepted=await actions.write([{id:result.id,definition:result}],baseRevision);
       setBaseRevision(accepted);setBase(result);setDraft(result);setSource(result.markdown??null);setSourceEdited(false);
       setItems(prior=>prior.some(item=>item.id===result.id)?prior.map(item=>item.id===result.id?result:item):[...prior,result]);
-      if(playMode)run(result,playMode);
     });
   }
   function leave(){
@@ -268,14 +295,19 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
     {catalogError&&<p role="alert">{catalogError} <Button onClick={()=>setRefresh(n=>n+1)}>Обновить список</Button></p>}
     {error&&<p role="alert">{error}</p>}
     {!draft&&<>
+      {loading&&items.length===0?<p>Загружаются сценарии…</p>:items.length===0?<p>Сценариев пока нет</p>:
+        <table className="guided-step-table guided-catalog" aria-label="Список сценариев">
+          <thead><tr><th>Название</th><th>Стартовый экран</th><th>Показ</th></tr></thead>
+          <tbody>{items.map(data=>{
+            const screen=screens.find(s=>s.id===data.startScreenId);
+            return <tr key={data.id}><td><Button onClick={()=>open(data)}>{data.name}</Button></td>
+              <td>{screen?.label??'Экран недоступен'}</td>
+              <td><GuidePlayback documentId={documentId} guide={data} disabled={loading||checking||!screen}
+                run={settings=>{void operation(async()=>run(data,settings));}}/></td></tr>;
+          })}</tbody>
+        </table>}
       {editable&&<div className="guided-list-toolbar"><Button disabled={checking||loading||!screens.length} onClick={newScenario}>
         <Plus size={16} aria-hidden="true"/> Новый сценарий</Button></div>}
-      {loading&&items.length===0?<p>Загружаются сценарии…</p>:items.length===0?<p>Сценариев пока нет</p>:
-        <table className="guided-step-table" aria-label="Список сценариев">
-          <thead><tr><th>Название</th><th>Стартовый экран</th><th>Шагов</th></tr></thead>
-          <tbody>{items.map(data=><tr key={data.id}><td><Button onClick={()=>open(data)}>{data.name}</Button></td>
-            <td>{screens.find(s=>s.id===data.startScreenId)?.label??'Экран недоступен'}</td><td>{data.steps.length}</td></tr>)}</tbody>
-        </table>}
     </>}
     {draft&&<section className="guided-form guided-open" aria-label="Редактор сценария">
       <header className="guided-open-heading">
@@ -286,13 +318,6 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
           <Button aria-pressed={mode==='visual'} disabled={checking} onClick={()=>switchMode('visual')}>Визуально</Button>
           <Button aria-pressed={mode==='markdown'} disabled={checking} onClick={()=>switchMode('markdown')}>Markdown</Button>
         </div>}
-        <div className="guided-run">
-          <Button disabled={loading||checking||(!draft.steps.length&&mode==='visual')} aria-expanded={launch} onClick={()=>setLaunch(v=>!v)}>
-            <Play size={15} aria-hidden="true"/> {dirty?'Сохранить и запустить':'Запустить'} ▾
-          </Button>
-          {launch&&<div className="guided-run-options" role="group" aria-label="Режим запуска">{modes.map(([choice,label])=><Button key={choice}
-            onClick={()=>dirty?save(choice):void operation(async()=>run(draft,choice))}>{label}</Button>)}</div>}
-        </div>
       </header>
       <fieldset className="guided-authoring-fields" disabled={checking||!editable}>
       {mode==='markdown'&&source?<><ScreenChoice label="Стартовый экран" value={draft.startScreenId} options={screens} change={startScreenId=>{
@@ -328,7 +353,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
 export function GuidedBanner({view,actions}:{view:GuidedView;actions:GuidedActions}){
   return <aside className="guided-banner" aria-label="Ход сценария">
     <div aria-live="polite">
-      <small>{view.mode==='watch'?'Смотреть':view.mode==='manual'?'По щелчку':'Попробовать'} · {view.name} · Шаг {view.index} из {view.total}</small>
+      <small>{view.mode==='watch'?'Автопоказ':view.mode==='manual'?'По щелчку':'Попробовать'} · {view.name} · Шаг {view.index} из {view.total}</small>
       <strong>{view.phase==='complete'?'Сценарий завершён':view.heading??view.text}</strong>
       {view.phase!=='complete'&&view.heading&&view.text!==view.heading&&<span className="guided-prose">{view.text}</span>}
       {view.phase==='loading'&&<span>Открывается экран…</span>}
@@ -337,10 +362,7 @@ export function GuidedBanner({view,actions}:{view:GuidedView;actions:GuidedActio
     </div>
     <div className="guided-actions">
       {view.phase==='step'&&(view.mode==='manual'||view.mode==='try'&&view.action!==undefined&&guidedPresentationOnly(view.action))&&<Button disabled={view.busy} onClick={actions.next}>Дальше</Button>}
-      {view.mode==='watch'&&<label>Скорость <select aria-label="Скорость показа" value={view.presentation.speed} onChange={e=>{
-        const speed=Number(e.currentTarget.value);
-        if(speed===0.5||speed===1||speed===2)actions.configure({speed});
-      }}><option value={0.5}>0,5×</option><option value={1}>1×</option><option value={2}>2×</option></select></label>}
+      {view.mode==='watch'&&<SpeedSelect speed={view.presentation.speed} change={speed=>actions.configure({speed})}/>}
       <label><input type="checkbox" checked={view.presentation.highlights} onChange={e=>actions.configure({highlights:e.currentTarget.checked})}/> Подсветка</label>
       {view.mode==='watch'&&(view.phase==='step'||view.phase==='loading')&&<Button onClick={actions.pause}>{view.paused?'Продолжить показ':'Пауза'}</Button>}
       <Button onClick={actions.exit}>Продолжить без подсказок</Button>
