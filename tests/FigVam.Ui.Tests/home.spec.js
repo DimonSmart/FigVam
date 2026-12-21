@@ -14,6 +14,7 @@ test('document dashboard preserves the primary create and import actions', async
   await expect(page.locator('#home-empty')).toBeVisible();
   await expect(page.locator('#home-users')).toBeHidden();
   await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toBeVisible();
+  await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toHaveAccessibleDescription(/Импорт сохраняет идентификатор документа.*копия не создаётся/);
 
   await page.getByLabel('Имя нового документа').fill('My first design');
   await page.getByRole('button', { name: 'Создать документ' }).click();
@@ -30,9 +31,30 @@ test('small screens keep the document actions within the viewport', async ({ pag
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
   await expect(page.getByRole('button', { name: 'Создать документ' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Открыть файл как новый документ' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Импортировать документ' })).toBeVisible();
   const overflowing = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   expect(overflowing).toBe(false);
+});
+
+test('a rejected first Bearer sign-in is distinct from an expired established session', async ({ page }) => {
+  await page.goto('/');
+  const token = page.getByLabel('Bearer-токен', { exact: true });
+  const submit = page.getByRole('button', { name: 'Продолжить', exact: true });
+  await token.fill('incorrect-disposable-token');
+  await submit.click();
+  await expect(page.locator('#authentication-error')).toHaveText('Не удалось войти. Проверьте токен и попробуйте снова.');
+  await expect(page.locator('#documents-view')).toBeHidden();
+  await expect(page.locator('#error')).toBeEmpty();
+  await expect(token).toBeFocused();
+
+  await token.fill(bearer);
+  await submit.click();
+  await expect(page.locator('#home-count')).toHaveText('0 на странице');
+  await page.route('**/api/v1/documents?*', route => route.fulfill({ status: 401 }), { times: 1 });
+  await page.locator('#refresh').click();
+  await expect(token).toBeVisible();
+  await expect(page.locator('#error')).toHaveText('Сессия завершена. Войдите повторно.');
+  await expect(page.locator('#authentication-error')).toBeEmpty();
 });
 
 test('administration is a separate navigation section for permitted users', async ({ page }) => {

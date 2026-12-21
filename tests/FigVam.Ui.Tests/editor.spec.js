@@ -72,7 +72,7 @@ test('paginates through authorized HTTP results and supports keyboard login and 
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Keyboard document');
 });
 
-test('shows loading, request errors, retry, forbidden and expired-token states', async ({ page }) => {
+test('shows loading, request errors, retry, forbidden and rejected sign-in states', async ({ page }) => {
   let release;
   const gate = new Promise(resolve => { release = resolve; });
   await page.route('**/api/v1/documents?*', async route => {
@@ -97,8 +97,9 @@ test('shows loading, request errors, retry, forbidden and expired-token states',
   await expect(page.locator('#editor-view')).toBeHidden();
   await page.getByRole('button', { name: 'Забыть токен' }).click();
   await login(page, 'invalid-token');
-  await expect(page.locator('#error')).toContainText('Сессия завершена. Войдите повторно.');
-  await expect(page.getByRole('heading', { name: 'Открыть рабочее пространство' })).toBeVisible();
+  await expect(page.locator('#authentication-error')).toHaveText('Не удалось войти. Проверьте токен и попробуйте снова.');
+  await expect(page.locator('#error')).toBeEmpty();
+  await expect(page.getByRole('region', { name: 'Вход', exact: true })).toBeVisible();
   await login(page);
   await expect(page.locator('#error')).toContainText('Нет доступа');
 });

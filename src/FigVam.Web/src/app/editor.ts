@@ -104,14 +104,19 @@ function cancelScreenRead() {
   screenRead?.abort(); screenRead = null; pendingScreen = null;
 }
 let statusDismissTimer: ReturnType<typeof setTimeout> | undefined;
+let pendingBearerSignIn = false;
 const request: ApiClient = createApiClient({
   auth,
   getToken: () => sessionState.token,
   getSessionEpoch: () => sessionState.sessionEpoch,
   getSessionSignal: () => sessionState.signal,
   onUnauthorized: () => {
+    const signInFailed = pendingBearerSignIn;
     clearSession();
-    message('', 'Сессия завершена. Войдите повторно.');
+    if (signInFailed) {
+      authenticationView.setError('Не удалось войти. Проверьте токен и попробуйте снова.');
+      authenticationView.focusToken();
+    } else message('', 'Сессия завершена. Войдите повторно.');
   }
 });
 
@@ -343,6 +348,7 @@ function message(status = '', error = '') {
 }
 
 function clearSession() {
+  pendingBearerSignIn = false;
   confirmation.cancel();
   documentCreation.reset();
   pageCommands.clear();
@@ -358,6 +364,7 @@ function clearSession() {
   documentHistory.clearCommands(); screenResize.clear();
   visualNodeEditor.clear();
   authenticationView.clearToken();
+  authenticationView.setError('');
   shellState.patch({ documentName: '' });
   documentListView.clear();
   renderCanvas();
@@ -997,9 +1004,11 @@ const workspaceNavigation = createWorkspaceNavigation({
     shellState.patch({catalog:null});document.title='FigVam — документы';
   },
   publishCatalog:(items,index,canGoBack,canGoForward)=>{
+    pendingBearerSignIn = false;
     documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward}});
   },
   prepareDocument:(name,role)=>{
+    pendingBearerSignIn = false;
     documentShell.patch({role,title:name,renameName:name});documentMutations.restoreRename(workspace.documentId);members.prepare(role);document.title=`${name} — FigVam`;
     tokens.refreshAccess();datasets.refreshAccess();documentHistory.prepare();
   },
@@ -1049,6 +1058,8 @@ function submitBearerToken(supplied: string) {
     message('', 'Введите токен без пробелов и префикса Bearer.');
     return;
   }
+  authenticationView.setError('');
+  pendingBearerSignIn = true;
   setToken(supplied);
   editorShell.accountIdentity.publish('bearer');
   authenticationView.clearToken();

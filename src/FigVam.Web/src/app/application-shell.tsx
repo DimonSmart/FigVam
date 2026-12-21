@@ -252,15 +252,15 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                   </section>
                   <section className="home-action-card home-action-secondary" aria-labelledby="import-title">
                     <h2 id="import-title">{"Импорт документа"}</h2>
-                    <p>{"Загрузите ранее сохранённый дизайн."}</p>
+                    <p id="import-help">{"Импорт сохраняет идентификатор документа. Если такой документ уже есть в каталоге, копия не создаётся."}</p>
                     <form id="import-form" onSubmit={event => { event.preventDefault(); actions.importDocument(); }}>
                       <label id="import-file-label" htmlFor="import-file">{"Файл документа (document.json или .figvam)"}</label>
                       <div className="home-file-picker">
-                        <input key={state.importReset} onChange={event => actions.chooseImportFile(event.currentTarget.files?.[0] ?? null)} id="import-file" className="home-file-input" type="file" accept=".json,.figvam,application/json,application/zip" aria-labelledby="import-file-label" required/>
+                        <input key={state.importReset} onChange={event => actions.chooseImportFile(event.currentTarget.files?.[0] ?? null)} id="import-file" className="home-file-input" type="file" accept=".json,.figvam,application/json,application/zip" aria-labelledby="import-file-label" aria-describedby="import-help" required/>
                         <span className="home-file-trigger" aria-hidden="true">{"Выбрать файл"}</span>
                         <span id="import-file-name" className="home-file-name" aria-live="polite">{state.importFile?.name || "Файл не выбран"}</span>
                       </div>
-                      <Button type="submit" disabled={state.importBusy}>{"Открыть файл как новый документ"}</Button>
+                      <Button type="submit" disabled={state.importBusy}>{"Импортировать документ"}</Button>
                       <p id="import-status" role="status" aria-live="polite">{state.importStatus}</p>
                       <p id="import-error" role="alert">{state.importError}</p>
                       <ul id="import-diagnostics" aria-label="Диагностика импорта">{state.importDiagnostics.map((diagnostic, index) => <li key={index}>{diagnostic}</li>)}</ul>

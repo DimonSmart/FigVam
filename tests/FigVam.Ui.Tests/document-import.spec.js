@@ -9,7 +9,7 @@ async function login(page) {
 async function selectFile(page, name = 'document.json', buffer = Buffer.from('{}')) {
   await page.getByLabel('Файл документа (document.json или .figvam)').setInputFiles({ name, mimeType: 'application/octet-stream', buffer });
 }
-const submit = page => page.getByRole('button', { name: 'Открыть файл как новый документ' }).click();
+const submit = page => page.getByRole('button', { name: 'Импортировать документ' }).click();
 
 for (const [format, name, mime] of [['document.json', 'document.json', 'application/json'], ['container.figvam', 'example.figvam', 'application/zip']]) {
   test(`imports raw ${format} and opens the document`, async ({ page, request, baseURL }) => {
@@ -37,6 +37,24 @@ for (const [format, name, mime] of [['document.json', 'document.json', 'applicat
   });
 }
 
+test('importing the same .figvam again identifies the existing document without creating a copy', async ({ page, request }) => {
+  await login(page);
+  await page.getByLabel('Имя нового документа').fill('Existing import source');
+  await page.getByRole('button', { name: 'Создать документ' }).click();
+  await expect(page.getByRole('heading', { name: 'Existing import source' })).toBeVisible();
+  const documentPath = new URL(page.url()).pathname;
+  const exported = await request.get(`/api/v1${documentPath}/container.figvam?revision=0`, {
+    headers: { Authorization: `Bearer ${bearer}` }
+  });
+  expect(exported.ok()).toBeTruthy();
+  await page.getByRole('link', { name: '← Документы' }).click();
+  await selectFile(page, 'existing.figvam', await exported.body());
+  await submit(page);
+  await expect(page.locator('#import-error')).toContainText('Документ с таким идентификатором уже существует. Откройте его из каталога: импорт не создаёт копию.');
+  await expect(page.locator('#document-list > li')).toHaveCount(1);
+  await expect(page.getByRole('link', { name: 'Existing import source', exact: true })).toHaveAttribute('href', documentPath);
+});
+
 test('shows validation diagnostics, conflict, size and permission errors', async ({ page }) => {
   await login(page); await selectFile(page);
   for (const [status, body, expected] of [
@@ -56,7 +74,7 @@ test('expired authentication clears the session', async ({ page }) => {
   await login(page); await selectFile(page);
   await page.route('**/api/v1/documents/import/**', route => route.fulfill({ status: 401 }), { times: 1 });
   await submit(page);
-  await expect(page.getByRole('heading', { name: 'Открыть рабочее пространство' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Вход', exact: true })).toBeVisible();
   await expect(page.locator('#error')).toContainText('Сессия завершена. Войдите повторно.');
 });
 
@@ -74,11 +92,11 @@ test('prevents double submit and ignores response after logout', async ({ page }
   let count = 0;
   await page.route('**/api/v1/documents/import/**', async route => { count++; started(); await gate; await route.fulfill({ status: 409, json: { code: 'DOCUMENT_EXISTS' } }).catch(() => {}); });
   await submit(page); await arrival;
-  await expect(page.getByRole('button', { name: 'Открыть файл как новый документ' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Импортировать документ' })).toBeDisabled();
   await page.locator('#import-form').evaluate(form => form.requestSubmit());
   await page.getByRole('button', { name: 'Забыть токен' }).click();
   release();
-  await expect(page.getByRole('heading', { name: 'Открыть рабочее пространство' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Вход', exact: true })).toBeVisible();
   await expect(page.locator('#import-error')).toBeEmpty();
   expect(count).toBe(1);
 });
