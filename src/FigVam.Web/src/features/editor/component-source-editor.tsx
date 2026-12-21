@@ -1,5 +1,7 @@
 import { ImagePicker } from '../assets/image-picker';
-import { useEffect,useMemo,useState } from 'react';
+import { useEffect,useMemo,useRef,useState } from 'react';
+import { Crosshair, Plus } from 'lucide-react';
+import { useComponentPropertyPicker } from './component-property-picker';
 import type { NodeEdit } from './node-command';
 import { ComponentVisual } from '../components/component-visual';
 import { createComponentVisualLoader } from '../../canvas/component-visual';
@@ -27,7 +29,7 @@ export interface ComponentSourceProps extends PropertyModel {
   decorate?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;
   decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;
   authoringRoot?:string|null;authoringVariant?:string|null;selectVariant?(id:string|null,name:string):void;selectLayer?(id:string):void;
-  node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;properties:PropertyDefinitions;
+  node:CanvasNode;nodes:ReadonlyMap<string,CanvasNode>;kinds?:ReadonlyMap<string,{properties:PropertyDefinitions}>;properties:PropertyDefinitions;
   documentId:string;revision:number;request:ApiClient;blocked:boolean;apply?(operations:NodeEdit[]):boolean;submit(operation:DocumentCommandOperation):boolean;
 }
 function numericEnum(value:string|number|null|undefined, names:readonly string[]):number|undefined {
@@ -35,8 +37,8 @@ function numericEnum(value:string|number|null|undefined, names:readonly string[]
   if(typeof value!=='string')return undefined;
   const index=names.indexOf(value);return index>=0?index:undefined;
 }
-function candidate(p:ComponentSourceProps,key:string):AddParameter|null {
-  const definition=p.properties[key],v=p.node.properties[key]??definition?.defaultValue;
+function candidate(p:ComponentSourceProps,key:string,node=p.node,properties=p.properties):AddParameter|null {
+  const definition=properties[key],v=node.properties[key]??definition?.defaultValue;
   if(!v||!definition)return null;
   switch(v.type){
     case 'string':return{type:0,defaultValue:{valueType:'text',value:v.value}};
@@ -75,7 +77,7 @@ function parse(p:Parameter,v:string):Value|null{
     default:return null;
   }
 }
-export function ValueEditor({parameter,value,save,clear,resources,source,bindings,allowExplicitOverride=false,autoApply=false}:{parameter:Parameter;value:Value;save(value:Value):void;clear?:()=>void;resources:PropertyModel;source:string;bindings:readonly string[];allowExplicitOverride?:boolean;autoApply?:boolean}){
+export function ValueEditor({parameter,value,save,clear,resources,source,bindings,allowExplicitOverride=false,autoApply=false,compact=false}:{parameter:Parameter;value:Value;save(value:Value):void;clear?:()=>void;resources:PropertyModel;source:string;bindings:readonly string[];allowExplicitOverride?:boolean;autoApply?:boolean;compact?:boolean}){
   const [input,setInput]=useState(raw(value));
   useEffect(()=>setInput(raw(value)),[value]);
   const options=parameter.type===2?[{id:'false',name:'false'},{id:'true',name:'true'}]:
@@ -90,14 +92,18 @@ export function ValueEditor({parameter,value,save,clear,resources,source,binding
     setInput(rawValue);
     if(autoApply){const parsed=parse(parameter,rawValue);if(parsed&&(!options||options.some(o=>o.id===rawValue)))save(parsed);}
   }
-  return <div className="node-property"><label>{parameter.name} <small>{parameterTypes[parameter.type]} · {source}</small>
+  const dirty=input!==raw(value);
+  function applyValue(){if(next&&!missing&&(dirty||allowExplicitOverride))save(next);}
+  return <div className={'node-property'+(compact?' component-property-value':'')}><label>{parameter.name} <small>{compact?componentPropertyLabel(parameter.type):parameterTypes[parameter.type]} · {source}</small>
     {parameter.type===1?<ImagePicker label={parameter.name} value={input} choices={options?.map(o=>[o.id,o.name])} change={change}/>:parameter.type===2?<input type="checkbox" checked={input==='true'} onChange={e=>change(String(e.target.checked))}/>:options?<select value={input} onChange={e=>change(e.target.value)}>{missing&&<option value={input} disabled>Значение недоступно</option>}{options.map(o=><option key={o.id} value={o.id}>{o.name}</option>)}</select>:
-    <input type={parameter.type===3?'number':'text'} value={input} onChange={e=>change(e.target.value)}/>}
+    <input type={parameter.type===3?'number':'text'} value={input} onChange={e=>change(e.target.value)} onKeyDown={e=>{if(compact&&e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();applyValue();}}}/>}
     </label>
     {token?.type==='color'&&<span className="component-color-sample" style={{background:tokenColorHex(token)}} aria-label={tokenValueText(token)}/>}
     {missing&&<small role="status">Выберите доступное совместимое значение.</small>}
-    {!autoApply&&<Button type="button" disabled={!next||missing||raw(value)===input&&!allowExplicitOverride} onClick={()=>{if(next)save(next)}}>Применить</Button>}{clear&&<Button type="button" onClick={clear}>Наследовать</Button>}
-    <details><summary>Привязки ({bindings.length})</summary>{bindings.length?<ul>{bindings.map((binding,i)=><li key={i}>{binding}</li>)}</ul>:<small>Нет привязок</small>}</details>
+    {!autoApply&&(!compact||dirty)&&<Button type="button" disabled={!next||missing||!dirty&&!allowExplicitOverride} onClick={applyValue}>Применить</Button>}
+    {clear&&<Button type="button" onClick={clear}>Наследовать</Button>}
+    {compact&&allowExplicitOverride&&!dirty&&<details><summary>Дополнительно</summary><Button disabled={!next||missing} onClick={applyValue}>Зафиксировать текущее значение</Button></details>}
+    {(!compact||bindings.length>0)&&<details><summary>Привязки ({bindings.length})</summary>{bindings.length?<ul>{bindings.map((binding,i)=><li key={i}>{binding}</li>)}</ul>:<small>Нет привязок</small>}</details>}
     </div>;
 }
 type ContractEdit=Omit<S['ComponentContractEdit'],'definitionId'>;
@@ -200,12 +206,103 @@ function TemplateGeometryEditor({definition,contract,node,save}:{definition:Defi
   </>;
 }
 
+const simplePropertyTypes=[
+  {id:0,label:'Текст',hint:'Выберите текстовый слой'},
+  {id:1,label:'Изображение',hint:'Выберите слой с изображением'},
+  {id:2,label:'Да / нет',hint:'Выберите слой с переключаемым свойством'},
+  {id:3,label:'Число',hint:'Выберите слой с числовым свойством'},
+] as const;
+const componentPropertyLabel=(type:number)=>simplePropertyTypes.find(item=>item.id===type)?.label??parameterTypes[type]??'Другое';
+const commonFields:Readonly<Record<number,readonly string[]>>={
+  0:['text','value','placeholder','label','caption'],1:['asset','image','icon'],
+  2:['visible','enabled','checked','indeterminate','multiline'],3:['value','fontSize','min','max','minimum','maximum','step','opacity','width','height','cornerRadius','gap'],
+};
+type PickDraft={name:string;type:number;targetId:string;property:string;picking:boolean;replace?:Parameter;old?:{nodeId:string;property:string}};
+
+function ComponentPropertyTargetForm({p,definition,draft,change,finish,cancel,highlight,blocked}:{
+  p:ComponentSourceProps;definition:Definition;draft:PickDraft;change(value:PickDraft):void;
+  finish(nodeId:string,property:string,value:AddParameter):void;cancel():void;highlight(ids:readonly string[]):void;blocked:boolean;
+}){
+  const [notice,setNotice]=useState('');
+  const nameInput=useRef<HTMLInputElement>(null);
+  useEffect(()=>{nameInput.current?.focus();},[]);
+  const types=commonFields[draft.type];
+  const eligible=useMemo(()=>{
+    const occupied=new Set((definition.bindings??[]).map(b=>b.nodeId+'|'+b.property));
+    const children=new Map<string,CanvasNode[]>();
+    for(const node of p.nodes.values()){const items=children.get(node.parentId)??[];items.push(node);children.set(node.parentId,items);}
+    const matches=new Map<string,{name:string;fields:{key:string;value:AddParameter}[]}>();
+    const root=p.nodes.get(definition.rootNodeId);
+    const visited=new Set<string>(),queue=root?[root]:[];
+    for(let i=0;i<queue.length;i++){
+      const node=queue[i];if(!node||visited.has(node.id))continue;
+      visited.add(node.id);
+      if(node.properties.editorLocked?.type==='boolean'&&node.properties.editorLocked.value)continue;
+      const properties=p.kinds?.get(node.kind)?.properties??(node.id===p.node.id?p.properties:{});
+      const fields=Object.keys(properties).flatMap(key=>{
+        if(occupied.has(node.id+'|'+key))return[];
+        const value=candidate(p,key,node,properties),existing=draft.replace;
+        if(!value||value.type!==draft.type||existing&&((value.tokenType??null)!==(existing.tokenType??null)||
+          (value.tokenCategory??null)!==(existing.tokenCategory??null)||(value.styleType??null)!==(existing.styleType??null)||
+          existing.enumValues?.some(option=>!value.enumValues?.includes(option))))return[];
+        return [{key,value}];
+      });
+      const quick=fields.filter(field=>types?.includes(field.key));
+      if((quick.length?quick:fields).length)matches.set(node.id,{name:node.name||node.kind,fields:quick.length?quick:fields});
+      queue.push(...children.get(node.id)??[]);
+    }
+    return matches;
+  },[p.nodes,p.kinds,p.tokens,p.properties,p.node.id,definition.rootNodeId,definition.bindings,draft.type,draft.replace,types]);
+  const match=eligible.get(draft.targetId);
+  const fields=match?.fields??[];
+  const picked=fields.find(field=>field.key===draft.property);
+  const highlighted=draft.picking?match?[draft.targetId]:[...eligible.keys()]:[];
+  const highlightKey=highlighted.join('|');
+  useEffect(()=>{highlight(highlightKey?highlightKey.split('|'):[]);return()=>highlight([]);},[highlight,highlightKey]);
+  function pick(id:string){
+    const target=eligible.get(id);
+    if(!target){setNotice('Этот слой не подходит. Выберите подсвеченный слой.');return;}
+    setNotice('');
+    change({...draft,targetId:id,property:target.fields.length===1?(target.fields[0]?.key??''):''});
+  }
+  const label=simplePropertyTypes.find(item=>item.id===draft.type);
+  useComponentPropertyPicker(draft.picking&&!blocked,match?'Выбран: '+match.name:label?.hint??'Выберите совместимый слой',pick,cancel);
+  const value=picked?.value.defaultValue;
+  const defaultLabel=value&&'value' in value?(typeof value.value==='boolean'?(value.value?'Да':'Нет'):String(value.value)):value?'Из слоя':'';
+  return <section className="component-property-target" aria-label={draft.replace?'Привязка свойства':'Новое свойство'}>
+    <h4>{draft.replace?'Привязка: '+draft.name:'Новое свойство'}</h4>
+    {!draft.replace&&<>
+      <label>Имя<input ref={nameInput} aria-label="Имя нового свойства" value={draft.name} maxLength={256} onChange={event=>change({...draft,name:event.currentTarget.value})}/></label>
+      <label>Тип<select aria-label="Тип нового свойства" value={draft.type} onChange={event=>{setNotice('');change({...draft,type:Number(event.currentTarget.value),targetId:'',property:''});}}>
+        {simplePropertyTypes.map(type=><option key={type.id} value={type.id}>{type.label}</option>)}
+      </select></label>
+    </>}
+    {draft.picking?<><p role="status">{match?'Выбран слой: '+match.name:label?.hint??'Выберите совместимый слой'}</p>
+      {!eligible.size&&<p>Нет доступных слоёв с таким свойством.</p>}
+      <label>Слой<select aria-label="Слой для свойства" value={match?draft.targetId:''} onChange={event=>pick(event.currentTarget.value)}>
+        <option value="">Выберите на холсте или из списка</option>{[...eligible].map(([id,node])=><option key={id} value={id}>{node.name}</option>)}
+      </select></label>
+    </>:<Button disabled={blocked} onClick={()=>change({...draft,picking:true})}><Crosshair size={15} aria-hidden="true"/>Указать на холсте</Button>}
+    {notice&&<p role="status">{notice}</p>}
+    {fields.length>1&&<label>Свойство слоя<select aria-label="Свойство выбранного слоя" value={picked?.key??''} onChange={event=>change({...draft,property:event.currentTarget.value})}>
+      <option value="">Выберите свойство</option>{fields.map(field=><option key={field.key} value={field.key}>{propertyLabel(field.key)}</option>)}
+    </select></label>}
+    {!draft.replace&&picked&&<p>По умолчанию: {defaultLabel||'пустой текст'}</p>}
+    <div className="component-property-actions">
+      <Button className="primary-action" disabled={blocked||!draft.name.trim()||!picked||!match} onClick={()=>{if(picked&&match)finish(draft.targetId,picked.key,picked.value);}}>Готово</Button>
+      <Button onClick={cancel}>Отмена</Button>
+    </div>
+  </section>;
+}
+
 export function ComponentSourceEditor(p:ComponentSourceProps){
-  const [open,setOpen]=useState(!!p.authoringRoot),[definitions,setDefinitions]=useState<Definition[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
+  const [open,setOpen]=useState(false),[definitions,setDefinitions]=useState<Definition[]>([]),[loaded,setLoaded]=useState(false),[error,setError]=useState('');
   const loader=useMemo(()=>createComponentVisualLoader(p.request),[p.request]);
   useEffect(()=>()=>loader.reset(),[loader]);
-  useEffect(()=>{if(p.authoringRoot)setOpen(true);},[p.authoringRoot]);
-  const [highlight,setHighlight]=useState<string|null>(null);
+  const showComponentProperties=Boolean(p.authoringRoot);
+  const discover=open||showComponentProperties;
+  const [highlight,setHighlight]=useState<string|null>(null),[pickHighlights,setPickHighlights]=useState<readonly string[]>([]);
+  const [propertyDraft,setPropertyDraft]=useState<PickDraft|null>(null);
   const [contracts,setContracts]=useState<S['ControlTemplateContract'][]>([]);
   const [slotName,setSlotName]=useState('');
   const [bindingParameterId,setBindingParameterId]=useState('');
@@ -215,7 +312,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const variantId=p.authoringRoot?p.authoringVariant??'':localVariant;
   const setVariantId=(id:string)=>{if(p.authoringRoot)p.selectVariant?.(id||null,definitions.find(d=>d.rootNodeId===p.authoringRoot)?.variants.find(v=>v.id===id)?.name??'Base');else setLocalVariant(id);};
   useEffect(()=>{
-    if(!open)return;
+    if(!discover)return;
     const controller=new AbortController();let cancelled=false;setLoaded(false);setError('');
     async function load(){
       const items:Definition[]=[];let offset=0;
@@ -228,7 +325,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
     }
     void load().catch(e=>{if(!cancelled)setError(errorMessage(e));});
     return()=>{cancelled=true;controller.abort();};
-  },[open,p.documentId,p.revision,p.request,p.authoringRoot]);
+  },[discover,p.documentId,p.revision,p.request,p.authoringRoot]);
   let definition:Definition|undefined;
   const ancestors=new Set<string>();
   for(let n:CanvasNode|undefined=p.node;n&&!ancestors.has(n.id);n=p.nodes.get(n.parentId)){
@@ -236,13 +333,13 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   }
   if(p.authoringRoot)definition=definitions.find(d=>d.rootNodeId===p.authoringRoot);
   const highlightedNodes=definition?.bindings?.filter(b=>b.parameterId===highlight).map(b=>b.nodeId)??[];
-  const highlightKey=highlightedNodes.join(':');
+  const highlightKey=[...new Set([...highlightedNodes,...pickHighlights])].join(':');
   const slotsKey=(definition?.slots??[]).map(s=>s.containerNodeId+':'+s.name).join('|');
   useEffect(()=>{
     if(!p.authoringRoot)return;
-    p.decorate?.(highlightedNodes,definition?.slots.map(s=>({id:s.containerNodeId,name:s.name}))??[]);
+    p.decorate?.(highlightKey?highlightKey.split(':'):[],open?definition?.slots.map(s=>({id:s.containerNodeId,name:s.name}))??[]:[]);
     return()=>p.decorate?.([],[]);
-  },[p.authoringRoot,p.revision,highlightKey,slotsKey,p.decorate]);
+  },[p.authoringRoot,p.revision,highlightKey,slotsKey,p.decorate,open]);
   const metadata=definition?.controlTemplate;
   const contract=contracts.find(c=>c.controlKind===metadata?.controlKind);
   const role=metadata?.roles[p.node.id]??'';
@@ -252,6 +349,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const parameter=candidate(p,selected);
   const variant=definition?.variants.find(v=>v.id===variantId);
   useEffect(()=>{if(loaded&&variantId&&!variant)setVariantId('');},[loaded,variantId,variant?.id]);
+  useEffect(()=>{if(variantId)setPropertyDraft(null);},[variantId]);
   const compatible=definition?.parameters.filter(p=>parameter&&p.type===parameter.type&&
     (p.tokenType??null)===(parameter.tokenType??null)&&(p.tokenCategory??null)===(parameter.tokenCategory??null)&&
     (p.styleType??null)===(parameter.styleType??null)&&(!p.enumValues||p.enumValues.every(v=>parameter.enumValues?.includes(v))))??[];
@@ -265,7 +363,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const selectedVariantId=variant?.id;
   const resolutionKey=JSON.stringify([p.documentId,p.revision,definitionId,selectedVariantId]);
   useEffect(()=>{
-    if(!open||!loaded||!definitionId||!selectedVariantId)return;
+    if(!discover||!loaded||!definitionId||!selectedVariantId)return;
     const controller=new AbortController();
     const query=new URLSearchParams({revision:String(p.revision),variantId:selectedVariantId});
     void p.request('/api/v1/documents/'+encodeURIComponent(p.documentId)+'/components/'+encodeURIComponent(definitionId)+'?'+query,{},controller.signal)
@@ -277,13 +375,92 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         setResolutionError(null);
       }).catch(e=>{if(!controller.signal.aborted)setResolutionError({key:resolutionKey,message:errorMessage(e)});});
     return()=>controller.abort();
-  },[open,loaded,definitionId,selectedVariantId,p.documentId,p.revision,p.request,resolutionKey]);
+  },[discover,loaded,definitionId,selectedVariantId,p.documentId,p.revision,p.request,resolutionKey]);
   const effective=resolved?.key===resolutionKey?resolved.parameters:null;
   const kindLabels=['Default','Hover','Disabled','Selected','Custom'];
   const blocked=p.blocked||!loaded;
-  const submit=(op:DocumentCommandOperation)=>{if(!p.submit(op))setError('Сначала завершите сохранение текущих изменений.');else setError('');};
-  return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary>Компонент / визуальный шаблон</summary>
+  const submit=(op:DocumentCommandOperation)=>{
+    if(!p.submit(op)){setError('Сначала завершите сохранение текущих изменений.');return false;}
+    setError('');return true;
+  };
+  function editTarget(nodeId:string,key:string,value:AddParameter){
+    const draft=propertyDraft;
+    if(!draft||!definition||blocked||variant)return;
+    const name=draft.name.trim();
+    if(!draft.replace){
+      if(definition.parameters.some(param=>param.name.toLocaleLowerCase()===name.toLocaleLowerCase())){
+        setError('Свойство с таким именем уже есть.');return;
+      }
+      if(submit(createDocumentCommand(p.documentId,'add-component-parameter',{...value,definitionId:definition.id,
+        parameterId:crypto.randomUUID(),nodeId,property:key,name})))setPropertyDraft(null);
+      return;
+    }
+    const contractOperation=(change:ContractEdit):NodeEdit=>({
+      action:'edit-component-contract',nodeId:definition.id,componentEdit:{...change,definitionId:definition.id}
+    });
+    const targetId=draft.replace.id;
+    const operations=[contractOperation({action:'set-binding',targetId,nodeId,property:key})];
+    if(draft.old)operations.push(contractOperation({action:'remove-binding',targetId,...draft.old}));
+    if(p.apply?.(operations)){setPropertyDraft(null);setError('');}
+    else setError('Сначала завершите сохранение текущих изменений.');
+  }
+  function changeBinding(param:Parameter,old?:{nodeId:string;property:string}){
+    setError('');
+    setPropertyDraft({name:param.name,type:param.type,targetId:'',property:'',picking:true,replace:param,old});
+  }
+
+  return <>
+    {showComponentProperties&&<section className="component-properties-primary" aria-label="Свойства компонента">
+      <small>Исходный компонент</small>
+      <h2>{definition?.name??p.nodes.get(p.authoringRoot!)?.name??'Компонент'}</h2>
+      <h3>Свойства компонента</h3>
+      <p>Что можно менять у экземпляров.</p>
+      {!definition&&!error&&<p role="status">Загрузка свойств…</p>}
+      {definition&&<>
+        {variant&&<p>Вариант: <strong>{variant.name}</strong>. Добавить свойство можно в базовом варианте.</p>}
+        {!definition.parameters.length&&<p>Нет открытых свойств. Добавьте то, что нужно менять у экземпляров.</p>}
+        {definition.parameters.map(param=>{
+          const inherited=effective?.[param.id];
+          const local=!!variant&&Object.hasOwn(variant.parameterChanges,param.id);
+          const bindings=(definition.bindings??[]).filter(binding=>binding.parameterId===param.id);
+          const source=!variant?'По умолчанию':local?'Задано в варианте':'Унаследовано';
+          return <div className="component-property-row" key={param.id}>
+            {variant&&!inherited?<p role="status">{param.name}: {resolutionError?.key===resolutionKey?resolutionError.message:'загрузка значения…'}</p>:
+            <fieldset disabled={blocked||!!propertyDraft}>
+              <ValueEditor compact parameter={param} value={inherited?.value??param.defaultValue} resources={p} source={source} bindings={[]} allowExplicitOverride={!!variant&&!local}
+                save={value=>submit(variant?createDocumentCommand(p.documentId,'set-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id,value}):
+                  createDocumentCommand(p.documentId,'set-component-parameter-default',{definitionId:definition.id,parameterId:param.id,value}))}
+                clear={local&&variant?()=>submit(createDocumentCommand(p.documentId,'remove-component-variant-parameter-change',{definitionId:definition.id,variantId:variant.id,parameterId:param.id})):undefined}/>
+              <details className="component-property-binding">
+                <summary>Привязки и настройки ({bindings.length})</summary>
+                {bindings.length?<ul>{bindings.map(binding=><li key={binding.nodeId+':'+binding.property}>
+                  <Button onClick={()=>p.selectLayer?.(binding.nodeId)}>{p.nodes.get(binding.nodeId)?.name||p.nodes.get(binding.nodeId)?.kind||'Недоступный слой'} · {propertyLabel(binding.property)}</Button>
+                  {!variant&&<div className="component-property-actions">
+                    <Button onClick={()=>changeBinding(param,binding)}>Переназначить</Button>
+                    <Button onClick={()=>editContract({action:'remove-binding',targetId:param.id,nodeId:binding.nodeId,property:binding.property})}>Разорвать связь</Button>
+                  </div>}
+                </li>)}</ul>:<p>Пока ни к чему не привязано.</p>}
+                {!!bindings.length&&<Button aria-pressed={highlight===param.id} onClick={()=>setHighlight(highlight===param.id?null:param.id)}>Показать связанные слои: {param.name}</Button>}
+                {!variant&&<>
+                  <Button onClick={()=>changeBinding(param)}>Добавить привязку</Button>
+                  <NameEditor label="Имя свойства" value={param.name} save={name=>editContract({action:'rename-parameter',targetId:param.id,name})}/>
+                  {param.type===5&&<EnumValuesEditor parameter={param} save={editContract}/>}
+                  <Button onClick={()=>p.findUsages?.(definition.id,`parameter:${param.id}`)}>Зависимости параметра</Button>
+                  {definition.variants.filter(v=>Object.hasOwn(v.parameterChanges,param.id)).map(v=><Button key={v.id} onClick={()=>setVariantId(v.id)}>Переопределение: {v.name}</Button>)}
+                  {!bindings.length&&<Button onClick={()=>editContract({action:'delete-parameter',targetId:param.id})}>Удалить свойство</Button>}
+                </>}
+              </details>
+            </fieldset>}
+          </div>;
+        })}
+        {!variant&&(propertyDraft?<ComponentPropertyTargetForm p={p} definition={definition} draft={propertyDraft} change={setPropertyDraft}
+          finish={editTarget} cancel={()=>{setPropertyDraft(null);setError('');}} highlight={setPickHighlights} blocked={blocked}/>:
+          <Button className="component-property-add" disabled={blocked} onClick={()=>{setError('');setHighlight(null);setPropertyDraft({name:'',type:0,targetId:'',property:'',picking:false});}}><Plus size={16} aria-hidden="true"/>Добавить свойство</Button>)}
+      </>}
+      {error&&<p role="alert">{error}</p>}
+    </section>}
+    <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+    <summary>{showComponentProperties?'Варианты и дополнительные настройки':'Компонент / визуальный шаблон'}</summary>
         {open&&loaded&&p.authoringRoot&&definition&&<fieldset><legend>Варианты оформления</legend>
           <div className="component-authoring-variants">
             {[{id:'',name:'Base'},...definition.variants].map(v=><button type="button" className="component-variant-tile" key={v.id} aria-label={v.name} aria-pressed={(variant?.id??'')===v.id} onClick={()=>setVariantId(v.id)}>
@@ -331,7 +508,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <label>Вариант <select value={variant?.id??''} onChange={e=>setVariantId(e.target.value)}><option value="">Base</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
         {variant&&<><VariantContractEditor key={variant.id} variant={variant} variants={definition.variants} save={editContract}/><Button type="button" onClick={()=>p.findUsages?.(definition.id,`variant:${variant.id}`)}>Зависимости варианта</Button>{definition.variants.filter(v=>v.baseVariantId===variant.id).map(v=><Button key={v.id} type="button" onClick={()=>setVariantId(v.id)}>Наследующий вариант: {v.name}</Button>)}</>}
         {variant&&!effective&&<p role={resolutionError?.key===resolutionKey?'alert':'status'}>{resolutionError?.key===resolutionKey?resolutionError.message:'Загрузка эффективных значений…'}</p>}
-        <fieldset><legend>Публичные параметры ({definition.parameters.length})</legend>
+        {!showComponentProperties&&<fieldset><legend>Публичные параметры ({definition.parameters.length})</legend>
         {definition.parameters.map(param=>{
           const inherited=effective?.[param.id];
           if(variant&&!inherited)return null;
@@ -351,13 +528,13 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
             <Button type="button" disabled={bindings.length>0} onClick={()=>editContract({action:'delete-parameter',targetId:param.id})}>Удалить параметр</Button>
           </>}</div>;
         })}
-        </fieldset>
+        </fieldset>}
         <label>Название нового варианта <input value={variantName} onChange={e=>setVariantName(e.target.value)} maxLength={256}/></label>
         <label>Тип <select value={variantKind} onChange={e=>setVariantKind(Number(e.target.value))}>{kindLabels.map((label,i)=><option key={i} value={i} disabled={i!==4&&definition.variants.some(v=>v.kind===i)}>{label}</option>)}</select></label>
         <label>Наследовать <select value={baseVariant} onChange={e=>setBaseVariant(e.target.value)}><option value="">Базовые значения</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
         <Button type="button" disabled={!variantName.trim()||variantKind!==4&&definition.variants.some(v=>v.kind===variantKind)} onClick={()=>submit(createDocumentCommand(p.documentId,'add-component-variant',{definitionId:definition.id,variantId:crypto.randomUUID(),name:variantName.trim(),kind:variantKind,baseVariantId:baseVariant||null,parameterChanges:{}}))}>Создать вариант</Button>
       </>}
     </fieldset>}
-    {error&&<p role="alert">{error}</p>}
-  </details>;
+    {!showComponentProperties&&error&&<p role="alert">{error}</p>}
+  </details></>;
 }

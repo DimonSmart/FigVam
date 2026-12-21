@@ -40,6 +40,10 @@ export function ComponentInspector(p:ComponentInspectorProps){
       });
     return()=>controller.abort();
   },[request,documentId,revision,node.id,key,attempt]);
+  if(p.authoringRoot)return <>
+    <ComponentSourceEditor {...p}/>
+    {load?.key===key&&load.data&&<InstanceView key={load.data.instance.nodeId} {...p} inspection={load.data}/>}
+  </>;
   if(load?.key!==key)return load?.data===null&&!load.error?<ComponentSourceEditor {...p} blocked/>:<small role="status">Загрузка сведений о компоненте…</small>;
   if(load.error)return <div><small role="alert">{load.error}</small><Button type="button" onClick={()=>retry(v=>v+1)}>Повторить загрузку компонента</Button></div>;
   if(!load.data)return <ComponentSourceEditor {...p}/>;
@@ -96,28 +100,33 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
   const children=[...p.nodes.values()].filter(n=>n.parentId===instance.nodeId);
   const childName=(id:string)=>{const n=p.nodes.get(id);return n?.name||n?.kind||'Элемент недоступен';};
   function slotChange(slotId:string,ids:string[]){save({action:'set-instance-slot',targetId:slotId,nodeIds:ids});}
-  return <section className="component-instance-inspector" aria-label="Экземпляр компонента">
-    <h3>{component.name}</h3><small>Экземпляр компонента</small>
-    <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={component.id} instanceId={instance.nodeId} large highlightedIds={highlight?visual?.slotVisualNodes[highlight]:undefined} onData={setVisual}/>
-    <div>{p.openPlayground&&<Button type="button" onClick={()=>p.openPlayground?.(component.id,instance.variantId,null,instance.nodeId)}>Открыть Playground</Button>}
-      <Button type="button" onClick={()=>p.openDefinition?.(component.rootNodeId)}>Перейти к исходному компоненту</Button>
-      <Button type="button" onClick={()=>p.findUsages?.(component.id)}>Найти другие использования</Button></div>
-    <fieldset disabled={p.blocked}>
-      <legend>Настройки экземпляра</legend>
-      <label>Вариант <select value={instance.variantId??''} onChange={e=>save({action:'set-instance-variant',variantId:e.target.value||null})}>
+  return <section className="component-instance-inspector component-properties-primary" aria-label="Экземпляр компонента">
+    <small>Экземпляр компонента</small><h2>{component.name}</h2>
+    <div className="component-property-actions">
+      <Button className="component-source-link" onClick={()=>p.openDefinition?.(component.rootNodeId)}>Перейти к исходному компоненту</Button>
+      {p.openPlayground&&<Button onClick={()=>p.openPlayground?.(component.id,instance.variantId,null,instance.nodeId)}>Открыть Playground</Button>}
+    </div>
+    <fieldset className="component-instance-properties" disabled={p.blocked}>
+      <legend>Свойства экземпляра</legend>
+      {!component.parameters.length&&<p>У компонента нет открытых свойств.</p>}
+      {component.parameters.map(parameter=>{
+        const local=Object.hasOwn(instance.parameterOverrides,parameter.id),effective=effectiveParameters[parameter.id];
+        const source=local?'Изменено в этом экземпляре':effective?.source==='variant'?'Унаследовано: '+(component.variants.find(v=>v.id===effective.variantId)?.name??'Вариант'):'По умолчанию';
+        return <div key={parameter.id} className="component-property-row"><ValueEditor compact parameter={parameter} value={effective?.value??parameter.defaultValue} resources={p}
+          source={source} bindings={[]} allowExplicitOverride={!local} save={value=>save({action:'set-instance-value',targetId:parameter.id,value})}
+          clear={local?()=>save({action:'set-instance-value',targetId:parameter.id,value:null}):undefined}/>
+          <details className="component-property-binding"><summary>Привязка данных</summary><ParameterBindingEditor {...p} parameter={parameter}/></details></div>;
+      })}
+      {!!Object.keys(instance.parameterOverrides).length&&<Button onClick={()=>save({action:'reset-instance-overrides'})}>Сбросить все переопределения</Button>}
+    </fieldset>
+    <details className="component-instance-extra"><summary>Вариант и дополнительные настройки</summary>
+      <fieldset disabled={p.blocked}>
+      <label>Вариант <select aria-label="Вариант экземпляра" value={instance.variantId??''} onChange={e=>save({action:'set-instance-variant',variantId:e.target.value||null})}>
         <option value="">Base</option>{component.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
       </select></label>
       {(component.interactionPoints??[]).length>0&&<fieldset><legend>Interaction Points</legend>{component.interactionPoints!.map(point=><div key={point.id}><strong>{point.name}</strong> · {point.event===0?'Click':'Change'}{point.description&&<small> · {point.description}</small>}</div>)}<small>Назначьте реакцию на вкладке взаимодействий.</small></fieldset>}
-      <h4>Параметры</h4>
-      {component.parameters.map(parameter=>{
-        const local=Object.hasOwn(instance.parameterOverrides,parameter.id),effective=effectiveParameters[parameter.id];
-        const source=local?'Переопределено':effective?.source==='variant'?'Унаследовано: '+(component.variants.find(v=>v.id===effective.variantId)?.name??'Вариант'):'По умолчанию';
-        return <div key={parameter.id}><ValueEditor parameter={parameter} value={effective?.value??parameter.defaultValue} resources={p}
-          source={source} bindings={[]} allowExplicitOverride={!local} save={value=>save({action:'set-instance-value',targetId:parameter.id,value})}
-          clear={local?()=>save({action:'set-instance-value',targetId:parameter.id,value:null}):undefined}/>
-          <ParameterBindingEditor {...p} parameter={parameter}/></div>;
-      })}
-      <Button type="button" disabled={!Object.keys(instance.parameterOverrides).length} onClick={()=>save({action:'reset-instance-overrides'})}>Сбросить все переопределения</Button>
+      <Button onClick={()=>p.findUsages?.(component.id)}>Найти другие использования</Button>
+      <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={component.id} instanceId={instance.nodeId} large highlightedIds={highlight?visual?.slotVisualNodes[highlight]:undefined} onData={setVisual}/>
       <h4>Области содержимого</h4>
       {component.slots.map(slot=>{
         const ids=instance.slotContent[slot.id]??[],available=children.filter(n=>!ids.includes(n.id));
@@ -142,6 +151,7 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
       }}>Отсоединить экземпляр</Button>
       {detach?.key!==detachKey?<small role="status">Проверка возможности отсоединения…</small>:!detach.compatible&&<small role="status">{detach.message||'Отсоединение в этом контексте недоступно.'}</small>}
     </fieldset>
+    </details>
     {error&&<p role="alert">{error}</p>}
   </section>;
 }

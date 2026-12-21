@@ -94,6 +94,7 @@ test('authoring isolates source nodes, resolves variants and restores the former
   await expect(canvas.locator('[data-visual-node="'+childId+'"]')).toContainText('Base title');
   await expect(outside).toHaveCount(0);
   await expect(page.locator('#layers [data-id="'+outsideId+'"]')).toHaveCount(0);
+  await page.getByText('Варианты и дополнительные настройки', { exact: true }).click();
   const variants=page.locator('.component-authoring-variants');
   await variants.getByRole('button',{name:'Hover',exact:true}).click();
   await expect(canvas.locator('[data-visual-node="'+childId+'"]')).toContainText('Hover title');

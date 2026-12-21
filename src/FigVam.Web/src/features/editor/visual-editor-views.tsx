@@ -42,13 +42,13 @@ function PaletteView(p:PaletteViewProps){return (              <section id="visu
                 <Button id="visual-add-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить добавление"}</Button>
               </section>);}
 function InspectorView(p:InspectorViewProps){return (              <section id="visual-inspector" aria-labelledby="visual-inspector-title" hidden={p.hidden}>
-                <h3 id="visual-inspector-title">{"Свойства элемента"}</h3>
+                <h3 id="visual-inspector-title" className={p.componentSource?.authoringRoot?'visually-hidden':undefined}>{"Свойства элемента"}</h3>
+                {p.componentSource&&<ComponentInspector {...p.componentSource} key={'component:'+(p.componentSource.authoringRoot??p.componentSource.node.id)}/>}
                 <form id="visual-properties-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>
                   <div id="visual-properties"><p.Fields/></div>
                   {p.repeaterInspector&&<RepeaterInspector {...p.repeaterInspector} key={'repeater:'+p.repeaterInspector.snapshotKey+':'+p.repeaterInspector.node.id}/>}
                   {p.tabInspector&&<TabInspector {...p.tabInspector} key={'tabs:'+p.tabInspector.nodeId}/>}
                   {p.controlTemplateInspector&&<ControlTemplateInspector {...p.controlTemplateInspector} key={'control:'+p.controlTemplateInspector.nodeId}/>}
-                  {p.componentSource&&<ComponentInspector {...p.componentSource} key={'component:'+(p.componentSource.authoringRoot??p.componentSource.node.id)}/>}
                 </form>
                 <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>{"Сбросить изменения свойств"}</Button>
                 <p id="visual-inspector-status" role="status">{p.status}</p>

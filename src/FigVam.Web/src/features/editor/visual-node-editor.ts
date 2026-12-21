@@ -576,18 +576,21 @@ export function createVisualNodeEditor({
       request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,openPlayground,
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
-    const componentSource:ComponentInspectorProps|undefined=single&&node&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
-      node, openDefinition:openTemplate,openPlayground,findUsages:findComponentUsages,authoringRoot:context.authoringRoot, authoringVariant:context.authoringVariant, selectVariant:selectAuthoringVariant, decorate:decorateAuthoring,decorateInstanceSlot, selectLayer:id=>selectCommandResult([id]), nodes:model.nodes, properties:model.kinds.get(node.kind)?.properties??{}, tokens:model.tokens, assets:model.assets,styles:model.styles,theme:context.theme,
-      documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,node.id),
+    const componentNode=single&&node?node:context.authoringRoot?model?.nodes.get(context.authoringRoot):undefined;
+    const componentSource:ComponentInspectorProps|undefined=componentNode&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
+      node:componentNode,openDefinition:openTemplate,openPlayground,findUsages:findComponentUsages,authoringRoot:context.authoringRoot,authoringVariant:context.authoringVariant,selectVariant:selectAuthoringVariant,decorate:decorateAuthoring,decorateInstanceSlot,selectLayer:id=>selectCommandResult([id]),nodes:model.nodes,kinds:model.kinds,properties:model.kinds.get(componentNode.kind)?.properties??{},tokens:model.tokens,assets:model.assets,styles:model.styles,theme:context.theme,
+      documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,componentNode.id),
       apply:operations=>editBatch(operations,context.revision!),
-      submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;return begin('component-authoring',{nodeId:node!.id,expectedRevision:context.revision},inspector,null,mutation);}
+      submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;
+        const target=inspector??(context.authoringRoot?draft():undefined);
+        return begin('component-authoring',{nodeId:componentNode.id,expectedRevision:context.revision},target,null,mutation);}
     }:undefined;
     const selectedNodeId=node?.id;
     // The form draft belongs to the loaded snapshot, not a revision still being synchronized.
     const repeaterInspector=single&&node&&model&&context.documentId&&context.revision!==null&&!context.variantId&&(node.repeater||model.kinds.get(node.kind)?.canContainChildren&&[2,3].includes([...model.nodes.values()].filter(child=>child.parentId===selectedNodeId).length))?{
       node,nodes:model.nodes,kinds:model.kinds,documentId:context.documentId,revision:context.revision,snapshotKey:resolvedModelKey??'',request,openDataset,openTemplate,blocked:blocked||inheritedLock(model,node.id),apply:(operations:NodeEdit[])=>editBatch(operations,context.revision!),
     }:undefined;
-    models.inspectorPanel.publish({retrySync:op?.state==='sync',repeaterInspector,tabInspector,controlTemplateInspector,componentSource,hidden:!scopeKey(context)||!context.selection,formHidden:!node||!model?.kinds.has(node.kind)||!single,blocked,resetHidden:!editable||!inspector?.values.size,
+    models.inspectorPanel.publish({retrySync:op?.state==='sync',repeaterInspector,tabInspector,controlTemplateInspector,componentSource,hidden:!scopeKey(context)||!context.selection&&!componentSource?.authoringRoot,formHidden:!node||!model?.kinds.has(node.kind)||!single,blocked,resetHidden:!editable||!inspector?.values.size,
       Fields:models.inspector.Component,submit:()=>finishApply(inspector),reset:resetInspector,loadRetryHidden:!loadError,loadRetry:retryLoad,
       retryHidden:!editable||!(editing&&retryable(op)||autoEntry?.rejected&&autoEntry.fields.size),retry:()=>retryOperation(true),error:loadError||inspector?.error||'',
       status:editing?operationStatus(op,'Сохранение свойств…'):loading||(autoEntry?.fields.size&&!autoEntry.rejected?'Сохранение свойств…':inspector?.status||'')});

@@ -53,6 +53,8 @@ test('empty virtual component slots are highlighted on the main canvas and inspe
   await inherited.click();
   const inspector = page.locator('.component-instance-inspector');
   await expect(inspector).toBeVisible();
+  const extras=inspector.locator('.component-instance-extra');
+  await extras.locator('summary').first().click();
   await inspector.getByRole('button', { name: 'Показать область Content', exact: true }).click();
 
   const marker = inherited.locator(':scope > .component-slot-virtual-highlight');
@@ -83,6 +85,7 @@ test('empty virtual component slots are highlighted on the main canvas and inspe
   const first = canvas.locator(`[data-visual-node="${gallery.first}"]`);
   await first.click();
   await expect(inspector).toBeVisible();
+  if(!await extras.evaluate(section=>section.open))await extras.locator('summary').first().click();
   await inspector.getByRole('button', { name: 'Показать область Content', exact: true }).click();
   const assignedChild = canvas.locator(`[data-visual-node="${gallery.child}"]`);
   await expect(assignedChild).toHaveAttribute('data-component-binding-highlight', '');
@@ -195,7 +198,8 @@ test('instance inspector edits all seven typed component parameter values', asyn
     }
   }
   const beforeVariant = await current();
-  await inspector.locator('fieldset').first().locator('select').first().selectOption(childVariantId);
+  await inspector.getByText('Вариант и дополнительные настройки',{exact:true}).click();
+  await inspector.getByRole('combobox',{name:'Вариант экземпляра',exact:true}).selectOption(childVariantId);
   await expect.poll(current).toBeGreaterThan(beforeVariant);
   let latest = await current();
   const titleRow = inspector.locator('.node-property').filter({ hasText: /^Title/ }).first();
@@ -380,6 +384,7 @@ test('usage navigation restores component source authoring, variant and selectio
   const details = page.locator('#component-detail');
   await details.getByRole('button', { name: 'Редактировать исходный компонент', exact: true }).click();
   await expect(page.locator('.component-authoring-bar')).toContainText('Gallery / Card');
+  await page.getByText('Варианты и дополнительные настройки', { exact: true }).click();
   const variants = page.locator('.component-authoring-variants');
   await variants.getByRole('button', { name: 'Featured', exact: true }).click();
   await expect(page.locator('.component-authoring-bar')).toContainText('Featured');

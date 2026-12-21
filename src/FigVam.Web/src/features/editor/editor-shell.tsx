@@ -1,5 +1,6 @@
+import { ComponentPropertyPickerContext,type ComponentPropertyPicker } from './component-property-picker';
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps } from 'react';
-import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, type LucideIcon } from 'lucide-react';
+import { Crosshair, PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, type LucideIcon } from 'lucide-react';
 import { StyleNavigationContext } from '../styles/style-navigation';
 import { FontLibrary } from '../assets/font-library';
 import { ImageLibrary, type ImageLibraryContext } from '../assets/image-library';
@@ -168,6 +169,10 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   useEffect(()=>{if(libraryIntent)setLeftTab('components');},[libraryIntent]);
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
   const mode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
+  const [propertyPicker,setPropertyPicker]=useState<ComponentPropertyPicker|null>(null);
+  const pickPropertyLayer=authoring&&mode==='editor'&&!preview.active?propertyPicker:null;
+  useEffect(()=>{if(propertyPicker&&!pickPropertyLayer)propertyPicker.cancel();},[propertyPicker,pickPropertyLayer]);
+
   const librarySection=useSyncExternalStore(shell.librarySection.subscribe,shell.librarySection.getSnapshot);
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
   const [leftCollapsed,setLeftCollapsed]=useState(()=>matchMedia('(max-width: 1050px)').matches);
@@ -361,7 +366,13 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <views.history.form.Component/>
         <views.history.list.Component/>
       </aside>
-      <div className={'workspace'+(leftCollapsed?' left-collapsed':'')+(rightCollapsed?' right-collapsed':'')} hidden={mode!=='editor'}>
+      <ComponentPropertyPickerContext.Provider value={setPropertyPicker}>
+      <div className={'workspace'+(leftCollapsed?' left-collapsed':'')+(rightCollapsed?' right-collapsed':'')} hidden={mode!=='editor'}
+        onKeyDownCapture={event=>{
+          if(pickPropertyLayer&&event.key==='Escape'&&!event.defaultPrevented&&!(event.target instanceof Element&&event.target.closest('dialog[open]'))){
+            event.preventDefault();event.stopPropagation();pickPropertyLayer.cancel();
+          }
+        }}>
         <aside className="layers-sidebar" aria-labelledby="tree-title">
           <h2 id="tree-title" className="visually-hidden">{"Страницы и слои"}</h2>
           <TabBar entries={leftTabs} label="Разделы документа" selected={leftTab} select={selectLeft}/>
@@ -421,7 +432,17 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                 <section aria-labelledby="layers-title" className="layer-tree-group">
                   <h2 id="layers-title">{state.layersTitle}</h2>
                   <views.layers.status.Component/>
-                  <div id="layers" className={state.layerMoveEnabled ? "layer-move-enabled" : undefined} role="tree" aria-multiselectable="true" aria-label="Слои экрана"><views.layers.Component/></div>
+                  <div id="layers" className={state.layerMoveEnabled ? "layer-move-enabled" : undefined} role="tree" aria-multiselectable="true" aria-label="Слои экрана"
+                    onClickCapture={event=>{
+                      if(!pickPropertyLayer||!(event.target instanceof Element)||event.target.closest('button'))return;
+                      const row=event.target.closest<HTMLElement>('[role=treeitem]');if(!row?.dataset.id)return;
+                      event.preventDefault();event.stopPropagation();pickPropertyLayer.pick(row.dataset.id);
+                    }}
+                    onKeyDownCapture={event=>{
+                      if(!pickPropertyLayer||!['Enter',' '].includes(event.key)||!(event.target instanceof Element)||event.target.closest('button'))return;
+                      const row=event.target.closest<HTMLElement>('[role=treeitem]');if(!row?.dataset.id)return;
+                      event.preventDefault();event.stopPropagation();pickPropertyLayer.pick(row.dataset.id);
+                    }}><views.layers.Component/></div>
                   <views.layers.order.Component/>
                 </section>
               </div>
@@ -434,6 +455,10 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
           {mode==='editor'&&!preview.active&&!authoring&&state.hasScreen&&<views.screenVariants.Component/>}
           {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>{authoring.sampleIndex!==undefined?'Collection template / ':'Components / '}{authoring.name}</strong> {authoring.sampleIndex!==undefined?<label>Sample record <input aria-label="Sample record" type="number" min={1} max={1000} value={authoring.sampleIndex+1} onChange={e=>shell.setAuthoringSample?.(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>:<small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small>}</div>}
+          {pickPropertyLayer&&<div className="component-property-picker-banner" role="status">
+            <Crosshair size={16} aria-hidden="true"/>{pickPropertyLayer.message}
+            <Button onClick={pickPropertyLayer.cancel}>Отмена</Button>
+          </div>}
           <h2 id="canvas-title" className="visually-hidden">{"Холст"}</h2>
           <p id="canvas-help" className="visually-hidden">{"Перетащите слой для перемещения или его нижний правый угол для изменения размера. Стрелки перемещают выбранный слой, Shift со стрелками меняет размер, Delete удаляет. Для панорамирования перетащите фон, удерживайте Alt или нажмите среднюю кнопку мыши. Alt со стрелками панорамирует с клавиатуры. Колесо меняет масштаб. Shift при изменении размера сохраняет пропорции. Ctrl или Command временно отключает привязку."}</p>
           <RenderFeedback model={shell.previewChrome.design} mode="design" retry={shell.retryRender}/>
@@ -453,7 +478,13 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             <h2>{state.hasPage?"На странице нет экранов":"В документе нет страниц"}</h2>
             {canEdit&&<p>{state.hasPage?'Добавьте экран в панели «Страницы и экраны».':'Добавьте первую страницу в панели «Страницы и экраны».'}</p>}
           </div>
-          <div id="viewport" tabIndex={0} role="region" aria-label="Область холста" aria-describedby="canvas-help">
+          <div id="viewport" tabIndex={0} role="region" aria-label="Область холста" aria-describedby="canvas-help"
+            onPointerDownCapture={event=>{if(pickPropertyLayer&&event.button===0){event.preventDefault();event.stopPropagation();}}}
+            onClickCapture={event=>{
+              if(!pickPropertyLayer||event.button!==0||!(event.target instanceof Element))return;
+              event.preventDefault();event.stopPropagation();
+              pickPropertyLayer.pick(event.target.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode??'');
+            }}>
             <div id="screen-boundary" hidden/><div id="canvas-grid-overlay" hidden><div id="canvas-manual-guides"/><span id="canvas-snap-x" hidden/><span id="canvas-snap-y" hidden/></div>
             <div id="presence-markers" aria-hidden="true"><views.presence.markers.Component/></div>
           </div>
@@ -486,6 +517,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         </aside>
         {mode==='editor'&&!preview.active&&!documentPanel&&<views.propertyFields.visualActions.MenuComponent/>}
       </div>
+      </ComponentPropertyPickerContext.Provider>
       <section id="library-workspace" className="document-library" aria-label="Библиотека документа" hidden={mode!=='library'}>
         <nav className="document-library-nav" aria-label="Разделы библиотеки">
           <h2>Библиотека</h2>

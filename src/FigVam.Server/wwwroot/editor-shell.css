@@ -1774,3 +1774,34 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
   .style-library-grid, .font-library-grid { grid-template-columns:minmax(0,1fr); }
   .font-library-families { border-inline-end:0; border-bottom:1px solid var(--ui-border); }
 }
+
+/* The definition exposes a curated contract. An instance edits only values. */
+.app-shell .component-properties-primary { display:grid; gap:5px; min-width:0; padding:8px 0; }
+.app-shell .component-properties-primary > small { color:var(--ui-muted); }
+.app-shell .component-properties-primary > h2 { font-size:17px; margin:0 0 6px; overflow-wrap:anywhere; }
+.app-shell .component-properties-primary > h3, .app-shell .component-instance-properties > legend { font-size:14px; font-weight:650; color:var(--ui-selected-text); margin:0; }
+.app-shell .component-property-row { padding:8px 0; border-top:1px solid var(--ui-border); min-width:0; }
+.app-shell .component-property-row > fieldset, .app-shell .component-instance-properties { display:grid; gap:5px; min-width:0; margin:0; padding:0; border:0; }
+.app-shell .component-property-value { display:grid; gap:5px; }
+.app-shell .component-property-value > label { display:grid; gap:4px; color:var(--ui-text); font-weight:600; }
+.app-shell .component-property-value small { color:var(--ui-muted); font-weight:400; }
+.app-shell .component-property-actions { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+.app-shell .component-property-add, .app-shell .component-property-target button { display:inline-flex; gap:6px; align-items:center; justify-content:center; }
+.app-shell .component-property-add { margin:5px 0; color:var(--ui-accent); border-color:var(--ui-accent); }
+.app-shell .component-property-binding { color:var(--ui-muted); font-size:11px; }
+.app-shell .component-property-binding summary { cursor:pointer; padding:3px 0; }
+.app-shell .component-property-binding ul { padding-inline-start:15px; }
+.app-shell .component-property-target { display:grid; gap:8px; padding:10px; min-width:0; border:1px solid var(--ui-border); border-radius:var(--ui-radius); }
+.app-shell .component-property-target > label { display:grid; gap:3px; }
+.app-shell .component-property-target h4 { margin:0; }
+.app-shell .component-property-target p { margin:0; overflow-wrap:anywhere; }
+.app-shell .component-source-link { color:var(--ui-accent); }
+.app-shell .component-instance-extra { margin:5px 0; }
+.app-shell .component-instance-extra > fieldset { min-width:0; }
+.component-property-picker-banner {
+  display:flex; align-items:center; gap:8px; flex-wrap:wrap; padding:5px 10px;
+  background:var(--ui-selected); color:var(--ui-selected-text); font-weight:600;
+}
+.component-property-picker-banner > button { margin-inline-start:auto; }
+.workspace:has(.component-property-picker-banner) #viewport { cursor:crosshair; }
+.workspace:has(.component-property-picker-banner) #layers .layer-label { cursor:crosshair; }
