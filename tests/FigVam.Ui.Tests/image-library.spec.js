@@ -125,3 +125,53 @@ test('newest-first shortcut sorts across folders without a recency filter',async
   await expect(shortcut).toHaveAttribute('aria-pressed','false');
   await expect(cards).toHaveText(['Match A','Other','Audit/Match B']);
 });
+
+test('cancelling the image file chooser leaves the import dialog open',async({browserName,page,request})=>{
+  test.skip(browserName!=='chromium','Native file chooser cancellation uses Chromium CDP.');
+  test.setTimeout(60_000);
+  const documentId=randomUUID(),headers={Authorization:'Bearer '+bearer};
+  const created=await request.post('/api/v1/documents',{headers,data:{documentId,name:'File chooser cancellation'}});
+  expect(created.ok(),await created.text()).toBeTruthy();
+  await page.goto('/documents/'+documentId);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  const {openImport}=require('./image-library-helpers');
+  const input=await openImport(page),dialog=page.locator('.asset-import-dialog');
+  const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DA8J8BAAf/Af8Bf4mnAAAAAElFTkSuQmCC','base64');
+  const firstChooser=page.waitForEvent('filechooser');
+  await input.click();
+  await (await firstChooser).setFiles({name:'One image.png',mimeType:'image/png',buffer:png});
+  await expect(dialog.locator('[data-upload-status="done"]')).toHaveCount(1);
+
+  const readAssets=async()=>{
+    const response=await request.get('/api/v1/documents/'+documentId+'/assets',{headers});
+    expect(response.ok(),await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const assetsBefore=await readAssets();
+  expect(assetsBefore.assets.map(a=>a.name)).toEqual(['One image']);
+
+  // Request cancellation from Chromium; clearing the input via setInputFiles([]) does
+  // not simulate cancelling a picker and would not catch this bubbling-event regression.
+  await input.evaluate(element=>{
+    element.addEventListener('cancel',event=>{
+      element.dataset.nativeCancel=String(event.isTrusted&&event.bubbles);
+    },{once:true});
+  });
+  const session=await page.context().newCDPSession(page);
+  try{
+    await session.send('Page.setInterceptFileChooserDialog',{enabled:true,cancel:true});
+    await input.click();
+    await expect(input).toHaveAttribute('data-native-cancel','true');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('[data-upload-status="done"]')).toHaveCount(1);
+    expect(await readAssets()).toEqual(assetsBefore);
+  }finally{await session.detach();}
+
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await openImport(page);
+  await dialog.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await expect(dialog).toBeHidden();
+  await expect(page.locator('#image-workspace .asset-gallery .asset-card')).toHaveCount(1);
+});
