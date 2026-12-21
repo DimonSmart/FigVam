@@ -473,7 +473,7 @@ function discardNavigatorRename(kind: NavigatorKind, id: string, restoreFocus = 
   if (navigatorEditState(kind)?.id !== id) return;
   setNavigatorEditState(kind, null);
   renderNavigatorKind(kind,restoreFocus);
-  if (restoreFocus) document.querySelector<HTMLElement>('[data-' + kind + '-rename-id="' + id + '"]')?.focus({ preventScroll: true });
+  if (restoreFocus) document.querySelector<HTMLElement>('[data-editor-menu="' + kind + ':' + id + '"] > summary')?.focus({ preventScroll: true });
 }
 function renderPages(synchronous=false) {
   navigatorView.render(selectionState.navigatorState(navigatorCanEdit()),synchronous);

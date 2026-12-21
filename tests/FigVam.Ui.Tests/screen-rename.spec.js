@@ -1,4 +1,5 @@
 const { test, expect, bearer } = require('./fixtures');
+const { renameRow } = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
 
 async function setup(request) {
@@ -29,12 +30,14 @@ test('screen can be renamed inline and its stable ID and name survive reload', a
   const { documentId, screenId, headers } = await setup(request);
   await open(page, documentId);
   await expect(page.locator('#screens .screen-select')).toContainText('Экран 1 · 640 × 480');
-  await page.getByRole('button', { name: 'Переименовать экран «Экран 1»' }).click();
+  await expect(page.locator('#screens .screen-row > button')).toHaveCount(1);
+  await renameRow(page.locator('#screens .screen-row'), 'screen');
   await expect(page.getByLabel('Имя экрана')).toBeFocused();
   await page.getByLabel('Имя экрана').fill('Отменённый ввод');
   await page.getByLabel('Имя экрана').press('Escape');
   await expect(page.locator('#screens .screen-select')).toContainText('Экран 1');
-  await page.getByRole('button', { name: 'Переименовать экран «Экран 1»' }).click();
+  await expect(page.locator('#screens .navigator-context-menu > summary')).toBeFocused();
+  await renameRow(page.locator('#screens .screen-row'), 'screen');
   await page.getByLabel('Имя экрана').fill('Экран авторизации');
   await page.getByLabel('Имя экрана').press('Tab');
   await expect(page.locator('#screens .screen-select')).toContainText('Экран авторизации · 640 × 480');
@@ -58,7 +61,7 @@ test('successful editor notifications disappear while command errors remain visi
   await expect(page.locator('#status')).toHaveText('Страницы обновлены.');
   await expect(page.locator('#status')).toBeEmpty({ timeout: 6500 });
   await page.route('**/commands/rename-screen', route => route.fulfill({ status: 403, json: { code: 'FORBIDDEN' } }));
-  await page.getByRole('button', { name: 'Переименовать экран «Экран 1»' }).click();
+  await renameRow(page.locator('#screens .screen-row'), 'screen');
   await page.getByLabel('Имя экрана').fill('Access denied');
   await page.getByLabel('Имя экрана').press('Enter');
   await expect(page.locator('#error')).toContainText('Нет доступа');

@@ -80,4 +80,9 @@ async function show(page, panel) {
   const details = page.locator(menus[panel]);
   if (!(await details.evaluate(node => node.open))) await details.locator(':scope > summary').click();
 }
-module.exports = { show };
+async function renameRow(row, kind) {
+  await row.locator(':scope > .navigator-context-menu > summary').click();
+  await row.locator(':scope > .navigator-context-menu').getByRole('button',
+    {name: kind === 'page' ? 'Переименовать страницу' : 'Переименовать экран', exact: true}).click();
+}
+module.exports = { show, renameRow };

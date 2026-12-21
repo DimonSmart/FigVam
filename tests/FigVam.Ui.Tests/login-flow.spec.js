@@ -1,5 +1,5 @@
 const { test, expect, bearer } = require('./fixtures');
-const { show } = require('./ui-panels');
+const { show, renameRow } = require('./ui-panels');
 const { createDemo } = require('./demo-overlay');
 const { dragLayer, layerRow } = require('./layer-drag-helper');
 
@@ -21,8 +21,7 @@ async function createScreen(page, name) {
   const screenId = (await created.json()).screenId;
   await expect(page.locator(`#screens .screen-select[data-screen-id="${screenId}"]`))
     .toHaveAttribute('aria-pressed', 'true');
-  await page.locator('#screens .screen-select[aria-pressed="true"]')
-    .locator('..').locator('.navigator-rename-action').click();
+  await renameRow(page.locator('#screens .screen-select[aria-pressed="true"]').locator('..'), 'screen');
   await page.locator('#screen-name-input').fill(name);
   await page.getByLabel('Имя экрана', {exact:true}).press('Enter');
   await expect(page.locator('#screens .screen-select[aria-pressed="true"]')).toContainText(name);
@@ -240,7 +239,7 @@ test('designs two linked login screens and previews invalid password through UI'
   const copiedFrame = duplicatedDocument.nodes.find(node => node.id === copiedBackground).childIds[0];
   expect(duplicatedDocument.nodes.find(node => node.id === copiedFrame).properties.shadow).toEqual(dialogEffect);
   expect(copiedFrame).not.toBe(frame);
-  await errorScreenSelect.locator('..').locator('.navigator-rename-action').click();
+  await renameRow(errorScreenSelect.locator('..'), 'screen');
   await page.locator('#screen-name-input').fill('Login Error');
   await page.getByLabel('Имя экрана', {exact:true}).press('Enter');
   await expect(errorScreenSelect).toContainText('Login Error');

@@ -3,11 +3,10 @@ import type { MouseEvent, ReactNode } from 'react';
 import type { EditorMenu, MenuId } from '../../app/editor-menu';
 import { createViewModel } from '../../app/view-model';
 import { flushSync } from 'react-dom';
-import { Ellipsis, Pencil } from 'lucide-react';
+import { Ellipsis } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Inputs';
 import { inlineRenameEvents } from '../../ui/inline-rename';
-import { IconButton } from '../../ui/IconButton';
 import type { PageItem, ScreenItem } from '../../api/document-queries';
 
 export type NavigatorKind = 'page' | 'screen';
@@ -63,7 +62,6 @@ function NavigatorRow({ kind, id, name, canEdit, selected, expanded, label, draf
   const menuId:MenuId=`${kind}:${id}`;
   const active=activeMenu===menuId;
   const menu = useRef<HTMLDetailsElement>(null), trigger = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
-  const noun = kind === 'page' ? 'страницу' : 'экран';
   const triggerLabel = kind === 'page' ? 'Действия со страницей' : 'Действия с экраном';
   function position() {
     const m = menu.current, t = trigger.current, b = body.current;
@@ -98,14 +96,10 @@ function NavigatorRow({ kind, id, name, canEdit, selected, expanded, label, draf
   return <li className={kind === 'page' ? 'page-tree-item' : 'screen-row'} onContextMenu={context}>
     {draft?.id === id ? <RenameForm kind={kind} draft={draft} name={name} actions={actions}/> : <>
       <Button className={kind + '-select'} data-page-id={kind === 'page' ? id : undefined}
-        data-screen-id={kind === 'screen' ? id : undefined} title={kind === 'screen' ? name : undefined}
+        data-screen-id={kind === 'screen' ? id : undefined} title={name}
         aria-pressed={selected} aria-expanded={kind === 'page' ? expanded : undefined}
         onClick={() => kind === 'page' ? actions.selectPage(id) : actions.selectScreen(id)}>{label}</Button>
-      {canEdit && <>
-        <IconButton className="navigator-rename-action" icon={Pencil} iconSize={14}
-          data-page-rename-id={kind === 'page' ? id : undefined} data-screen-rename-id={kind === 'screen' ? id : undefined}
-          title={'Переименовать ' + noun} label={'Переименовать ' + noun + ' «' + name + '»'}
-          onClick={() => { if (!actions.isBusy()) actions.startRename(kind, id, name); }}/>
+      {canEdit &&
         <details className="navigator-context-menu" ref={menu} data-editor-menu={menuId} open={active}>
           <summary ref={trigger} onClick={event=>{event.preventDefault();if(!actions.isBusy())actions.menu.toggle(menuId);}} title={triggerLabel} aria-label={triggerLabel + ' «' + name + '»'}><Ellipsis size={16} aria-hidden="true"/></summary>
           <div ref={body} className="navigator-context-body" popover="manual">
@@ -113,8 +107,7 @@ function NavigatorRow({ kind, id, name, canEdit, selected, expanded, label, draf
               aria-label={action.accessibleLabel} className={action.destructive ? 'navigator-danger-action' : undefined}
               onClick={() => { actions.menu.close(menuId); if (!actions.isBusy()) action.run(); }}/>)}
           </div>
-        </details>
-      </>}
+        </details>}
     </>}
     {children}
   </li>;

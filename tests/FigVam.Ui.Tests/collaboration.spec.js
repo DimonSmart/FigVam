@@ -1,7 +1,7 @@
 const { test, expect, bearer } = require('./fixtures');
 const { fulfillLayerPage } = require('./layer-fixture');
 const { randomUUID } = require('node:crypto');
-const { show } = require('./ui-panels');
+const { show, renameRow } = require('./ui-panels');
 
 async function open(page, id) {
   await page.goto(`/documents/${id}`);
@@ -127,7 +127,7 @@ test('two clients converge through authenticated events while local commands ret
   await open(page, id); await open(second, id); await connected(second);
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(second.locator('#pages > li > .page-select')).toHaveCount(1);
-  await page.getByRole('button', { name: /Переименовать страницу/ }).click();
+  await renameRow(page.locator('#pages > li'), 'page');
   await page.getByLabel('Имя страницы', { exact: true }).fill('Renamed remotely');
   await page.getByLabel('Имя страницы', {exact:true}).press('Enter');
   await expect(second.locator('#pages > li > .page-select')).toHaveText('Renamed remotely');

@@ -1,6 +1,6 @@
 const { test, expect, bearer } = require('./fixtures');
 const { fulfillLayerPage } = require('./layer-fixture');
-const { show } = require('./ui-panels');
+const { show, renameRow } = require('./ui-panels');
 
 async function postSuccessfully(request, url, options) {
   const started = performance.now();
@@ -133,7 +133,7 @@ test('manages pages with keyboard and confirmation, preserving IDs and revision'
     const result = await fetch(`${location.pathname.replace('/documents/', '/api/v1/documents/')}/pages`, {headers: {Authorization: 'Bearer figvam-ui-test-token-only-at-loopback-5397'}}).then(r => r.json());
     return result.items[0].id;
   });
-  await page.locator('#pages > li:has(> .page-select[aria-pressed="true"]) > .navigator-rename-action').click(); await page.getByLabel('Имя страницы', { exact: true }).fill('Главная');
+  await renameRow(page.locator('#pages > li:has(> .page-select[aria-pressed="true"])'), 'page'); await page.getByLabel('Имя страницы', { exact: true }).fill('Главная');
   await page.getByLabel('Имя страницы', { exact: true }).press('Enter');
   await expect(page.locator('#pages > li > .page-select')).toHaveText('Главная');
   const result = await page.evaluate(async () => fetch(`${location.pathname.replace('/documents/', '/api/v1/documents/')}/pages`, {headers: {Authorization: 'Bearer figvam-ui-test-token-only-at-loopback-5397'}}).then(r => r.json()));
@@ -174,7 +174,7 @@ test('loads all pages into the tree, handles command errors and hides editing fo
     await page.unroute('**/commands/delete-page');
   }
   await page.route('**/commands/rename-page', route => route.abort());
-  await page.locator('#pages > li:has(> .page-select[aria-pressed="true"]) > .navigator-rename-action').click(); await page.getByLabel('Имя страницы', { exact: true }).fill('Network');
+  await renameRow(page.locator('#pages > li:has(> .page-select[aria-pressed="true"])'), 'page'); await page.getByLabel('Имя страницы', { exact: true }).fill('Network');
   await page.getByLabel('Имя страницы', {exact:true}).press('Enter');
   await expect(page.locator('#error')).toContainText('команда могла выполниться');
   await page.unroute('**/commands/rename-page');
@@ -188,7 +188,7 @@ test('loads all pages into the tree, handles command errors and hides editing fo
   await login(page);
   await expect(page.getByText('Только просмотр страниц.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Создать страницу' })).toBeHidden();
-  await expect(page.locator('#pages .navigator-rename-action, #pages .navigator-context-menu')).toHaveCount(0);
+  await expect(page.locator('#pages .navigator-context-menu')).toHaveCount(0);
   await expect(page.locator('#pages > li > .page-select').first()).toBeVisible();
 });
 
@@ -537,15 +537,16 @@ test('page row actions are inline and target the row without changing the select
   const other = page.locator('#pages > li:has(> .page-select[aria-pressed="false"])');
   const otherId = await other.locator('.page-select').getAttribute('data-page-id');
   const originalName = await other.locator('.page-select').textContent();
-  const row = page.locator('#pages > li:has(> [data-page-rename-id="' + otherId + '"])');
+  const row = page.locator('#pages > li:has(> [data-page-id="' + otherId + '"])');
   await expect(page.locator('.navigator-toolbar .page-options')).toHaveCount(0);
-  await row.locator('.navigator-rename-action').click();
+  await expect(row.locator(':scope > button')).toHaveCount(1);
+  await renameRow(row, 'page');
   const input = page.getByLabel('Имя страницы', { exact: true });
   await expect(input).toBeFocused();
   await input.fill('Cancelled');
   await input.press('Escape');
   await expect(row.locator('.page-select')).toHaveText(originalName);
-  await row.locator('.navigator-rename-action').click();
+  await renameRow(row, 'page');
   await input.fill('Renamed page');
   await input.press('Enter');
   await expect(row.locator('.page-select')).toHaveText('Renamed page');

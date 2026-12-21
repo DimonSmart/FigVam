@@ -291,7 +291,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   scrollbar-gutter: stable; padding: 0 2px 4px 0;
 }
 .app-shell .layers-master #pages > .page-tree-item {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
   column-gap: 2px; list-style: none; margin: 0 0 2px; min-width: 0;
 }
 .app-shell .layers-master #pages > .page-tree-item > :is(#screens, .navigator-rename-form) { grid-column: 1 / -1; }
@@ -368,14 +368,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 
 .app-shell #screens .screen-row { display: flex; align-items: center; min-width: 0; gap: 2px; }
 .app-shell #screens .screen-select { flex: 1 1 auto; min-width: 0; }
-.app-shell .layers-master .navigator-rename-action {
-  flex: 0 0 26px; width: 26px; min-height: 26px; padding: 4px;
-  text-align: center; font-size: 17px; line-height: 1; cursor: pointer;
-  color: var(--ui-muted); opacity: .65; background: transparent; border-color: transparent;
-}
-.app-shell .layers-master .navigator-rename-action:hover,
-.app-shell .layers-master .navigator-rename-action:focus-visible,
-.app-shell .layers-master :is(.page-select, .screen-select)[aria-pressed=true] + .navigator-rename-action { opacity: 1; color: var(--ui-accent); }
 .app-shell .layers-master .navigator-rename-form { display: flex; flex: 1; min-width: 0; gap: 3px; align-items: center; }
 .app-shell .layers-master .page-tree-item > .navigator-rename-form { padding-inline-start: 17px; }
 .app-shell .layers-master .navigator-rename-form input {
