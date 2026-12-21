@@ -1372,7 +1372,7 @@ public static class PreviewTreeProjection
                     var partValue = part.Role switch
                     {
                         "InputEditor" when source.Kind == "ComboBox" => occurrence.Query ?? "",
-                        "HexEditor" => occurrence.DraftColor,
+                        "HexEditor" => runtime.ColorHexText ?? occurrence.DraftColor,
                         "Trigger" => occurrence.Value,
                         _ => occurrence.Value
                     };

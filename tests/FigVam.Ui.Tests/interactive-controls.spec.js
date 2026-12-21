@@ -255,3 +255,73 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await page.getByRole('button', { name: 'Повторить действие', exact: true }).click();
   await expect(page.locator(`#layers [data-id="${nodeId}"]`)).toHaveCount(1);
 });
+
+test('ColorPicker accepts six HEX digits without changing the current draft alpha', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  const f = await seed(request);
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await open(page, f.documentId);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const viewport = page.locator('#preview-viewport');
+  const trigger = viewport.locator(visual(f.color)).locator('[data-control-role="Trigger"] > button');
+  const part = role => viewport.locator('[data-control-owner="' + f.color + '"][data-control-role="' + role + '"] > .visual-surface');
+  const hex = part('HexEditor'), hue = part('HueSlider'), alpha = part('AlphaSlider');
+  const change = async (role, value) => {
+    const received = page.waitForResponse(r => r.url().endsWith('/interact') && r.request().method() === 'POST' &&
+      r.request().postDataJSON().interactions?.some(i => i.nodeId === f.color && i.event === 'Change' &&
+        i.role === role && i.value === value));
+    await part(role).fill(value);
+    const response = await received;
+    expect(response.ok(), await response.text()).toBe(true);
+    const acknowledged = await response.json();
+    await expect.poll(async () => Number(await viewport.getAttribute('data-preview-session-version'))).toBeGreaterThanOrEqual(acknowledged.version);
+  };
+
+  await expect(trigger).toHaveText('#33669980');
+  await trigger.click();
+  await change('HexEditor', '#ff0000');
+  await expect(hex).toHaveValue('#ff0000');
+  await expect(hue).toHaveValue('0');
+  await expect(alpha).toHaveValue('0.5');
+  await part('Apply').click();
+  await expect(trigger).toHaveText('#FF000080');
+  await expect(hex).toHaveCount(0);
+
+  await trigger.click();
+  await change('AlphaSlider', '0.25');
+  await change('HexEditor', '#112233');
+  await expect(hex).toHaveValue('#112233');
+  await expect(hue).toHaveValue('210');
+  await expect(alpha).toHaveValue('0.25');
+  await change('HexEditor', '#xyz');
+  const rejected = page.waitForResponse(r => r.url().endsWith('/interact') && r.request().method() === 'POST' &&
+    r.request().postDataJSON().interactions?.some(i => i.nodeId === f.color && i.event === 'Click' && i.role === 'Apply'));
+  await part('Apply').click();
+  expect(await (await rejected).text()).toContain('INVALID_COLOR');
+  await expect(trigger).toHaveText('#FF000080');
+  await expect(hex).toHaveValue('#xyz');
+  await expect(hue).toHaveValue('210');
+  await expect(alpha).toHaveValue('0.25');
+
+  // Recover from invalid input without losing the updated draft opacity.
+  await change('HexEditor', '#112233');
+  await hex.press('Enter');
+  await expect(trigger).toHaveText('#11223340');
+  await expect(hex).toHaveCount(0);
+  await trigger.click();
+  await change('HexEditor', '#abcdef');
+  await change('HexEditor', '#abcdefc0');
+  await part('Apply').click();
+  await expect(trigger).toHaveText('#ABCDEFC0');
+
+  await trigger.click();
+  await change('HexEditor', '#161718');
+  await part('Cancel').click();
+  await expect(trigger).toHaveText('#ABCDEFC0');
+  await expect(hex).toHaveCount(0);
+
+  const snapshot = await request.get('/api/v1/documents/' + f.documentId + '/nodes/' + f.color + '?fields=properties',
+    { headers: { Authorization: 'Bearer ' + bearer } });
+  expect(snapshot.ok(), await snapshot.text()).toBe(true);
+  expect((await snapshot.json()).items[0].properties.value).toEqual(text('#33669980'));
+});

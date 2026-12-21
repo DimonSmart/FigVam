@@ -538,6 +538,24 @@ public static class ControlInteractionEngine
             System.Text.RegularExpressions.Regex.IsMatch(current, "^#[0-9A-Fa-f]{8}$")
                 ? color[..7] + current[7..] : color;
 
+        string DraftColor() => DisclosureControlPartOccurrence.NormalizeColor(state.DraftValue ?? current, "#2F57BFFF");
+
+        string? ReadHexEditor(string value)
+        {
+            if (value.Length == 7 && System.Text.RegularExpressions.Regex.IsMatch(value, "^#[0-9A-Fa-f]{6}$"))
+                return value.ToUpperInvariant() + DraftColor()[7..];
+            return value.Length == 9 && System.Text.RegularExpressions.Regex.IsMatch(value, "^#[0-9A-Fa-f]{8}$")
+                ? PreserveHiddenAlpha(value).ToUpperInvariant() : null;
+        }
+
+        DisclosureExecutionResult ApplyColor()
+        {
+            var color = ReadHexEditor(state.ColorHexText ?? state.DraftValue ?? current)
+                ?? throw new PreviewInteractionException("INVALID_COLOR", "Enter #RRGGBB to keep the current alpha, or #RRGGBBAA.");
+            var result = Commit(color);
+            return new(result.Session, result.Scenarios, role);
+        }
+
         if (interaction.Event == "Change" && interaction.Role is null)
         {
             if (!hasValue) throw new PreviewInteractionException("PREVIEW_VALUE_REQUIRED", "Change requires a value.");
@@ -591,11 +609,7 @@ public static class ControlInteractionEngine
             }
             if (kind == "ColorPicker" && state.Expanded && interaction.Value == "Enter")
             {
-                var draft = state.DraftValue ?? current;
-                if (!System.Text.RegularExpressions.Regex.IsMatch(draft, "^#[0-9A-Fa-f]{8}$"))
-                    throw new PreviewInteractionException("INVALID_COLOR", "Apply requires a valid #RRGGBBAA color.");
-                var result = Commit(PreserveHiddenAlpha(draft).ToUpperInvariant());
-                return new(result.Session, result.Scenarios, role);
+                return ApplyColor();
             }
             return HandleDisclosureKey(preview, projection, session, occurrence, interaction, interaction.Value, state, current, role, Open);
         }
@@ -678,7 +692,7 @@ public static class ControlInteractionEngine
                     var color = DisclosureControlPartOccurrence.NormalizeColor(item.Value, "");
                     if (color.Length == 0)
                         throw new PreviewInteractionException("INVALID_COLOR", "Preset swatch must use #RRGGBBAA.");
-                    next = Open(session, state with { DraftValue = PreserveHiddenAlpha(color), IsDirty = true, ActiveKey = item.Key });
+                    next = Open(session, state with { DraftValue = PreserveHiddenAlpha(color), ColorHexText = null, IsDirty = true, ActiveKey = item.Key });
                     return new(next, [], role);
                 }
             }
@@ -714,11 +728,7 @@ public static class ControlInteractionEngine
             if (role == "Apply" && kind == "ColorPicker")
             {
                 if (hasValue) throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Apply accepts Click without a value.");
-                var draft = state.DraftValue ?? current;
-                if (!System.Text.RegularExpressions.Regex.IsMatch(draft, "^#[0-9A-Fa-f]{8}$"))
-                    throw new PreviewInteractionException("INVALID_COLOR", "Apply requires a valid #RRGGBBAA color.");
-                var result = Commit(PreserveHiddenAlpha(draft).ToUpperInvariant());
-                return new(result.Session, result.Scenarios, role);
+                return ApplyColor();
             }
             if (role == "Cancel" && kind == "ColorPicker")
             {
@@ -749,15 +759,22 @@ public static class ControlInteractionEngine
             if (kind == "ColorPicker" && role == "HexEditor")
             {
                 if (interaction.Value.Length > 9)
-                    throw new PreviewInteractionException("INVALID_COLOR", "HEX input is limited to #RRGGBBAA.");
-                next = Open(session, state with { DraftValue = interaction.Value, IsDirty = true });
+                    throw new PreviewInteractionException("INVALID_COLOR", "HEX input is limited to #RRGGBB or #RRGGBBAA.");
+                // Raw text must remain editable at six digits so the user can still type eight.
+                // Keep the last valid palette color while the text is incomplete or invalid.
+                next = Open(session, state with
+                {
+                    ColorHexText = interaction.Value,
+                    DraftValue = ReadHexEditor(interaction.Value) ?? state.DraftValue ?? current,
+                    IsDirty = true
+                });
                 return new(next, [], role);
             }
             if (kind == "ColorPicker" && role == "ColorField")
             {
                 if (!System.Text.RegularExpressions.Regex.IsMatch(interaction.Value, "^#[0-9A-Fa-f]{8}$"))
                     throw new PreviewInteractionException("INVALID_COLOR", "ColorField requires #RRGGBBAA.");
-                next = Open(session, state with { DraftValue = PreserveHiddenAlpha(interaction.Value).ToUpperInvariant(), IsDirty = true });
+                next = Open(session, state with { DraftValue = PreserveHiddenAlpha(interaction.Value).ToUpperInvariant(), ColorHexText = null, IsDirty = true });
                 return new(next, [], role);
             }
             if (kind == "ColorPicker" && role is "HueSlider" or "AlphaSlider")
@@ -765,9 +782,9 @@ public static class ControlInteractionEngine
                 if (!double.TryParse(interaction.Value, System.Globalization.NumberStyles.Float,
                     System.Globalization.CultureInfo.InvariantCulture, out var number) || !double.IsFinite(number))
                     throw new PreviewInteractionException("INVALID_COLOR", "Color slider requires a finite numeric value.");
-                var color = DisclosureControlPartOccurrence.NormalizeColor(state.DraftValue ?? current, "#2F57BFFF");
+                var color = DraftColor();
                 var draft = role == "HueSlider" ? WithHue(color, Math.Clamp(number, 0, 360)) : WithAlpha(color, Math.Clamp(number, 0, 1));
-                next = Open(session, state with { DraftValue = draft, IsDirty = true });
+                next = Open(session, state with { DraftValue = draft, ColorHexText = null, IsDirty = true });
                 return new(next, [], role);
             }
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", $"Role '{role}' does not accept Change.");
@@ -833,17 +850,6 @@ public static class ControlInteractionEngine
         {
             if (!state.Expanded && key is ("Enter" or "Space" or "ArrowDown"))
                 return new(open(session, state with { DraftValue = current }), [], role);
-            if (key == "Enter" && state.Expanded)
-            {
-                var draft = state.DraftValue ?? current;
-                if (!System.Text.RegularExpressions.Regex.IsMatch(draft, "^#[0-9A-Fa-f]{8}$"))
-                    throw new PreviewInteractionException("INVALID_COLOR", "Apply requires a valid #RRGGBBAA color.");
-                var next = session.WithInput(id, draft.ToUpperInvariant());
-                var scenarios = next.MatchingScenarios(id, PreviewEvent.Change);
-                if (!string.Equals(current, draft, StringComparison.OrdinalIgnoreCase))
-                    next = next.Trigger(id, PreviewEvent.Change, sourceSurfaceId: interaction.TargetSurfaceId);
-                return new(next.CloseControlPopup(id), scenarios, role);
-            }
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "ColorPicker supports Enter, Escape and Tab.");
         }
 

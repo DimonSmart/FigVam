@@ -401,7 +401,7 @@ public static class PreviewValidator
 }
 
 public sealed record PreviewDisclosureState(bool Expanded = false, string? Query = null, string? ActiveKey = null,
-    string? DraftValue = null, int Month = 0, int Year = 0, bool IsDirty = false);
+    string? DraftValue = null, int Month = 0, int Year = 0, bool IsDirty = false, string? ColorHexText = null);
 
 public sealed record PreviewDynamicPart(Guid Id, string Key, string Value, string Label,
     bool Enabled = true, bool Selected = false, bool Active = false, string? State = null);
@@ -1168,8 +1168,8 @@ public sealed class PreviewSession
         current.CollapsedGroups.Sum(p => 64L + p.Value.Sum(k => 32L + 2L * k.Length)) +
         current.ScrollOffsets.Count * 64L + current.Variables.Sum(p => 64L + 2L * (p.Value.String?.Length ?? 0)) +
         current.Values.Sum(p => 80L + 2L * (PreviewDemoValues.Serialize(p.Value)?.Length ?? 0)) +
-        current.DisclosureStates.Sum(p => 112L + 2L * ((p.Value.Query?.Length ?? 0) +
-            (p.Value.ActiveKey?.Length ?? 0) + (p.Value.DraftValue?.Length ?? 0)));
+        current.DisclosureStates.Sum(p => 120L + 2L * ((p.Value.Query?.Length ?? 0) +
+            (p.Value.ActiveKey?.Length ?? 0) + (p.Value.DraftValue?.Length ?? 0) + (p.Value.ColorHexText?.Length ?? 0)));
 
     public IReadOnlyDictionary<Guid, string?> PublicValuesForSurface(Guid surfaceId) => ForSurface(surfaceId).PublicValues;
     public IReadOnlyDictionary<Guid, IReadOnlyDictionary<Guid, string?>> SurfaceValues => current.OverlayInstances
