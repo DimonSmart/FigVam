@@ -89,3 +89,39 @@ test('image library practical document, metadata, thumbnail cache and dependency
   await expect(stressCards.last().locator('img')).toBeVisible();
   expect(stressRequests()).toBeLessThan(250);
 });
+
+test('newest-first shortcut sorts across folders without a recency filter',async({page,request})=>{
+  const documentId=randomUUID(),headers={Authorization:'Bearer '+bearer};
+  const created=await request.post('/api/v1/documents',{headers,data:{documentId,name:'Image order'}});
+  expect(created.ok(),await created.text()).toBeTruthy();
+  for(const [name,size] of [['Match A',8],['Other',9],['Audit/Match B',10]]){
+    const query=new URLSearchParams({commandId:randomUUID(),name});
+    const result=await request.put('/api/v1/documents/'+documentId+'/assets/'+randomUUID()+'?'+query,{headers:{...headers,'Content-Type':'image/svg+xml'},data:'<svg xmlns="http://www.w3.org/2000/svg" width="'+size+'" height="'+size+'"><rect width="'+size+'" height="'+size+'" fill="blue"/></svg>'});
+    expect(result.ok(),await result.text()).toBeTruthy();
+  }
+  await page.goto('/documents/'+documentId);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await page.locator('#document-mode-images').click();
+  const library=page.locator('#image-workspace'),cards=library.locator('.asset-gallery .asset-card strong');
+  const shortcut=library.getByRole('button',{name:'Сначала новые',exact:true});
+  const search=library.getByLabel('Поиск изображений'),format=library.getByLabel('Формат',{exact:true});
+  await expect(cards).toHaveText(['Match A','Other','Audit/Match B']);
+  await expect(shortcut).toHaveAttribute('aria-pressed','false');
+  await format.selectOption('image/svg+xml');
+  await search.fill('Match');
+  await library.getByRole('button',{name:'Audit',exact:true}).click();
+  await expect(cards).toHaveText(['Match B']);
+  await shortcut.click();
+  await expect(shortcut).toHaveAttribute('aria-pressed','true');
+  await expect(library.getByLabel('Сортировка',{exact:true})).toHaveValue('added');
+  await expect(library.getByRole('button',{name:'Обратный порядок',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(format).toHaveValue('image/svg+xml');
+  await expect(search).toHaveValue('Match');
+  await expect(cards).toHaveText(['Audit/Match B','Match A']);
+  await search.clear();
+  await expect(cards).toHaveText(['Audit/Match B','Other','Match A']);
+  await library.getByRole('button',{name:'Обратный порядок',exact:true}).click();
+  await expect(shortcut).toHaveAttribute('aria-pressed','false');
+  await expect(cards).toHaveText(['Match A','Other','Audit/Match B']);
+});
