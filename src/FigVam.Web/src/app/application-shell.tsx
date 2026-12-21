@@ -1,4 +1,4 @@
-import { GuidedBanner } from '../features/guided/guided-workspace';
+import { GuidedBanner } from '../features/guided/guided-banner';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { ArrowDownRight, ArrowLeft, SlidersHorizontal, X } from 'lucide-react';
 import { ImagePickerContext } from '../features/assets/image-picker';
@@ -217,6 +217,17 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
   useEffect(()=>{
     if(!preview.active||!playground)setSettings(false);
   },[preview.active,playground?.definition.id]);
+  const guidedActive=preview.active&&!!preview.guided;
+  useEffect(()=>{
+    if(!guidedActive)return;
+    const escape=(event:KeyboardEvent)=>{
+      if(event.key!=='Escape'||event.defaultPrevented||
+        (event.target instanceof Element&&event.target.closest('dialog[open]')))return;
+      event.preventDefault();shell.closePreview();
+    };
+    document.addEventListener('keydown',escape);
+    return()=>document.removeEventListener('keydown',escape);
+  },[guidedActive,shell]);
   function openSettings(anchor?:string){
     setSettings(true);
     requestAnimationFrame(()=>{(anchor?document.getElementById(anchor):closeSettings.current)?.focus();});
@@ -227,33 +238,33 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
     setSettings(false);
     settingsButton.current?.focus();
   }
-  return <section id="editor-preview" className={playground?'playground-mode':preview.presentationMode==='responsive'?'responsive-mode':undefined}
-    aria-labelledby="preview-title" hidden={!preview.active}>
-    <header className={'document-panel'+(playground?' playground-header':'')}>
+  const guided=preview.guided;
+  return <section id="editor-preview" className={guided?'guided-preview-mode':playground?'playground-mode':preview.presentationMode==='responsive'?'responsive-mode':undefined}
+    aria-labelledby={guided?undefined:'preview-title'} aria-label={guided?'Показ сценария':undefined} hidden={!preview.active}>
+    {!guided&&<header className={'document-panel'+(playground?' playground-header':'')}>
       {playground&&<Button id="close-preview" aria-label="Вернуться в редактор" onClick={shell.closePreview}><ArrowLeft size={17} aria-hidden="true"/><span>Редактор</span></Button>}
       <h1 id="preview-title" aria-label={playground?'Component Playground · '+playground.definition.name:undefined}
-        title={playground?.definition.name}>{playground?'Playground / '+playground.definition.name:preview.guided?'Сценарий':'Preview'}</h1>
+        title={playground?.definition.name}>{playground?'Playground / '+playground.definition.name:'Preview'}</h1>
       {playground?<Button id="playground-settings-toggle" ref={settingsButton} aria-expanded={settings} aria-controls="playground-settings"
         onClick={()=>settings?hideSettings():openSettings()}><SlidersHorizontal size={17} aria-hidden="true"/>Настройки</Button>:<>
         <Button id="close-preview" onClick={shell.closePreview}>Вернуться в Design</Button>
-        {!preview.guided&&<Button id="preview-back" disabled={!preview.canGoBack} onClick={shell.previewBack}>Назад по сценарию</Button>}
-        <Button id="preview-reset" onClick={shell.resetPreview}>{preview.guided?'Начать заново':'Сбросить Preview'}</Button>
+        <Button id="preview-back" disabled={!preview.canGoBack} onClick={shell.previewBack}>Назад по сценарию</Button>
+        <Button id="preview-reset" onClick={shell.resetPreview}>Сбросить Preview</Button>
         <select id="preview-presentation-mode" aria-label="Режим Preview"
           value={preview.presentationMode??'fit'} onChange={event=>shell.changePreviewMode?.(event.currentTarget.value as PreviewPresentationMode)}>
           <option value="fit">Fit to window</option><option value="actual">Actual size (100%)</option><option value="responsive">Responsive</option>
         </select>
         {preview.presentationMode==='responsive'&&<ResponsiveWidthSelect shell={shell} preview={preview}/>}
-        {!preview.guided&&<div className="preview-theme-control"><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-preview"/></div>}
+        <div className="preview-theme-control"><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-preview"/></div>
         <div className="preview-theme-control"><span id="preview-theme-label">Тема документа</span>
           <ThemeSwitch id="preview-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/>
         </div>
       </>}
-    </header>
+    </header>}
     {playground&&<PlaygroundQuickControls state={playground} theme={preview.theme} configure={patch=>shell.configurePlayground?.(patch)}
       changeTheme={shell.changePreviewTheme} reset={shell.resetPreview} editSize={()=>openSettings('playground-viewport-width')}
       goBack={preview.canGoBack?shell.previewBack:undefined}/>}
-    {preview.guided&&<GuidedBanner view={preview.guided} actions={shell.guided}/>}
-    <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
+    {!guided&&<RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>}
     {playground&&(playground.inspecting||!settings&&(playground.sourceChanged||playground.error||playground.comparison?.error||!!playground.diagnostics?.length))&&
       <div className="playground-chrome-feedback" role="status">
         {playground.inspecting&&<span>Проверка состояний: взаимодействия на холсте отключены.
@@ -271,7 +282,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
             style={playground?{'--playground-preview-width':Number(playground.configuration.viewport.width)*(typeof playground.zoom==='number'?playground.zoom/100:1)+'px'} as CSSProperties:undefined}>
             {playground?.comparison&&<strong>Конфигурация {playground.side??'A'} · активная</strong>}
             <div id="preview-display"><div id="preview-viewport" role="region" aria-label="Экран Preview"/>
-              {!playground&&preview.presentationMode==='responsive'&&<ResponsiveWidthHandle shell={shell} preview={preview}/>}
+              {!guided&&!playground&&preview.presentationMode==='responsive'&&<ResponsiveWidthHandle shell={shell} preview={preview}/>}
             </div>
             {playground&&<PlaygroundResizeHandle key={playground.side} shell={shell} state={playground}/>}
           </div>
@@ -305,6 +316,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
         </div>
       </aside>:!preview.guided&&<PreviewStateInspector shell={shell} preview={preview}/>}
     </div>
+    {guided&&<GuidedBanner view={guided} next={shell.guided.next} close={shell.closePreview}/>}
   </section>;
 }
 
@@ -324,7 +336,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
   return <ApplicationThemeProvider><ImagePickerContext.Provider value={assetContext}><DatasetNavigationContext.Provider value={shell.openDataset}>
-    <a className="skip" href="#content">{"К содержимому"}</a>
+    <a className="skip" href="#content" hidden={!!preview.guided}>{"К содержимому"}</a>
     <header className="brand">
       <a className="brand-mark" href="/" data-navigation="">
         <span className="brand-symbol" aria-hidden="true">{"F"}</span>
@@ -426,7 +438,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
         <DocumentPreview shell={shell} preview={preview}/>
       </div>
     </main>
-    <div className="feedback">
+    <div className="feedback" hidden={!!preview.guided}>
       {state.view==='editor'&&<><views.documentExport.Feedback/><views.history.feedback.Component/><RenameFeedback shell={shell}/></>}
       <p id="status" role="status" aria-live="polite">{state.status}</p>
       <p id="error" role="alert">{state.error}</p>

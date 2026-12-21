@@ -56,10 +56,8 @@ export interface GuidedView {
   phase: 'loading' | 'step' | 'complete' | 'blocked';
   action?: GuidedStep['action'];
   message?: string;
-  paused?: boolean;
   heading?: string;
   busy: boolean;
-  presentation: GuidedPresentation;
 }
 
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

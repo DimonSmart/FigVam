@@ -65,13 +65,17 @@ async function openGuide(page,name){
 function guideRow(page,name){
   return page.getByRole('table',{name:'Список сценариев'}).getByRole('row').filter({has:page.getByRole('button',{name,exact:true})});
 }
-async function launchGuide(page,name,{manual=false,speed=1}={}){
-  const row=guideRow(page,name);
-  await row.getByRole('checkbox',{name:'По щелчку'}).setChecked(manual);
-  const selector=row.getByRole('combobox',{name:'Скорость показа'});
+function showSettings(page){
+  return page.getByRole('group',{name:'Параметры показа'});
+}
+async function launchGuide(page,name,{manual=false,speed=1,highlight=true}={}){
+  const settings=showSettings(page);
+  await settings.getByRole('checkbox',{name:'По щелчку'}).setChecked(manual);
+  const selector=settings.getByRole('combobox',{name:'Скорость показа'});
   if(manual)await expect(selector).toBeDisabled();
   else await selector.selectOption(String(speed));
-  await row.getByRole('button',{name:'Пуск',exact:true}).click();
+  await settings.getByRole('checkbox',{name:'Подсветка'}).setChecked(highlight);
+  await guideRow(page,name).getByRole('button',{name:'Пуск',exact:true}).click();
 }
 test('guided Preview starts on its own screen and both modes use real Preview actions',async({page,request})=>{
   const f=await seed(request);
@@ -80,9 +84,11 @@ test('guided Preview starts on its own screen and both modes use real Preview ac
   await editAtOtherScreen(page,f);
   await launchGuide(page,f.scenario.name,{manual:true});
   const preview=page.locator('#preview-viewport'), guide=page.getByRole('complementary',{name:'Ход сценария'}), target=preview.locator('[data-guided-target]');
-  const previewHeader=page.locator('header').filter({has:page.locator('#preview-title')});
-  await expect(previewHeader.getByRole('group',{name:'Тема документа',exact:true})).toBeVisible();
-  await expect(previewHeader.getByRole('group',{name:'Тема приложения',exact:true})).toHaveCount(0);
+  const player=page.getByRole('region',{name:'Показ сценария'});
+  await expect(player).toBeVisible();
+  await expect(player.locator('header')).toHaveCount(0);
+  await expect(player.getByRole('group',{name:'Тема приложения',exact:true})).toHaveCount(0);
+  await expect(player.getByRole('group',{name:'Тема документа',exact:true})).toHaveCount(0);
   await expect(target).toHaveAttribute('data-visual-node',f.add);
   await guide.getByRole('button',{name:'Дальше'}).click();
   await expect(target).toHaveAttribute('data-visual-node',f.input);
@@ -93,16 +99,15 @@ test('guided Preview starts on its own screen and both modes use real Preview ac
   await expect(preview).toContainText('Заказ оформлен');
   await guide.getByRole('button',{name:'Дальше'}).click();
   await expect(guide).toContainText('Сценарий завершён');
-  await guide.getByRole('button',{name:'Продолжить без подсказок'}).click();
+  await guide.getByRole('button',{name:'Закрыть показ'}).click();
   await expect(guide).toHaveCount(0);
-  await expect(previewHeader.getByRole('group',{name:'Тема приложения',exact:true})).toBeVisible();
-  await expect(previewHeader.getByRole('group',{name:'Тема документа',exact:true})).toBeVisible();
-  await expect(preview).toContainText('Заказ оформлен');
-  await page.getByRole('button',{name:'Вернуться в Design'}).click();
+  await expect(guideRow(page,f.scenario.name).getByRole('button',{name:'Пуск'})).toBeFocused();
   await launchGuide(page,f.scenario.name,{speed:2.25});
   await expect(guide).toContainText('Сценарий завершён',{timeout:15000});
   await expect(preview).toContainText('Заказ оформлен');
-  await page.getByRole('button',{name:'Начать заново'}).click();
+  await page.keyboard.press('Escape');
+  await expect(guide).toHaveCount(0);
+  await launchGuide(page,f.scenario.name,{manual:true});
   await expect(target).toHaveAttribute('data-visual-node',f.add);
   expect(await f.read()).toEqual(before);
 });
@@ -190,22 +195,15 @@ test('Markdown picker binds a readable reference and manual playback waits befor
   const mark=preview.locator('[data-guided-target]');
   await expect(mark).toHaveAttribute('data-visual-node',f.input);
   await expect(field).toHaveValue('');
-  await guide.getByRole('checkbox',{name:'Подсветка'}).uncheck();
-  await expect(mark).toHaveCount(0);
-  await expect(field).toHaveValue('');
+  await expect(guide.getByRole('checkbox')).toHaveCount(0);
   await guide.getByRole('button',{name:'Дальше'}).click();
   await expect(guide).toContainText('Сценарий завершён');
   await expect(field).toHaveValue('Анна');
-  await page.getByRole('button',{name:'Вернуться в Design'}).click();
-  await launchGuide(page,'Клиент',{speed:0.25});
-  await expect(guide.getByRole('combobox',{name:'Скорость показа'})).toHaveValue('0.25');
-  await expect(mark).toHaveAttribute('data-visual-node',f.input);
+  await guide.getByRole('button',{name:'Закрыть показ'}).click();
+  await launchGuide(page,'Клиент',{manual:true,highlight:false});
   await expect(field).toHaveValue('');
-  await guide.getByRole('button',{name:'Пауза',exact:true}).click();
-  await guide.getByRole('combobox',{name:'Скорость показа'}).selectOption('2');
-  await guide.getByRole('checkbox',{name:'Подсветка'}).uncheck();
-  await expect(field).toHaveValue('');
-  await guide.getByRole('button',{name:'Продолжить показ'}).click();
+  await expect(mark).toHaveCount(0);
+  await guide.getByRole('button',{name:'Дальше'}).click();
   await expect(guide).toContainText('Сценарий завершён');
   await expect(field).toHaveValue('Анна');
   const after=await f.read();
@@ -295,36 +293,57 @@ test('saves in the editor, launches from the list and persists through restart, 
 });
 
 
-test('the list exposes both timing modes, all speed increments and independent saved settings', async({page,request})=>{
+test('shared playback settings and a floating banner leave the full viewport to the prototype', async({page,request})=>{
   const f=await seed(request);
   await saveFixture(request,f,f.scenario);
   const another={...f.scenario,id:randomUUID(),name:'Другая демонстрация'};
   await saveFixture(request,f,another);
   await editAtOtherScreen(page,f);
-  const table=page.getByRole('table',{name:'Список сценариев'});
-  await expect(table.getByRole('columnheader',{name:'Шагов'})).toHaveCount(0);
-  const row=guideRow(page,f.scenario.name);
-  const speed=row.getByRole('combobox',{name:'Скорость показа'});
+  const table=page.getByRole('table',{name:'Список сценариев'}), settings=showSettings(page);
+  const speed=settings.getByRole('combobox',{name:'Скорость показа'});
+  const manual=settings.getByRole('checkbox',{name:'По щелчку'});
+  const highlight=settings.getByRole('checkbox',{name:'Подсветка'});
+  await expect(table.getByRole('checkbox')).toHaveCount(0);
+  await expect(table.getByRole('combobox')).toHaveCount(0);
   await expect(speed).toHaveValue('1');
   await expect(speed.locator('option')).toHaveCount(20);
   await speed.selectOption('4.75');
-  const manual=row.getByRole('checkbox',{name:'По щелчку'});
   await manual.check();
+  await highlight.uncheck();
   await expect(speed).toBeDisabled();
-  await expect(guideRow(page,another.name).getByRole('combobox')).toHaveValue('1');
   await page.reload();
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.getByRole('button',{name:'Сценарии',exact:true}).click();
   await expect(manual).toBeChecked();
-  await manual.uncheck();
-  await expect(speed).toBeEnabled();
+  await expect(highlight).not.toBeChecked();
   await expect(speed).toHaveValue('4.75');
-  await row.getByRole('button',{name:'Пуск',exact:true}).click();
-  const player=page.getByRole('complementary',{name:'Ход сценария'});
-  await expect(player.getByRole('combobox',{name:'Скорость показа'})).toHaveValue('4.75');
-  await expect(player).toContainText('Сценарий завершён');
-  await page.getByRole('button',{name:'Вернуться в Design'}).click();
+  await guideRow(page,another.name).getByRole('button',{name:'Пуск',exact:true}).click();
+  const player=page.getByRole('region',{name:'Показ сценария'});
+  const banner=page.getByRole('complementary',{name:'Ход сценария'});
+  const viewport=page.locator('#preview-viewport');
+  await expect(banner).toContainText('Шаг 1 из 4');
+  await expect(banner).toContainText('Откройте форму заказа.');
+  await expect(banner.getByRole('checkbox')).toHaveCount(0);
+  await expect(banner.getByRole('combobox')).toHaveCount(0);
+  await expect(banner.getByRole('button',{name:'Дальше'})).toBeEnabled();
+  await expect(viewport.locator('[data-guided-target]')).toHaveCount(0);
+  const size=page.viewportSize();
+  expect(await player.boundingBox()).toEqual({x:0,y:0,width:size.width,height:size.height});
+  const initial=await banner.boundingBox();
+  const grip=await banner.getByRole('button',{name:'Переместить подсказку'}).boundingBox();
+  await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);
+  await page.mouse.down();
+  await page.mouse.move(grip.x-290,grip.y+170,{steps:10});
+  await page.mouse.up();
+  await expect.poll(async()=>(await banner.boundingBox()).x).toBeLessThan(initial.x-100);
+  await expect.poll(async()=>(await banner.boundingBox()).y).toBeGreaterThan(initial.y+100);
+  await page.setViewportSize({width:540,height:430});
+  await expect.poll(async()=>{const {x,y,width,height}=await banner.boundingBox();return x>=0&&y>=0&&x+width<=541&&y+height<=431;}).toBeTruthy();
+  await expect(viewport.getByRole('button',{name:'Новый заказ'})).toBeVisible();
+  await banner.getByRole('button',{name:'Дальше'}).click();
+  await expect(viewport.getByRole('textbox',{name:'Имя'})).toBeVisible();
+  await page.keyboard.press('Escape');
   await expect(table).toBeVisible();
-  await expect(page.getByRole('region',{name:'Редактор сценария'})).toHaveCount(0);
+  await expect(guideRow(page,another.name).getByRole('button',{name:'Пуск'})).toBeFocused();
 });

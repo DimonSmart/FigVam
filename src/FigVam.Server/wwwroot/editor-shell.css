@@ -1807,21 +1807,15 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .workspace:has(.component-property-picker-banner) #layers .layer-label { cursor:crosshair; }
 
 .guided-workspace { min-height:0; overflow:auto; padding:24px clamp(16px,4vw,48px); color:var(--ui-text); }
-.guided-banner { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
-.guided-banner small { color:var(--ui-muted); }
 .guided-form { border:1px solid var(--ui-border); border-radius:8px; padding:14px; margin-bottom:8px; }
-.guided-banner strong,.guided-banner small,.guided-banner span { display:block; }
 .guided-actions,.guided-fields { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
 .guided-form { display:grid; gap:12px; max-width:860px; }
 .guided-form h3 { margin:0; }
 .guided-form label { display:grid; align-items:start; gap:4px; min-width:0; }
 .guided-form select { min-width:0; max-width:100%; }
 .guided-step-editor { min-width:0; display:grid; gap:8px; border:1px solid var(--ui-border); border-radius:6px; }
-.guided-banner { position:relative; z-index:1; padding:8px 18px; border-block:1px solid var(--ui-border); background:var(--ui-selected); }
-.guided-banner strong { margin-top:3px; }
 .guided-authoring-fields { display:grid; gap:12px; min-width:0; border:0; padding:0; margin:0; }
 .guided-markdown-source { width:100%; min-height:15em; resize:vertical; font-family:monospace; }
-.guided-prose { white-space:pre-wrap; }
 .guided-target-map { position:relative; width:min(100%,36rem); overflow:hidden; background:var(--ui-surface); border:1px solid var(--ui-border); }
 .guided-target-map button { position:absolute; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 2px; color:inherit; border:1px solid var(--ui-border); background:transparent; font-size:11px; }
 .guided-target-map button:is([aria-pressed=true],:hover,:focus-visible) { z-index:1; background:var(--ui-selected); border-color:currentColor; }
@@ -1844,7 +1838,26 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .guided-open-heading { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .guided-open-heading > input { flex:1 1 14rem; min-width:10rem; }
 .guided-open-heading [aria-pressed=true] { background:var(--ui-selected); }
-.guided-step-table.guided-catalog tbody td:last-child { width:auto; }
-.guided-list-playback { display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; }
-.guided-playback-manual,.guided-speed { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
-.guided-list-playback .guided-speed:has(select:disabled) { color:var(--ui-muted); }
+.guided-catalog-name { width:62%; }
+.guided-catalog td { overflow-wrap:anywhere; }
+.guided-catalog td:last-child { white-space:nowrap; }
+.guided-show-settings { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:6px 12px 10px;
+  margin:0 0 12px; border:1px solid var(--ui-border); border-radius:8px; }
+.guided-show-settings legend { color:var(--ui-muted); font-size:.85rem; padding-inline:4px; }
+.guided-show-settings label { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
+.guided-show-settings label:has(select:disabled) { color:var(--ui-muted); }
+
+#editor-preview.guided-preview-mode { position:fixed; inset:0; z-index:30; }
+#editor-preview.guided-preview-mode #preview-presentation { display:grid; place-items:center; overflow:hidden; }
+.guided-banner { position:absolute; top:8px; right:8px; z-index:3; box-sizing:border-box; width:min(340px,calc(100% - 16px));
+  max-height:calc(100% - 16px); display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:6px;
+  padding:6px 9px 9px; color:var(--ui-text); background:var(--ui-surface); border:1px solid var(--ui-border);
+  border-radius:8px; box-shadow:0 6px 20px var(--ui-shadow-color); }
+.guided-banner-bar { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.guided-banner-bar small,.guided-banner-copy small { color:var(--ui-muted); }
+.guided-banner-bar .guided-grip,.guided-banner-bar .guided-close { display:grid; place-items:center; padding:3px; min-height:28px; min-width:28px; }
+.guided-banner-bar .guided-grip { cursor:grab; touch-action:none; }
+.guided-banner[data-dragging=true] .guided-grip { cursor:grabbing; }
+.guided-banner-copy { overflow:auto; overflow-wrap:anywhere; }
+.guided-banner-copy p { margin:3px 0 0; white-space:pre-wrap; }
+.guided-next { justify-self:end; }
