@@ -7,7 +7,7 @@ async function open(page) {
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await page.getByLabel('Имя нового документа').fill('Style editor');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
-  await show(page, 'assets');
+  await show(page, 'styles');
   await expect(page.getByRole('heading', { name: 'Стили оформления' })).toBeVisible();
 }
 
@@ -25,7 +25,7 @@ test('new composite typography and inherited text styles require explicit creati
   await page.getByRole('button', { name: 'Создать токен' }).click();
   await expect(page.locator('#token-detail-title')).toHaveText('Heading');
 
-  await show(page, 'assets');
+  await show(page, 'styles');
   await page.locator('#styles-name').fill('text.base');
   await page.locator('input[aria-label="Типографика: переопределить"]').check();
   await page.locator('select[aria-label="Типографика: источник"]').selectOption('alias');
@@ -111,7 +111,7 @@ test('border style choices stay current while the same frame is selected', async
   const { frame, dropdown } = await openFrameInspector(page, request);
   await expect(dropdown).toContainText('Нет стилей данного типа');
 
-  await show(page, 'assets');
+  await show(page, 'styles');
   await page.locator('#styles-type').selectOption('BorderStyle');
   const name = page.locator('#styles-name');
   await name.fill('border.original');
@@ -147,7 +147,7 @@ test('choosing no border style removes only the frame reference and can be undon
   const properties = async () => (await read(`${base}/nodes?screenId=${screenId}&fields=properties`))
     .items.find(node => node.id === nodeId).properties;
 
-  await show(page, 'assets');
+  await show(page, 'styles');
   await page.locator('#styles-type').selectOption('BorderStyle');
   await page.locator('#styles-name').fill('border.detachable');
   await page.getByLabel('Толщина рамки: переопределить').check();
@@ -156,9 +156,15 @@ test('choosing no border style removes only the frame reference and can be undon
   await expect(dropdown).toContainText('border.detachable');
   const [{ id: styleId }] = (await read(`${base}/styles`)).items;
 
+  await show(page, 'design');
   await dropdown.selectOption({ label: 'border.detachable' });
   await expect.poll(async () => (await properties()).borderStyle).toEqual({ type: 'style', styleId });
   await expect(surface).toHaveCSS('border-top-width', '4px');
+  await dropdown.locator('..').locator('..').getByRole('button',{name:'Управление стилями'}).click();
+  await expect(page.locator('#styles-list')).toBeVisible();
+  await expect(page.locator('#styles-list')).toHaveValue(styleId);
+  await expect(page.locator('#styles-usages')).toContainText('borderStyle');
+  await show(page, 'design');
   await dropdown.selectOption({ label: 'Без стиля' });
   await expect.poll(async () => (await properties()).borderStyle).toBeUndefined();
   await expect(dropdown).toHaveValue('');
@@ -201,7 +207,7 @@ test('DTCG import is visible and imported typography can be applied to a reusabl
   expect(imported.ok(), await imported.text()).toBeTruthy();
   await show(page, 'tokens');
   await expect(page.locator('#tokens-list')).toContainText('type.body');
-  await show(page, 'assets');
+  await show(page, 'styles');
 
   await page.locator('#styles-name').fill('text.imported');
   await page.locator('input[aria-label="Типографика: переопределить"]').check();
@@ -230,7 +236,7 @@ test('inline typography preview resolves nested font-size aliases independently 
   await page.getByRole('button', { name: 'Создать токен' }).click();
   await expect(page.locator('#token-detail-title')).toHaveText('Font Size');
 
-  await show(page, 'assets');
+  await show(page, 'styles');
   await page.locator('#styles-name').fill('text.inline');
   await page.locator('input[aria-label="Типографика: переопределить"]').check();
   await page.locator('select[aria-label="Размер: источник"]').selectOption('alias');

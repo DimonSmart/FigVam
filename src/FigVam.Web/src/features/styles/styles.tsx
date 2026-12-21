@@ -1,5 +1,7 @@
+import { useState } from 'react';
 import { resolveStyleSample, definitions, typographyParts, palette, styleType, literalOf, literalText, makeTypographyDraft, typographyValue, type StyleType, type DesignStyle, type ValueDraft, type TypographyDraft, type FieldDraft, createStyleDraft, rebaseStyleDraft, sameStyleDraft, type StyleDraft } from './style-values';
 import type { ComponentType } from 'react';
+import { FontFamilyInput } from '../assets/font-family-input';
 import { Button } from '../../ui/Button';
 import { Checkbox, TextInput } from '../../ui/Inputs';
 import { createViewModel } from '../../app/view-model';
@@ -33,12 +35,13 @@ function StyleFields({rows,tokens,invalid,updateDraft,setActive}:StyleFieldProps
     return <fieldset hidden={hidden}><legend>Поля типографики</legend>
       {(Object.keys(typographyParts) as TypographyField[]).map(field=>{
         const [label,type,category]=typographyParts[field],part=draft[field];
+        const Input=field==='fontFamily'?FontFamilyInput:TextInput;
         return <div className="token-typography-row" key={field}>
           <span>{label}</span>
           <select aria-label={label+': источник'} value={part.mode} onChange={event=>updateDraft(part,'mode',event.currentTarget.value)}>
             <option value="literal">Прямое</option><option value="alias">Токен</option>
           </select>
-          <TextInput aria-label={label+': значение'} aria-invalid={!!invalid[row.field]||undefined} hidden={part.mode==='alias'} value={part.direct} onChange={event=>updateDraft(part,'direct',event.currentTarget.value)}/>
+          <Input aria-label={label+': значение'} aria-invalid={!!invalid[row.field]||undefined} hidden={part.mode==='alias'} value={part.direct} onChange={event=>updateDraft(part,'direct',event.currentTarget.value)}/>
           <select aria-label={label+': токен'} aria-invalid={!!invalid[row.field]||undefined} hidden={part.mode!=='alias'} value={part.alias} onChange={event=>updateDraft(part,'alias',event.currentTarget.value)}>
             {tokenOptions(type,category,part.alias)}
           </select>
@@ -72,24 +75,39 @@ interface StylePanelProps {
   select(id:string):void; changeName(value:string):void; changeType(value:StyleType):void; changeParent(value:string):void; finishEdit(name:boolean):void; cancelName():void; save():void; remove():void;
 }
 function StylePanel(p:StylePanelProps) {
+  const [query,setQuery]=useState('');
+  const term=query.trim().toLocaleLowerCase();
+  const shown=p.items.filter(item=>item.id===p.selectedId||item.name.toLocaleLowerCase().includes(term));
   const parents=p.items.filter(item=>styleType(item)===p.type&&item.id!==p.selectedId);
   return <div id="styles-panel">
     <h3>Стили оформления</h3><p id="styles-total" role="status">Стили: {p.items.length}</p>
     <p id="styles-error" role="alert">{p.error}</p><p id="styles-status" role="status" aria-live="polite">{p.status}</p>
     <Button hidden={!p.retryVisible} onClick={p.retry}>Повторить операцию</Button>
-    <label htmlFor="styles-list">TextStyle и BorderStyle</label>
-    <select id="styles-list" aria-label="Выбрать стиль или создать новый" value={p.selectedId??''} onChange={event=>p.select(event.currentTarget.value)}>
-      <option value="">Новый стиль</option>{p.items.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-    </select>
+    <div className="style-library-grid">
+      <section className="style-library-catalog" aria-label="Каталог стилей">
+        <label>Найти стиль<TextInput type="search" value={query} onChange={event=>setQuery(event.currentTarget.value)}/></label>
+        <label htmlFor="styles-list">Стили документа</label>
+        <select id="styles-list" size={9} aria-label="Выбрать стиль или создать новый" value={p.selectedId??''} onChange={event=>p.select(event.currentTarget.value)}>
+          {(p.writable||!p.selectedId)&&<option value="">{p.writable?'+ Новый стиль':'Выберите стиль'}</option>}
+          {(['TextStyle','BorderStyle'] as const).map(type=>{
+            const group=shown.filter(item=>styleType(item)===type);
+            return group.length>0&&<optgroup key={type} label={type==='TextStyle'?'Текст':'Границы'}>
+              {group.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+            </optgroup>;
+          })}
+        </select>
+        {!shown.length&&<p>{term?'Нет совпадений.':'Сохранённых стилей пока нет.'}</p>}
+      </section>
+      <section className="style-library-editor" aria-label="Настройки стиля">
     <form id="styles-form" hidden={!p.writable} onSubmit={event=>{event.preventDefault();p.save();}}
       onBlur={event=>{if(p.selectedId&&event.target instanceof HTMLInputElement&&event.target.type==='text'&&event.target.id!=='styles-name')p.finishEdit(false);}}
       onKeyDown={event=>{if(p.selectedId&&event.key==='Enter'&&!event.nativeEvent.isComposing&&event.target instanceof HTMLInputElement&&event.target.type==='text'&&event.target.id!=='styles-name'){event.preventDefault();p.finishEdit(false);}}}>
       <label htmlFor="styles-name">Имя стиля</label><TextInput id="styles-name" maxLength={256} required aria-invalid={!!p.nameError||undefined} value={p.name} onChange={event=>p.changeName(event.currentTarget.value)} {...(p.selectedId?inlineRenameEvents(()=>p.finishEdit(true),p.cancelName):{})}/>
       {p.nameError&&<p className="token-invalid">{p.nameError}</p>}
       <label htmlFor="styles-type">Тип</label><select id="styles-type" disabled={!!p.selectedId} value={p.type} onChange={event=>p.changeType(event.currentTarget.value==='TextStyle'?'TextStyle':'BorderStyle')}>
-        <option value="TextStyle">TextStyle</option><option value="BorderStyle">BorderStyle</option>
+        <option value="TextStyle">Текст</option><option value="BorderStyle">Граница</option>
       </select>
-      <label htmlFor="styles-based-on">Основан на (BasedOn)</label>
+      <label htmlFor="styles-based-on">Основан на стиле</label>
       <select id="styles-based-on" value={p.parentId} onChange={event=>p.changeParent(event.currentTarget.value)}>
         <option value="">Без родителя</option>{parents.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
         {p.parentId&&!parents.some(item=>item.id===p.parentId)&&<option value={p.parentId} disabled>Недоступная ссылка</option>}
@@ -97,8 +115,12 @@ function StylePanel(p:StylePanelProps) {
       <div id="styles-fields"><p.Fields/></div><Button id="styles-save" type="submit" hidden={!!p.selectedId} disabled={!p.writable||p.busy}>Создать стиль</Button>
     </form>
     <Button id="styles-delete" type="button" hidden={!p.writable||!p.selectedId} disabled={p.busy} onClick={p.remove}>Удалить неиспользуемый стиль</Button>
+      </section>
+      <aside className="style-library-details" aria-label="Предпросмотр и использования">
     <pre id="styles-preview" aria-label="Вычисленное оформление Light и Dark">{p.preview}</pre><h4>Использования стиля</h4>
-    <ul id="styles-usages" aria-label="Прямые и косвенные использования стиля"><p.Usages/></ul>
+    <ul id="styles-usages" aria-label="Прямые и косвенные использования стиля">{p.selectedId?<p.Usages/>:<li>Сначала выберите сохранённый стиль.</li>}</ul>
+      </aside>
+    </div>
   </div>;
 }
 export function createStyleModels(){return {panel:createViewModel(StylePanel),fields:createViewModel(StyleFields),usage:createViewModel(ResourceUsages)};}
@@ -267,13 +289,21 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
   }
 
 
+  function select(id:string){
+    finishEdit(true);
+    persistDraft();
+    selectedId=items.some(item=>item.id===id)?id:null;
+    render(true);
+    void loadUsages();
+  }
+
   function publishPanel() {
     lastWritable=editable();
     models.panel.publish({items,selectedId,name:draftName,type:draftType,parentId:draftParent,writable:lastWritable,busy:busy||!!pending(),retryVisible:lastWritable&&!!pending()&&!pending()?.running,retry:()=>{const op=pending();if(op)void executeStyleCommand(op);},preview:previewText(projectStyle(chosen())),
       error:error||Object.values(currentInvalid())[0]||(Array.from(autoChanges.get(selectedId??'')?.values()??[]).some(change=>change.blocked)?'Стиль изменился другим участником. Проверьте значение и отредактируйте его снова.':''),
       nameError:currentInvalid().name??'',status,
       Fields:models.fields.Component,Usages:models.usage.Component,
-      select:id=>{finishEdit(true);persistDraft();selectedId=id||null;render(true);void loadUsages();},
+      select,
       changeName:value=>{draftName=value;publishPanel();capture('name',()=>{const name=value.trim();if(!name||name.length>256||/[\u0000-\u001f\u007f-\u009f]/.test(name))throw new Error('Введите название стиля.');return name;},500,false);},
       changeType:value=>{draftType=value;draftParent='';buildFields(chosen(),value);publishPanel();},
       changeParent:value=>{draftParent=value;publishPanel();capture('parent',()=>value||null,0);},finishEdit,cancelName,save:saveStyle,remove:deleteStyle});
@@ -453,5 +483,5 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     if (selectedId) void write('delete-style', { styleId: selectedId }, null);
   }
   render(true);
-  return { reset, clearCommands:()=>{clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();pendingCommands.clear();drafts.clear();},discardDocument:(doc:string)=>{if(doc===getContext().documentId){clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();}pendingCommands.delete(doc);for(const key of drafts.keys())if(key.startsWith(doc+':'))drafts.delete(key);}, read, apply, refreshSelectedUsages, get items() { return items; } };
+  return { reset, select, clearCommands:()=>{clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();pendingCommands.clear();drafts.clear();},discardDocument:(doc:string)=>{if(doc===getContext().documentId){clearTimeout(timer);timer=undefined;autoChanges.clear();invalidFields.clear();}pendingCommands.delete(doc);for(const key of drafts.keys())if(key.startsWith(doc+':'))drafts.delete(key);}, read, apply, refreshSelectedUsages, get items() { return items; } };
 }

@@ -1025,6 +1025,165 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/assets/{assetId}/font": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Upload a font face to a document font family
+         * @description Raw WOFF2, WOFF, TrueType, or OpenType body, at most 5 MiB. Supply a new familyId to create a family or its existing ID and exact name to add a face. Requires Editor or Owner. Font bytes and manifest are validated and saved atomically.
+         */
+        put: {
+            parameters: {
+                query?: {
+                    commandId?: string;
+                    faceId?: string;
+                    faceName?: string;
+                    familyId?: string;
+                    familyName?: string;
+                    style?: components["schemas"]["DocumentFontStyle"];
+                    weightFrom?: number | string;
+                    weightTo?: number | string;
+                };
+                header?: never;
+                path: {
+                    assetId: string;
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "font/otf": string;
+                    "font/ttf": string;
+                    "font/woff": string;
+                    "font/woff2": string;
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                        "text/json": components["schemas"]["CommandResponse"];
+                        "text/plain": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/assets/{assetId}/import": {
         parameters: {
             query?: never;

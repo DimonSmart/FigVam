@@ -1,3 +1,4 @@
+import { assetManifestIsCurrent,readDocumentAssetManifest } from './document-asset-manifest';
 import { confirmation, requestConfirmation } from '../../ui/confirmation';
 import {ResourceFolderTree,startResourceDrag,endResourceDrag} from '../../ui/ResourceFolderTree';
 import {buildResourceFolders,folderPath,pathSegments,findResourceFolder,relativeResourceName,resourceNameDiagnostics,type FolderEdit} from '../../core/resource-folders';
@@ -61,21 +62,10 @@ export function sharedThumbnailCache(context:ImageLibraryContext):ThumbnailCache
   }
   return cache;
 }
-// Share revision-pinned metadata across the gallery and every picker. A table
-// with hundreds of references must not fetch the same manifest per cell.
-const documentManifests=new WeakMap<AbortSignal,{revision:number;promise:Promise<Asset[]>}>();
-export function readImageManifest(context:ImageLibraryContext):Promise<Asset[]>{
-  const existing=documentManifests.get(context.signal);
-  if(existing?.revision===context.revision)return existing.promise;
-  const promise=context.request(assetPath(context),{},context.signal).then(raw=>{
-    const response=raw as {documentId:string;revision:number;assets:Asset[]};
-    if(response.documentId.toLowerCase()!==context.documentId.toLowerCase()||Number(response.revision)!==context.revision||!Array.isArray(response.assets))throw Error('Некорректный каталог ресурсов');
-    if(documentManifests.get(context.signal)?.promise===promise)sharedThumbnailCache(context).retain(response.assets);
-    return response.assets;
-  });
-  documentManifests.set(context.signal,{revision:context.revision,promise});
-  void promise.catch(()=>{if(documentManifests.get(context.signal)?.promise===promise)documentManifests.delete(context.signal);});
-  return promise;
+export async function readImageManifest(context:ImageLibraryContext):Promise<Asset[]>{
+  const {assets}=await readDocumentAssetManifest(context);
+  if(!context.signal.aborted&&assetManifestIsCurrent(context))sharedThumbnailCache(context).retain(assets);
+  return assets;
 }
 async function snapshotSvg(blob:Blob,asset:Asset,signal:AbortSignal):Promise<Blob>{
   const url=URL.createObjectURL(blob);

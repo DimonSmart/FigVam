@@ -48,6 +48,34 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
             null, null, null, null, result.AffectedIds!)) : Error(result.Code);
     }
 
+    [HttpPut("{assetId}/font"), RequestSizeLimit(DocumentAssetValidator.MaxAssetBytes + 1)]
+    [ProducesResponseType<CommandResponse>(200)]
+    [EndpointSummary("Upload a font face to a document font family")]
+    [EndpointDescription("Raw WOFF2, WOFF, TrueType, or OpenType body, at most 5 MiB. Supply a new familyId to create a family or its existing ID and exact name to add a face. Requires Editor or Owner. Font bytes and manifest are validated and saved atomically.")]
+    public async Task<IActionResult> UploadFont(Guid documentId, Guid assetId, [FromQuery] Guid commandId,
+        [FromQuery] Guid familyId, [FromQuery] string familyName, [FromQuery] Guid faceId,
+        [FromQuery] string faceName, [FromQuery] int weightFrom, [FromQuery] int weightTo,
+        [FromQuery] DocumentFontStyle style, CancellationToken ct)
+    {
+        var actor = User.GetDocumentActor();
+        if (!await authorization.CanEditAsync(actor, documentId, ct)) return Error("FORBIDDEN");
+        if (!MediaTypeHeaderValue.TryParse(Request.ContentType, out var contentType) ||
+            !DocumentFontValidator.IsFontContentType(contentType.MediaType.ToString().ToLowerInvariant()))
+        {
+            await Request.Body.CopyToAsync(Stream.Null, ct);
+            return StatusCode(415, ApiErrors.Create(415));
+        }
+
+        using var body = new MemoryStream();
+        await Request.Body.CopyToAsync(body, ct);
+        if (body.Length > DocumentAssetValidator.MaxAssetBytes) return Error("ASSET_TOO_LARGE");
+
+        var font = new FontUploadMetadata(familyId, familyName, faceId, faceName, weightFrom, weightTo, style);
+        var result = await handler.HandleAsync(new UploadDocumentAssetCommand(
+            documentId, commandId, assetId, contentType.MediaType.ToString().ToLowerInvariant(), body.ToArray(), Font: font), actor, ct);
+        return CommandResultResponse(result, documentId, commandId);
+    }
+
     [HttpPost("{assetId}/import"), RequestSizeLimit(16384)]
     [ProducesResponseType<CommandResponse>(200)]
     [EndpointSummary("Import an external image as an autonomous document asset")]

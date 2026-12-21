@@ -78,16 +78,28 @@ builder.Services.AddOpenApi("v1", options => options.AddDocumentTransformer((doc
                             { Type = schemaType, Format = mediaType == "application/zip" ? "binary" : null, Description = description } }
                     }
                 };
-    if (document.Paths.TryGetValue("/api/v1/documents/{documentId}/assets/{assetId}", out var assetPath))
-        foreach (var (method, operation) in assetPath.Operations!)
-        {
-            var binaryContent = FigVam.Application.Documents.DocumentAssetContentFormat.SupportedContentTypes.ToDictionary(
-                type => type, _ => new OpenApiMediaType { Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary", MaxLength = FigVam.Domain.Documents.DocumentAssetValidator.MaxAssetBytes } });
-            if (method.ToString().Equals("PUT", StringComparison.OrdinalIgnoreCase))
-                operation.RequestBody = new OpenApiRequestBody { Required = true, Content = binaryContent.Where(pair => FigVam.Domain.Documents.DocumentAssetValidator.IsImageContentType(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value) };
-            if (method.ToString().Equals("GET", StringComparison.OrdinalIgnoreCase) && operation.Responses?.TryGetValue("200", out var success) == true)
-                operation.Responses!["200"] = new OpenApiResponse { Description = success.Description, Content = binaryContent };
-        }
+    foreach (var (assetRoute, font) in new[]
+    {
+        ("/api/v1/documents/{documentId}/assets/{assetId}", false),
+        ("/api/v1/documents/{documentId}/assets/{assetId}/font", true)
+    })
+        if (document.Paths.TryGetValue(assetRoute, out var assetPath))
+            foreach (var (method, operation) in assetPath.Operations!)
+            {
+                var binaryContent = FigVam.Application.Documents.DocumentAssetContentFormat.SupportedContentTypes.ToDictionary(
+                    type => type, _ => new OpenApiMediaType { Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary", MaxLength = FigVam.Domain.Documents.DocumentAssetValidator.MaxAssetBytes } });
+                if (method.ToString().Equals("PUT", StringComparison.OrdinalIgnoreCase))
+                    operation.RequestBody = new OpenApiRequestBody
+                    {
+                        Required = true,
+                        Content = binaryContent.Where(pair => font
+                            ? FigVam.Domain.Documents.DocumentFontValidator.IsFontContentType(pair.Key)
+                            : FigVam.Domain.Documents.DocumentAssetValidator.IsImageContentType(pair.Key))
+                            .ToDictionary(pair => pair.Key, pair => pair.Value)
+                    };
+                if (method.ToString().Equals("GET", StringComparison.OrdinalIgnoreCase) && operation.Responses?.TryGetValue("200", out var success) == true)
+                    operation.Responses!["200"] = new OpenApiResponse { Description = success.Description, Content = binaryContent };
+            }
     return Task.CompletedTask;
 }));
 // Allow local development UI tests to raise the read budget without changing production defaults.

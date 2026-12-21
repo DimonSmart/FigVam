@@ -9,16 +9,24 @@ async function show(page, panel) {
     await expect(page.getByRole('dialog',{name:'Настройки вида холста'})).toBeVisible();
     return;
   }
-  if (panel === 'tokens') {
-    await page.locator('#document-mode-tokens').click();
-    await expect(page.locator('#token-workspace')).toBeVisible();
+  if (['styles','tokens','fonts','images'].includes(panel)) {
+    await page.locator('#document-mode-library').click();
+    await page.locator('#library-'+panel).click();
+    await expect(page.locator('#library-panel-'+panel)).toBeVisible();
     return;
   }
-  if (await page.locator('#token-workspace').isVisible()) {
+  if (await page.locator('#library-workspace').isVisible()) {
     await page.locator('#document-mode-editor').click();
   }
+  const variants = page.locator('#screen-variants-trigger');
+  if (panel === 'variants') {
+    if (await variants.getAttribute('aria-expanded')!=='true') await variants.click();
+    await expect(page.getByRole('dialog',{name:'Варианты экрана'})).toBeVisible();
+    return;
+  }
+  if (await variants.count() && await variants.getAttribute('aria-expanded')==='true') await page.keyboard.press('Escape');
   const tabs = {
-    layers: 'tab-layers', components: 'tab-components', assets: 'tab-assets',
+    layers: 'tab-layers', components: 'tab-components',
     design: 'tab-design', prototype: 'tab-prototype', diagnostics: 'tab-diagnostics'
   };
   if (panel === 'file' || panel === 'export' || panel === 'rename') {

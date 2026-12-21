@@ -205,7 +205,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
       };
       direct=composite;
     }else{
-      direct={kind:'token-scalar',label,inputId:prefix,color:type==='Color',weight:type==='FontWeight',count:type==='Color'||type==='FontWeight'?2:1,
+      direct={kind:'token-scalar',label,inputId:prefix,fontFamily:type==='FontFamily',color:type==='Color',weight:type==='FontWeight',count:type==='Color'||type==='FontWeight'?2:1,
         initial:literal?directText(expression):initialText,
         validate(raw){try{return{value:literalExpression(type,category,rawText(raw).trim()).value};}catch(error){return{index:0,error:errorMessage(error)};}},
         resolvedRaw:result=>result.error?'':tokenValueText(result.value).replace(/ px$/,'')};

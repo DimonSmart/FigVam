@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps } from 'react';
 import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, type LucideIcon } from 'lucide-react';
+import { StyleNavigationContext } from '../styles/style-navigation';
+import { FontLibrary } from '../assets/font-library';
 import { ImageLibrary, type ImageLibraryContext } from '../assets/image-library';
 import { IconButton } from '../../ui/IconButton';
 import { DockingSurface } from '../../ui/DockableToolbar';
@@ -22,12 +24,15 @@ import { Popover } from '@base-ui/react/popover';
 import { inlineRenameEvents } from '../../ui/inline-rename';
 import { History, Settings, Pencil, Download, LogOut, X, ChevronDown, UserRound } from 'lucide-react';
 
-export type DocumentMode = 'editor' | 'tokens' | 'datasets' | 'images';
+const libraryTabs=[['styles','Стили'],['tokens','Токены'],['images','Изображения'],['fonts','Шрифты']] as const;
+type LibraryTab=typeof libraryTabs[number][0];
+export type DocumentMode = 'editor' | 'library' | 'datasets';
 interface ShellActions {
   previewChrome:PreviewChrome;
   canvasChrome:CanvasChrome;zoomIn():void;zoomOut():void;fitCanvas():void;actualSize():void;setGrid(next:Partial<GridSettings>):void;setShowDataPreview?(next:boolean):void;addGuide(axis:GuideAxis):void;
   openPreview():void;closePreview():void;openDataset?(id:string):void;configurePlayground?(patch:Partial<import('../../api/schema.generated').components['schemas']['ComponentPlaygroundStart']>):void;restorePlayground?():void;refreshPlaygroundSource?():void;loadPlaygroundChoices?(kind:'components'|'datasets'):void;loadPlaygroundFixture?(datasetId:string):Promise<string>;clearPlaygroundJournal?():void;duplicatePlayground?():void;activateComparison?():void;closeComparison?():void;changePlaygroundEnvironment?(patch:{zoom?:number|'Fit';background?:string}):void;setPlaygroundVariable?(id:string,value:import('../../api/schema.generated').components['schemas']['PrototypeValue'],item?:import('../../api/schema.generated').components['schemas']['PreviewCollectionAddress'],surface?:string):void;setPlaygroundInspectState?(states:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride'][]|null,control?:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride']|null,variant?:string|null):void;selectPlaygroundRuntimeTarget?(id:string):void;selectPlaygroundSlot?(id:string):void;inspectPreview(open:boolean,surface?:string,offset?:number):void;inspectCollections(open:boolean,repeater?:string,item?:string,offset?:number):void;changeCollection(repeater:string,event:'SetCollectionView'|'SelectCollectionItem'|'SelectAllCollectionItems',value:string|null):void;changePreviewTheme(theme:Theme):void;changePreviewMode?(mode:import('../../canvas/preview-presentation').PreviewPresentationMode):void;changeResponsiveWidth?(width:import('../../canvas/preview-presentation').ResponsiveWidth):void;resetPreview():void;previewBack():void;retryRender():void;
   beforePrototypeLeave(resume:()=>void):boolean;
+  navigateStyle(id:string):void;
   addTool(kind:DrawingToolKind):boolean;
   canInsertImage?():boolean;
   insertImage?(id:string):boolean;
@@ -49,8 +54,9 @@ export function createEditorShell(actions:ShellActions) {
   const accountIdentity=createPanelStore<{ email: string; name: string | null } | 'bearer' | null>(null);
   const componentLibraryIntent=createPanelStore(0);
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
+  const librarySection=createPanelStore<LibraryTab>('styles');
   const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
-  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, accountIdentity, assetContext, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
+  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, accountIdentity, assetContext, librarySection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -59,7 +65,7 @@ export function createEditorShell(actions:ShellActions) {
   };
 }
 export type EditorShellController=ReturnType<typeof createEditorShell>;
-const leftTabs=[['layers','Слои'],['components','Компоненты'],['assets','Ресурсы']] as const;
+const leftTabs=[['layers','Слои'],['components','Компоненты']] as const;
 const rightTabs=[['design','Дизайн'],['prototype','Prototype'],['diagnostics','Проверка']] as const;
 type LeftTab=typeof leftTabs[number][0];
 type RightTab=typeof rightTabs[number][0];
@@ -162,6 +168,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   useEffect(()=>{if(libraryIntent)setLeftTab('components');},[libraryIntent]);
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
   const mode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
+  const librarySection=useSyncExternalStore(shell.librarySection.subscribe,shell.librarySection.getSnapshot);
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
   const [leftCollapsed,setLeftCollapsed]=useState(()=>matchMedia('(max-width: 1050px)').matches);
   const [rightCollapsed,setRightCollapsed]=useState(()=>matchMedia('(max-width: 1050px)').matches);
@@ -184,6 +191,13 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   function selectMode(next:DocumentMode){
     if(next!=='editor'&&mode==='editor'&&rightTab==='prototype'&&!shell.beforePrototypeLeave(()=>shell.mode.publish(next)))return;
     shell.mode.publish(next);
+  }
+  function openStyleLibrary(id:string){
+    const open=()=>{shell.navigateStyle(id);shell.librarySection.publish('styles');shell.mode.publish('library');requestAnimationFrame(()=>document.getElementById('styles-list')?.focus());};
+    if(rightTab!=='prototype'||shell.beforePrototypeLeave(open))open();
+  }
+  function selectLibrarySection(section:LibraryTab){
+    shell.librarySection.publish(section);
   }
   function resizeAt(y:number){const bounds=layersPage.current?.getBoundingClientRect();if(bounds?.height)setSplit(clampSplit((y-bounds.top)/bounds.height*100));}
   function positionNavigatorMenu(){
@@ -254,9 +268,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
       <header className="document-panel app-toolbar" aria-label="Панель документа">
         <div className="document-mode-switch" role="group" aria-label="Режим документа">
           <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={mode==='editor'} onClick={()=>selectMode('editor')}>{"Редактор"}</Button>
-          <Button id="document-mode-tokens" type="button" className="editor-tab" aria-pressed={mode==='tokens'} onClick={()=>selectMode('tokens')}>{"Токены"}</Button>
+          <Button id="document-mode-library" type="button" className="editor-tab" aria-pressed={mode==='library'} onClick={()=>selectMode('library')}>Библиотека</Button>
           <Button id="document-mode-datasets" type="button" className="editor-tab" aria-pressed={mode==='datasets'} onClick={()=>selectMode('datasets')}>Датасеты</Button>
-          <Button id="document-mode-images" type="button" className="editor-tab" aria-pressed={mode==='images'} onClick={()=>selectMode('images')}>Изображения</Button>
         </div>
         <div className="document-identity">
           <span className="editor-brand">{"FigVam"}</span>
@@ -416,16 +429,10 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             <div className="components-page panel-page" id="shell-components" role="tabpanel" aria-labelledby="tab-components" hidden={leftTab!=="components"}>
               <section aria-labelledby="components-title"><views.components.Component/></section>
             </div>
-            <div className="assets-page panel-page" id="shell-assets" role="tabpanel" aria-labelledby="tab-assets" hidden={leftTab!=="assets"}>
-              <section className="editor-group">
-                <views.styles.panel.Component/>
-              </section>
-              {!authoring&&<section aria-labelledby="screen-variants-title"><views.screenVariants.Component/></section>}
-            </div>
           </div>
         </aside>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
-          {!authoring&&<views.screenVariants.active.Component/>}
+          {mode==='editor'&&!preview.active&&!authoring&&state.hasScreen&&<views.screenVariants.Component/>}
           {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>{authoring.sampleIndex!==undefined?'Collection template / ':'Components / '}{authoring.name}</strong> {authoring.sampleIndex!==undefined?<label>Sample record <input aria-label="Sample record" type="number" min={1} max={1000} value={authoring.sampleIndex+1} onChange={e=>shell.setAuthoringSample?.(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>:<small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small>}</div>}
           <h2 id="canvas-title" className="visually-hidden">{"Холст"}</h2>
           <p id="canvas-help" className="visually-hidden">{"Перетащите слой для перемещения или его нижний правый угол для изменения размера. Стрелки перемещают выбранный слой, Shift со стрелками меняет размер, Delete удаляет. Для панорамирования перетащите фон, удерживайте Alt или нажмите среднюю кнопку мыши. Alt со стрелками панорамирует с клавиатуры. Колесо меняет масштаб. Shift при изменении размера сохраняет пропорции. Ctrl или Command временно отключает привязку."}</p>
@@ -464,7 +471,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                 <views.propertyFields.visualActions.Component/>
               </div>
               <views.layers.deletion.Component/>
-              <views.propertyFields.inspectorPanel.Component/>
+              <StyleNavigationContext.Provider value={openStyleLibrary}><views.propertyFields.inspectorPanel.Component/></StyleNavigationContext.Provider>
               <views.propertyFields.commonProperties.Component/>
               <views.layers.metadata.Component/>
               {!authoring&&<section aria-labelledby="screen-size-title"><views.screenResize.Component/></section>}
@@ -479,9 +486,21 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         </aside>
         {mode==='editor'&&!preview.active&&!documentPanel&&<views.propertyFields.visualActions.MenuComponent/>}
       </div>
-      <TokenWorkspace active={mode==='tokens'} views={views}/>
+      <section id="library-workspace" className="document-library" aria-label="Библиотека документа" hidden={mode!=='library'}>
+        <nav className="document-library-nav" aria-label="Разделы библиотеки">
+          <h2>Библиотека</h2>
+          {libraryTabs.map(([key,label])=><Button key={key} id={'library-'+key} aria-pressed={librarySection===key} aria-controls={'library-panel-'+key} onClick={()=>selectLibrarySection(key)}>{label}</Button>)}
+        </nav>
+        <div id="library-panel-styles" className="document-library-panel library-styles" hidden={librarySection!=='styles'} aria-labelledby="library-styles"><views.styles.panel.Component key={assetContext?.scope}/></div>
+        <div id="library-panel-tokens" className="document-library-panel" hidden={librarySection!=='tokens'} aria-labelledby="library-tokens"><TokenWorkspace active={mode==='library'&&librarySection==='tokens'} views={views}/></div>
+        <div id="library-panel-images" className="document-library-panel" hidden={librarySection!=='images'} aria-labelledby="library-images">
+          {assetContext&&<ImageLibrary key={assetContext.scope} context={assetContext} active={mode==='library'&&librarySection==='images'} canEdit={canEdit} canInsert={shell.canInsertImage?.()===true} insert={shell.insertImage}/>}
+        </div>
+        <div id="library-panel-fonts" className="document-library-panel" hidden={librarySection!=='fonts'} aria-labelledby="library-fonts">
+          {assetContext&&<FontLibrary key={assetContext.scope} context={assetContext} active={mode==='library'&&librarySection==='fonts'} canEdit={canEdit}/>}
+        </div>
+      </section>
       <section id="dataset-workspace" className="dataset-workspace" aria-label="Датасеты" hidden={mode!=='datasets'}><views.datasets.Component/></section>
-      {assetContext&&<ImageLibrary key={assetContext.scope} context={assetContext} active={mode==='images'} canEdit={canEdit} canInsert={shell.canInsertImage?.()===true} insert={shell.insertImage}/>}
     </div>
   );
 }

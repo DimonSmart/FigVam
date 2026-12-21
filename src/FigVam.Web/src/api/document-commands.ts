@@ -114,6 +114,14 @@ export function prepareAssetUpload(documentId: string, assetId: string, file: Bl
     method:'PUT', headers:{'Content-Type':contentType}, body:file
   }));
 }
+export type FontUploadContentType=keyof paths['/api/v1/documents/{documentId}/assets/{assetId}/font']['put']['requestBody']['content'];
+export function prepareFontUpload(documentId:string, file:File, contentType:FontUploadContentType, font:{
+  familyId:string;familyName:string;faceId:string;faceName:string;weightFrom:number;weightTo:number;style:'normal'|'italic';
+},commandId=crypto.randomUUID()){
+  const query=new URLSearchParams({...font,weightFrom:String(font.weightFrom),weightTo:String(font.weightTo),commandId});
+  const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/assets/'+crypto.randomUUID()+'/font?'+query;
+  return preparedOperation(documentId,'upload-asset',commandId,path,()=>({method:'PUT',headers:{'Content-Type':contentType},body:file}));
+}
 export function prepareAssetImport(documentId: string, assetId: string, url: string, commandId: string = crypto.randomUUID(), name?:string) {
   type ImportBody = paths['/api/v1/documents/{documentId}/assets/{assetId}/import']['post']['requestBody']['content']['application/json'];
   const body: ImportBody = {commandId, url,...(name?{name}:{})};

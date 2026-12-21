@@ -2,6 +2,9 @@ import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
 import { createViewModel } from '../../app/view-model';
+import { useState } from 'react';
+import { Popover } from '@base-ui/react/popover';
+import { ChevronDown } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { Pagination } from '../../ui/Pagination';
 import type { ApiClient } from '../../api/api-client';
@@ -9,33 +12,41 @@ import { requiredRecord, text, page, aborted, errorMessage } from '../../api/dec
 import type { components } from '../../api/schema.generated';
 type VariantCommand=components['schemas']['AddScreenVariantRequest'];
 interface Variant {id:string;name:string;empty:boolean}
-interface Workspace {readonly screenName?:string; isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;selectedScreen:string|null;revision:number|null;catalogRevision:number|null;token:string|null;navigationEpoch:number}
-interface Options {model:ReturnType<typeof createScreenVariantsModel>;element(id:string):HTMLElement;request:ApiClient;refreshPages(revision?: number): Promise<unknown>;onSelectionChanged?():void;onStructureAvailabilityChanged?():void;pageSize:number;workspace:Workspace}
+interface Workspace {isEditorVisible(): boolean; documentId:string|null;documentRole:string|null;selectedScreen:string|null;revision:number|null;catalogRevision:number|null;token:string|null;navigationEpoch:number}
+interface Options {model:ReturnType<typeof createScreenVariantsModel>;request:ApiClient;refreshPages(revision?: number): Promise<unknown>;onSelectionChanged?():void;onStructureAvailabilityChanged?():void;pageSize:number;workspace:Workspace}
 interface Operation {body:VariantCommand;mutation:DocumentCommandOperation;selectionEpoch:number;state:'ready'|'pending'|'uncertain'|'sync'}
 interface State {items:Variant[];status:string;error:string;retry:boolean;offset:number;total:number;formKey:number;hasBase:boolean}
 const initial=():State=>({items:[],status:'Выберите экран.',error:'',retry:false,offset:0,total:0,formKey:0,hasBase:false});
-function View({state,selected,editable,enabled,op,pageSize,select,create,retry,retryCommand,move}:{state:State;selected:string|null;editable:boolean;enabled:boolean;op:Operation|undefined;pageSize:number;select(id:string|null):void;create(name:string):void;retry():void;retryCommand():void;move(delta:number):void}){
-  return <>
+function View({state,selected,selectedName,editable,enabled,op,pageSize,select,create,retry,retryCommand,move}:{state:State;selected:string|null;selectedName:string;editable:boolean;enabled:boolean;op:Operation|undefined;pageSize:number;select(id:string|null):void;create(name:string):void;retry():void;retryCommand():void;move(delta:number):void}){
+  const [open,setOpen]=useState(false);
+  const choose=(id:string|null)=>{select(id);setOpen(false);};
+  return <div className="screen-variant-bar">
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger id="screen-variants-trigger" type="button">
+        Вариант экрана: {selected ? selectedName || 'Сохранённый' : 'Базовый'} <ChevronDown size={14} aria-hidden="true"/>
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner align="start" sideOffset={6} className="screen-variants-positioner">
+          <Popover.Popup className="screen-variants-popup" aria-labelledby="screen-variants-title">
     <h2 id="screen-variants-title">Варианты экрана</h2>
     <StatusMessage id="screen-variants-status">{state.status}</StatusMessage><InlineError id="screen-variants-error">{state.error}</InlineError>
     <Button id="screen-variants-retry" hidden={!state.retry} onClick={retry}>Повторить загрузку вариантов</Button>
     <ul id="screen-variants-list" aria-label="Варианты экрана">
-      {state.hasBase&&<li><Button data-variant-id="" aria-pressed={selected===null} onClick={()=>select(null)}>Базовое состояние (Base)</Button></li>}
-      {state.items.map(item=><li key={item.id}><Button data-variant-id={item.id} aria-pressed={selected===item.id} onClick={()=>select(item.id)}>{item.name}</Button></li>)}
+      {state.hasBase&&<li><Button data-variant-id="" aria-pressed={selected===null} onClick={()=>choose(null)}>Базовое состояние (Base)</Button></li>}
+      {state.items.map(item=><li key={item.id}><Button data-variant-id={item.id} aria-pressed={selected===item.id} onClick={()=>choose(item.id)}>{item.name}</Button></li>)}
     </ul>
     <Pagination prefix="screen-variants" label="Навигация по вариантам экрана" previousLabel="Предыдущие варианты" nextLabel="Следующие варианты" offset={enabled?state.offset:0} total={enabled?state.total:0} pageSize={pageSize} previous={()=>move(-1)} next={()=>move(1)}/>
     <form id="screen-variant-create" hidden={!editable} key={state.formKey} onSubmit={e=>{e.preventDefault();const field=e.currentTarget.elements.namedItem('name');if(field instanceof HTMLInputElement)create(field.value);}}>
       <label htmlFor="screen-variant-name">Имя нового варианта</label><TextInput id="screen-variant-name" name="name" maxLength={256} required readOnly={!!op}/><Button type="submit" disabled={!!op}>Создать пустой вариант</Button>
     </form><Button id="screen-variant-command-retry" hidden={!editable||!(op?.state==='uncertain'||op?.state==='sync')} onClick={retryCommand}>Повторить создание варианта</Button>
-  </>;
-}
-function ActiveVariant({screen,name,base}:{screen:string;name:string;base():void}){
-  return <div className="component-authoring-bar" role="region" aria-label="Активный вариант">
-    <strong>{screen} / {name}</strong><Button type="button" onClick={base}>Перейти к основе</Button>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
   </div>;
 }
-export function createScreenVariantsModel(){return {...createViewModel(View),active:createViewModel(ActiveVariant)};}
-export function createScreenVariants({model,element,request,refreshPages,onSelectionChanged,onStructureAvailabilityChanged,pageSize,workspace}:Options){
+export function createScreenVariantsModel(){return createViewModel(View);}
+export function createScreenVariants({model,request,refreshPages,onSelectionChanged,onStructureAvailabilityChanged,pageSize,workspace}:Options){
   const operations=new Map<string,Operation>();
   let readController:AbortController|null=null,selectionEpoch=0;
   let checkedRevision:number|null=null,structureSafe=false;
@@ -47,11 +58,8 @@ export function createScreenVariants({model,element,request,refreshPages,onSelec
   function render(patch:Partial<State>={}){
     state={...state,...patch};
     const op=operations.get(currentKey()),error=op?.state==='uncertain'?'Результат создания неизвестен. Повторите ту же команду.':op?.state==='sync'?'Создание подтверждено. Повторите обновление.':commandError?.key===currentKey()?commandError.message:state.error;
-    if(selected){
-      selectedName=state.items.find(item=>item.id===selected)?.name??selectedName;
-      model.active.publish({screen:workspace.screenName??'Экран',name:selectedName,base:()=>selectVariant(null)});
-    }else model.active.clear();
-    model.publish({state:{...state,error},selected,editable:canEdit(),enabled:!!workspace.selectedScreen,op,pageSize,
+    if(selected)selectedName=state.items.find(item=>item.id===selected)?.name??selectedName;
+    model.publish({state:{...state,error},selected,selectedName,editable:canEdit(),enabled:!!workspace.selectedScreen,op,pageSize,
       select:selectVariant,create:name=>void create(name),retry:()=>void load(),retryCommand:()=>{const doc=workspace.documentId,screen=workspace.selectedScreen;if(doc&&screen&&(op?.state==='uncertain'||op?.state==='sync'))void send(doc,screen,op);},
       move:delta=>{state.offset=Math.max(0,state.offset+delta*pageSize);void load();}});
   }

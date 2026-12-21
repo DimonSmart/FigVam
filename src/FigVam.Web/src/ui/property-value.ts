@@ -70,13 +70,13 @@ interface BaseSpec {
 }
 export interface ScalarSpec extends BaseSpec {
   kind:'scalar'; type:'text'|'textarea'|'number'|'checkbox'|'select'|'catalog'|'image'; choices?:Choice[];
-  placeholder?:string;required?:boolean;minimum?:number;maximum?:number;maxLength?:number;round?:boolean;
+  manageStyle?:boolean;fontFamily?:boolean;placeholder?:string;required?:boolean;minimum?:number;maximum?:number;maxLength?:number;round?:boolean;
 }
 export interface ColorSpec extends BaseSpec {kind:'color';compact:boolean}
 export interface WeightSpec extends BaseSpec {kind:'weight'}
 export interface GradientSpec extends BaseSpec {kind:'gradient';tokens:Choice[]}
 export interface ShadowSpec extends BaseSpec {kind:'shadow';color:ValueSpec;nestedColor?:boolean}
-export interface TokenScalarSpec extends BaseSpec {kind:'token-scalar';color:boolean;weight:boolean;inputId:string}
+export interface TokenScalarSpec extends BaseSpec {kind:'token-scalar';color:boolean;weight:boolean;inputId:string;fontFamily?:boolean}
 export interface CompositeSpec extends BaseSpec {kind:'composite';children:ValueSpec[];id:string}
 export interface ReferenceSpec extends BaseSpec {
   kind:'reference';direct:ValueSpec;displayLabel:string;mode:string;theme:Theme;customDirect:boolean;
@@ -250,6 +250,7 @@ export function createNodeValueSpec(name:string,definition:ControlDefinition,mod
   const direct=definition.type==='Shadow'?createShadowSpec(directValue?.type==='shadow'?directValue:null):
     definition.type==='Color'?colorSpec(propertyLabel(name),directValue?.type==='color'?directValue:null,hasTokenChoice):
       scalarSpec(name,definition,model,directValue,compactGeometry);
+  if(name==='fontFamily'&&direct.kind==='scalar'&&direct.type==='text')direct.fontFamily=true;
   return hasTokenChoice?createReferenceSpec(definition,model,initial,direct,propertyLabel(name),
     compactGeometry?compactGeometryLabel(name):propertyLabel(name),{theme:model.theme??'Light',customDirect:definition.type==='Shadow'}):direct;
 }

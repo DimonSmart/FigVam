@@ -134,18 +134,19 @@ test('compare browser editor on a deterministic document', async ({ page, reques
     await capture('menu-'+menu);
     await trigger.click();
   }
-  await page.locator('#document-mode-tokens').click();
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-tokens').click();
   await expect(page.locator('#token-workspace')).toBeVisible();
   await expect(page.locator('#tokens-list')).toContainText('Benchmark typography');
   await page.getByRole('button',{name:'Benchmark typography',exact:true}).click();
   await expect(page.locator('#token-detail-title')).toHaveText('Benchmark typography');
   await capture('tokens');
-  await page.locator('#document-mode-editor').click();
-  await page.locator('#tab-assets').click();
+  await page.locator('#library-styles').click();
   await expect(page.locator('#styles-total')).toHaveText('Стили: 1');
   await Promise.all([page.waitForResponse(response=>response.url().includes('/styles/'+styleId+'/usages')&&response.ok()),page.locator('#styles-list').selectOption(styleId)]);
   await expect(page.locator('#styles-name')).toHaveValue('Benchmark text style');
   await capture('styles');
+  await page.locator('#document-mode-editor').click();
   await page.locator('#tab-layers').click();
   await page.locator('#tab-prototype').click();
   await expect(page.locator('#shell-prototype')).toBeVisible();

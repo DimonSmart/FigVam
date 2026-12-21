@@ -462,7 +462,8 @@ test('group shortcuts require active editor focus and preserve selection across 
   await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
   const before=await layout(),writes=[];
   page.on('request',r=>{if(r.url().endsWith('/commands/edit-nodes'))writes.push(r.postDataJSON());});
-  await page.locator('#document-mode-tokens').click();
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-tokens').click();
   for(const key of ['Control+d','Control+g','Control+c','Control+v'])await page.keyboard.press(key);
   await page.locator('#document-mode-editor').click();
   await page.locator('#open-preview').click();

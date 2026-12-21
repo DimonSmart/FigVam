@@ -217,18 +217,21 @@ test('desktop document navigation, identity and commands share one header and th
   await expect(theme.getByRole('button', { name: 'Светлая тема' })).toHaveAttribute('aria-pressed', 'true');
 });
 
-test('tokens are opened from the document toolbar without a duplicate resources shortcut', async ({ page }) => {
+test('document library owns the four catalogs and preserves the last section', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);
-  await page.getByRole('tab', { name: 'Ресурсы' }).click();
-  await expect(page.getByRole('button', { name: 'Открыть токены', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'Дизайн-система', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('group',{name:'Режим документа'}).getByRole('button')).toHaveText(['Редактор','Библиотека','Датасеты']);
+  await expect(page.getByRole('tablist',{name:'Разделы документа'}).getByRole('tab')).toHaveText(['Слои','Компоненты']);
+  await page.locator('#document-mode-library').click();
+  await expect(page.getByRole('navigation',{name:'Разделы библиотеки'}).getByRole('button')).toHaveText(['Стили','Токены','Изображения','Шрифты']);
   await expect(page.getByRole('heading', { name: 'Стили оформления', exact: true })).toBeVisible();
-  await page.locator('#document-mode-tokens').click();
-  await expect(page.locator('#token-workspace')).toBeVisible();
+  await show(page,'tokens');
   await page.locator('#document-mode-editor').click();
   await expect(page.locator('#token-workspace')).toBeHidden();
-  await expect(page.getByRole('heading', { name: 'Стили оформления', exact: true })).toBeVisible();
+  await page.locator('#document-mode-library').click();
+  await expect(page.locator('#token-workspace')).toBeVisible();
+  await show(page,'fonts');
+  await expect(page.getByText('Загруженных семейств нет.')).toBeVisible();
 });
 
 test('narrow editor keeps full page unscrolled and panels accessible', async ({ page }, testInfo) => {
@@ -238,9 +241,10 @@ test('narrow editor keeps full page unscrolled and panels accessible', async ({ 
   await expect(page.locator('.layers-sidebar')).toBeHidden();
   await page.getByRole('button', { name: 'Показать или скрыть слои' }).click();
   await expect(page.locator('.layers-sidebar')).toBeVisible();
-  await page.getByRole('tab', { name: 'Ресурсы' }).click();
+  await expect(page.getByRole('tab', { name: 'Ресурсы' })).toHaveCount(0);
   await expect(page.locator('#asset-upload-form')).toHaveCount(0);
-  await page.locator('#document-mode-images').click();
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-images').click();
   await expect(page.locator('#image-workspace')).toBeVisible();
   await page.locator('#document-mode-editor').click();
   await page.getByRole('button', { name: 'Показать или скрыть слои' }).click();
@@ -363,7 +367,8 @@ test('application theme is global, follows the system only in System mode and pe
   await selectTheme('Dark');
   await page.emulateMedia({ colorScheme: 'light' });
   await expectChrome('dark', dark);
-  await page.locator('#document-mode-tokens').click();
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-tokens').click();
   await expect(page.locator('#token-workspace')).toHaveCSS('color-scheme', 'dark');
   await expect(page.locator('#token-workspace')).toHaveCSS('background-color', dark);
   await page.locator('#document-mode-editor').click();

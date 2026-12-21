@@ -15,7 +15,8 @@ test('image library practical document, metadata, thumbnail cache and dependency
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   const thumbnails=[];
   page.on('request',req=>{const url=new URL(req.url());if(url.searchParams.get('thumbnail')==='true')thumbnails.push(url.pathname);});
-  await page.locator('#document-mode-images').click();
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-images').click();
   const library=page.locator('#image-workspace'),cards=library.locator('.asset-gallery .asset-card');
   await expect(cards).toHaveCount(g.assets.length);
   const selected=cards.filter({hasText:'Sample 01'});
@@ -65,19 +66,28 @@ test('image library practical document, metadata, thumbnail cache and dependency
   await expect(jsonField).toHaveAttribute('data-asset-id',g.assets[1]);
   await jsonField.click();
   await picker.locator('.asset-card[data-asset-id="'+g.assets[2]+'"]').click();
-  const save=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/commands/replace-dataset-fixture'));
-  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
-  expect((await save).ok()).toBeTruthy();
-  await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
-  expect(JSON.parse(await page.locator('#dataset-fixture').inputValue())[0].image.assetId).toBe(g.assets[2]);
-  await page.locator('#document-mode-images').click();
+  const fixture=page.locator('#dataset-fixture');
+  const currentImage=async()=>JSON.parse(await fixture.inputValue())[0].image.assetId;
+  await expect.poll(currentImage).toBe(g.assets[2]);
+  const save=page.getByRole('button',{name:'Сохранить',exact:true});
+  await expect(save).toBeEnabled();
+  const [saved]=await Promise.all([
+    page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/commands/replace-dataset-fixture'),{timeout:15_000}),
+    save.click()
+  ]);
+  expect(saved.ok()).toBeTruthy();
+  await expect(save).toBeDisabled();
+  await expect.poll(currentImage).toBe(g.assets[2]);
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-images').click();
   await expect(cards).toHaveCount(g.assets.length);
   const stress=await createNearLimitImageLibrary(server.url,bearer);
   await page.goto('/documents/'+stress);
   // Local development bearer credentials are intentionally cleared on pagehide.
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-  await page.locator('#document-mode-images').click();
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-images').click();
   const stressCards=page.locator('#image-workspace .asset-gallery .asset-card');
   await expect(stressCards).toHaveCount(250);
   await expect(stressCards.first().locator('img')).toBeVisible();
@@ -102,7 +112,8 @@ test('newest-first shortcut sorts across folders without a recency filter',async
   await page.goto('/documents/'+documentId);
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-  await page.locator('#document-mode-images').click();
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-images').click();
   const library=page.locator('#image-workspace'),cards=library.locator('.asset-gallery .asset-card strong');
   const shortcut=library.getByRole('button',{name:'Сначала новые',exact:true});
   const search=library.getByLabel('Поиск изображений'),format=library.getByLabel('Формат',{exact:true});

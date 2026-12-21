@@ -1,5 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link2 } from 'lucide-react';
+import { FontFamilyInput } from '../features/assets/font-family-input';
+import { StyleNavigationContext } from '../features/styles/style-navigation';
 import { ImagePicker } from '../features/assets/image-picker';
 import { Button } from './Button';
 import { ColorPicker } from './ColorPicker';
@@ -22,6 +24,7 @@ function replace(raw:RawValue,index:number,next:RawValue){const values=[...rawAr
 function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
   const {spec,raw,onEdit}=p,value=rawText(raw),common=propsFor(p);
   const label=p.displayLabel??spec.label,ariaLabel=spec.label;
+  const openStyleLibrary=useContext(StyleNavigationContext);
   let control:ReactNode;
   if(spec.type==='catalog')control=<><input {...common} list={common.id+'-catalog'} aria-label={ariaLabel}
     value={value} autoComplete="off" onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>
@@ -36,7 +39,11 @@ function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
   else if(spec.type==='number')control=<NumberInput {...common} aria-label={ariaLabel} required step="any" min={spec.minimum} max={spec.maximum} value={value}
     onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>{const input=e.currentTarget;onEdit(spec.round&&Number.isFinite(input.valueAsNumber)&&input.validity.valid?String(Number(input.valueAsNumber.toFixed(2))):input.value,'commit');}}/>;
   else if(spec.type==='textarea')control=<textarea {...common} aria-label={ariaLabel} maxLength={spec.maxLength} value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>;
-  else control=<TextInput {...common} aria-label={ariaLabel} maxLength={spec.maxLength} value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>;
+  else {
+    const Input=spec.fontFamily?FontFamilyInput:TextInput;
+    control=<Input {...common} aria-label={ariaLabel} maxLength={spec.maxLength} value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>;
+  }
+  if(spec.manageStyle&&openStyleLibrary&&!p.bare)return <div className="style-property-picker"><Labeled label={label}>{control}</Labeled><Button type="button" onClick={()=>openStyleLibrary(value)}>Управление стилями</Button></div>;
   return p.bare?control:spec.type==='checkbox'?<label className="ui-checkbox-row"><span>{label}</span>{control}</label>:<Labeled label={label}>{control}</Labeled>;
 }
 function ColorEditor(p:EditorProps&{spec:ColorSpec}){
@@ -144,12 +151,13 @@ function ValueEditor(p:EditorProps){
       <ValueEditor {...childProps(p,spec.color,spec.nestedColor?values[4]??null:values.slice(4),4,(next,kind)=>onEdit([...values.slice(0,4),...(spec.nestedColor?[next]:rawArray(next))],kind),spec.nestedColor?baseline[4]??null:baseline.slice(4))}/></>;
     case 'token-scalar':{
       const value=rawText(raw);
+      const Input=spec.fontFamily?FontFamilyInput:TextInput;
       return <div className="token-scalar-direct">
         {spec.color&&<ColorPicker {...propsFor(p,1)} scope={p.scope} label={'Выбрать цвет '+spec.label} value={value.slice(0,7)}
           onCommit={hex=>onEdit(hex+(/^#[0-9a-f]{8}$/i.test(value)?value.slice(7):'FF'),'discrete')}/>}
         {spec.weight&&<select {...propsFor(p,1)} aria-label={'Пресет толщины '+spec.label} value={['400','500','600','700'].includes(value)?value:''} onChange={e=>{if(e.currentTarget.value)onEdit(e.currentTarget.value,'discrete');}}>
           {[['','Custom'],['400','Normal'],['500','Medium'],['600','Semibold'],['700','Bold']].map(([v,name])=><option key={v} value={v}>{name}</option>)}</select>}
-        <TextInput {...propsFor(p)} id={spec.inputId} autoComplete="off" aria-label={spec.inputId.startsWith('token-')?spec.label+' — значение токена':spec.label} placeholder={spec.color?'#RRGGBBAA':undefined}
+        <Input {...propsFor(p)} id={spec.inputId} autoComplete="off" aria-label={spec.inputId.startsWith('token-')?spec.label+' — значение токена':spec.label} placeholder={spec.color?'#RRGGBBAA':undefined}
           value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.blur();}}}/>
       </div>;
     }

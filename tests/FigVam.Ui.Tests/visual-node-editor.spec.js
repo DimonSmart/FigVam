@@ -499,7 +499,8 @@ test('switching documents keeps an in-flight upload isolated', async ({ page, re
   await show(page, 'layers');
   await page.locator('#screens button.screen-select').first().click();
   release();
-  await page.locator('#document-mode-images').click();
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-images').click();
   await expect(page.locator('#image-workspace .asset-gallery .asset-empty')).toContainText('В документе ещё нет изображений');
   await page.locator('#document-mode-editor').click();
   await show(page, 'palette'); await show(page, 'palette'); await page.getByLabel('Вид элемента').selectOption('Image');
@@ -750,7 +751,7 @@ test('Effects is optional, edits one typed shadow, resets variants and removes w
   await select(frameId);
   await expect(field('Blur')).toHaveValue('24');
 
-  await show(page, 'assets');
+  await show(page, 'variants');
   await page.locator('#screen-variants-list [data-variant-id="' + variantId + '"]').click();
   await show(page, 'design');
   await expect(field('Blur')).toHaveValue('24');
@@ -765,7 +766,7 @@ test('Effects is optional, edits one typed shadow, resets variants and removes w
   await show(page, 'design');
   await effects.getByRole('button', { name: 'Reset Override' }).click();
   await expect(field('Blur')).toHaveValue('24');
-  await show(page, 'assets');
+  await show(page, 'variants');
   await page.locator('#screen-variants-list [data-variant-id=""]').click();
   await show(page, 'design');
   const width = panel.getByLabel('Ширина', { exact: true });
@@ -890,7 +891,7 @@ test('padding editor retains individual controls, tokens, drafts, history and va
   await expect(input('Right')).toHaveValue('32');
   await saved();
 
-  await show(page, 'assets');
+  await show(page, 'variants');
   await page.locator('#screen-variants-list [data-variant-id="' + variantId + '"]').click();
   await show(page, 'design');
   await input('Bottom').fill('20');
@@ -899,7 +900,7 @@ test('padding editor retains individual controls, tokens, drafts, history and va
   expect((await properties()).paddingBottom).toEqual(number(16));
   await slot('bottom').getByRole('button', { name: 'Reset Override' }).click();
   await expect(input('Bottom')).toHaveValue('16');
-  await show(page, 'assets');
+  await show(page, 'variants');
   await page.locator('#screen-variants-list [data-variant-id=""]').click();
   await show(page, 'design');
   await select(nodeId);
@@ -1085,10 +1086,10 @@ test('active screen variant protects base structure and saves visibility only in
   const {documentId,screenId,nodeId,base}=await seedText(request),variantId=randomUUID();
   await post(request,base+'/commands/add-screen-variant',{commandId:randomUUID(),screenId,variantId,name:'Ошибка'});
   await openInspector(page,documentId,nodeId);
-  await show(page,'assets');
+  await show(page,'variants');
   await page.locator('#screen-variants-list [data-variant-id="'+variantId+'"]').click();
   await show(page,'layers');
-  await expect(page.getByRole('region',{name:'Активный вариант'})).toContainText('Ошибка');
+  await expect(page.locator('#screen-variants-trigger')).toContainText('Ошибка');
   const writes=[];
   page.on('request',r=>{if(r.url().includes('/commands/')&&r.method()==='POST')writes.push(r.postDataJSON());});
   await expect(page.locator('#visual-add')).toBeDisabled();
@@ -1105,7 +1106,8 @@ test('active screen variant protects base structure and saves visibility only in
   await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
   expect(writes).toHaveLength(1);
   expect(writes[0].operations).toEqual([expect.objectContaining({nodeId,variantId,screenId,properties:{visible:{type:'boolean',value:false}}})]);
-  await page.getByRole('button',{name:'Перейти к основе'}).click();
+  await show(page,'variants');
+  await page.locator('#screen-variants-list [data-variant-id=""]').click();
   await expect(layer.locator('.layer-action').first()).toBeEnabled();
   expect((await readNodes(request,base,screenId)).find(n=>n.id===nodeId).properties.visible?.value).not.toBe(false);
 });

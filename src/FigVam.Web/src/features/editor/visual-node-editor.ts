@@ -313,6 +313,7 @@ export function createVisualNodeEditor({
       let field:Field;
       if(!previous||previous.signature!==signature){
         const spec=createNodeValueSpec(name,controlDefinition,model,values?.[name],prefix);
+        if(prefix==='visual-property'&&definition.type==='StyleReference'&&spec.kind==='scalar')spec.manageStyle=true;
         if(canClearBorderStyle&&spec.kind==='scalar'&&spec.choices?.length)spec.placeholder='Без стиля';
         field={...createValueField(spec,prefix+'-'+name,{onEdit:update,validateInitial:values?.[name]?.type==='token'}),signature,valueSignature};
         function update(kind:EditKind){

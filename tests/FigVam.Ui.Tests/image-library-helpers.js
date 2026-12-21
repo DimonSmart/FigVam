@@ -1,6 +1,7 @@
 const { expect } = require('@playwright/test');
 async function openImport(page) {
-  await page.locator('#document-mode-images').click();
+  await page.locator('#document-mode-library').click();
+  await page.locator('#library-images').click();
   await page.locator('#image-workspace > header').getByRole('button',{name:'Импортировать',exact:true}).click();
   return page.locator('.asset-import-dialog[open] input[type=file]');
 }
