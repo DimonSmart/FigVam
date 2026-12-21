@@ -6,13 +6,28 @@ export const guidedSpeeds = Array.from({length:20},(_,index)=>(index+1)/4);
 export function validGuidedSpeed(speed:unknown):speed is number {
   return typeof speed==='number'&&guidedSpeeds.includes(speed);
 }
-export interface GuidedPresentation {speed: number; highlights: boolean}
+export const defaultGuidedPauseMs = 2000;
+export const guidedPausesMs = [0,500,1000,1500,2000,3000,4000,5000,8000,10000] as const;
+export function readGuidedPause(value:unknown):number {
+  return guidedPausesMs.find(ms=>ms===value)??defaultGuidedPauseMs;
+}
+export interface GuidedPresentation {speed: number; highlights: boolean; pauseMs: number}
 export interface GuidedBinding {screenId: string; nodeId?: string}
 export interface GuidedMarkdown {text: string; bindings: Record<string, GuidedBinding>}
 export const guidedAlias = /^[a-z][a-z0-9_-]{0,63}$/;
-export function guidedStepDelay(step:GuidedStep, settings:GuidedPresentation){
-  const ms=step.highlight?.ms??step.durationMs??(guidedPresentationOnly(step.action)?2400:1250);
-  return ms/settings.speed/(step.highlight&&!settings.highlights?2:1);
+export function guidedStepDelay(steps:readonly GuidedStep[], index:number, settings:GuidedPresentation){
+  const step=steps[index];
+  if(!step||step.action==='require')return 0;
+  if(step.highlight)return step.highlight.ms/settings.speed/(settings.highlights?1:2);
+  if(step.durationMs!==undefined)return step.durationMs/settings.speed;
+  if(step.action==='click'||step.action==='input'){
+    // An explicitly timed presentation immediately before the action already provides the pause.
+    let prior=index-1;
+    while(steps[prior]?.action==='require')prior--;
+    const previous=steps[prior];
+    if(previous&&guidedPresentationOnly(previous.action)&&(previous.highlight||previous.durationMs!==undefined))return 0;
+  }
+  return settings.pauseMs/settings.speed;
 }
 type ExpectedValue = string | number | boolean;
 export interface GuidedExpectation {

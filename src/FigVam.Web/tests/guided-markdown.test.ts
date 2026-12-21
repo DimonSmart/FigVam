@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { compileGuidedMarkdown, suggestedGuidedAlias, writeGuidedMarkdown } from '../src/canvas/guided-markdown';
-import { guidedSpeeds, guidedStepDelay, parseGuidedScenario, validGuidedSpeed } from '../src/canvas/guided-preview';
+import { defaultGuidedPauseMs, readGuidedPause, type GuidedStep, guidedSpeeds, guidedStepDelay, parseGuidedScenario, validGuidedSpeed } from '../src/canvas/guided-preview';
 
 const id=(n:number)=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const first=id(1), done=id(2), input=id(3), button=id(4), other=id(5);
@@ -42,9 +42,9 @@ describe('guided Markdown',()=>{
   });
   it('shortens only a highlight pause when highlights are off, then applies speed',()=>{
     const [step,,note]=compile().steps;
-    expect(guidedStepDelay(step!,{speed:1,highlights:true})).toBe(1000);
-    expect(guidedStepDelay(step!,{speed:2,highlights:false})).toBe(250);
-    expect(guidedStepDelay(note!,{speed:0.5,highlights:false})).toBe(4800);
+    expect(guidedStepDelay([step!],0,{speed:1,highlights:true,pauseMs:2000})).toBe(1000);
+    expect(guidedStepDelay([step!],0,{speed:2,highlights:false,pauseMs:2000})).toBe(250);
+    expect(guidedStepDelay([note!],0,{speed:0.5,highlights:false,pauseMs:2000})).toBe(4000);
   });
   it('reuses a saved alias and avoids collisions for unrelated elements',()=>{
     const bindings={'client-name':{screenId:first,nodeId:input}};
@@ -96,6 +96,28 @@ it('scales automatic playback at quarter-step speeds through 5×',()=>{
   expect(guidedSpeeds[0]).toBe(0.25);
   expect(guidedSpeeds.at(-1)).toBe(5);
   for(const speed of [0,0.1,1.1,5.25,NaN,'2'])expect(validGuidedSpeed(speed)).toBe(false);
-  expect(guidedStepDelay(step,{speed:0.25,highlights:true})).toBe(4000);
-  expect(guidedStepDelay(step,{speed:5,highlights:true})).toBe(200);
+  expect(guidedStepDelay([step],0,{speed:0.25,highlights:true,pauseMs:2000})).toBe(4000);
+  expect(guidedStepDelay([step],0,{speed:5,highlights:true,pauseMs:2000})).toBe(200);
+});
+
+it('automatic pacing applies only when authored timing is absent',()=>{
+  const base={screenId:'form',text:''};
+  const click:GuidedStep={...base,action:'click',nodeId:'save'};
+  const input:GuidedStep={...base,action:'input',nodeId:'name',value:'Анна'};
+  const requireScreen:GuidedStep={...base,action:'require'};
+  const highlight:GuidedStep={...base,action:'highlight',highlight:{nodeId:'name',ms:1800}};
+  const banner:GuidedStep={...base,action:'banner',durationMs:6000};
+  const settings={speed:2,highlights:true,pauseMs:4000};
+  expect(guidedStepDelay([click,input],0,settings)).toBe(2000);
+  expect(guidedStepDelay([click,input],1,settings)).toBe(2000);
+  expect(guidedStepDelay([banner,input],0,settings)).toBe(3000);
+  expect(guidedStepDelay([banner,input],1,settings)).toBe(0);
+  expect(guidedStepDelay([highlight,requireScreen,input],0,{...settings,highlights:false})).toBe(450);
+  expect(guidedStepDelay([highlight,requireScreen,input],1,settings)).toBe(0);
+  expect(guidedStepDelay([highlight,requireScreen,input],2,settings)).toBe(0);
+  expect(guidedStepDelay([banner,{...input,highlight:highlight.highlight}],1,settings)).toBe(900);
+  expect(guidedStepDelay([input],0,{...settings,pauseMs:0})).toBe(0);
+  expect(readGuidedPause(0)).toBe(0);
+  expect(readGuidedPause(undefined)).toBe(defaultGuidedPauseMs);
+  expect(readGuidedPause(-1)).toBe(defaultGuidedPauseMs);
 });

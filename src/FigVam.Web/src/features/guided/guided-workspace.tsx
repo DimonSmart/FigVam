@@ -3,7 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, Play, Plus, Trash2 } from 'lucide-react'
 import { Button } from '../../ui/Button';
 import { Checkbox, NumberInput, TextInput } from '../../ui/Inputs';
 import { requestConfirmation } from '../../ui/confirmation';
-import { guidedSpeeds, validGuidedSpeed, parseGuidedScenario, type GuidedPresentation, type GuidedMarkdown, type GuidedMode, type GuidedScenario, type GuidedStep } from '../../canvas/guided-preview';
+import { defaultGuidedPauseMs, guidedPausesMs, guidedSpeeds, readGuidedPause, validGuidedSpeed, parseGuidedScenario, type GuidedPresentation, type GuidedMarkdown, type GuidedMode, type GuidedScenario, type GuidedStep } from '../../canvas/guided-preview';
 import type { ScreenItem } from '../../api/document-queries';
 import type { ScreenSourceNode } from '../../canvas/screen-source-nodes';
 
@@ -28,9 +28,9 @@ function readPlayback(key:string):PlaybackSettings{
   try {
     const data:unknown=JSON.parse(localStorage.getItem(key)??'null');
     if(data&&typeof data==='object'&&'manual' in data&&'speed' in data)
-      return {manual:data.manual===true,speed:validGuidedSpeed(data.speed)?data.speed:1,highlights:!('highlights' in data)||data.highlights!==false};
+      return {manual:data.manual===true,speed:validGuidedSpeed(data.speed)?data.speed:1,highlights:!('highlights' in data)||data.highlights!==false,pauseMs:readGuidedPause('pauseMs' in data?data.pauseMs:undefined)};
   }catch{/* Playback preferences are optional. */}
-  return {manual:false,speed:1,highlights:true};
+  return {manual:false,speed:1,highlights:true,pauseMs:defaultGuidedPauseMs};
 }
 function SpeedSelect({speed,disabled,change}:{speed:number;disabled?:boolean;change(speed:number):void}){
   return <label className="guided-speed">Скорость <select aria-label="Скорость показа" disabled={disabled} value={speed}
@@ -242,7 +242,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
   function run(scenario:GuidedScenario,settings:PlaybackSettings){
     const screen=screens.find(s=>s.id===scenario.startScreenId);
     if(!screen)throw new Error('Стартовый экран не найден.');
-    actions.start(scenario,settings.manual?'manual':'watch',screen,{speed:settings.speed,highlights:settings.highlights});
+    actions.start(scenario,settings.manual?'manual':'watch',screen,{speed:settings.speed,highlights:settings.highlights,pauseMs:settings.pauseMs});
   }
   function save(){
     if(!draft)return;
@@ -289,6 +289,10 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
         <legend>Параметры показа</legend>
         <label><Checkbox checked={settings.manual} onChange={e=>updatePlayback({manual:e.currentTarget.checked})}/> По щелчку</label>
         <SpeedSelect speed={settings.speed} disabled={settings.manual} change={speed=>updatePlayback({speed})}/>
+        <label>Пауза по умолчанию <select aria-label="Пауза по умолчанию" disabled={settings.manual} value={settings.pauseMs}
+          onChange={event=>updatePlayback({pauseMs:readGuidedPause(Number(event.currentTarget.value))})}>
+          {guidedPausesMs.map(ms=><option key={ms} value={ms}>{ms===0?'Без паузы':(ms/1000).toLocaleString('ru')+' с'}</option>)}
+        </select></label>
         <label><Checkbox checked={settings.highlights} onChange={e=>updatePlayback({highlights:e.currentTarget.checked})}/> Подсветка</label>
       </fieldset>
       {loading&&items.length===0?<p>Загружаются сценарии…</p>:items.length===0?<p>Сценариев пока нет</p>:

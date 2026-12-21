@@ -301,12 +301,15 @@ test('shared playback settings and a floating banner leave the full viewport to 
   await editAtOtherScreen(page,f);
   const table=page.getByRole('table',{name:'Список сценариев'}), settings=showSettings(page);
   const speed=settings.getByRole('combobox',{name:'Скорость показа'});
+  const pause=settings.getByRole('combobox',{name:'Пауза по умолчанию'});
   const manual=settings.getByRole('checkbox',{name:'По щелчку'});
   const highlight=settings.getByRole('checkbox',{name:'Подсветка'});
   await expect(table.getByRole('checkbox')).toHaveCount(0);
   await expect(table.getByRole('combobox')).toHaveCount(0);
   await expect(speed).toHaveValue('1');
   await expect(speed.locator('option')).toHaveCount(20);
+  await expect(pause).toHaveValue('2000');
+  await pause.selectOption('4000');
   await speed.selectOption('4.75');
   await manual.check();
   await highlight.uncheck();
@@ -318,6 +321,8 @@ test('shared playback settings and a floating banner leave the full viewport to 
   await expect(manual).toBeChecked();
   await expect(highlight).not.toBeChecked();
   await expect(speed).toHaveValue('4.75');
+  await expect(pause).toHaveValue('4000');
+  await expect(pause).toBeDisabled();
   await guideRow(page,another.name).getByRole('button',{name:'Пуск',exact:true}).click();
   const player=page.getByRole('region',{name:'Показ сценария'});
   const banner=page.getByRole('complementary',{name:'Ход сценария'});
@@ -346,4 +351,27 @@ test('shared playback settings and a floating banner leave the full viewport to 
   await page.keyboard.press('Escape');
   await expect(table).toBeVisible();
   await expect(guideRow(page,another.name).getByRole('button',{name:'Пуск'})).toBeFocused();
+});
+
+test('automatic playback waits before input unless the script already supplies a pause',async({page,request})=>{
+  const f=await seed(request);
+  const inputStep=f.scenario.steps[1];
+  const plain={id:randomUUID(),name:'Ввод с общей паузой',startScreenId:f.form,steps:[inputStep]};
+  const timed={...plain,id:randomUUID(),name:'Ввод после подсказки',steps:[
+    {text:'Теперь введите имя.',screenId:f.form,action:'banner',durationMs:400},inputStep,
+  ]};
+  await saveFixture(request,f,plain);
+  await saveFixture(request,f,timed);
+  await editAtOtherScreen(page,f);
+  await showSettings(page).getByRole('combobox',{name:'Пауза по умолчанию'}).selectOption('8000');
+  const input=page.locator('#preview-viewport').getByRole('textbox',{name:'Имя'});
+  const guide=page.getByRole('complementary',{name:'Ход сценария'});
+  await launchGuide(page,plain.name,{speed:2});
+  await expect(input).toHaveValue('');
+  await expect(input).toHaveValue(inputStep.value,{timeout:6500});
+  await expect(guide).toContainText('Сценарий завершён');
+  await guide.getByRole('button',{name:'Закрыть показ'}).click();
+  await launchGuide(page,timed.name,{speed:2});
+  await expect(input).toHaveValue(inputStep.value,{timeout:3000});
+  await expect(guide).toContainText('Сценарий завершён');
 });

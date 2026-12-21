@@ -1,4 +1,4 @@
-import { guidedExpectationError, validGuidedSpeed, guidedNeedsScreen, guidedPresentationOnly, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
+import { guidedExpectationError, readGuidedPause, validGuidedSpeed, guidedNeedsScreen, guidedPresentationOnly, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
 import { inheritedLock } from './visual-geometry';
 import { anchor } from './parent-constraints';
 import { DocumentFontRegistry } from './document-font-registry';
@@ -136,7 +136,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     guidedTimer=setTimeout(()=>{
       guidedTimer=undefined;
       if(guided===run&&run.scenario.steps[run.index]===step)advanceGuided();
-    },guidedStepDelay(step,run.settings));
+    },guidedStepDelay(run.scenario.steps,run.index,run.settings));
   }
   function advanceGuided(){
     const run=guided,step=run?.scenario.steps[run.index],result=sessionController.confirmed;
@@ -1784,7 +1784,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     guidedSource={context,key:contextKey,cancel,focus:document.activeElement instanceof HTMLElement?document.activeElement:null};
     context={...current,documentId,revision,screen,sourceNodes:{nodes,signal:cancel.signal},variantId:null};
     if(!controller||controller.signal.aborted)controller=new AbortController();
-    guided={scenario,mode,index:0,busy:false,settings:{speed:validGuidedSpeed(settings.speed)?settings.speed:1,highlights:settings.highlights}};lastGuidedView='';renderedGuidedScreen=null;
+    guided={scenario,mode,index:0,busy:false,settings:{speed:validGuidedSpeed(settings.speed)?settings.speed:1,highlights:settings.highlights,pauseMs:readGuidedPause(settings.pauseMs)}};lastGuidedView='';renderedGuidedScreen=null;
     chrome.patch({canGoBack:false});
     cancelView(design);
     showMode(true);startPreview();
