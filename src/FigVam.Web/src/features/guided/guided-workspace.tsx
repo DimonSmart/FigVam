@@ -296,7 +296,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
           <thead><tr><th className="guided-catalog-name">Название</th><th>Стартовый экран</th><th aria-label="Запуск"/></tr></thead>
           <tbody>{items.map(data=>{
             const screen=screens.find(s=>s.id===data.startScreenId);
-            return <tr key={data.id}><td><Button onClick={()=>open(data)}>{data.name}</Button></td>
+            return <tr key={data.id}><td><Button className="guided-scenario-name" onClick={()=>open(data)}>{data.name}</Button></td>
               <td>{screen?.label??'Экран недоступен'}</td>
               <td><Button disabled={loading||checking||!screen} onClick={()=>{void operation(async()=>run(data,settings));}}>
                 <Play size={15} aria-hidden="true"/> Пуск</Button></td></tr>;
