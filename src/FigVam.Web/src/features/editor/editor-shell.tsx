@@ -117,6 +117,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const activeMenu=useSyncExternalStore(shell.menu.subscribe,shell.menu.getSnapshot);
   function menuClick(id:MenuId){return (event:React.MouseEvent)=>{event.preventDefault();shell.menu.toggle(id);};}
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
+  const previewUnavailable=authoring?'Завершите редактирование компонента, чтобы открыть Preview.'
+    : !preview.available?'Создайте или выберите экран, чтобы открыть Preview.':undefined;
   const documentPanel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
   function openDocumentPanel(panel:'rename'|'history'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
   function closeDocumentPanel(){shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById(documentPanel==='history'?'open-version-history':'file-menu-trigger')?.focus());}
@@ -241,7 +243,9 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <Button className="icon-action sidebar-toggle" title="Показать или скрыть слои" aria-label="Показать или скрыть слои" aria-expanded={!leftCollapsed} hidden={mode!=='editor'} onClick={()=>setLeftCollapsed(value=>!value)}><PanelLeft size={18} aria-hidden="true"/></Button>
           <Button className="icon-action sidebar-toggle" title="Показать или скрыть инспектор" aria-label="Показать или скрыть инспектор" aria-expanded={!rightCollapsed} hidden={mode!=='editor'} onClick={()=>setRightCollapsed(value=>!value)}><PanelRight size={18} aria-hidden="true"/></Button>
           <views.history.toolbar.Component/>
-          <Button id="open-preview" type="button" disabled={!preview.available||!!authoring} onClick={shell.openPreview}>{"Preview"}</Button>
+          <Button id="open-preview" type="button" disabled={!!previewUnavailable} title={previewUnavailable}
+            aria-describedby={previewUnavailable?'preview-unavailable-reason':undefined} onClick={shell.openPreview}>{"Preview"}</Button>
+          {previewUnavailable&&<span className="visually-hidden" id="preview-unavailable-reason">{previewUnavailable}</span>}
           <ul id="presence-list" aria-label="Присутствующие участники" className="presence-chips"><views.presence.list.Component/></ul>
           <p id="connection-status" aria-live="polite">{state.connectionStatus}</p>
           <details className="editor-menu share-menu" data-editor-menu="share" open={activeMenu==='share'}>

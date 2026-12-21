@@ -42,6 +42,10 @@ test('editor shell gives the canvas first-screen priority and retains existing t
 
   await expect(page.getByRole('tab', { name: 'Слои' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#canvas-empty')).toBeVisible();
+  const previewButton = page.getByRole('button', { name: 'Preview', exact: true });
+  await expect(previewButton).toBeDisabled();
+  await expect(previewButton).toHaveAccessibleDescription('Создайте или выберите экран, чтобы открыть Preview.');
+  await expect(previewButton).toHaveAttribute('title', 'Создайте или выберите экран, чтобы открыть Preview.');
   await expect(page.locator('#export-json')).toBeHidden();
   await page.locator('#file-menu-trigger').click();
   await expect(page.getByRole('menuitem',{name:'Закрыть документ'})).toBeVisible();
@@ -64,6 +68,8 @@ test('editor shell gives the canvas first-screen priority and retains existing t
   await expect(page.locator('#pages > li > #screens')).toHaveCount(1);
   await expect(page.locator('#screen-boundary')).toBeVisible();
   await expect(page.locator('#canvas-empty')).toBeHidden();
+  await expect(previewButton).toBeEnabled();
+  await expect(previewButton).not.toHaveAttribute('aria-describedby', 'preview-unavailable-reason');
 
   const created = page.waitForResponse(res => res.url().endsWith('/commands/add-node'));
   await page.getByRole('button', { name: 'Добавить контейнер' }).click();

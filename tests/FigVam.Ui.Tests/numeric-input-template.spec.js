@@ -97,6 +97,13 @@ test('NumericInput uses a user-defined component and independent role interactio
   await expect(other.getByRole('spinbutton')).toHaveValue('1');
   const fieldHandle = await field.elementHandle();
   const decrementHandle = await decrement.elementHandle();
+  await field.clear();
+  const beforeBlankRefresh=await version();
+  await decrement.hover();
+  await expect.poll(version).toBeGreaterThan(beforeBlankRefresh);
+  await expect.poll(() => field.evaluate(el => el.validity.valueMissing)).toBe(true);
+  await expect(field).toHaveAttribute('aria-invalid','true');
+  await expect(other.getByRole('spinbutton')).toHaveValue('1');
   await field.fill('1.5');
   await expect(field).toHaveAttribute('aria-invalid','true');
   // Hover and pointer-down can request a new template projection before pointer-up.

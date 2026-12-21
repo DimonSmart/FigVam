@@ -1,6 +1,6 @@
 import { nodeTransform } from './node-transform';
 import { renderLine, renderIcon } from './graphics';
-import { bindNumericPart, numericPartInteraction, type NumericInteraction } from './numeric-interaction';
+import { bindNumericPart, numericPartInteraction, validNumeric, type NumericInteraction } from './numeric-interaction';
 import { bindRangePart, rangeInteraction } from './range-interaction';
 import { bindTab, tabInteraction } from './tab-interaction';
 import { bindPreviewSplitter, previewSplitterInteraction } from './split-interaction';
@@ -631,7 +631,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       field.min=String(part.minimum);field.max=String(part.maximum);field.step=String(part.step);
       field.placeholder=part.placeholder;field.value=options.getNumericDraft?.(part.controlId)??String(part.value);
       field.required=true;field.readOnly=!options.preview;field.setAttribute('aria-label',node.name||'Numeric input');
-      field.setAttribute('aria-invalid',String(part.invalid));surface=field;
+      field.setAttribute('aria-invalid',String(part.invalid || (options.preview && part.enabled && !validNumeric(field.valueAsNumber,part))));surface=field;
     } else if (node.kind === 'Checkbox' || node.kind === 'RadioButton' || node.kind === 'Switch') {
       const button = document.createElement('button');
       button.type = 'button';
