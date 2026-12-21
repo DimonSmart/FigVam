@@ -778,10 +778,23 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .token-value-layout.is-invalid .token-value-reference { border-color: var(--ui-destructive-text); background: var(--ui-error-surface); }
 .app-shell .token-value-resolved.is-invalid { color: var(--ui-base-error); white-space: normal; }
 .app-shell .token-color-editor { display: flex; align-items: center; position: relative; width: 100%; min-width: 0; gap: 3px; }
-.app-shell .token-color-editor .token-color-picker {
-  width: 26px !important; min-width: 26px; height: 29px !important; min-height: 29px;
-  padding: 2px !important; margin: 0; cursor: pointer;
+.app-shell button.editor-color-trigger {
+  display: inline-flex; align-items: stretch; justify-content: center;
+  flex: 0 0 28px; width: 28px; min-width: 28px; height: 29px;
+  padding: 3px; margin: 0;
 }
+.app-shell .editor-color-swatch { display: block; width: 100%; border: 1px solid var(--ui-border-hover); border-radius: 3px; }
+.editor-color-positioner { z-index: 210; }
+.editor-color-popup {
+  display: grid; gap: 8px; padding: 10px;
+  max-width: calc(100vw - 16px); max-height: calc(100dvh - 16px); overflow: auto;
+  background: var(--ui-surface); border: 1px solid var(--ui-border);
+  border-radius: 8px; box-shadow: 0 12px 30px var(--ui-shadow-color);
+}
+.editor-color-popup .editor-color-wheel { width: min(200px, calc(100vw - 38px)); height: 170px; }
+.editor-color-hex { display: flex; align-items: center; gap: 8px; }
+.editor-color-hex input { width: 100%; min-width: 0; margin: 0; padding: 4px 6px; color: var(--ui-base-text);
+  background: var(--ui-muted-surface); border: 1px solid var(--ui-border); border-radius: 4px; font-family: ui-monospace, monospace; }
 .app-shell .token-color-editor .token-color-hex {
   min-width: 0; flex: 1; width: 0; margin: 0; padding: 5px 2px;
   font-family: ui-monospace, monospace; font-size: 11px;
@@ -1099,8 +1112,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .token-theme-values .token-composite-direct .token-value-layout { grid-template-columns:minmax(65px, 90px) minmax(0,1fr); }
 .token-theme-values .token-value-editor:has(.token-composite-direct) { align-items:start; }
 .token-theme-values .token-scalar-direct { display:flex; align-items:center; min-width:0; width:100%; gap:2px; }
-.token-theme-values .token-scalar-direct input:not([type=color]) { min-width:0; width:100%; flex:1; }
-.token-theme-values .token-scalar-direct input[type=color] { width:26px; padding:2px; flex:0 0 26px; }
+.token-theme-values .token-scalar-direct > input { min-width:0; width:100%; flex:1; }
 .token-theme-values .token-scalar-direct select { max-width:75px; padding:3px; }
 
 /* Preserve the existing sidebar grid/flex layout around the React tree host. */

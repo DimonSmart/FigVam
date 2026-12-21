@@ -1,5 +1,6 @@
 import { useState,useEffect } from 'react';
 import { OpenDatasetButton } from '../datasets/dataset-navigation';
+import { ColorPicker } from '../../ui/ColorPicker';
 import { Button } from '../../ui/Button';
 import { ValueEditor } from '../editor/component-source-editor';
 import { PlaygroundSlotsPanel } from './playground-slots';
@@ -138,7 +139,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
     <fieldset><legend>Окружение</legend>
       <label>Масштаб<select aria-label="Масштаб Playground" value={state.zoom??'Fit'} onChange={e=>environment({zoom:e.target.value==='Fit'?'Fit':Number(e.target.value)})}><option>Fit</option>{[25,50,75,100,125,150,200].map(n=><option key={n} value={n}>{n}%</option>)}</select></label>
       <label>Фон<select aria-label="Фон Playground" value={['Default','Light','Dark','Checker'].includes(state.background??'Default')?state.background??'Default':'Custom'} onChange={e=>environment({background:e.target.value==='Custom'?'#e0e0e0':e.target.value})}><option value="Default">Стандартный</option><option value="Light">Светлый</option><option value="Dark">Тёмный</option><option value="Checker">Шахматный</option><option value="Custom">Цвет</option></select></label>
-      {state.background?.startsWith('#')&&<label>Цвет фона<input type="color" value={state.background} onChange={e=>environment({background:e.target.value})}/></label>}
+      {state.background?.startsWith('#')&&<div>Цвет фона <ColorPicker label="Цвет фона Playground" value={state.background} onCommit={background=>environment({background})}/></div>}
     </fieldset>
     <fieldset><legend>Параметры ({d.parameters.length})</legend>
       {!state.resources&&<p>Загрузка ресурсов…</p>}

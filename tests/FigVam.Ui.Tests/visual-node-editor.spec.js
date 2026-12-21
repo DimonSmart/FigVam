@@ -194,10 +194,11 @@ test('an invalid border HEX draft keeps the applied color in the picker and on c
   await page.locator(`[role=treeitem][data-id="${frameId}"]`).press('Enter');
 
   const inspector = page.locator('#visual-inspector');
-  const picker = inspector.getByLabel('Цвет рамки — палитра', { exact: true });
+  const picker = inspector.getByRole('button', { name: 'Цвет рамки — палитра', exact: true });
+  const swatch = picker.locator('.editor-color-swatch');
   const hex = inspector.getByLabel('Цвет рамки', { exact: true });
   const surface = page.locator(`[data-visual-node="${frameId}"] > .visual-surface`);
-  await expect(picker).toHaveValue('#3c7662');
+  await expect(swatch).toHaveCSS('background-color', 'rgb(60, 118, 98)');
 
   const saved = page.waitForResponse(response => response.url().endsWith('/commands/set-node-properties')
     && response.request().postDataJSON().nodeId === frameId);
@@ -213,11 +214,71 @@ test('an invalid border HEX draft keeps the applied color in the picker and on c
     await expect(hex).toHaveValue(draft);
     await expect(hex).toHaveAttribute('aria-invalid', 'true');
     await expect(inspector.getByText('Введите цвет в формате #RRGGBB.', { exact: true })).toBeVisible();
-    await expect(picker).toHaveValue('#112233');
+    await expect(swatch).toHaveCSS('background-color', 'rgb(17, 34, 51)');
     await expect(surface).toHaveCSS('border-top-color', 'rgb(17, 34, 51)');
   }
   expect((await readNodes(request, base, screenId)).find(node => node.id === frameId).properties.borderColor)
     .toEqual(color(17, 34, 51));
+});
+
+test('in-page palettes edit border and one gradient stop with the existing alpha and undo', async ({ page, request }) => {
+  const { documentId, screenId, base } = await seedText(request);
+  const frameId = randomUUID();
+  await post(request, `${base}/commands/add-node`, {
+    commandId: randomUUID(), nodeId: frameId, parentId: screenId, kind: 'Frame',
+    properties: { width: number(200), height: number(100), borderWidth: number(2),
+      borderColor: color(60, 118, 98, 128), backgroundColor: color(205, 238, 226),
+      linearGradient: { type: 'linearGradient', angle: 90, stops: [
+        { position: 0, color: { red: 38, green: 49, blue: 60, alpha: 160 } },
+        { position: 1, color: { red: 218, green: 229, blue: 240, alpha: 255 } }
+      ] } }
+  });
+  const errors = [];
+  page.on('console', message => {
+    if (message.type() === 'error' && /violates.*Content Security Policy|refused to apply inline style/i.test(message.text()))
+      errors.push(message.text());
+  });
+  await page.goto(`/documents/${documentId}`);
+  await login(page);
+  await page.locator('#screens button.screen-select').first().click();
+  await show(page, 'layers');
+  await page.locator(`[role=treeitem][data-id="${frameId}"]`).press('Enter');
+  const inspector = page.locator('#visual-inspector');
+  const surface = page.locator(`[data-visual-node="${frameId}"] > .visual-surface`);
+  const properties = async () => (await readNodes(request, base, screenId)).find(node => node.id === frameId).properties;
+
+  const border = 'Цвет рамки — палитра';
+  const trigger = inspector.getByRole('button', { name: border, exact: true });
+  await trigger.click();
+  const palette = page.getByRole('dialog', { name: border, exact: true });
+  await expect(palette).toBeVisible();
+  await expect(palette.locator('.react-colorful')).toHaveCSS('display', 'flex');
+  const hue = palette.getByRole('slider', { name: 'Hue', exact: true });
+  await hue.focus();
+  await hue.press('ArrowRight');
+  await expect.poll(async () => (await properties()).borderColor).not.toEqual(color(60, 118, 98, 128));
+  expect((await properties()).borderColor.alpha).toBe(128);
+  await palette.getByRole('textbox', { name: 'HEX', exact: true }).press('Escape');
+  await expect(palette).not.toBeVisible();
+  await expect(trigger).toBeFocused();
+  await page.locator('#undo').click();
+  await expect.poll(async () => (await properties()).borderColor).toEqual(color(60, 118, 98, 128));
+
+  const original = (await properties()).linearGradient;
+  const gradient = 'Цвет точки 1';
+  await inspector.getByRole('button', { name: gradient, exact: true }).click();
+  const hex = page.getByRole('dialog', { name: gradient, exact: true }).getByRole('textbox', { name: 'HEX', exact: true });
+  await hex.fill('#ff0000');
+  await hex.press('Enter');
+  await expect.poll(async () => (await properties()).linearGradient.stops[0].color)
+    .toEqual({ red: 255, green: 0, blue: 0, alpha: 160 });
+  const changed = await properties();
+  expect(changed.linearGradient.stops[1]).toEqual(original.stops[1]);
+  expect(changed.backgroundColor).toEqual(color(205, 238, 226));
+  await expect(surface).toHaveCSS('background-image', /rgba\(255, 0, 0, 0\.6/);
+  await page.locator('#undo').click();
+  await expect.poll(async () => (await properties()).linearGradient).toEqual(original);
+  expect(errors).toEqual([]);
 });
 
 test('inspector displays geometry in two compact rows without rounding stored values', async ({ page, request }) => {

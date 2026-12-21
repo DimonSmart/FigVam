@@ -402,7 +402,7 @@ export function createVisualNodeEditor({
         entry.onKey=event=>{
           if(event.nativeEvent.isComposing||!(event.target instanceof Element))return;
           if(event.key==='Enter'&&event.target.matches('input:not([type=search])')){event.preventDefault();finishApply(state);}
-          if(event.key==='Escape'&&event.target.matches('input, textarea')&&!event.target.closest('.token-value-popover')){
+          if(event.key==='Escape'&&event.target.matches('input, textarea')&&!event.target.closest('.token-value-popover, .editor-color-popup')){
             const op=[...operations.values()].find(item=>item.auto&&item.draft===state);
             const names=state.linkedSize&&(name==='width'||name==='height')?['width','height']:[name];
             if(names.every(key=>sameRaw(state.values.get(key),op?.sent.get(key)?.raw)))return;

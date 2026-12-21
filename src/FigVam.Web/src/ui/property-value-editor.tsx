@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, typ
 import { Link2 } from 'lucide-react';
 import { ImagePicker } from '../features/assets/image-picker';
 import { Button } from './Button';
+import { ColorPicker } from './ColorPicker';
 import { Checkbox, NumberInput, TextInput } from './Inputs';
 import type { RawValue } from './property-control-contract';
 import { rawArray, rawText } from './property-control-contract';
@@ -9,7 +10,7 @@ import type { ValueSpec, ValueField, EditKind, ReferenceSpec, ScalarSpec, ColorS
 import { shadowDimensions, weightPresets } from './property-value';
 import { tokenValueText } from '../core/tokens/token-resolution';
 
-interface EditorProps {spec:ValueSpec;raw:RawValue;baseline?:RawValue;disabled:boolean;ids:readonly string[];invalid?:number;describedBy?:string;displayLabel?:string;bare?:boolean;onEdit(raw:RawValue,kind:EditKind):void}
+interface EditorProps {spec:ValueSpec;raw:RawValue;baseline?:RawValue;scope?:object;disabled:boolean;ids:readonly string[];invalid?:number;describedBy?:string;displayLabel?:string;bare?:boolean;onEdit(raw:RawValue,kind:EditKind):void}
 function propsFor(p:EditorProps,index=0){
   return {id:p.ids[index],disabled:p.disabled,'aria-invalid':p.invalid===index?true:undefined,'aria-describedby':p.describedBy};
 }
@@ -18,7 +19,6 @@ function childProps(p:EditorProps,spec:ValueSpec,raw:RawValue,start:number,onEdi
 }
 function Labeled({label,children}:{label:string;children:ReactNode}){return <label>{label}{children}</label>;}
 function replace(raw:RawValue,index:number,next:RawValue){const values=[...rawArray(raw)];values[index]=next;return values;}
-function nativeColorEvent(e:{nativeEvent:Event}){return e.nativeEvent.type==='change'?'discrete':'color-preview';}
 function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
   const {spec,raw,onEdit}=p,value=rawText(raw),common=propsFor(p);
   const label=p.displayLabel??spec.label,ariaLabel=spec.label;
@@ -45,13 +45,12 @@ function ColorEditor(p:EditorProps&{spec:ColorSpec}){
   const validHex=/^#[0-9a-f]{6}$/i;
   const savedHex=rawText(rawArray(p.baseline??spec.initial)[0]);
   const pickerValue=validHex.test(hex)?hex:validHex.test(savedHex)?savedHex:'#000000';
-  const picker=<input {...propsFor(p)} type="color" className={spec.compact?'token-color-picker':undefined} aria-label={spec.label+(spec.compact?' — палитра':'')} value={pickerValue}
-    onInput={e=>onEdit([e.currentTarget.value,alpha],'color-preview')}
-    onChange={e=>onEdit([e.currentTarget.value,alpha],nativeColorEvent(e))} onBlur={()=>onEdit(raw,'commit')}/>;
+  const picker=<ColorPicker {...propsFor(p)} scope={p.scope} label={spec.label+(spec.compact?' — палитра':' — выбор цвета')} value={pickerValue}
+    onCommit={value=>onEdit([value,alpha],'discrete')}/>;
   const opacity=<Labeled label="Альфа (0–255)"><NumberInput {...propsFor(p,spec.compact?2:1)} ref={alphaRef} aria-label={spec.label+' — альфа'} min={0} max={255} step={1} required value={alpha}
     onChange={e=>onEdit([hex,e.currentTarget.value],'input')} onBlur={e=>onEdit([hex,e.currentTarget.value],'commit')}/></Labeled>;
   useLayoutEffect(()=>{if(open)alphaRef.current?.focus();},[open]);
-  if(!spec.compact)return <><Labeled label="Цвет">{picker}</Labeled>{opacity}</>;
+  if(!spec.compact)return <><div>Цвет {picker}</div>{opacity}</>;
   return <div className="token-color-editor">{picker}<TextInput {...propsFor(p,1)} maxLength={7} spellCheck={false} className="token-color-hex" aria-label={spec.label} value={hex}
     onChange={e=>onEdit([e.currentTarget.value,alpha],'input')} onBlur={e=>onEdit([e.currentTarget.value,alpha],'commit')}/>
     <Button {...propsFor(p,3)} className="token-color-alpha-button" title="Изменить Alpha" aria-label="Изменить Alpha" aria-expanded={open} onClick={()=>setOpen(value=>!value)}>A</Button>
@@ -119,7 +118,8 @@ export function GradientEditor(p:EditorProps&{spec:GradientSpec}){
       <Labeled label="Источник цвета"><select value={rawText(tokenId)} onChange={e=>update(index,1,e.currentTarget.value,'discrete')}>
         <option value="">Цвет</option>{spec.tokens.map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></Labeled>
-      {!tokenId&&<><Labeled label="Цвет"><input type="color" value={rawText(hex)} onChange={e=>update(index,2,e.currentTarget.value,nativeColorEvent(e))}/></Labeled>
+      {!tokenId&&<><ColorPicker scope={p.scope} label={'Цвет точки '+(index+1)} value={rawText(hex)} disabled={disabled}
+        onCommit={value=>update(index,2,value,'discrete')}/>
         <Labeled label="Alpha (0–255)"><NumberInput min={0} max={255} step={1} value={rawText(alpha)}
           onChange={e=>update(index,3,e.currentTarget.value,'input')} onBlur={e=>update(index,3,e.currentTarget.value,'commit')}/></Labeled></>}
       <Button type="button" disabled={disabled||rows.length<=2} onClick={()=>onEdit(values.filter((_,i)=>i!==index+1),'discrete')}>Удалить точку</Button>
@@ -145,8 +145,8 @@ function ValueEditor(p:EditorProps){
     case 'token-scalar':{
       const value=rawText(raw);
       return <div className="token-scalar-direct">
-        {spec.color&&<input {...propsFor(p,1)} type="color" aria-label={'Выбрать цвет '+spec.label} value={/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(value)?value.slice(0,7):'#000000'}
-          onChange={e=>onEdit(e.currentTarget.value+(/^#[0-9a-f]{8}$/i.test(value)?value.slice(7):'FF'),nativeColorEvent(e))}/>}
+        {spec.color&&<ColorPicker {...propsFor(p,1)} scope={p.scope} label={'Выбрать цвет '+spec.label} value={value.slice(0,7)}
+          onCommit={hex=>onEdit(hex+(/^#[0-9a-f]{8}$/i.test(value)?value.slice(7):'FF'),'discrete')}/>}
         {spec.weight&&<select {...propsFor(p,1)} aria-label={'Пресет толщины '+spec.label} value={['400','500','600','700'].includes(value)?value:''} onChange={e=>{if(e.currentTarget.value)onEdit(e.currentTarget.value,'discrete');}}>
           {[['','Custom'],['400','Normal'],['500','Medium'],['600','Semibold'],['700','Bold']].map(([v,name])=><option key={v} value={v}>{name}</option>)}</select>}
         <TextInput {...propsFor(p)} id={spec.inputId} autoComplete="off" aria-label={spec.inputId.startsWith('token-')?spec.label+' — значение токена':spec.label} placeholder={spec.color?'#RRGGBBAA':undefined}
@@ -160,6 +160,6 @@ function ValueEditor(p:EditorProps){
 }
 export function FieldValue({field,displayLabel,describedBy}:{field:ValueField;displayLabel?:string;describedBy?:string}){
   const state=useSyncExternalStore(field.store.subscribe,field.store.getSnapshot);
-  return <ValueEditor spec={field.spec} raw={state.raw} baseline={state.baseline} disabled={state.disabled} ids={Array.from({length:field.spec.count},(_,i)=>field.inputId(i))}
+  return <ValueEditor spec={field.spec} raw={state.raw} baseline={state.baseline} scope={field} disabled={state.disabled} ids={Array.from({length:field.spec.count},(_,i)=>field.inputId(i))}
     invalid={state.validation.error?state.validation.index:undefined} displayLabel={displayLabel} describedBy={describedBy} onEdit={field.edit}/>;
 }
