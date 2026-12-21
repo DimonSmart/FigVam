@@ -427,6 +427,8 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const background=responsivePanel.getByLabel('Фон Playground');
   await background.selectOption('Checker');
   await expect(background).toHaveValue('Checker');
+  await expect(responsiveViewport).toHaveCSS('background-image', /conic-gradient/);
+  await expect(responsiveViewport.locator(':scope > .preview-screen[data-preview-instance=""]')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await expect(responsiveViewport).toHaveAttribute('data-preview-session-id',responsiveSession);
   await page.locator('#close-preview').click();
 

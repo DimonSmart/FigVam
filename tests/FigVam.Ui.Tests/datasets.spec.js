@@ -61,6 +61,18 @@ test('table and JSON share one draft; save, rename, duplicate and delete',async 
  await expect(page.locator('#datasets-list')).not.toContainText('Copy');
  await create(page,'CSV','name\nC','csv');await expect(page.locator('#dataset-title')).toHaveText('CSV');await expect(await json(page)).toHaveValue('[{"name":"C"}]');
 });
+test('Enter in JSON search selects a match without changing the draft',async({page})=>{
+ await open(page);await create(page,'Prices','[{"price":10},{"price":20}]');
+ const code=await json(page), original=await code.inputValue(), search=page.getByRole('textbox',{name:'Поиск JSON',exact:true});
+ await search.fill('price');await search.press('Enter');
+ await expect(code).toBeFocused();
+ const selection=()=>code.evaluate(el=>({start:el.selectionStart,value:el.value.slice(el.selectionStart,el.selectionEnd)}));
+ const first=await selection();expect(first).toEqual({start:original.indexOf('price'),value:'price'});
+ await expect(code).toHaveValue(original);
+ await page.getByRole('button',{name:'Найти',exact:true}).click();
+ expect(await selection()).toEqual({start:original.lastIndexOf('price'),value:'price'});
+ await expect(code).toHaveValue(original);
+});
 test('retries a lost response with the same command',async({page})=>{
  await open(page);const bodies=[];await page.route('**/commands/add-dataset',async route=>{bodies.push(route.request().postData());if(bodies.length===1){await route.fetch();await route.abort();}else await route.continue();});
  await create(page,'Once','[]');await expect(page.locator('#datasets-error')).toContainText('неизвестен');
