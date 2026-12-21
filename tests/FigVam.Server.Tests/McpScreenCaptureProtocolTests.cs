@@ -41,9 +41,12 @@ public sealed class McpScreenCaptureProtocolTests
         static string? Code(CallToolResult result) => result.StructuredContent!.Value.GetProperty("code").GetString();
         var page = await Call("create_page", new { name = "Login Prototype" });
         var pageId = page.StructuredContent!.Value.GetProperty("pageId").GetGuid();
-        var created = await Call("create_screen", new { pageId, width = 2, height = 1, name = "Login" });
+        var created = await Call("create_screen", new { pageId, width = 32, height = 32, name = "Login" });
         var screenId = created.StructuredContent!.Value.GetProperty("screenId").GetGuid();
-        var revision = created.StructuredContent!.Value.GetProperty("revision").GetInt64();
+        using var resized = await user.PostAsJsonAsync(path + "/commands/resize-screen",
+            new { commandId = Guid.NewGuid(), screenId, dimensions = new { width = 2, height = 1 } });
+        resized.EnsureSuccessStatusCode();
+        var revision = (await resized.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("revision").GetInt64();
         Assert.Equal("SCREEN_NOT_FOUND", Code(await Call("render_screen", new { screenId = Guid.NewGuid() })));
         Assert.Equal("RENDER_REVISION_MISMATCH", Code(await Call("render_screen", new { screenId, revision = revision - 1 })));
 

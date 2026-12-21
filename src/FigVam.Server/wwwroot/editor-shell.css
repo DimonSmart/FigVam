@@ -398,6 +398,7 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .inline-menu[open] > summary { background: var(--ui-selected); }
 .app-shell #screen-create { display: grid; gap: 7px; margin: 8px 0; }
 .app-shell #screen-create input { display: block; width: 100%; }
+.app-shell #screen-create-error { color: var(--ui-base-error); margin: 0; }
 .app-shell #screen-preset { width: 100%; }
 .app-shell #layers { padding: 0; margin-top: 4px; }
 .app-shell #layers [role=treeitem] { border-radius: 4px; }

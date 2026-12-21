@@ -121,8 +121,16 @@ test('viewer reads fixture without mutation controls',async({page,request,contex
  expect((await request.post('/api/v1/documents',{headers,data:{documentId:id,name:'View'}})).ok()).toBeTruthy();
  expect((await request.post(`/api/v1/documents/${id}/commands/add-dataset`,{headers,data:{commandId:randomUUID(),datasetId,name:'Fixture',fixtureJson:'[{"n":1}]'}})).ok()).toBeTruthy();
  await page.route('**/api/v1/documents?*',async route=>{const response=await route.fetch(),body=await response.json();for(const item of body.items)item.role='Viewer';await route.fulfill({response,json:body});});
- await page.goto(`/documents/${id}`);await enter(page);await workspace(page);await page.locator('#datasets-list').getByRole('button',{name:/Fixture/}).click();
+ await page.goto(`/documents/${id}`);await enter(page);await workspace(page);await page.locator('#datasets-list .dataset-select').filter({hasText:'Fixture'}).click();
  await expect(page.locator('#dataset-fixture')).toHaveValue('[{"n":1}]');await expect(page.locator('#dataset-fixture')).not.toBeEditable();await expect(page.getByRole('button',{name:'Новый датасет'})).toBeDisabled();
+ await menu(page,'Fixture');
+ const rowActions=page.getByRole('menu');
+ for(const name of ['Переименовать','Дублировать','Импортировать','Удалить датасет'])
+  await expect(rowActions.getByRole('menuitem',{name,exact:true})).toBeDisabled();
+ for(const name of ['Использования','Экспортировать JSON'])
+  await expect(rowActions.getByRole('menuitem',{name,exact:true})).toBeEnabled();
+ await page.keyboard.press('Escape');
+
  await page.getByRole('tab',{name:'Таблица',exact:true}).click();
  await page.getByRole('button',{name:'Операции записи 1',exact:true}).click();
  const actions=page.getByRole('menu');
@@ -233,7 +241,11 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
  await page.getByRole('tab',{name:'Связи',exact:true}).click();
  await expect(page.locator('.dataset-usage-inspector')).toContainText('News collection');
  await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-usages.png')});
- await menu(page,'RM / News');await page.getByRole('menuitem',{name:'Удалить датасет',exact:true}).click();
+ await select('Topics');
+ await menu(page,'RM / News');await expect(page.locator('#dataset-title')).toHaveText('RM / Topics');
+ await page.getByRole('menuitem',{name:'Удалить датасет',exact:true}).click();
+ await expect(page.locator('#dataset-title')).toHaveText('RM / News');
+ await expect(page.getByRole('alertdialog')).toHaveCount(0);
  await expect(page.locator('.dataset-usage-inspector')).toContainText('News collection');
  const use=(await mcp.call('get_dataset_usages',{datasetId:datasetIds.News,revision})).structuredContent;
  expect(use.items.some(item=>item.nodeId===news.owner)).toBeTruthy();
@@ -409,4 +421,53 @@ test('dataset actions open a popup without resizing the list row',async({page})=
  await expect(popup).toBeHidden();
  await expect(page.getByRole('tab',{name:'Связи',exact:true})).toHaveAttribute('aria-selected','true');
  expect(await label.boundingBox()).toEqual(before);
+});
+
+test('DAT-034 row operations target a different dataset without selecting it simply by opening the menu',async({page,request})=>{
+ test.setTimeout(60_000);
+ await open(page);await create(page,'D2','[{"id":"second"}]');await expect(page.locator('#dataset-title')).toHaveText('D2');
+ await create(page,'D1','[{"id":"first"}]');await expect(page.locator('#dataset-title')).toHaveText('D1');
+ const headers={Authorization:'Bearer '+bearer},root='/api/v1'+new URL(page.url()).pathname;
+ const catalog=async()=>(await (await request.get(root+'/datasets',{headers})).json()).items;
+ const original=(await catalog()).find(row=>row.name==='D2');
+ const draft=await json(page);await draft.fill('[{"id":"first draft"}]');
+ const title=page.locator('#dataset-title');
+ const selectRow=name=>page.locator('#datasets-list .dataset-select').filter({has:page.getByText(name,{exact:true})});
+ const popup=page.getByRole('menu');
+ const operation=name=>popup.getByRole('menuitem',{name,exact:true});
+ await expect(page.getByRole('button',{name:'Операции: D1',exact:true})).toBeVisible();
+ const trigger=page.getByRole('button',{name:'Операции: D2',exact:true});
+ const secondReads=[];
+ const read=r=>{if(r.method()==='GET'&&new URL(r.url()).pathname===root+'/datasets/'+original.id+'/fixture')secondReads.push(r.url());};
+ page.on('request',read);
+ await trigger.press('Enter');
+ await expect(popup).toBeVisible();await expect(popup.getByRole('menuitem')).toHaveCount(6);
+ await expect(title).toHaveText('D1');await expect(selectRow('D2')).toHaveAttribute('aria-pressed','false');
+ await page.keyboard.press('Escape');await expect(popup).toBeHidden();await expect(trigger).toBeFocused();
+ expect(secondReads).toHaveLength(0);page.off('request',read);
+ await menu(page,'D2');const downloading=page.waitForEvent('download');await operation('Экспортировать JSON').click();
+ const file=await downloading;expect(file.suggestedFilename()).toBe('D2.json');
+ expect(JSON.parse(await require('node:fs/promises').readFile(await file.path(),'utf8'))).toEqual([{id:'second'}]);
+ await expect(title).toHaveText('D1');await expect(draft).toHaveValue('[{"id":"first draft"}]');
+ await menu(page,'D2');page.once('dialog',d=>{expect(d.defaultValue()).toBe('D2');return d.accept('Renamed D2');});await operation('Переименовать').click();
+ await expect(selectRow('Renamed D2')).toBeVisible();await expect(title).toHaveText('D1');
+ expect((await catalog()).find(row=>row.name==='Renamed D2').id).toBe(original.id);
+ await menu(page,'Renamed D2');page.once('dialog',d=>{expect(d.defaultValue()).toBe('Renamed D2 — копия');return d.accept('Copy of D2');});await operation('Дублировать').click();
+ await expect(selectRow('Copy of D2')).toBeVisible();await expect(title).toHaveText('D1');
+ const copy=(await catalog()).find(row=>row.name==='Copy of D2');
+ expect(copy.id).not.toBe(original.id);
+ const copyFixture=await (await request.get(root+'/datasets/'+copy.id+'/fixture',{headers})).json();
+ expect(JSON.parse(copyFixture.fixtureJson)).toEqual([{id:'second'}]);
+ await menu(page,'Renamed D2');await operation('Удалить датасет').click();
+ const confirmation=page.getByRole('alertdialog');await expect(confirmation).toContainText('Renamed D2');
+ await confirmation.getByRole('button',{name:'Удалить',exact:true}).click();
+ await expect(selectRow('Renamed D2')).toHaveCount(0);await expect(title).toHaveText('D1');await expect(draft).toHaveValue('[{"id":"first draft"}]');
+ await menu(page,'Copy of D2');await operation('Использования').click();
+ await expect(title).toHaveText('Copy of D2');await expect(page.getByRole('tab',{name:'Связи',exact:true})).toHaveAttribute('aria-selected','true');
+ await selectRow('D1 •').click();await expect(title).toHaveText('D1');
+ await menu(page,'Copy of D2');await operation('Импортировать').click();
+ await expect(title).toHaveText('Copy of D2');
+ await expect(page.getByRole('dialog').getByRole('heading',{name:'Импорт содержимого',exact:true})).toBeVisible();
+ await page.getByRole('dialog').getByRole('button',{name:'Отмена',exact:true}).click();
+ await selectRow('D1 •').click();await expect(await json(page)).toHaveValue('[{"id":"first draft"}]');
 });

@@ -15,7 +15,7 @@ interface Props {
   state:State;editable:boolean;busy:boolean;pendingRetry:boolean;
   select(id:string):void;reload():void;retryCommand():void;
   create(name:string,csv:boolean,content:string):void;replace(csv:boolean,content:string):void;
-  remove():void;rename():void;duplicate():void;openUsage(usage:DatasetUsage):void;change(text:string):void;discard():void;save():void;
+  remove(id:string,showUsages:()=>void):void;rename(id:string):void;duplicate(id:string):void;exportFixture(id:string,deliver:(name:string,fixture:string)=>void):void;openUsage(usage:DatasetUsage):void;change(text:string):void;discard():void;save():void;
 }
 type Tab='table'|'json'|'schema'|'usages';
 function download(name:string,data:string,type:string){
@@ -387,9 +387,9 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import'
 export function DatasetWorkspace(props:Props){
   const {state,editable,busy,select}=props;
   const [query,setQuery]=useState(''),[createOpen,setCreateOpen]=useState(false);
-  const [requestedTab,setRequestedTab]=useState<{tab:Tab|'import';intent:number}|null>(null);
+  const [requestedTab,setRequestedTab]=useState<{id:string;tab:Tab|'import';intent:number}|null>(null);
   useEffect(()=>{setQuery('');setCreateOpen(false);setRequestedTab(null);},[state.formKey]);
-  function usages(){setRequestedTab(prev=>({tab:'usages',intent:(prev?.intent??0)+1}));}
+  function showTab(id:string,tab:Tab|'import'){setRequestedTab(prev=>({id,tab,intent:(prev?.intent??0)+1}));select(id);}
   const list=useMemo(()=>state.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})||a.id.localeCompare(b.id)),[state.items,query]);
   function listKeys(e:KeyboardEvent<HTMLUListElement>){
     if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
@@ -404,16 +404,16 @@ export function DatasetWorkspace(props:Props){
       <TextInput aria-label="Поиск датасетов" placeholder="Поиск датасетов…" value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
       <ul id="datasets-list" aria-label="Датасеты документа" onKeyDown={listKeys}>{list.map(item=><li key={item.id}>
         <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>{setRequestedTab(null);select(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}{state.dirtyIds.includes(item.id)?' •':''}</strong><small>{item.connectorId?'Remote · ':''}{item.itemCount!==null?item.itemCount+(item.rootKind==='Array'?' записей · ':' полей · '):''}{item.fixtureBytes} Б</small></span></Button>
-        {state.selection===item.id&&<GridMenu label={'Операции: '+item.name} triggerClass="dataset-context-trigger">
-          <Menu.Item disabled={!editable||busy||!state.detail} onClick={props.rename}><Pencil size={15} aria-hidden="true"/>Переименовать</Menu.Item>
-          <Menu.Item disabled={busy||!state.detail} onClick={usages}><Link2 size={15} aria-hidden="true"/>Использования</Menu.Item>
-          <Menu.Item disabled={!editable||busy||!state.detail} onClick={props.duplicate}><Copy size={15} aria-hidden="true"/>Дублировать</Menu.Item>
+        <GridMenu label={'Операции: '+item.name} triggerClass="dataset-context-trigger">
+          <Menu.Item disabled={!editable||busy} onClick={()=>props.rename(item.id)}><Pencil size={15} aria-hidden="true"/>Переименовать</Menu.Item>
+          <Menu.Item disabled={busy} onClick={()=>showTab(item.id,'usages')}><Link2 size={15} aria-hidden="true"/>Использования</Menu.Item>
+          <Menu.Item disabled={!editable||busy} onClick={()=>props.duplicate(item.id)}><Copy size={15} aria-hidden="true"/>Дублировать</Menu.Item>
           <Menu.Separator className="dataset-menu-separator"/>
-          <Menu.Item disabled={!editable||busy||!state.detail||!!state.draft?.conflict} onClick={()=>setRequestedTab(prev=>({tab:'import',intent:(prev?.intent??0)+1}))}><Upload size={15} aria-hidden="true"/>Импортировать</Menu.Item>
-          <Menu.Item disabled={!state.detail||!parseFixture(state.draft?.text??state.detail.fixture).valid} onClick={()=>download(item.name+'.json',state.draft?.text??state.detail!.fixture,'application/json')}><Download size={15} aria-hidden="true"/>Экспортировать JSON</Menu.Item>
+          <Menu.Item disabled={!editable||busy||state.conflictingIds.includes(item.id)} onClick={()=>showTab(item.id,'import')}><Upload size={15} aria-hidden="true"/>Импортировать</Menu.Item>
+          <Menu.Item disabled={state.selection===item.id&&!!state.draft&&!parseFixture(state.draft.text).valid} onClick={()=>props.exportFixture(item.id,(name,fixture)=>download(name+'.json',fixture,'application/json'))}><Download size={15} aria-hidden="true"/>Экспортировать JSON</Menu.Item>
           <Menu.Separator className="dataset-menu-separator"/>
-          <Menu.Item className="dataset-menu-destructive" disabled={!editable||busy||!state.detail} onClick={()=>{if(!state.usagesLoaded||state.usages.length)usages();else props.remove();}}><Trash2 size={15} aria-hidden="true"/>Удалить датасет</Menu.Item>
-        </GridMenu>}
+          <Menu.Item className="dataset-menu-destructive" disabled={!editable||busy} onClick={()=>props.remove(item.id,()=>showTab(item.id,'usages'))}><Trash2 size={15} aria-hidden="true"/>Удалить датасет</Menu.Item>
+        </GridMenu>
       </li>)}{state.orphanDrafts.filter(d=>d.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(d=><li key={d.id}><Button className="dataset-select" aria-pressed={state.selection===d.id} onClick={()=>select(d.id)}><Database size={16}/><span><strong>{d.name} •</strong><small>Удалённый датасет · локальный черновик</small></span></Button></li>)}</ul>
       {!list.length&&<p className="dataset-empty">{query?'Нет результатов поиска.':'Датасетов пока нет.'}</p>}
       <StatusMessage id="datasets-status">{state.status}</StatusMessage><InlineError id="datasets-error">{state.error}</InlineError>
@@ -421,7 +421,7 @@ export function DatasetWorkspace(props:Props){
       <Button id="dataset-command-retry" hidden={!props.pendingRetry} onClick={props.retryCommand}>Повторить операцию с датасетом</Button>
       {editable&&<small className="dataset-session-note">Черновики сохраняются при переключении в текущей сессии.</small>}
     </aside>
-    {state.selection&&(state.detail||state.draft)?<Editor key={state.selection} props={props} requestedTab={requestedTab}/>:<main className="dataset-empty-area"><Database size={36}/><h2>{state.total?'Выберите датасет':'Создайте первый датасет'}</h2>{!state.total&&editable&&<Button disabled={busy} onClick={()=>setCreateOpen(true)}>Создать датасет</Button>}</main>}
+    {state.selection&&(state.detail||state.draft)?<Editor key={state.selection} props={props} requestedTab={requestedTab?.id===state.selection&&state.detail?requestedTab:null}/>:<main className="dataset-empty-area"><Database size={36}/><h2>{state.total?'Выберите датасет':'Создайте первый датасет'}</h2>{!state.total&&editable&&<Button disabled={busy} onClick={()=>setCreateOpen(true)}>Создать датасет</Button>}</main>}
     {createOpen&&<ImportDialog creating busy={busy} close={()=>setCreateOpen(false)} submit={props.create}/>}
   </div>;
 }

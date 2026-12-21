@@ -54,6 +54,17 @@ public sealed class CommandApiTests
         Assert.Equal(200, (int)(await client.PostAsJsonAsync(root + "/commands/add-page", new { commandId = Guid.NewGuid(), pageId = page })).StatusCode);
         Assert.Equal(400, (int)(await client.PostAsJsonAsync(root + "/commands/add-screen", new { commandId = Guid.NewGuid(), pageId = page, screenId = screen })).StatusCode);
         Assert.Equal(400, (int)(await client.PostAsJsonAsync(root + "/commands/add-screen", new { commandId = Guid.NewGuid(), pageId = page, screenId = screen, dimensions = new { width = 100 } })).StatusCode);
+        foreach (var small in new[] { new { width = 0d, height = 32d }, new { width = 32d, height = 31.9d } })
+        {
+            using var rejected = await client.PostAsJsonAsync(root + "/commands/add-screen", new { commandId = Guid.NewGuid(), pageId = page, screenId = screen, dimensions = small });
+            Assert.Equal(400, (int)rejected.StatusCode);
+            var error = (await rejected.Content.ReadFromJsonAsync<ApiError>())!;
+            Assert.Equal("SCREEN_DIMENSIONS_TOO_SMALL", error.Code);
+            Assert.Contains("at least 32", error.Detail);
+        }
+        using var malformed = await client.PostAsJsonAsync(root + "/commands/add-screen",
+            new { commandId = Guid.NewGuid(), pageId = page, screenId = screen, dimensions = new { width = "bad", height = 32 } });
+        Assert.Equal(400, (int)malformed.StatusCode);
         var dimensions = new { width = 320.5, height = 480.25 };
         Assert.Equal(200, (int)(await client.PostAsJsonAsync(root + "/commands/add-screen", new { commandId = Guid.NewGuid(), pageId = page, screenId = screen, dimensions })).StatusCode);
         var resizeId = Guid.NewGuid();

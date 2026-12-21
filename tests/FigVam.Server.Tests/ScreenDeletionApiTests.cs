@@ -25,7 +25,7 @@ public sealed class ScreenDeletionApiTests
         Assert.Equal(201, (int)(await client.PostAsJsonAsync("/api/v1/documents", new { documentId = doc })).StatusCode);
         Assert.Equal(200, (int)(await client.PutAsJsonAsync(root + "/members", new { memberId = "viewer", role = "Viewer" })).StatusCode);
         Assert.Equal(200, (int)(await client.PostAsJsonAsync(root + "/commands/add-page", new { commandId = Guid.NewGuid(), pageId = page })).StatusCode);
-        Assert.Equal(200, (int)(await client.PostAsJsonAsync(root + "/commands/add-screen", new { commandId = Guid.NewGuid(), pageId = page, screenId = screen, dimensions = new { width = 10, height = 20 } })).StatusCode);
+        Assert.Equal(200, (int)(await client.PostAsJsonAsync(root + "/commands/add-screen", new { commandId = Guid.NewGuid(), pageId = page, screenId = screen, dimensions = new { width = 32, height = 32 } })).StatusCode);
         var commandId = Guid.NewGuid(); var body = new { commandId, screenId = screen, expectedRevision = 2 };
         Actor("viewer"); Assert.Equal(403, (int)(await client.PostAsJsonAsync(root + "/commands/delete-screen", body)).StatusCode);
         Actor("owner");

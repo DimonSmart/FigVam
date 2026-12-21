@@ -1,5 +1,12 @@
 import { createPanelStore } from './panel-store';
 
+export const NEW_SCREEN_MINIMUM_DIMENSION = 32;
+export const NEW_SCREEN_DIMENSION_ERROR = `Укажите ширину и высоту не меньше ${NEW_SCREEN_MINIMUM_DIMENSION}.`;
+export function parseNewScreenDimension(value: string) {
+  const size = Number(value);
+  return Number.isFinite(size) && size >= NEW_SCREEN_MINIMUM_DIMENSION ? size : null;
+}
+
 export interface DocumentShellState {
   role: string | null;
   title: string;

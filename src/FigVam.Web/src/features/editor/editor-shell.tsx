@@ -6,7 +6,7 @@ import { DockingSurface } from '../../ui/DockableToolbar';
 import type { GuideAxis, GridSettings } from '../../canvas/visual-geometry';
 import { createEditorMenu, type MenuId } from '../../app/editor-menu';
 import { createPanelStore } from '../../app/panel-store';
-import { canEditDocument, type DocumentShellModel, type DeletionViewModel } from '../../app/document-shell-state';
+import { canEditDocument, NEW_SCREEN_MINIMUM_DIMENSION, NEW_SCREEN_DIMENSION_ERROR, parseNewScreenDimension, type DocumentShellModel, type DeletionViewModel } from '../../app/document-shell-state';
 import type { ApplicationViews } from '../../app/application-views';
 import { DrawingTools, type DrawingToolKind } from './drawing-tools';
 import { Button } from '../../ui/Button';
@@ -140,7 +140,11 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const [rightCollapsed,setRightCollapsed]=useState(()=>matchMedia('(max-width: 1050px)').matches);
   const [split,setSplit]=useState(42);
   const dragging=useRef(false),layersPage=useRef<HTMLDivElement>(null);
-  const screenWidth=useRef<HTMLInputElement>(null);
+  const screenWidth=useRef<HTMLInputElement>(null),screenHeight=useRef<HTMLInputElement>(null);
+  const [screenSubmitAttempted,setScreenSubmitAttempted]=useState(false);
+  useEffect(()=>{if(activeMenu!=='screen-create')setScreenSubmitAttempted(false);},[activeMenu]);
+  const invalidScreenWidth=parseNewScreenDimension(state.screenWidth)===null,invalidScreenHeight=parseNewScreenDimension(state.screenHeight)===null;
+  const showScreenDimensionError=screenSubmitAttempted&&(invalidScreenWidth||invalidScreenHeight);
   const [palettePosition,setPalettePosition]=useState<{left:number;top:number;maxHeight:number}>();
   const screenMenu=useRef<HTMLDetailsElement>(null),screenMenuBody=useRef<HTMLDivElement>(null),navigatorToolbar=useRef<HTMLDivElement>(null),paletteMenu=useRef<HTMLDetailsElement>(null),palettePopup=useRef<HTMLDivElement>(null);
   function focusTab(key:string){requestAnimationFrame(()=>document.getElementById('tab-'+key)?.focus());}
@@ -345,11 +349,26 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                           <option value="768x1024">{"Tablet · 768 × 1024"}</option>
                           <option value="custom">{"Другой размер"}</option>
                         </select>
-                        <form id="screen-create" hidden={!canEdit} inert={state.pageBusy} onReset={event=>{event.preventDefault();shell.document.resetScreenForm();}} onSubmit={event=>{event.preventDefault();shell.createScreen();}}>
+                        <form id="screen-create" hidden={!canEdit} inert={state.pageBusy} noValidate
+                          onReset={event=>{event.preventDefault();setScreenSubmitAttempted(false);shell.document.resetScreenForm();}}
+                          onSubmit={event=>{
+                            event.preventDefault();
+                            if(invalidScreenWidth||invalidScreenHeight){
+                              setScreenSubmitAttempted(true);
+                              (invalidScreenWidth?screenWidth:screenHeight).current?.focus();
+                              return;
+                            }
+                            shell.createScreen();
+                          }}>
                           <label htmlFor="screen-width">{"Ширина экрана"}</label>
-                          <NumberInput id="screen-width" min="0" step="any" required value={state.screenWidth} ref={screenWidth} disabled={!state.hasPage} onChange={event=>shell.document.setScreenDimension('screenWidth',event.currentTarget.value)}/>
+                          <NumberInput id="screen-width" min={NEW_SCREEN_MINIMUM_DIMENSION} step="any" required value={state.screenWidth} ref={screenWidth} disabled={!state.hasPage}
+                            aria-invalid={screenSubmitAttempted&&invalidScreenWidth||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
+                            onChange={event=>shell.document.setScreenDimension('screenWidth',event.currentTarget.value)}/>
                           <label htmlFor="screen-height">{"Высота экрана"}</label>
-                          <NumberInput id="screen-height" min="0" step="any" required value={state.screenHeight} disabled={!state.hasPage} onChange={event=>shell.document.setScreenDimension('screenHeight',event.currentTarget.value)}/>
+                          <NumberInput id="screen-height" min={NEW_SCREEN_MINIMUM_DIMENSION} step="any" required value={state.screenHeight} ref={screenHeight} disabled={!state.hasPage}
+                            aria-invalid={screenSubmitAttempted&&invalidScreenHeight||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
+                            onChange={event=>shell.document.setScreenDimension('screenHeight',event.currentTarget.value)}/>
+                          {showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>}
                           <Button type="submit" disabled={!state.hasPage}>{"Создать экран"}</Button>
                         </form>
                       </div>

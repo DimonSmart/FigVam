@@ -51,7 +51,7 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> RenamePage(Guid pageId, string name, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.RenamePage(pageId, name, commandId, ct));
 
-    [McpServerTool(Name = "create_screen"), Description("Create a screen in a page with dimensions in logical UI units and an optional display name.")]
+    [McpServerTool(Name = "create_screen"), Description(AddScreenCommand.McpDescription)]
     public async Task<CallToolResult> CreateScreen(Guid pageId, double width, double height, Guid? commandId = null, Guid? screenId = null, string? name = null, CancellationToken ct = default) =>
         Format(await Operations.CreateScreen(pageId, width, height, commandId, screenId, name, ct));
 

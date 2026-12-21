@@ -74,6 +74,14 @@ public sealed class McpProtocolTests
         Assert.Equal(info.GetRawText(), (await Call("get_server_info")).GetRawText());
         Assert.Equal(batchRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
 
+        var createScreenSchema = await Call("get_command_schema", new { command = "create_screen", section = "input" });
+        var createScreen = tools.Single(t => t.Name == "create_screen");
+        foreach (var axis in new[] { "width", "height" })
+        {
+            Assert.Equal(32, createScreen.JsonSchema.GetProperty("properties").GetProperty(axis).GetProperty("minimum").GetDouble());
+            foreach (var section in new[] { "standaloneInputSchema", "batchInputSchema" })
+                Assert.Equal(32, createScreenSchema.GetProperty(section).GetProperty("properties").GetProperty(axis).GetProperty("minimum").GetDouble());
+        }
         var expectedRoles = FigVam.Domain.Components.ControlTemplateContracts.All
             .SelectMany(c => c.Parts).Where(p => p.IsFunctional).Select(p => p.Name)
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
@@ -184,6 +192,19 @@ public sealed class McpProtocolTests
         Assert.Equal("Login Prototype", (await Call("list_pages")).GetProperty("items").EnumerateArray().Single(p => p.GetProperty("id").GetGuid() == pageId).GetProperty("name").GetString());
         await Call("rename_page", new { pageId, name = "Login" });
         var screenRevision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        foreach (var (width, height) in new[] { (0d, 32d), (32d, 31.9d) })
+        {
+            var rejected = await Call("create_screen", new { pageId, width, height }, true);
+            Assert.Equal("SCREEN_DIMENSIONS_TOO_SMALL", rejected.GetProperty("code").GetString());
+            Assert.Contains("at least 32", rejected.GetProperty("message").GetString());
+        }
+        var smallBatch = await Call("execute_batch", new { expectedRevision = screenRevision, operations = new[]
+        {
+            new { id = "tooSmall", command = "create_screen", arguments = new { pageId, width = 31.9, height = 32 } }
+        } }, true);
+        Assert.Equal("SCREEN_DIMENSIONS_TOO_SMALL", smallBatch.GetProperty("code").GetString());
+        Assert.True(smallBatch.GetProperty("rolledBack").GetBoolean());
+        Assert.Equal(screenRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
         var screenResult = await Call("create_screen", new { pageId, width = 800, height = 600, name = "Sign in" });
         Assert.Equal(screenRevision + 1, screenResult.GetProperty("revision").GetInt64());
         var screenId = screenResult.GetProperty("screenId").GetGuid();

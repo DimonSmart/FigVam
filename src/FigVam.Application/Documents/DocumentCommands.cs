@@ -54,7 +54,12 @@ public sealed record DeleteDocumentCommand(Guid DocumentId, Guid CommandId, long
 public sealed record RenameDocumentCommand(Guid DocumentId, Guid CommandId, string Name);
 public sealed record RenamePageCommand(Guid DocumentId, Guid CommandId, Guid PageId, string Name);
 public sealed record RenameScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, string Name);
-public sealed record AddScreenCommand(Guid DocumentId, Guid CommandId, Guid PageId, Guid ScreenId, ScreenDimensions Dimensions, string? Name = null);
+public sealed record AddScreenCommand(Guid DocumentId, Guid CommandId, Guid PageId, Guid ScreenId, ScreenDimensions Dimensions, string? Name = null)
+{
+    public const double MinimumDimension = 32;
+    public const string MinimumDimensionsMessage = "New screen width and height must each be at least 32 logical UI units.";
+    public const string McpDescription = "Create a screen in a page with finite dimensions and an optional display name. " + MinimumDimensionsMessage;
+}
 public sealed record DuplicateScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid NewScreenId, long ExpectedRevision, string? Name = null);
 public sealed record ResizeScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, ScreenDimensions Dimensions, Guid? HistoryGroupId = null,
     bool UpdateWidth = true, bool UpdateHeight = true);
@@ -1191,6 +1196,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
                 document.Scenarios.Any(s => s.Id == command.ScreenId) || document.Screens.Any(s => s.Id == command.ScreenId || s.Variants.Any(v => v.Id == command.ScreenId)) || document.Nodes.Any(n => n.Id == command.ScreenId) || document.Tokens.Any(t => t.Id == command.ScreenId) || document.ComponentDefinitions.Any(d => d.Id == command.ScreenId || d.Parameters.Any(p => p.Id == command.ScreenId) || d.Slots.Any(s => s.Id == command.ScreenId) || d.Variants.Any(v => v.Id == command.ScreenId)))
                 return new(Result("DUPLICATE_ID"), null);
             if (!ScreenDimensions.IsValid(command.Dimensions)) return new(Result("INVALID_SCREEN_DIMENSIONS"), null);
+            if (command.Dimensions.Width < AddScreenCommand.MinimumDimension || command.Dimensions.Height < AddScreenCommand.MinimumDimension)
+                return new(Result("SCREEN_DIMENSIONS_TOO_SMALL") with { Explanation = AddScreenCommand.MinimumDimensionsMessage }, null);
             if (command.Name is not null && !ScreenNameValidator.IsValid(command.Name)) return new(Result("INVALID_SCREEN_NAME"), null);
             var revision = checked(state.Revision + 1);
             return new(Result("ACCEPTED", revision), new(

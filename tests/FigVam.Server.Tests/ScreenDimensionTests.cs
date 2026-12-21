@@ -35,7 +35,14 @@ public sealed class ScreenDimensionTests : IDisposable
         foreach (var dimensions in new ScreenDimensions[] { new(-1, 10), new(10, -1), new(double.NaN, 10), new(10, double.PositiveInfinity), new(double.NegativeInfinity, 0), null! })
             Assert.Equal("INVALID_SCREEN_DIMENSIONS", (await Handler().HandleAsync(new AddScreenCommand(doc, Guid.NewGuid(), page, screen, dimensions), alice)).Code);
         Assert.Equal(1, (await Journal().ReadAsync(doc))!.Revision);
-        var create = new AddScreenCommand(doc, Guid.NewGuid(), page, screen, new(0, 0));
+        foreach (var dimensions in new ScreenDimensions[] { new(0, 32), new(32, 0), new(31.99, 32), new(32, 31.99) })
+        {
+            var rejected = await Handler().HandleAsync(new AddScreenCommand(doc, Guid.NewGuid(), page, screen, dimensions), alice);
+            Assert.Equal("SCREEN_DIMENSIONS_TOO_SMALL", rejected.Code);
+            Assert.Equal(AddScreenCommand.MinimumDimensionsMessage, rejected.Explanation);
+        }
+        Assert.Equal(1, (await Journal().ReadAsync(doc))!.Revision);
+        var create = new AddScreenCommand(doc, Guid.NewGuid(), page, screen, new(32, 32));
         Assert.Equal("FORBIDDEN", (await Handler().HandleAsync(create, new("viewer"))).Code);
         var first = await Handler().HandleAsync(create, alice);
         Assert.True(first.Accepted);
@@ -61,6 +68,28 @@ public sealed class ScreenDimensionTests : IDisposable
         Assert.Contains(DocumentStructureValidator.Validate(invalid, new EmptyNodeProfile()), e => e.Code == "INVALID_SCREEN_DIMENSIONS");
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ScreenStructure>($"{{\"Id\":\"{screen}\",\"ChildIds\":[],\"Variants\":[]}}"));
         Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<ScreenDimensions>("{\"Width\":0}"));
+    }
+
+    [Fact]
+    public async Task LegacySmallScreensRemainValidReadableAndDuplicable()
+    {
+        var dimensions = new ScreenDimensions(0, 31.5);
+        var legacy = new DocumentStructure(doc, [new(page, [screen])], [new(screen, [], dimensions)], []);
+        Assert.True(ScreenDimensions.IsValid(dimensions));
+        Assert.Empty(DocumentStructureValidator.Validate(legacy, new EmptyNodeProfile()));
+        await Journal().InitializeAsync(legacy);
+        Assert.Equal(dimensions, await Current());
+
+        var query = new DocumentStructureQueries(new Access(), Journal(), new EmptyNodeProfile());
+        var result = await query.QueryAsync(doc, new("screen", screen, Fields: "dimensions"), alice);
+        Assert.Equal(dimensions, Assert.Single(result.Response!.Items).Dimensions);
+
+        var copy = Guid.NewGuid();
+        var originalState = (await Journal().ReadAsync(doc))!;
+        Assert.True((await Handler().HandleAsync(new DuplicateScreenCommand(doc, Guid.NewGuid(), screen, copy, originalState.Revision), alice)).Accepted);
+        var screens = (await Journal().ReadAsync(doc))!.Document.Screens;
+        Assert.Equal(dimensions, Assert.Single(screens, s => s.Id == copy).Dimensions);
+        Assert.Equal(dimensions, Assert.Single(screens, s => s.Id == screen).Dimensions);
     }
 
     [Fact]

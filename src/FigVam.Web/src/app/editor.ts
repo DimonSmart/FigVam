@@ -28,7 +28,7 @@ import { createCanvasChrome } from './canvas-chrome';
 import { createPreviewChrome } from './preview-chrome';
 import { disposeApplicationRoot, mountApplicationRoot } from './application-root';
 import { ApplicationShell } from './application-shell';
-import { createDocumentShellModel, createDeletionViewModel, canEditDocument } from './document-shell-state';
+import { createDocumentShellModel, createDeletionViewModel, canEditDocument, NEW_SCREEN_DIMENSION_ERROR, parseNewScreenDimension } from './document-shell-state';
 import { createApplicationShellState } from './application-shell-state';
 import { createApplicationViews } from './application-views';
 import { aborted, errorMessage, text, requiredRecord, array } from '../api/decode';
@@ -1084,8 +1084,8 @@ async function signOut() {
 }
 function createScreen() {
   if (documentShell.getSnapshot().pageBusy) return;
-  const width = Number.parseFloat(documentShell.getSnapshot().screenWidth), height = Number.parseFloat(documentShell.getSnapshot().screenHeight);
-  if (!Number.isFinite(width) || width < 0 || !Number.isFinite(height) || height < 0) { message('', 'Укажите конечные неотрицательные ширину и высоту.'); return; }
+  const width = parseNewScreenDimension(documentShell.getSnapshot().screenWidth), height = parseNewScreenDimension(documentShell.getSnapshot().screenHeight);
+  if (width === null || height === null) { message('', NEW_SCREEN_DIMENSION_ERROR); return; }
   const pageId = selectionState.selectedPage;
   if (!pageId) return;
   const screenId = crypto.randomUUID();

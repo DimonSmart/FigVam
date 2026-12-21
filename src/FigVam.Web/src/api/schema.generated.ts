@@ -2905,7 +2905,7 @@ export interface paths {
         put?: never;
         /**
          * Add a screen to a page
-         * @description dimensions requires width and height in logical uiUnits. Both must be finite and non-negative; zero is valid.
+         * @description Both dimensions must be finite. New screen width and height must each be at least 32 logical UI units.
          */
         post: {
             parameters: {

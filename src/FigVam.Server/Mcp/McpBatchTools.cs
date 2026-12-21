@@ -95,7 +95,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var name = args.Name;
             return context.Operations.RenamePage(pageId, name, null, ct);
         });
-        Register<AddScreenCommand, CreateScreenArguments>("create_screen", "Screen", "Create a screen in a page with dimensions in logical UI units and an optional display name.", true, StandaloneRevision.None, ["pageId", "screenId"], [], static (context, args, ct) =>
+        Register<AddScreenCommand, CreateScreenArguments>("create_screen", "Screen", AddScreenCommand.McpDescription, true, StandaloneRevision.None, ["pageId", "screenId"], [], static (context, args, ct) =>
         {
             var pageId = args.PageId;
             var width = args.Width;
@@ -924,6 +924,9 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             EnumValues<PreviewEvent>("event");
         if (binding.ArgumentsType == typeof(CreateGuideArguments))
             properties["axis"]!.AsObject()["enum"] = new JsonArray("x", "y");
+        if (binding.ArgumentsType == typeof(CreateScreenArguments))
+            foreach (var axis in new[] { "width", "height" })
+                properties[axis]!.AsObject()["minimum"] = AddScreenCommand.MinimumDimension;
         if (standalone)
         {
             properties["commandId"] = Options.GetJsonSchemaAsNode(typeof(Guid?));

@@ -19,7 +19,7 @@ type Operation={mutation:DocumentCommandOperation;selection:string|null;selectio
 export type DatasetUsage=Schemas['DatasetUsage'];
 export type Summary={id:string;name:string;fixtureBytes:number;connectorId:string|null;rootKind:string|null;itemCount:number|null};
 export type Draft={name:string;base:string;text:string;revision:number;conflict:boolean};
-export interface State {items:Summary[];selection:string|null;detail:{name:string;fixture:string;revision:number;connectorId:string|null}|null;usages:DatasetUsage[];usageError:string;usagesLoaded:boolean;total:number;status:string;error:string;retry:boolean;formKey:number;draft:Draft|null;dirtyIds:string[];orphanDrafts:{id:string;name:string}[]}
+export interface State {items:Summary[];selection:string|null;detail:{name:string;fixture:string;revision:number;connectorId:string|null}|null;usages:DatasetUsage[];usageError:string;usagesLoaded:boolean;total:number;status:string;error:string;retry:boolean;formKey:number;draft:Draft|null;dirtyIds:string[];conflictingIds:string[];orphanDrafts:{id:string;name:string}[]}
 interface Context {documentId:string|null;documentRole:string|null;revision:number|null;catalogRevision:number|null;token:string|null;generation:number;navigationEpoch:number}
 interface Options {
   model:ReturnType<typeof createDatasetsModel>;request:ApiClient;getContext():Context;pageSize:number;isActive():boolean;openUsage(usage:DatasetUsage):void;
@@ -28,7 +28,7 @@ interface Options {
   refreshWorkspace(signal:AbortSignal,current:()=>boolean):Promise<unknown>;
   run(action:()=>Promise<unknown>,work:(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>):Promise<unknown>;
 }
-const initial=():State=>({items:[],selection:null,detail:null,usages:[],usageError:'',usagesLoaded:false,total:0,status:'',error:'',retry:false,formKey:0,draft:null,dirtyIds:[],orphanDrafts:[]});
+const initial=():State=>({items:[],selection:null,detail:null,usages:[],usageError:'',usagesLoaded:false,total:0,status:'',error:'',retry:false,formKey:0,draft:null,dirtyIds:[],conflictingIds:[],orphanDrafts:[]});
 export function createDatasetsModel(){return createViewModel(DatasetWorkspace);}
 export function createDatasets({model,request,getContext,isActive,openUsage,startRequest,synchronizeConfirmation,refreshWorkspace,run}:Options){
   const operations=new Map<string,Operation>();
@@ -57,10 +57,10 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
     state={...state,...patch,draft:getDraft(patch.selection===undefined?state.selection:patch.selection)};
     const doc=getContext().documentId,op=doc?operations.get(doc):undefined;
     const local=doc?drafts.get(doc):undefined;
-    state={...state,dirtyIds:[...local?.keys()??[]],orphanDrafts:[...local?.entries()??[]].filter(([id])=>!state.items.some(i=>i.id===id)).map(([id,d])=>({id,name:d.name}))};
+    state={...state,dirtyIds:[...local?.keys()??[]],conflictingIds:[...local?.entries()??[]].filter(([,draft])=>draft.conflict).map(([id])=>id),orphanDrafts:[...local?.entries()??[]].filter(([id])=>!state.items.some(i=>i.id===id)).map(([id,d])=>({id,name:d.name}))};
     model.publish({state,editable:editable(),busy:!!op,pendingRetry:!!op&&!op.busy,select,
       reload:()=>{catalogRevision=null;if(getContext().documentId){const refresh=()=>run(refresh,refreshWorkspace);void refresh();}},
-      retryCommand:()=>{if(op)void command(op);},create,replace,remove,rename,duplicate,change,discard,save,openUsage});
+      retryCommand:()=>{if(op)void command(op);},create,replace,remove,rename,duplicate,exportFixture,change,discard,save,openUsage});
   }
   function reset(){readController?.abort();readController=null;generation++;selectionEpoch++;catalogRevision=null;state={...initial(),formKey:state.formKey+1};render();}
   async function load():Promise<void>{
@@ -165,31 +165,83 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
     const op:Operation={mutation,selection,selectionEpoch,busy:false,clearDraft};
     operations.set(doc,op);void command(op);
   }
-  function create(name:string,csv:boolean,content:string){
+  function create(name:string,csv:boolean,content:string,openCopy=true){
     const datasetId=crypto.randomUUID(),base={commandId:crypto.randomUUID(),datasetId,name};
-    submit(csv?{command:'add-csv-dataset',body:{...base,csv:content}}:{command:'add-dataset',body:{...base,fixtureJson:content}},datasetId);
+    submit(csv?{command:'add-csv-dataset',body:{...base,csv:content}}:{command:'add-dataset',body:{...base,fixtureJson:content}},openCopy?datasetId:state.selection);
   }
   function replace(csv:boolean,content:string){
     const revision=state.detail?.revision,datasetId=state.selection;if(revision===undefined||!datasetId||getDraft()?.conflict)return;
     const base={commandId:crypto.randomUUID(),datasetId,expectedRevision:revision};
     submit(csv?{command:'replace-dataset-fixture-from-csv',body:{...base,csv:content}}:{command:'replace-dataset-fixture',body:{...base,fixtureJson:content}},datasetId,datasetId);
   }
-  function rename(){
-    const revision=state.detail?.revision,datasetId=state.selection;if(revision===undefined||!datasetId)return;
-    const name=prompt('Имя датасета',state.detail?.name??'')?.trim();
-    if(name&&name!==state.detail?.name)submit({command:'rename-dataset',body:{commandId:crypto.randomUUID(),datasetId,expectedRevision:revision,name}},datasetId);
+  // Row actions are independent of the displayed dataset. Bind async reads and
+  // confirmations to the original document, revision and access.
+  function rowTarget(id:string,write:boolean){
+    const ctx=getContext(),doc=ctx.documentId,revision=ctx.revision;
+    const item=state.items.find(i=>i.id===id);
+    if(!doc||revision===null||!item||!isActive()||!ctx.token||write&&(!editable()||operations.has(doc)))return null;
+    const valid=()=>{
+      const now=getContext();
+      return isActive()&&now.documentId===doc&&now.revision===revision&&now.token===ctx.token&&
+        now.navigationEpoch===ctx.navigationEpoch&&(!write||editable()&&!operations.has(doc));
+    };
+    const path='/api/v1/documents/'+encodeURIComponent(doc)+'/datasets/'+encodeURIComponent(id);
+    return {item,revision,valid,path};
   }
-  async function remove(){
-    const revision=state.detail?.revision,datasetId=state.selection,ctx=getContext(),selection=selectionEpoch;
-    if(revision===undefined||!datasetId||state.usages.length||!state.usagesLoaded||!editable())return;
-    if(!(await requestConfirmation('Удалить датасет «'+(state.detail?.name??'')+'»?',{action:'Удалить'})))return;
-    const now=getContext();if(now.documentId!==ctx.documentId||now.navigationEpoch!==ctx.navigationEpoch||now.token!==ctx.token||selection!==selectionEpoch||revision!==state.detail?.revision||state.usages.length||!state.usagesLoaded||!editable())return;
-    submit({command:'delete-dataset',body:{commandId:crypto.randomUUID(),datasetId,expectedRevision:revision}},null,datasetId);
+  type RowTarget=NonNullable<ReturnType<typeof rowTarget>>;
+  async function rowFixture(target:RowTarget){
+    const {item,revision,path,valid}=target;
+    if(state.selection===item.id&&state.detail?.revision===revision)return state.detail.fixture;
+    const fixture=await request(path+'/fixture?revision='+revision,{},undefined,valid);
+    return text(requiredRecord(fixture).fixtureJson);
   }
-  function duplicate(){
-    if(!state.detail||!editable())return;
-    const name=prompt('Имя копии датасета',state.detail.name+' — копия');
-    if(name?.trim())create(name.trim(),false,state.detail.fixture);
+  async function rowRead<T>(target:RowTarget,read:()=>Promise<T>,apply:(value:T)=>void){
+    try{
+      const value=await read();
+      if(target.valid())apply(value);
+    }catch(error){if(target.valid()&&!aborted(error))render({error:errorMessage(error)});}
+  }
+  function rename(id:string){
+    const target=rowTarget(id,true);if(!target)return;
+    const name=prompt('Имя датасета',target.item.name)?.trim();
+    if(target.valid()&&name&&name!==target.item.name)
+      submit({command:'rename-dataset',body:{commandId:crypto.randomUUID(),datasetId:id,expectedRevision:target.revision,name}},state.selection);
+  }
+  async function remove(id:string,showUsages:()=>void){
+    const target=rowTarget(id,true);if(!target)return;
+    let used:boolean;
+    try{
+      used=state.selection===id&&state.detail?.revision===target.revision&&state.usagesLoaded?state.usages.length>0:
+        page(await request(target.path+'/usages?revision='+target.revision+'&offset=0&limit=1',{},undefined,target.valid),requiredRecord).total>0;
+    }catch(error){
+      if(target.valid()&&!aborted(error))render({error:errorMessage(error)});
+      return;
+    }
+    if(!target.valid())return;
+    if(used){showUsages();return;}
+    if(!(await requestConfirmation('Удалить датасет «'+target.item.name+'»?',{action:'Удалить'}))||!target.valid())return;
+    submit({command:'delete-dataset',body:{commandId:crypto.randomUUID(),datasetId:id,expectedRevision:target.revision}},state.selection===id?null:state.selection,id);
+  }
+  function duplicate(id:string){
+    const target=rowTarget(id,true);if(!target)return;
+    const copy=(fixture:string)=>{
+      const name=prompt('Имя копии датасета',target.item.name+' — копия');
+      if(target.valid()&&name?.trim())create(name.trim(),false,fixture,state.selection===id);
+    };
+    if(state.selection===id&&state.detail?.revision===target.revision)copy(state.detail.fixture);
+    else void rowRead(target,()=>rowFixture(target),copy);
+  }
+  function exportFixture(id:string,deliver:(name:string,fixture:string)=>void){
+    const target=rowTarget(id,false);if(!target)return;
+    const exportJson=(fixture:string)=>{
+      const draft=getDraft(id)?.text??fixture;
+      if(parseFixture(draft).valid)deliver(target.item.name,draft);
+      else render({error:'Исправьте ошибки JSON перед экспортом.'});
+    };
+    const draft=getDraft(id);
+    if(draft)exportJson(draft.text);
+    else if(state.selection===id&&state.detail?.revision===target.revision)exportJson(state.detail.fixture);
+    else void rowRead(target,()=>rowFixture(target),exportJson);
   }
   function save(){
     const draft=getDraft();if(!draft||draft.conflict||!parseFixture(draft.text).valid)return;

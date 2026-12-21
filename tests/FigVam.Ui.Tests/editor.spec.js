@@ -226,7 +226,7 @@ test('creates and selects all screens in the page tree, validates dimensions and
   const pages = await (await page.request.get(`${api}/pages`, { headers })).json();
   await page.getByRole('link', { name: '← Документы' }).click();
   for (let i = 0; i < 20; i++) {
-    await postSuccessfully(page.request, `${api}/commands/add-screen`, { headers, data: { commandId: require('node:crypto').randomUUID(), pageId: pages.items[0].id, screenId: require('node:crypto').randomUUID(), dimensions: { width: i, height: 10 } } });
+    await postSuccessfully(page.request, `${api}/commands/add-screen`, { headers, data: { commandId: require('node:crypto').randomUUID(), pageId: pages.items[0].id, screenId: require('node:crypto').randomUUID(), dimensions: { width: 32 + i, height: 32 } } });
   }
   await page.getByRole('link', { name: 'Screens', exact: true }).click();
   await expect(page.locator('#screens button.screen-select')).toHaveCount(21);
@@ -563,4 +563,45 @@ test('version history resolves Google authors without changing stored version me
   await expect(page.locator('#versions-list')).toContainText('Test author');
   await expect(page.locator('#versions-list')).toContainText('Пользователь Google · 654321');
   await expect(page.locator('#versions-list .version-day')).toHaveCount(2);
+});
+
+test('new screen creation requires an accessible minimum of 32 on both axes', async ({ page }) => {
+  await page.goto('/');
+  await login(page);
+  await page.getByLabel('Имя нового документа').fill('Screen minimum');
+  await page.getByRole('button', { name: 'Создать документ' }).click();
+  await page.getByRole('button', { name: 'Создать страницу' }).click();
+  await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);
+
+  const width = page.getByRole('spinbutton', { name: 'Ширина экрана' });
+  const height = page.getByRole('spinbutton', { name: 'Высота экрана' });
+  const submit = page.getByRole('button', { name: 'Создать экран', exact: true });
+  const error = page.locator('#screen-create').getByRole('alert');
+  const attempts = [];
+  await page.route('**/commands/add-screen', route => {
+    attempts.push(route.request().postDataJSON().dimensions);
+    return route.continue();
+  });
+
+  for (const [w, h, field] of [['0', '32', width], ['32', '0', height], ['31.9', '32', width],
+    ['32', '31.9', height], ['-1', '32', width], ['32', '', height]]) {
+    await width.fill(w);
+    await height.fill(h);
+    await submit.click();
+    await expect(error).toHaveText(/не меньше 32/);
+    await expect(field).toBeFocused();
+    await expect(field).toHaveAttribute('aria-invalid', 'true');
+    await expect(field).toHaveAccessibleDescription(/не меньше 32/);
+    await expect(page.locator('#screens .screen-select')).toHaveCount(0);
+  }
+  expect(attempts).toEqual([]);
+
+  await width.fill('32');
+  await height.fill('32');
+  await expect(error).toHaveCount(0);
+  await height.press('Enter');
+  const screen = page.locator('#screens .screen-select');
+  await expect(screen).toHaveText(/32 × 32/);
+  await expect(screen).toHaveAttribute('aria-pressed', 'true');
+  expect(attempts).toEqual([{ width: 32, height: 32 }]);
 });
