@@ -80,7 +80,7 @@ test('border style editor supports partial fields and rejects invalid color with
   expect(persisted.items[0].fields.cornerRadius.value).toBe(8);
 });
 
-test('border style choices stay current while the same frame is selected', async ({ page, request }) => {
+async function openFrameInspector(page, request) {
   const { randomUUID } = require('node:crypto');
   const documentId = randomUUID(), pageId = randomUUID(), screenId = randomUUID(), nodeId = randomUUID();
   const base = `/api/v1/documents/${documentId}`;
@@ -92,7 +92,11 @@ test('border style choices stay current while the same frame is selected', async
   await post('/api/v1/documents', { documentId, name: 'Style choice refresh' });
   await post(`${base}/commands/add-page`, { commandId: randomUUID(), pageId });
   await post(`${base}/commands/add-screen`, { commandId: randomUUID(), pageId, screenId, dimensions: { width: 800, height: 600 } });
-  await post(`${base}/commands/add-node`, { commandId: randomUUID(), nodeId, parentId: screenId, kind: 'Frame' });
+  const localBorder = { type: 'color', red: 12, green: 34, blue: 56, alpha: 255 };
+  await post(`${base}/commands/add-node`, {
+    commandId: randomUUID(), nodeId, parentId: screenId, kind: 'Frame',
+    properties: { borderColor: localBorder }
+  });
   await page.goto(`/documents/${documentId}`);
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
@@ -100,7 +104,11 @@ test('border style choices stay current while the same frame is selected', async
   await show(page, 'layers');
   const frame = page.locator(`[role=treeitem][data-id="${nodeId}"]`);
   await frame.press('Enter');
-  const dropdown = page.locator('#visual-property-borderStyle');
+  return { base, headers, screenId, nodeId, frame, localBorder, dropdown: page.locator('#visual-property-borderStyle') };
+}
+
+test('border style choices stay current while the same frame is selected', async ({ page, request }) => {
+  const { frame, dropdown } = await openFrameInspector(page, request);
   await expect(dropdown).toContainText('Нет стилей данного типа');
 
   await show(page, 'assets');
@@ -126,6 +134,41 @@ test('border style choices stay current while the same frame is selected', async
   await expect(page.locator('#styles-list')).not.toContainText('border.original');
   await expect(dropdown).toContainText('Нет стилей данного типа');
   await expect(frame).toHaveAttribute('aria-selected', 'true');
+});
+
+test('choosing no border style removes only the frame reference and can be undone', async ({ page, request }) => {
+  const { base, headers, screenId, nodeId, localBorder, dropdown } = await openFrameInspector(page, request);
+  const surface = page.locator(`[data-visual-node="${nodeId}"] > .visual-surface`);
+  const read = async path => {
+    const response = await request.get(path, { headers });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  };
+  const properties = async () => (await read(`${base}/nodes?screenId=${screenId}&fields=properties`))
+    .items.find(node => node.id === nodeId).properties;
+
+  await show(page, 'assets');
+  await page.locator('#styles-type').selectOption('BorderStyle');
+  await page.locator('#styles-name').fill('border.detachable');
+  await page.getByLabel('Толщина рамки: переопределить').check();
+  await page.getByLabel('Толщина рамки: значение').fill('4');
+  await page.getByRole('button', { name: 'Создать стиль' }).click();
+  await expect(dropdown).toContainText('border.detachable');
+  const [{ id: styleId }] = (await read(`${base}/styles`)).items;
+
+  await dropdown.selectOption({ label: 'border.detachable' });
+  await expect.poll(async () => (await properties()).borderStyle).toEqual({ type: 'style', styleId });
+  await expect(surface).toHaveCSS('border-top-width', '4px');
+  await dropdown.selectOption({ label: 'Без стиля' });
+  await expect.poll(async () => (await properties()).borderStyle).toBeUndefined();
+  await expect(dropdown).toHaveValue('');
+  await expect(surface).toHaveCSS('border-top-width', '0px');
+  expect((await properties()).borderColor).toEqual(localBorder);
+  expect((await read(`${base}/styles`)).items).toEqual(expect.arrayContaining([expect.objectContaining({ id: styleId })]));
+
+  await page.locator('#undo').click();
+  await expect(dropdown).toHaveValue(styleId);
+  await expect(surface).toHaveCSS('border-top-width', '4px');
 });
 
 test('DTCG import is visible and imported typography can be applied to a reusable text style', async ({ page, request }) => {

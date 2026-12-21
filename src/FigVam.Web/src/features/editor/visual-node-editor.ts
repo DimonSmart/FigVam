@@ -305,18 +305,36 @@ export function createVisualNodeEditor({
       const choices=definition.type==='Asset'?[...model.assets.values()]:
         definition.type==='StyleReference'?styleReferenceChoices(model,definition.styleType):
         definition.type==='TokenReference'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
-      const signature=JSON.stringify([definition,choices,Boolean(state),context.theme]);
+      const canClearBorderStyle=prefix==='visual-property'&&name==='borderStyle'&&definition.type==='StyleReference'&&
+        !definition.required&&!context.variantId&&!context.authoringRoot;
+      const signature=JSON.stringify([definition,choices,Boolean(state),context.theme,canClearBorderStyle]);
       const valueSignature=JSON.stringify(values?.[name]??definition.defaultValue);
       const previous=existing.get(name);
       let field:Field;
       if(!previous||previous.signature!==signature){
         const spec=createNodeValueSpec(name,controlDefinition,model,values?.[name],prefix);
+        if(canClearBorderStyle&&spec.kind==='scalar'&&spec.choices?.length)spec.placeholder='Без стиля';
         field={...createValueField(spec,prefix+'-'+name,{onEdit:update,validateInitial:values?.[name]?.type==='token'}),signature,valueSignature};
         function update(kind:EditKind){
           if(!state||prefix==='visual-property'&&model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked')return;
           const raw = field.read();
           const automaticField = prefix === 'visual-property';
           const discrete = kind === 'discrete' || kind === 'commit';
+          if(canClearBorderStyle&&discrete&&raw===''&&field.readBaseline()&&node){
+            const current=getContext();
+            // The empty option removes a saved reference; it is not a literal value to autosave.
+            field.write(field.lastRaw??field.readBaseline());
+            if(canEdit(current.documentRole)&&begin('remove-node-properties',{
+              nodeId:node.id,properties:[name],expectedRevision:current.revision
+            },state)){
+              automatic.get(state)?.fields.delete(name);
+              state.values.delete(name);
+              field.write(field.readBaseline());
+              field.lastRaw=field.read();
+            }
+            return;
+          }
+
           // Browsers emit both input and change, including a delayed change on blur.
           // A no-op must not clear the last acknowledgement or requeue saved values.
           if (automaticField && sameRaw(field.lastRaw, raw)) {
