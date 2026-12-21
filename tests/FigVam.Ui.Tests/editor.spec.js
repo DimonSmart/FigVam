@@ -296,6 +296,15 @@ test('shows selected screen and provides local accessible viewport controls', as
   expect(await page.locator('#revision').textContent()).toBe(revision);
   await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('0'); await page.getByLabel('Высота экрана').fill('0');
   await page.getByRole('button', { name: 'Создать экран' }).click();
+  await expect(page.locator('#screen-create-error')).toContainText('32');
+  // Creation enforces 32×32; resizing an existing screen still accepts zero.
+  await page.getByLabel('Ширина экрана').fill('32');
+  await page.getByLabel('Высота экрана').fill('32');
+  await page.getByRole('button', { name: 'Создать экран' }).click();
+  await expect(page.getByText('Экран: 32 × 32 uiUnit')).toBeVisible();
+  await page.locator('#resize-width').fill('0');
+  await page.locator('#resize-height').fill('0');
+  await page.locator('#resize-height').press('Enter');
   await expect(page.getByText('Экран: 0 × 0 uiUnit')).toBeVisible();
   await page.getByRole('button', { name: 'Вместить экран' }).click();
   expect(await boundary.evaluate(el => el.style.transform)).not.toMatch(/NaN|Infinity/);
