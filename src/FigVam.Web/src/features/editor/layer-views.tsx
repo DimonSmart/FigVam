@@ -54,13 +54,13 @@ function MetadataView(p:MetadataViewProps) {
     <p id="node-metadata-status" role="status">{p.status}</p>
     <p id="node-metadata-error" role="alert">{p.error}</p>
     {(['name','key'] as const).map(kind=><form key={kind} id={'node-'+kind+'-form'} onSubmit={event=>{event.preventDefault();p.submit(kind);}}>
-      <label>{kind==='name'?'Имя слоя ':'Semantic key '}
+      <label>{kind==='name'?'Имя слоя ':'Метка '}
         <TextInput id={'node-'+kind} maxLength={256} aria-describedby={kind==='key'?'node-key-help':undefined}
           value={kind==='name'?p.name:p.keyValue} readOnly={p.readOnly}
           onChange={event=>p.change(kind,event.currentTarget.value)} onBlur={()=>p.submit(kind)}
           onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Enter'){event.preventDefault();p.submit(kind);}else if(event.key==='Escape')p.cancel(kind);}}/>
       </label>
-      {kind==='key'&&<p id="node-key-help">Пустое значение удаляет semantic key.</p>}
+      {kind==='key'&&<p id="node-key-help">Метка для поиска. Может совпадать у разных слоёв. Пустое значение удаляет метку.</p>}
     </form>)}
     <Button id="node-metadata-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>Повторить неподтверждённую команду</Button>
   </div>;

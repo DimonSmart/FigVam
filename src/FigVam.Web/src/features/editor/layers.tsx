@@ -138,7 +138,9 @@ export function createLayers({
       drafts?.delete(kind); return;
     }
     if (value.length > 256 || /[\u0000-\u001f\u007f-\u009f]/.test(value) || (kind === 'key' && value !== '' && !value.trim())) {
-      nodeMetadata.error = 'Проверьте значение: не более 256 символов, без управляющих символов; semantic key не может состоять из пробелов.'; renderNodeMetadata(); return;
+      nodeMetadata.error = kind === 'key'
+        ? 'Метка: не более 256 символов, без управляющих символов. Метка не может состоять из одних пробелов.'
+        : 'Имя: не более 256 символов, без управляющих символов.'; renderNodeMetadata(); return;
     }
     const body={commandId:crypto.randomUUID(),nodeId:node};
     const op:MetadataOperation=kind==='name'?{kind,body:{...body,name:value},state:'pending'}:{kind,body:{...body,semanticKey:value===''?null:value},state:'pending'};

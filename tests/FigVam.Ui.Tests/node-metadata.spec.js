@@ -18,7 +18,7 @@ async function setup(page, request, name, nodes) {
  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
  await page.locator('#screens button.screen-select').first().click();
- return {command,screenId};
+ return {command,screenId,base,headers};
 }
 test('node metadata supports confirmation, lost response retry, deletion and viewer', async ({ page, request }) => {
  const node='11111111-1111-1111-1111-111111111111';
@@ -83,4 +83,29 @@ test('late metadata responses cannot affect a new selection and active access re
  await expect(page.locator('#editor-view')).toBeVisible(); await expect(page.locator('#node-name')).toHaveValue('Second');
  await page.unroute(`**/nodes/${first}?*`); await page.route(`**/nodes/${first}?*`, route=>route.fulfill({status:403,json:{}}));
  await page.getByRole('treeitem').first().click(); await expect(page.locator('#editor-view')).toBeHidden();
+});
+
+test('layer label reads existing semanticKey and finds both layers with the same tag', async ({ page, request }) => {
+ const first=randomUUID(), second=randomUUID();
+ const {base,headers,screenId}=await setup(page,request,'Layer tags',[
+  {id:first,name:'First action',semanticKey:'submit'},{id:second,name:'Second action'}
+ ]);
+ const field=page.getByRole('textbox',{name:'Метка',exact:true});
+ await page.getByRole('treeitem',{name:/First action/}).click();
+ await expect(field).toHaveValue('submit');
+ await expect(field).toHaveAccessibleDescription(/Метка для поиска/);
+ await page.getByRole('treeitem',{name:/Second action/}).click();
+ await expect(field).toHaveValue('');
+ await field.fill('   ');
+ await field.press('Enter');
+ await expect(page.locator('#node-metadata-error')).toContainText('Метка не может состоять из одних пробелов.');
+ const pending=page.waitForResponse(r=>r.request().method()==='POST'&&r.url().endsWith('/commands/set-node-semantic-key'));
+ await field.fill('submit');
+ await field.press('Enter');
+ const saved=await pending;
+ expect(saved.ok(),await saved.text()).toBe(true);
+ expect(saved.request().postDataJSON().semanticKey).toBe('submit');
+ const response=await request.get(base+'/nodes?screenId='+screenId+'&semanticKey=submit&fields=name,semanticKey',{headers});
+ expect(response.ok(),await response.text()).toBe(true);
+ expect((await response.json()).items.map(n=>[n.id,n.semanticKey]).sort()).toEqual([[first,'submit'],[second,'submit']].sort());
 });
