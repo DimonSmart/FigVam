@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
-import { Film, ListOrdered, Play, Plus, MousePointer2 } from 'lucide-react';
+import { ArrowDown, ArrowUp, Film, ListOrdered, Play, Plus, MousePointer2, Trash2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
-import { TextInput } from '../../ui/Inputs';
+import { NumberInput, TextInput } from '../../ui/Inputs';
 import { requestConfirmation } from '../../ui/confirmation';
-import { parseGuidedScenario, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep, type GuidedView } from '../../canvas/guided-preview';
+import { guidedPresentationOnly, parseGuidedScenario, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep, type GuidedView } from '../../canvas/guided-preview';
 import type { ScreenItem } from '../../api/document-queries';
 import type { ScreenSourceNode } from '../../canvas/screen-source-nodes';
 
@@ -37,48 +37,72 @@ function ScreenChoice({label,value,options,change,optional=false}:{label:string;
     {options.map(screen=><option key={screen.id} value={screen.id}>{screen.label}</option>)}
   </select></label>;
 }
-function StepEditor({step,index,screens,lockedScreen,replace,remove,move,first,last,actions,revision}:{
-  step:GuidedStep;index:number;screens:GuideScreen[];lockedScreen:boolean;replace(s:GuidedStep):void;remove():void;
+const newActions=[
+  ['banner','Показать подсказку'],['highlight','Подсветить элемент'],['click','Нажать кнопку'],
+  ['input','Заполнить поле'],['require','Проверить открытый экран'],
+] as const;
+type NewAction=(typeof newActions)[number][0];
+const actionLabels:Record<GuidedStep['action'],string>={note:'Показать подсказку',banner:'Показать подсказку',
+  highlight:'Подсветить элемент',click:'Нажать кнопку',input:'Заполнить поле',require:'Проверить экран'};
+function Duration({value,change,label}:{value:number;change(ms:number):void;label:string}){
+  return <label className="guided-row-duration"><NumberInput aria-label={label} min={0.1} max={30} step={0.1} value={value/1000}
+    onChange={event=>change(Math.round(Number(event.currentTarget.value)*1000))}/> с</label>;
+}
+function StepEditor({step,index,screens,replace,remove,move,first,last,actions,revision}:{
+  step:GuidedStep;index:number;screens:GuideScreen[];replace(s:GuidedStep):void;remove():void;
   move(direction:-1|1):void;first:boolean;last:boolean;actions:GuidedActions;revision:number
 }){
   const [nodes,setNodes]=useState<ScreenSourceNode[]>([]),[nodeError,setNodeError]=useState('');
+  const targetAction=step.action==='click'||step.action==='input'||step.action==='highlight';
+  const nodeId=step.action==='highlight'?step.highlight?.nodeId:step.nodeId;
   useEffect(()=>{
     const abort=new AbortController();setNodes([]);setNodeError('');
-    if(step.screenId&&step.action!=='note')void actions.nodes(step.screenId,abort.signal)
+    if(step.screenId&&targetAction)void actions.nodes(step.screenId,abort.signal)
       .then(items=>{if(!abort.signal.aborted)setNodes(items);})
       .catch(error=>{if(!abort.signal.aborted)setNodeError(explain(error));});
     return()=>abort.abort();
-  },[step.screenId,step.action,actions,revision]);
-  const targets=nodes.filter(n=>step.action==='click'?n.kind==='Button':n.kind==='TextInput');
-  return <fieldset className="guided-step-editor">
-    <legend>Шаг {index+1}</legend>
-    {!lockedScreen&&<ScreenChoice label={'Экран шага '+(index+1)} value={step.screenId} options={screens}
-      change={screenId=>replace({...step,screenId,nodeId:undefined})}/>}
-    <label>Подсказка <TextInput aria-label={'Подсказка шага '+(index+1)} maxLength={500} value={step.text} onChange={e=>replace({...step,text:e.currentTarget.value})}/></label>
-    <div className="guided-fields">
-      <label>Действие <select aria-label={'Действие шага '+(index+1)} value={step.action} onChange={e=>{
-        const action=e.currentTarget.value;
-        if(action==='note'||action==='click'||action==='input')replace({...step,action,nodeId:undefined,value:undefined});
-      }}>
-        <option value="note">Показать подсказку</option><option value="click">Нажать кнопку</option><option value="input">Заполнить поле</option>
-      </select></label>
-      {step.action!=='note'&&<label>Элемент <select aria-label={'Элемент шага '+(index+1)} value={step.nodeId??''} onChange={e=>replace({...step,nodeId:e.currentTarget.value||undefined})}>
-        <option value="">Выберите элемент</option>
-        {step.nodeId&&!targets.some(n=>n.id===step.nodeId)&&<option value={step.nodeId}>Недоступный элемент</option>}
-        {targets.map(n=><option value={n.id} key={n.id}>{n.name||n.kind+' · '+n.id.slice(0,8)}</option>)}
-      </select></label>}
-      {step.action==='input'&&<label>Пример ввода <TextInput aria-label={'Пример ввода шага '+(index+1)} maxLength={1024} value={step.value??''} onChange={e=>replace({...step,value:e.currentTarget.value})}/></label>}
-    </div>
-    {nodeError&&<small role="alert">{nodeError}</small>}
-    <ScreenChoice label={'Ожидаемый экран после шага '+(index+1)} value={step.expect?.screenId??''}
-      change={screenId=>replace({...step,expect:screenId||step.expect?.variable?{screenId:screenId||undefined,variable:step.expect?.variable}:undefined})} options={screens} optional/>
-    {step.expect?.variable&&<small>Проверяется значение переменной {step.expect.variable.id.slice(0,8)}.</small>}
-    <div className="guided-actions">
-      <Button disabled={first} onClick={()=>move(-1)} aria-label={'Поднять шаг '+(index+1)}>↑</Button>
-      <Button disabled={last} onClick={()=>move(1)} aria-label={'Опустить шаг '+(index+1)}>↓</Button>
-      <Button onClick={remove} aria-label={'Удалить шаг '+(index+1)}>Удалить шаг</Button>
-    </div>
-  </fieldset>;
+  },[step.screenId,targetAction,actions,revision]);
+  const targets=nodes.filter(n=>step.action==='highlight'||(step.action==='click'?n.kind==='Button':n.kind==='TextInput'));
+  const selected=targets.find(n=>n.id===nodeId);
+  const number=index+1;
+  function selectTarget(id:string){
+    if(step.action==='highlight')replace({...step,highlight:{nodeId:id,ms:step.highlight?.ms??1000}});
+    else replace({...step,nodeId:id||undefined});
+  }
+  return <tr>
+    <td>{number}</td><th scope="row">{actionLabels[step.action]}</th>
+    <td><div className="guided-row-fields">
+      {(step.action==='banner'||step.action==='note'||step.text!=='')&&<TextInput aria-label={'Подсказка шага '+number} placeholder="Текст подсказки"
+        maxLength={500} value={step.text} onChange={e=>replace({...step,text:e.currentTarget.value})}/>}
+      {step.action==='banner'&&<Duration label={'Длительность подсказки '+number} value={step.durationMs??2400} change={durationMs=>replace({...step,durationMs})}/>}
+      {step.action==='require'&&<select aria-label={'Открытый экран '+number} value={step.screenId} onChange={e=>replace({...step,screenId:e.currentTarget.value})}>
+        {screens.map(screen=><option key={screen.id} value={screen.id}>{screen.name||screen.label}</option>)}
+        {!screens.some(screen=>screen.id===step.screenId)&&<option value={step.screenId}>Недоступный экран</option>}
+      </select>}
+      {targetAction&&<details className="guided-target-choice">
+        <summary aria-label={'Выбрать цель шага '+number}>{selected?.name||selected?.kind||(nodeId?'Элемент недоступен':'Выбрать элемент')}</summary>
+        <ScreenChoice label={'Экран цели '+number} value={step.screenId} options={screens} change={screenId=>replace({...step,screenId,nodeId:undefined,
+          ...(step.action==='highlight'?{highlight:{nodeId:'',ms:step.highlight?.ms??1000}}:{})})}/>
+        <label>Элемент <select aria-label={'Элемент шага '+number} value={nodeId??''} onChange={e=>selectTarget(e.currentTarget.value)}>
+          <option value="">Выберите элемент</option>
+          {nodeId&&!targets.some(n=>n.id===nodeId)&&<option value={nodeId}>Недоступный элемент</option>}
+          {targets.map(n=><option value={n.id} key={n.id}>{n.name||n.kind+' · '+n.id.slice(0,8)}</option>)}
+        </select></label>
+        {nodeError&&<small role="alert">{nodeError}</small>}
+      </details>}
+      {step.action==='highlight'&&<Duration label={'Длительность подсветки '+number} value={step.highlight?.ms??1000}
+        change={ms=>replace({...step,highlight:{nodeId:nodeId??'',ms}})}/>}
+      {step.action==='input'&&<TextInput aria-label={'Пример ввода шага '+number} placeholder="Пример ввода" maxLength={1024}
+        value={step.value??''} onChange={e=>replace({...step,value:e.currentTarget.value})}/>}
+      {step.expect?.screenId&&<small title="Проверка из старого сценария">После шага: {screens.find(s=>s.id===step.expect?.screenId)?.name??'Недоступный экран'}</small>}
+      {step.expect?.variable&&<small>Проверка переменной</small>}
+    </div></td>
+    <td><div className="guided-row-tools">
+      <Button disabled={first} onClick={()=>move(-1)} aria-label={'Поднять шаг '+number}><ArrowUp size={14}/></Button>
+      <Button disabled={last} onClick={()=>move(1)} aria-label={'Опустить шаг '+number}><ArrowDown size={14}/></Button>
+      <Button onClick={remove} aria-label={'Удалить шаг '+number}><Trash2 size={14}/></Button>
+    </div></td>
+  </tr>;
 }
 
 export function GuidedWorkspace({documentId,revision,active,editable,actions}:{documentId:string;revision:number;active:boolean;editable:boolean;actions:GuidedActions}){
@@ -87,6 +111,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
   const [checking,setChecking]=useState(false);
   const check=useRef<AbortController|null>(null);
   useEffect(()=>()=>{check.current?.abort();check.current=null;},[documentId,revision,active]);
+  const [addOpen,setAddOpen]=useState(false);
   const [importText,setImportText]=useState(''),[screens,setScreens]=useState<GuideScreen[]>([]);
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[catalogError,setCatalogError]=useState(''),[refresh,setRefresh]=useState(0);
   useEffect(()=>{
@@ -112,10 +137,10 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
       }
     }catch(error){setError(explain(error));}
   }
-  function edit(data:GuidedScenario){setDraft(data);setError('');}
+  function edit(data:GuidedScenario){setDraft(data);setError('');setAddOpen(false);}
   function newScenario(markdown=false){
     const screenId=screens[0]?.id??'';
-    edit({id:crypto.randomUUID(),name:'',startScreenId:screenId,steps:[{text:'',screenId,action:'note'}],
+    edit({id:crypto.randomUUID(),name:'',startScreenId:screenId,steps:[],
       ...(markdown?{markdown:{text:'# Завести карточку клиента\n\n## Указать имя\nВведите имя клиента.\n',bindings:{}}}:{})});
   }
   async function checked(scenario:GuidedScenario,apply:(compiled:GuidedScenario)=>void){
@@ -128,7 +153,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
       const screenIds=new Set(screens.map(s=>s.id));
       const needed=new Set([scenario.startScreenId]);
       for(const section of sections)for(const cmd of section.commands){
-        if(cmd.kind==='expect'&&Object.hasOwn(source.bindings,cmd.alias)){
+        if(cmd.kind!=='banner'&&Object.hasOwn(source.bindings,cmd.alias)){
           const id=source.bindings[cmd.alias]?.screenId;
           if(id&&screenIds.has(id))needed.add(id);
         }
@@ -149,7 +174,15 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
     });
   }
   function updateSteps(steps:GuidedStep[]){
-    if(draft)setDraft({...draft,steps:steps.map((step,n)=>n===0&&step.screenId!==draft.startScreenId?{...step,screenId:draft.startScreenId,nodeId:undefined}:step)});
+    if(draft)setDraft({...draft,steps});
+  }
+  function addStep(action:NewAction){
+    if(!draft||draft.steps.length>=50)return;
+    const previous=draft.steps.filter(step=>step.action!=='banner').at(-1);
+    const screenId=previous?.expect?.screenId??previous?.screenId??draft.startScreenId;
+    updateSteps([...draft.steps,{action,text:'',screenId,...(action==='banner'?{durationMs:2400}:{}),
+      ...(action==='highlight'?{highlight:{nodeId:'',ms:1000}}:{})}]);
+    setAddOpen(false);
   }
   return <section className="guided-workspace" aria-label="Сценарии демонстрации" hidden={!active}>
     <header className="guided-heading">
@@ -180,15 +213,27 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
       <h3>{items.some(i=>i.id===draft.id)?'Изменить сценарий':'Новый сценарий'}</h3>
       <fieldset className="guided-authoring-fields" disabled={checking}>
       {!draft.markdown&&<label>Название <TextInput aria-label="Название сценария" maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.currentTarget.value})}/></label>}
-      <ScreenChoice label="Стартовый экран" value={draft.startScreenId} options={screens} change={startScreenId=>setDraft({...draft,startScreenId,steps:draft.steps.map((s,n)=>n===0?{...s,screenId:startScreenId,nodeId:undefined}:s)})}/>
-      {draft.markdown?<GuidedMarkdownEditor source={draft.markdown} onChange={markdown=>setDraft({...draft,markdown})}
-        screens={screens} startScreenId={draft.startScreenId} actions={actions} revision={revision}/>:draft.steps.map((step,index)=><StepEditor key={index} actions={actions} revision={revision} step={step} index={index} screens={screens}
-        lockedScreen={index===0} first={index===0} last={index===draft.steps.length-1}
-        replace={s=>updateSteps(draft.steps.map((x,n)=>n===index?s:x))}
-        remove={()=>updateSteps(draft.steps.filter((_,n)=>n!==index))}
-        move={direction=>{const steps=[...draft.steps],other=steps[index+direction];if(other){steps[index]=other;steps[index+direction]=step;updateSteps(steps);}}}/>)}
+      {draft.markdown?<><ScreenChoice label="Стартовый экран" value={draft.startScreenId} options={screens} change={startScreenId=>setDraft({...draft,startScreenId})}/>
+        <GuidedMarkdownEditor source={draft.markdown} onChange={markdown=>setDraft({...draft,markdown})}
+          screens={screens} startScreenId={draft.startScreenId} actions={actions} revision={revision}/></>:<>
+        <table className="guided-step-table" aria-label="Шаги сценария"><thead><tr><th>№</th><th>Действие</th><th>Параметры</th><th aria-label="Управление"/></tr></thead><tbody>
+          <tr><td>0</td><th scope="row">Открыть экран в начале</th><td><select aria-label="Стартовый экран" value={draft.startScreenId}
+            onChange={e=>setDraft({...draft,startScreenId:e.currentTarget.value})}>
+            {screens.map(screen=><option key={screen.id} value={screen.id}>{screen.name||screen.label}</option>)}
+            {!screens.some(screen=>screen.id===draft.startScreenId)&&<option value={draft.startScreenId}>Недоступный экран</option>}
+          </select></td><td/></tr>
+          {draft.steps.map((step,index)=><StepEditor key={index} actions={actions} revision={revision} step={step} index={index} screens={screens}
+            first={index===0} last={index===draft.steps.length-1}
+            replace={s=>updateSteps(draft.steps.map((x,n)=>n===index?s:x))}
+            remove={()=>updateSteps(draft.steps.filter((_,n)=>n!==index))}
+            move={direction=>{const steps=[...draft.steps],other=steps[index+direction];if(other){steps[index]=other;steps[index+direction]=step;updateSteps(steps);}}}/>)}
+        </tbody></table>
+        <div className="guided-actions">
+          <Button aria-expanded={addOpen} disabled={draft.steps.length>=50} onClick={()=>setAddOpen(open=>!open)}><Plus size={14}/> Добавить шаг</Button>
+          {addOpen&&<div className="guided-actions" role="group" aria-label="Тип шага">{newActions.map(([action,label])=><Button key={action} onClick={()=>addStep(action)}>{label}</Button>)}</div>}
+        </div>
+      </>}
       <div className="guided-actions">
-        {!draft.markdown&&<Button disabled={draft.steps.length>=50} onClick={()=>{const last=draft.steps.at(-1);updateSteps([...draft.steps,{action:'note',text:'',screenId:last?.expect?.screenId??last?.screenId??draft.startScreenId}]);}}>Добавить шаг</Button>}
         <Button onClick={()=>{setError('');void checked(draft,data=>save(pretty(data)));}}>Сохранить сценарий</Button>
         <Button onClick={()=>{setDraft(null);setError('');}}>Отмена</Button>
         {items.some(i=>i.id===draft.id)&&<Button onClick={async()=>{if(await requestConfirmation('Удалить сценарий «'+draft.name+'»?',{action:'Удалить',destructive:true})&&persist(items.filter(i=>i.id!==draft.id)))setDraft(null);}}>Удалить сценарий</Button>}
@@ -212,7 +257,7 @@ export function GuidedBanner({view,actions}:{view:GuidedView;actions:GuidedActio
       {view.phase==='blocked'&&<span role="alert">{view.message}</span>}
     </div>
     <div className="guided-actions">
-      {view.phase==='step'&&(view.mode==='manual'||view.mode==='try'&&view.action==='note')&&<Button disabled={view.busy} onClick={actions.next}>Дальше</Button>}
+      {view.phase==='step'&&(view.mode==='manual'||view.mode==='try'&&view.action!==undefined&&guidedPresentationOnly(view.action))&&<Button disabled={view.busy} onClick={actions.next}>Дальше</Button>}
       {view.mode==='watch'&&<label>Скорость <select aria-label="Скорость показа" value={view.presentation.speed} onChange={e=>{
         const speed=Number(e.currentTarget.value);
         if(speed===0.5||speed===1||speed===2)actions.configure({speed});

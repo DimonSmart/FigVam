@@ -1830,3 +1830,17 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .guided-target-map { position:relative; width:min(100%,36rem); overflow:hidden; background:var(--ui-surface); border:1px solid var(--ui-border); }
 .guided-target-map button { position:absolute; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 2px; color:inherit; border:1px solid var(--ui-border); background:transparent; font-size:11px; }
 .guided-target-map button:is([aria-pressed=true],:hover,:focus-visible) { z-index:1; background:var(--ui-selected); border-color:currentColor; }
+.guided-step-table { width:100%; border-collapse:collapse; text-align:left; }
+.guided-step-table :is(th,td) { padding:6px; border-bottom:1px solid var(--ui-border); vertical-align:top; }
+.guided-step-table thead { color:var(--ui-muted); font-size:.8rem; }
+.guided-step-table tbody th { width:11rem; font-size:.9rem; }
+.guided-step-table tbody td:last-child { width:1%; }
+.guided-row-fields,.guided-row-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.guided-row-tools { flex-wrap:nowrap; }
+.guided-row-tools button { padding:4px; }
+.guided-row-fields > input { flex:1 1 11rem; min-width:8rem; }
+.guided-form .guided-row-duration { display:flex; align-items:center; gap:4px; white-space:nowrap; }
+.guided-row-duration input { width:4.2rem; }
+.guided-target-choice summary { cursor:pointer; padding:4px; }
+.guided-target-choice label { margin:4px 0; }
+.guided-target-choice:not([open]) { min-width:8rem; }

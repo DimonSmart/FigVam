@@ -8,7 +8,7 @@ export interface GuidedBinding {screenId: string; nodeId?: string}
 export interface GuidedMarkdown {text: string; bindings: Record<string, GuidedBinding>}
 export const guidedAlias = /^[a-z][a-z0-9_-]{0,63}$/;
 export function guidedStepDelay(step:GuidedStep, settings:GuidedPresentation){
-  const ms=step.highlight?.ms??(step.action==='note'?2400:1250);
+  const ms=step.highlight?.ms??step.durationMs??(guidedPresentationOnly(step.action)?2400:1250);
   return ms/settings.speed/(step.highlight&&!settings.highlights?2:1);
 }
 type ExpectedValue = string | number | boolean;
@@ -21,10 +21,20 @@ export interface GuidedStep {
   heading?: string;
   highlight?: {nodeId:string; ms:number};
   screenId: string;
-  action: 'note' | 'click' | 'input';
+  action: 'note' | 'banner' | 'highlight' | 'require' | 'click' | 'input';
+  durationMs?: number;
   nodeId?: string;
   value?: string;
   expect?: GuidedExpectation;
+}
+export function guidedPresentationOnly(action:GuidedStep['action']){
+  return action==='note'||action==='banner'||action==='highlight';
+}
+export function guidedNeedsScreen(step:GuidedStep){
+  return step.action!=='banner';
+}
+export function validGuidedDuration(value:unknown):value is number {
+  return typeof value==='number'&&Number.isInteger(value)&&value>=100&&value<=30_000;
 }
 export interface GuidedScenario {
   id: string;
@@ -80,23 +90,27 @@ export function parseGuidedScenario(text:string):GuidedScenario{
   const steps=raw.steps.map((value,index):GuidedStep=>{
     const s=requiredRecord(value), label='Шаг '+(index+1);
     const action=s.action;
-    if(action!=='note'&&action!=='click'&&action!=='input')throw new Error(label+': действие должно быть note, click или input.');
+    if(action!=='note'&&action!=='banner'&&action!=='highlight'&&action!=='require'&&action!=='click'&&action!=='input')throw new Error(label+': неизвестное действие.');
     const nodeId=s.nodeId!==undefined?id(s.nodeId,label+' · элемент'):undefined;
-    if(action!=='note'&&!nodeId)throw new Error(label+': укажите элемент.');
+    if((action==='click'||action==='input')&&!nodeId)throw new Error(label+': укажите элемент.');
     const input=s.value;
     if(action==='input'&&(typeof input!=='string'||!input.trim()||input.length>1024))throw new Error(label+': нужен демонстрационный ввод (до 1024 символов).');
     const heading=s.heading===undefined?undefined:title(s.heading,label+' · заголовок',120);
     let highlight:GuidedStep['highlight'];
     if(s.highlight!==undefined){
       const h=requiredRecord(s.highlight), ms=h.ms;
-      if(typeof ms!=='number'||!Number.isInteger(ms)||ms<100||ms>30_000)throw new Error(label+': длительность подсветки от 0,1 до 30 секунд.');
+      if(!validGuidedDuration(ms))throw new Error(label+': длительность подсветки от 0,1 до 30 секунд.');
       highlight={nodeId:id(h.nodeId,label+' · подсвечиваемый элемент'),ms};
     }
     const expect=readExpectation(s.expect,label);
-    return {text:title(s.text,label+' · подсказка',500),screenId:id(s.screenId,label+' · экран'),action,
+    if(action==='highlight'&&!highlight)throw new Error(label+': укажите цель подсветки.');
+    const durationMs=s.durationMs;
+    if(durationMs!==undefined&&(action!=='banner'||!validGuidedDuration(durationMs)))throw new Error(label+': длительность подсказки от 0,1 до 30 секунд.');
+    const text=action==='note'||action==='banner'||s.text!==''?title(s.text,label+' · подсказка',500):'';
+    return {text,screenId:id(s.screenId,label+' · экран'),action,...(typeof durationMs==='number'?{durationMs}:{}),
       ...(nodeId?{nodeId}:{}),...(action==='input'&&typeof input==='string'?{value:input}:{}),...(expect?{expect}:{}),...(heading?{heading}:{}),...(highlight?{highlight}:{})};
   });
-  if(steps[0]?.screenId!==startScreenId)throw new Error('Первый шаг должен начинаться на стартовом экране.');
+  if(steps[0]&&guidedNeedsScreen(steps[0])&&steps[0].screenId!==startScreenId)throw new Error('Первый шаг должен начинаться на стартовом экране.');
   let markdown:GuidedMarkdown|undefined;
   if(raw.markdown!==undefined){
     const value=requiredRecord(raw.markdown), source=value.text;

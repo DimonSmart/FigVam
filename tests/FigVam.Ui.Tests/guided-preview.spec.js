@@ -102,10 +102,22 @@ test('authors and reopens a scenario using the workspace, without changing the d
   await page.getByRole('button',{name:'Новый сценарий',exact:true}).click();
   await page.getByRole('textbox',{name:'Название сценария'}).fill('Переход к форме');
   await page.getByRole('combobox',{name:'Стартовый экран',exact:true}).selectOption(f.catalog);
-  await page.getByRole('textbox',{name:'Подсказка шага 1'}).fill('Нажмите «Новый заказ».');
-  await page.getByRole('combobox',{name:'Действие шага 1'}).selectOption('click');
-  await page.getByRole('combobox',{name:'Элемент шага 1'}).selectOption(f.add);
-  await page.getByRole('combobox',{name:'Ожидаемый экран после шага 1'}).selectOption(f.form);
+  const table=page.getByRole('table',{name:'Шаги сценария'});
+  const add=page.getByRole('button',{name:'Добавить шаг',exact:true});
+  await expect(table.getByRole('row')).toHaveCount(2);
+  await add.click();
+  await page.getByRole('button',{name:'Показать подсказку',exact:true}).click();
+  await table.getByRole('textbox',{name:'Подсказка шага 1'}).fill('Нажмите «Новый заказ».');
+  await table.getByRole('spinbutton',{name:'Длительность подсказки 1'}).fill('2');
+  await add.click();
+  await page.getByRole('button',{name:'Нажать кнопку',exact:true}).click();
+  await table.getByLabel('Выбрать цель шага 2').click();
+  await table.getByRole('combobox',{name:'Элемент шага 2'}).selectOption(f.add);
+  await add.click();
+  await page.getByRole('button',{name:'Проверить открытый экран',exact:true}).click();
+  await table.getByRole('combobox',{name:'Открытый экран 3'}).selectOption(f.form);
+  await expect(table.getByRole('row')).toHaveCount(5);
+  await expect(table.getByText('Ожидаемый экран после шага')).toHaveCount(0);
   await page.getByRole('button',{name:'Сохранить сценарий'}).click();
   await page.reload();
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
@@ -113,6 +125,7 @@ test('authors and reopens a scenario using the workspace, without changing the d
   await page.getByRole('button',{name:'Сценарии',exact:true}).click();
   await expect(page.getByText('Переход к форме',{exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Попробовать',exact:true}).click();
+  await page.getByRole('complementary',{name:'Ход сценария'}).getByRole('button',{name:'Дальше'}).click();
   await page.locator('#preview-viewport').getByRole('button',{name:'Новый заказ'}).click();
   await expect(page.getByRole('complementary',{name:'Ход сценария'})).toContainText('Сценарий завершён');
   expect(await f.read()).toEqual(before);
@@ -167,4 +180,18 @@ test('Markdown picker binds a readable reference and manual playback waits befor
   await expect(guide).toContainText('Сценарий завершён');
   await expect(field).toHaveValue('Анна');
   expect(await f.read()).toEqual(before);
+});
+
+
+test('an explicit screen precondition stops a guide instead of secretly navigating', async({page,request})=>{
+  const f=await seed(request);
+  await editAtOtherScreen(page,f);
+  const {expect:_,...click}=f.scenario.steps[0];
+  await importScenario(page,{...f.scenario,steps:[click,{action:'require',text:'',screenId:f.done}]});
+  await page.getByRole('button',{name:'По щелчку'}).click();
+  const banner=page.getByRole('complementary',{name:'Ход сценария'});
+  await banner.getByRole('button',{name:'Дальше'}).click();
+  await expect(banner.getByRole('alert')).toHaveText('Для этого шага нужен другой экран. Проверьте переход в прототипе.');
+  await expect(page.locator('#preview-viewport').getByRole('textbox',{name:'Имя'})).toBeVisible();
+  await expect(banner).not.toContainText('Сценарий завершён');
 });

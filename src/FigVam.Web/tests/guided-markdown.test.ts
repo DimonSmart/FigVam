@@ -52,3 +52,23 @@ describe('guided Markdown',()=>{
     expect(suggestedGuidedAlias('Client name',bindings,{screenId:first,nodeId:other})).toBe('client-name-2');
   });
 });
+
+it('compiles a screen precondition and timed banner as independent rows',()=>{
+  const text=['# Заказ','## Открыть форму','\x60\x60\x60figvam','click @save','\x60\x60\x60','## Подтверждение',
+    'Заказ оформлен.','\x60\x60\x60figvam','require screen @done','banner 2s','\x60\x60\x60'].join('\n');
+  const scenario=compile(text);
+  expect(scenario.steps.map(s=>s.action)).toEqual(['click','require','banner']);
+  expect(scenario.steps[0]?.expect).toBeUndefined();
+  expect(scenario.steps[1]?.screenId).toBe(done);
+  expect(scenario.steps[2]).toMatchObject({text:'Заказ оформлен.',durationMs:2000});
+});
+
+it('uses a pinned next target as a precondition without expecting a result from the previous action',()=>{
+  const text=['# Заказ','## Открыть','\x60\x60\x60figvam','click @save','\x60\x60\x60','## Далее',
+    '\x60\x60\x60figvam','banner 1s','fill @buyer "Анна"','\x60\x60\x60'].join('\n');
+  const catalog={screens,nodes:new Map([...nodes,[done,[{id:other,tag:'buyer',kind:'TextInput'}]]])};
+  const scenario=compileGuidedMarkdown(id(6),first,{text,bindings:{buyer:{screenId:done,nodeId:other}}},catalog);
+  expect(scenario.steps[0]?.expect).toBeUndefined();
+  expect(scenario.steps[1]?.action).toBe('banner');
+  expect(scenario.steps[2]).toMatchObject({screenId:done,nodeId:other});
+});

@@ -1,4 +1,4 @@
-import { guidedExpectationError, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
+import { guidedExpectationError, guidedNeedsScreen, guidedPresentationOnly, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
 import { inheritedLock } from './visual-geometry';
 import { anchor } from './parent-constraints';
 import { DocumentFontRegistry } from './document-font-registry';
@@ -107,25 +107,29 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const loaded=currentScreen!==undefined&&currentScreen===renderedGuidedScreen;
     let visual:HTMLElement|null=null;
     if(step&&loaded&&!run.blocked&&!run.busy){
-      if(currentScreen!==step.screenId)run.blocked='Открыт другой экран. Начните сценарий заново или продолжите без подсказок.';
+      if(guidedNeedsScreen(step)&&currentScreen!==step.screenId)run.blocked='Для этого шага нужен другой экран. Проверьте переход в прототипе.';
       else{
         const target=step.nodeId?targetForStep(step):null;
-        const marked=step.highlight?guidedVisual(step.highlight.nodeId):(!run.scenario.markdown?target:null);
+        const marked=step.highlight?guidedVisual(step.highlight.nodeId):(!run.scenario.markdown&&(step.text||run.mode==='try')?target:null);
         if(step.nodeId&&!target||step.highlight&&!marked)run.blocked='Элемент не найден, скрыт или недоступен на этом экране.';
         else if(run.settings.highlights)visual=marked?.visual??null;
       }
     }
+    if(step?.action==='require'&&loaded&&!run.blocked&&!run.busy&&!run.paused&&sessionController.confirmed){
+      settleGuided(run,step,sessionController.confirmed);return;
+    }
     if(highlight!==visual){
       clearGuidedTarget();highlight=visual;
       highlight?.scrollIntoView({block:'nearest',inline:'nearest'});
-      highlight?.setAttribute('data-guided-target','');
     }
+    if(highlight&&!highlight.hasAttribute('data-guided-target'))highlight.setAttribute('data-guided-target','');
     const phase=run.blocked?'blocked':!step?'complete':!loaded?'loading':'step';
     const current=JSON.stringify([run.scenario.id,run.mode,phase,run.index,run.blocked,run.paused,run.busy,run.settings]);
     if(current!==lastGuidedView){
       lastGuidedView=current;
+      const caption=step?.text?step:run.scenario.steps.slice(0,run.index).reverse().find(previous=>!!previous.text);
       chrome.patch({guided:{name:run.scenario.name,mode:run.mode,index:Math.min(run.index+1,run.scenario.steps.length),
-        total:run.scenario.steps.length,text:step?.text??'Все шаги завершены.',heading:step?.heading,phase,action:step?.action,
+        total:run.scenario.steps.length,text:caption?.text??(step?'Следуйте сценарию.':'Все шаги завершены.'),heading:caption?.heading,phase,action:step?.action,
         message:run.blocked,paused:run.paused,busy:run.busy,presentation:run.settings}});
     }
     if(!step||phase!=='step'||run.mode!=='watch'||run.paused||run.busy||guidedTimer!==undefined)return;
@@ -137,8 +141,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function advanceGuided(){
     const run=guided,step=run?.scenario.steps[run.index],result=sessionController.confirmed;
     if(!run||!step||!result||run.blocked||run.busy||run.paused||
-      renderedGuidedScreen!==step.screenId||playback?.selection.screenId!==step.screenId)return;
-    if(step.action==='note'){settleGuided(run,step,result);return;}
+      !renderedGuidedScreen||playback?.selection.screenId!==renderedGuidedScreen||guidedNeedsScreen(step)&&renderedGuidedScreen!==step.screenId)return;
+    if(guidedPresentationOnly(step.action)||step.action==='require'){settleGuided(run,step,result);return;}
     if(run.mode==='try')return;
     if(!step.nodeId||!targetForStep(step)){run.blocked='Элемент больше недоступен.';syncGuided();return;}
     const interaction:ControlInteraction=step.action==='click'
@@ -1304,7 +1308,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(observes&&run&&step)settleGuided(run,step,result,result.simulation?.simulationStatus==='Rejected'
         ?result.simulation.diagnostics[0]?.message??'Действие отклонено в Preview.'
         :!result.simulation||Number(result.simulation.completedEventCount)<1?'Preview не подтвердил действие.':undefined);
-      else if(step&&run===guided&&interaction&&playback?.selection.screenId!==step.screenId&&guided){
+      else if(step&&guidedNeedsScreen(step)&&run===guided&&interaction&&playback?.selection.screenId!==step.screenId&&guided){
         guided.blocked='Открыт другой экран. Начните сценарий заново или продолжите без подсказок.';syncGuided();
       }
       if(result.simulation?.simulationStatus==='Rejected'){
