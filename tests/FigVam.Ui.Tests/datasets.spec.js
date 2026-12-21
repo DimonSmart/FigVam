@@ -62,6 +62,27 @@ test('table and JSON share one draft; save, rename, duplicate and delete',async 
  await expect(page.locator('#datasets-list')).not.toContainText('Copy');
  await create(page,'CSV','name\nC','csv');await expect(page.locator('#dataset-title')).toHaveText('CSV');await expect(await json(page)).toHaveValue('[{"name":"C"}]');
 });
+test('table dimensions describe the selected array, not the JSON root',async({page})=>{
+ await open(page);
+ await create(page,'Nested inventory','{"rows":[{"id":1,"name":"Ana"},{"id":2,"active":true},{"id":3}]}');
+ const dimensions=page.locator('.dataset-table-dimensions');
+ await expect(dimensions).toHaveText('3 строки · 3 столбца');
+ await expect(page.locator('#datasets-list')).not.toContainText('1 полей');
+ const search=page.getByRole('textbox',{name:'Поиск по содержимому',exact:true});
+ await search.fill('Ana');
+ await expect(page.locator('.dataset-grid tbody tr')).toHaveCount(1);
+ await expect(dimensions).toHaveText('3 строки · 3 столбца');
+
+ const fixture=await json(page);
+ await expect(dimensions).not.toBeVisible();
+ await fixture.fill('{"rows":[{"id":1}],"archive":[{"a":1,"b":2},{"a":3}]}');
+ await page.getByRole('tab',{name:'Таблица',exact:true}).click();
+ await expect(dimensions).toHaveText('1 строка · 1 столбец');
+ const source=page.getByRole('combobox',{name:'Источник строк',exact:true});
+ const archive=source.locator('option').filter({hasText:'archive'});
+ await source.selectOption(await archive.getAttribute('value'));
+ await expect(dimensions).toHaveText('2 строки · 2 столбца');
+});
 test('Enter in JSON search selects a match without changing the draft',async({page})=>{
  await open(page);await create(page,'Prices','[{"price":10},{"price":20}]');
  const code=await json(page), original=await code.inputValue(), search=page.getByRole('textbox',{name:'Поиск JSON',exact:true});

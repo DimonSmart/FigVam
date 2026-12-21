@@ -175,6 +175,12 @@ function GridMenu({label,children,triggerClass="dataset-grid-menu-trigger"}:{lab
     <Menu.Portal><Menu.Positioner className="dataset-grid-menu-positioner" sideOffset={4} align="end"><Menu.Popup className="dataset-grid-menu">{children}</Menu.Popup></Menu.Positioner></Menu.Portal>
   </Menu.Root>;
 }
+const tablePlural=new Intl.PluralRules('ru');
+function TableDimensions({rowCount,columnCount}:{rowCount:number;columnCount:number}){
+  const rowNoun={one:'строка',few:'строки',many:'строк',other:'строк',two:'строки',zero:'строк'};
+  const columnNoun={one:'столбец',few:'столбца',many:'столбцов',other:'столбцов',two:'столбца',zero:'столбцов'};
+  return <small className="dataset-table-dimensions">{rowCount} {rowNoun[tablePlural.select(rowCount)]} · {columnCount} {columnNoun[tablePlural.select(columnCount)]}</small>;
+}
 function TableEditor({rows,sourcePath,editable,change}:{rows:Row[];sourcePath:Segment[];editable:boolean;change(rows:Row[]):void}){
   const {copied,copyPath}=usePathCopy();
   const canCopyRecord=sourcePath.length<32;
@@ -222,6 +228,7 @@ function TableEditor({rows,sourcePath,editable,change}:{rows:Row[];sourcePath:Se
       <Button disabled={!editable} onClick={addField}>+ Поле</Button><Button disabled={!editable} onClick={()=>change([...rows,Object.fromEntries(fields.map(k=>[k,'']))])}>+ Добавить запись</Button>
       <Button disabled={!editable||!fields.length} onClick={paste}>Вставить TSV</Button>
       <Button disabled={!fields.length} onClick={()=>copy([fields.join('\t'),...visible.map(({row})=>fields.map(k=>Object.hasOwn(row,k)?JSON.stringify(row[k]):'').join('\t'))].join('\n'))}>Копировать TSV</Button>
+      <TableDimensions rowCount={rows.length} columnCount={fields.length}/>
       <small className="dataset-grid-hint">{editable?'Двойной клик / Enter — правка · ПКМ — тип и значение':'Enter — полное значение'}</small>
       <small role="status">{copied?'Скопировано':''}</small>
       {sort&&<Button onClick={()=>setSort(null)}>Сбросить сортировку</Button>}{visible.length>pageSize&&<><Button disabled={page===0} onClick={()=>setRowPage(page-1)}>←</Button><small>{page*pageSize+1}–{Math.min((page+1)*pageSize,visible.length)} из {visible.length}</small><Button disabled={(page+1)*pageSize>=visible.length} onClick={()=>setRowPage(page+1)}>→</Button></>}
@@ -258,7 +265,7 @@ function ValueTable({value,source,text,lossless,editable,change}:{value:Json;sou
   function raw(path:Segment[]){const range=ranges?.get(pathKey(path));return range?text.slice(range.start,range.end):'';}
   const rows=source.kind==='records'?(value as Row[]):null;
   const fields=rows?columns(rows):[];
-  if(rows)return <>{pager}<div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>#</th>{fields.map(key=><th key={key}>{key}<small className="dataset-grid-type">{columnType(rows,key)}</small></th>)}{source.path.length<32&&<th scope="col" aria-label="Операции записи"/>}</tr></thead><tbody>
+  if(rows)return <><div className="dataset-toolbar"><TableDimensions rowCount={rows.length} columnCount={fields.length}/></div>{pager}<div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>#</th>{fields.map(key=><th key={key}>{key}<small className="dataset-grid-type">{columnType(rows,key)}</small></th>)}{source.path.length<32&&<th scope="col" aria-label="Операции записи"/>}</tr></thead><tbody>
     {rows.slice(offset,offset+pageSize).map((row,position)=>{
       const index=offset+position,rowPath:Segment[]=[...source.path,{type:'index',index}];
       return <tr key={index}><th scope="row">{index+1}</th>{fields.map(key=>{
@@ -359,7 +366,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import'
     download((state.detail?.name??'dataset')+'.csv',csv.text,'text/csv;charset=utf-8');
   }
   return <main className="dataset-editor" onKeyDown={keyDown}>
-    <header className="dataset-editor-header"><div><h2 id="dataset-title">{state.detail?.name??'Локальный черновик'}</h2><small>{state.detail?.connectorId?'Удалённый источник · локальная фикстура':'Локальный JSON'}{parsed.valid&&Array.isArray(parsed.value)?' · '+parsed.value.length+' записей':''}</small></div>
+    <header className="dataset-editor-header"><div><h2 id="dataset-title">{state.detail?.name??'Локальный черновик'}</h2><small>{state.detail?.connectorId?'Удалённый источник · локальная фикстура':'Локальный JSON'}</small></div>
       <div className="dataset-toolbar">
         <Button disabled={!canEdit} onClick={()=>setImportOpen(true)}>Импорт</Button>
         <Button onClick={()=>download((state.detail?.name??'dataset')+'.json',text,'application/json')} disabled={!parsed.valid}>Экспорт JSON</Button>
@@ -403,7 +410,7 @@ export function DatasetWorkspace(props:Props){
     <aside className="dataset-explorer"><header><h2 id="datasets-title">Датасеты <small>{state.total}</small></h2><Button aria-label="Новый датасет" title="Новый датасет" disabled={!editable||busy} onClick={()=>setCreateOpen(true)}><Plus size={16}/></Button></header>
       <TextInput aria-label="Поиск датасетов" placeholder="Поиск датасетов…" value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
       <ul id="datasets-list" aria-label="Датасеты документа" onKeyDown={listKeys}>{list.map(item=><li key={item.id}>
-        <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>{setRequestedTab(null);select(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}{state.dirtyIds.includes(item.id)?' •':''}</strong><small>{item.connectorId?'Remote · ':''}{item.itemCount!==null?item.itemCount+(item.rootKind==='Array'?' записей · ':' полей · '):''}{item.fixtureBytes} Б</small></span></Button>
+        <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>{setRequestedTab(null);select(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}{state.dirtyIds.includes(item.id)?' •':''}</strong><small>{item.connectorId?'Remote · ':''}{item.fixtureBytes} Б</small></span></Button>
         <GridMenu label={'Операции: '+item.name} triggerClass="dataset-context-trigger">
           <Menu.Item disabled={!editable||busy} onClick={()=>props.rename(item.id)}><Pencil size={15} aria-hidden="true"/>Переименовать</Menu.Item>
           <Menu.Item disabled={busy} onClick={()=>showTab(item.id,'usages')}><Link2 size={15} aria-hidden="true"/>Использования</Menu.Item>
