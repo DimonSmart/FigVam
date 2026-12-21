@@ -3,6 +3,12 @@ const { expect } = require('@playwright/test');
 async function show(page, panel) {
   // Wait for async navigation to finish before testing responsive panel visibility.
   await expect(page.locator('#editor-view')).toBeVisible();
+  if (panel === 'playground-settings') {
+    const trigger=page.locator('#playground-settings-toggle');
+    if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
+    await expect(page.getByRole('complementary',{name:'Конфигурация Playground'})).toBeVisible();
+    return;
+  }
   if (panel === 'canvas-view') {
     const trigger=page.locator('#canvas-view-trigger');
     if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();

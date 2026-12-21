@@ -1,4 +1,7 @@
 import { useState,useEffect } from 'react';
+import { RotateCcw } from 'lucide-react';
+import { ThemeSwitch } from '../../ui/ThemeSwitch';
+import type { Theme } from '../../core/tokens/token-model';
 import { OpenDatasetButton } from '../datasets/dataset-navigation';
 import { ColorPicker } from '../../ui/ColorPicker';
 import { Button } from '../../ui/Button';
@@ -24,6 +27,47 @@ function originText(origin:RuntimePropertyOrigin|undefined){
   const identity=origin.name??origin.sourceId??'';
   const labels:Record<string,string>={authored:'Исходное свойство',componentParameter:'Параметр компонента',controlTemplateParameter:'Параметр control template',controlContext:'Контекст контрола',screenVariant:'Вариант экрана',designStyle:'Стиль',designToken:'Токен',inlineTypography:'Встроенная типографика',dataBinding:'Привязка данных',collectionItemBinding:'Привязка записи коллекции',prototypeBinding:'Prototype binding',runtimeVariable:'Runtime variable',runtimeInteraction:'Runtime interaction',runtimeControl:'Состояние контрола',inspectState:'Inspect State',controlTemplateVariant:'Вариант control template',layoutOverride:'Временное layout-переопределение',nodeProperty:'Свойство узла'};
   return [labels[origin.kind]??origin.kind,identity,origin.parameterId&&`parameterId=${origin.parameterId}`,origin.variantId&&`variantId=${origin.variantId}`,origin.detail].filter(Boolean).join(' · ');
+}
+
+const viewportPresets=[
+  {width:320,height:240},{width:640,height:480},{width:768,height:1024},
+  {width:1280,height:720},{width:1440,height:900}
+];
+const viewportKey=(viewport:Settings['viewport'])=>viewport.width+'×'+viewport.height;
+
+export function PlaygroundQuickControls({state,theme,configure,changeTheme,reset,editSize,goBack}:{
+  state:PlaygroundChromeState;theme:Theme;configure(patch:Partial<Settings>):void;
+  changeTheme(theme:Theme):void;reset():void;editSize():void;goBack?:()=>void;
+}){
+  const c=state.configuration,d=state.definition;
+  const preset=viewportPresets.some(item=>viewportKey(item)===viewportKey(c.viewport));
+  return <div className="playground-quick-controls" role="group" aria-label="Быстрые настройки Playground">
+    {(!state.templateKind||!!state.diagnostics?.length)&&<label className="playground-quick-field">Вариант
+      <select aria-label="Вариант" value={c.variantId??''} onChange={event=>configure({variantId:event.currentTarget.value||null})}>
+        <option value="">Базовый</option>{d.variants.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+      </select>
+    </label>}
+    <label className="playground-quick-field">Контейнер
+      <select aria-label="Стандартный размер Playground" value={preset?viewportKey(c.viewport):''}
+        onChange={event=>{
+          const value=event.currentTarget.value;
+          const size=viewportPresets.find(item=>viewportKey(item)===value);
+          if(size)configure({viewport:size});
+          else if(value==='custom')editSize();
+        }}>
+        {!preset&&<option value="">{c.viewport.width} × {c.viewport.height}</option>}
+        {viewportPresets.map(size=><option key={viewportKey(size)} value={viewportKey(size)}>{size.width} × {size.height}</option>)}
+        <option value="custom">Свой размер…</option>
+      </select>
+    </label>
+    <div className="playground-quick-field"><span id="preview-theme-label">Тема</span>
+      <ThemeSwitch id="preview-theme" label="Тема эксперимента" theme={theme} onChange={changeTheme}/>
+    </div>
+    {goBack&&<Button id="preview-back" onClick={goBack}>Назад по сценарию</Button>}
+    <Button id="preview-reset" title="Сбросить состояние взаимодействий, сохранив настройки" onClick={reset}>
+      <RotateCcw size={16} aria-hidden="true"/>Сбросить
+    </Button>
+  </div>;
 }
 
 export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices,loadFixture,setRuntime}:{state:PlaygroundChromeState;
@@ -72,28 +116,20 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
     const overrides={...c.overrides};if(value)overrides[id]=value;else delete overrides[id];
     configure({overrides});
   };
-  return <aside className="playground-configuration" aria-label="Конфигурация Playground">
-    <strong>Конфигурация {state.side??'A'}</strong>
+  return <div className="playground-configuration">
     <p>{state.sourceInstance?'Экземпляр компонента':state.sourceTemplate?'Исходный контрол · '+state.sourceTemplate.role:state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
-    <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют runtime.</small>
+    <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют состояние взаимодействий.</small>
     {state.sourceChanged&&<section aria-label="Обновление источника"><p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}.</p>{confirmRefresh?<><p>Обновление сбросит тестовые настройки и runtime обеих конфигураций. Вторая конфигурация будет закрыта.</p><Button disabled={state.busy} onClick={()=>{setConfirmRefresh(false);refreshSource();}}>Подтвердить обновление</Button><Button onClick={()=>setConfirmRefresh(false)}>Отмена</Button></>:<Button disabled={state.busy||state.comparison?.busy} onClick={()=>setConfirmRefresh(true)}>Обновить источник</Button>}</section>}
     {state.busy&&<p role="status">Обновление Playground…</p>}
     {state.error&&<><p role="alert">{state.error}</p><Button onClick={retry}>Повторить</Button></>}
-    <fieldset><legend>Вариант и назначение</legend>
-      {(!state.templateKind||!!state.diagnostics?.length)&&<label>Вариант<select aria-label="Вариант" value={c.variantId??''} onChange={e=>configure({variantId:e.target.value||null})}>
-        <option value="">Base</option>{d.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
-      </select></label>}
-      {state.templateKind&&!state.diagnostics?.length&&<small>Interactive использует штатные сопоставления состояний. Ручной вариант доступен в Inspect State.</small>}
-      {state.templateKind&&<label>Назначение шаблона<select disabled={!!state.sourceTemplate} value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
+    {state.templateKind&&<fieldset><legend>Назначение шаблона</legend>
+      {!state.diagnostics?.length&&<small>Обычная проверка использует штатные сопоставления состояний. Ручной вариант доступен в режиме проверки состояний.</small>}
+      <label>Назначение шаблона<select disabled={!!state.sourceTemplate} value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
         <option value="">Автоматически (если однозначно)</option>{roles.map(role=><option key={role} value={role}>{role}</option>)}
-      </select></label>}
-    </fieldset>
-    <fieldset><legend>Размер контейнера</legend>
-      <label>Стандартный размер<select aria-label="Стандартный размер Playground" value={['320×240','640×480','768×1024','1280×720','1440×900'].find(v=>v===width+'×'+height)??''}
-        onChange={e=>{const [w,h]=e.target.value.split('×');if(w&&h){setWidth(w);setHeight(h);dimensions(w,h);}}}>
-        <option value="">Произвольный</option>{['320×240','640×480','768×1024','1280×720','1440×900'].map(v=><option key={v}>{v}</option>)}
       </select></label>
-      <label>Ширина<input aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
+    </fieldset>}
+    <fieldset><legend>Размер контейнера</legend>
+      <label>Ширина<input id="playground-viewport-width" aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
       <label>Высота<input aria-label="Высота Playground" type="number" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/></label>
     </fieldset>
     {!!state.sizeFields?.length&&<fieldset><legend>Размер экземпляра</legend>
@@ -209,5 +245,5 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       </>}
     </fieldset>
     <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
-  </aside>;
+  </div>;
 }

@@ -1,4 +1,5 @@
-import { memo, useRef, useState, useSyncExternalStore } from 'react';
+import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { ArrowDownRight, ArrowLeft, SlidersHorizontal, X } from 'lucide-react';
 import { ImagePickerContext } from '../features/assets/image-picker';
 import { Button } from '../ui/Button';
 import { ConfirmationDialog } from '../ui/ConfirmationDialog';
@@ -13,7 +14,7 @@ import { responsiveWidths, maxResponsiveWidth, type PreviewPresentationMode } fr
 import type { ApplicationViews } from './application-views';
 import { EditorShell, type EditorShellController } from '../features/editor/editor-shell';
 import { DatasetNavigationContext } from '../features/datasets/dataset-navigation';
-import { PlaygroundConfigurationPanel } from '../features/components/playground-configuration';
+import { PlaygroundConfigurationPanel, PlaygroundQuickControls } from '../features/components/playground-configuration';
 import { VariableEditor } from '../features/components/playground-data';
 
 function ResponsiveWidthSelect({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}) {
@@ -69,11 +70,10 @@ function PlaygroundResizeHandle({shell,state}:{shell:EditorShellController;state
     const start=drag.current;if(!start)return null;
     return {width:Math.min(10000,Math.max(1,Math.round(start.width+dx/start.scale))),height:Math.min(10000,Math.max(1,Math.round(start.height+dy/start.scale)))};
   };
-  return <div style={{display:'flex',alignItems:'center',gap:8,justifyContent:'flex-end'}}>
-    {size&&<small role="status">{size.width} × {size.height}</small>}
+  return <div className="playground-resize-row">
     <button type="button" aria-label="Изменить размер контейнера перетаскиванием" disabled={state.busy}
       title="Перетащите для изменения ширины и высоты; клавиши со стрелками изменяют размер на 10 px."
-      style={{cursor:'nwse-resize',touchAction:'none',userSelect:'none',padding:'4px 10px'}}
+      className="playground-resize-button"
       onPointerDown={e=>{
         if(e.button!==0||state.busy)return;
         const viewport=document.getElementById('preview-viewport');if(!viewport)return;
@@ -99,7 +99,9 @@ function PlaygroundResizeHandle({shell,state}:{shell:EditorShellController;state
         if(!dx&&!dy)return;e.preventDefault();
         shell.configurePlayground?.({viewport:{width:Math.min(10000,Math.max(1,Number(state.configuration.viewport.width)+dx)),
           height:Math.min(10000,Math.max(1,Number(state.configuration.viewport.height)+dy))}});
-      }}>↘ Размер</button>
+      }}><span role={size?'status':undefined}>{size?.width??state.configuration.viewport.width} × {size?.height??state.configuration.viewport.height}</span>
+      <ArrowDownRight size={14} aria-hidden="true"/>
+    </button>
   </div>;
 }
 
@@ -167,6 +169,141 @@ function CollectionInspector({shell,preview}:{shell:EditorShellController;previe
       </div>}
     </>}
   </details>;
+}
+
+function PreviewStateInspector({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}){
+  return <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>{if(event.target===event.currentTarget)shell.inspectPreview(event.currentTarget.open);}}>
+    <summary>{preview.playground?'Состояние и журнал':'Preview State Inspector'}</summary>
+    <div className="preview-inspector-body">
+      {preview.behavior?.length?<table><thead><tr><th>Variable</th><th>Initial</th><th>Current</th></tr></thead><tbody>
+        {preview.behavior.map(v=><tr key={v.id}><td>{v.name}</td><td>{v.initial}</td><td className={v.changed?'behavior-changed':undefined}>{v.current}</td></tr>)}
+      </tbody></table>:<p>No prototype variables</p>}
+      <label>Surface <select aria-label="Inspect surface" value={preview.inspectionSurface??''} onChange={event=>shell.inspectPreview(true,event.currentTarget.value,0)}>
+        {(preview.inspectionSurfaces??[]).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+      </select></label>
+      <CollectionInspector shell={shell} preview={preview}/>
+      <strong>Effective bindings</strong>
+      {preview.inspectionLoading&&<small role="status">Updating…</small>}
+      {preview.inspectionError&&<p role="alert">{preview.inspectionError}</p>}
+      {preview.inspection&&<>
+        <table><thead><tr><th>Element</th><th>Property</th><th>Current</th></tr></thead><tbody>
+          {preview.inspection.items.map(row=><tr key={row.nodeId+':'+row.property}><td>{row.name}</td><td>{row.property}</td><td>{row.value}</td></tr>)}
+        </tbody></table>
+        {preview.inspection.total===0&&<small>No bindings on this surface</small>}
+        {preview.inspection.total>preview.inspection.limit&&<div className="behavior-pagination">
+          <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset===0} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)-32)}>Previous</Button>
+          <span>{preview.inspection.offset+1}–{Math.min(preview.inspection.total,preview.inspection.offset+preview.inspection.limit)} / {preview.inspection.total}</span>
+          <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset+preview.inspection.limit>=preview.inspection.total} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)+32)}>Next</Button>
+        </div>}
+        {preview.inspection.lastActions.length>0&&<><strong>Last executed actions</strong><ol>{preview.inspection.lastActions.map((action,i)=><li key={i}>{action}</li>)}</ol></>}
+      </>}
+      {preview.playground&&<section aria-label="Журнал Playground">
+        <strong>Журнал взаимодействий</strong>
+        <Button type="button" disabled={preview.playground.busy||!preview.playground.journal?.length} onClick={()=>shell.clearPlaygroundJournal?.()}>Очистить журнал</Button>
+        {!preview.playground.journal?.length?<p>Нет событий</p>:<ol>{preview.playground.journal.map((event,index)=><li key={String(event.version)+':'+index}>{event.event}{event.role?' · '+event.role:''} · {event.result==='Completed'?'Выполнено':'Отклонено'}</li>)}</ol>}
+      </section>}
+      {preview.lastAction&&<small>Last event: {preview.lastAction}</small>}
+      {preview.behaviorError&&<p role="alert">{preview.behaviorError}</p>}
+    </div>
+  </details>;
+}
+
+
+function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}){
+  const playground=preview.playground;
+  const [settings,setSettings]=useState(false);
+  const settingsButton=useRef<HTMLButtonElement>(null),closeSettings=useRef<HTMLButtonElement>(null);
+  useEffect(()=>{
+    if(!preview.active||!playground)setSettings(false);
+  },[preview.active,playground?.definition.id]);
+  function openSettings(anchor?:string){
+    setSettings(true);
+    requestAnimationFrame(()=>{(anchor?document.getElementById(anchor):closeSettings.current)?.focus();});
+  }
+  function hideSettings(){
+    const inspector=document.getElementById('preview-state-inspector');
+    if(inspector instanceof HTMLDetailsElement&&inspector.open)inspector.open=false;
+    setSettings(false);
+    settingsButton.current?.focus();
+  }
+  return <section id="editor-preview" className={playground?'playground-mode':preview.presentationMode==='responsive'?'responsive-mode':undefined}
+    aria-labelledby="preview-title" hidden={!preview.active}>
+    <header className={'document-panel'+(playground?' playground-header':'')}>
+      {playground&&<Button id="close-preview" aria-label="Вернуться в редактор" onClick={shell.closePreview}><ArrowLeft size={17} aria-hidden="true"/><span>Редактор</span></Button>}
+      <h1 id="preview-title" aria-label={playground?'Component Playground · '+playground.definition.name:undefined}
+        title={playground?.definition.name}>{playground?'Playground / '+playground.definition.name:'Preview'}</h1>
+      {playground?<Button id="playground-settings-toggle" ref={settingsButton} aria-expanded={settings} aria-controls="playground-settings"
+        onClick={()=>settings?hideSettings():openSettings()}><SlidersHorizontal size={17} aria-hidden="true"/>Настройки</Button>:<>
+        <Button id="close-preview" onClick={shell.closePreview}>Вернуться в Design</Button>
+        <Button id="preview-back" disabled={!preview.canGoBack} onClick={shell.previewBack}>Назад по сценарию</Button>
+        <Button id="preview-reset" onClick={shell.resetPreview}>Сбросить Preview</Button>
+        <select id="preview-presentation-mode" aria-label="Режим Preview"
+          value={preview.presentationMode??'fit'} onChange={event=>shell.changePreviewMode?.(event.currentTarget.value as PreviewPresentationMode)}>
+          <option value="fit">Fit to window</option><option value="actual">Actual size (100%)</option><option value="responsive">Responsive</option>
+        </select>
+        {preview.presentationMode==='responsive'&&<ResponsiveWidthSelect shell={shell} preview={preview}/>}
+        <div className="preview-theme-control"><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-preview"/></div>
+        <div className="preview-theme-control"><span id="preview-theme-label">Тема документа</span>
+          <ThemeSwitch id="preview-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/>
+        </div>
+      </>}
+    </header>
+    {playground&&<PlaygroundQuickControls state={playground} theme={preview.theme} configure={patch=>shell.configurePlayground?.(patch)}
+      changeTheme={shell.changePreviewTheme} reset={shell.resetPreview} editSize={()=>openSettings('playground-viewport-width')}
+      goBack={preview.canGoBack?shell.previewBack:undefined}/>}
+    <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
+    {playground&&(playground.inspecting||!settings&&(playground.sourceChanged||playground.error||playground.comparison?.error||!!playground.diagnostics?.length))&&
+      <div className="playground-chrome-feedback" role="status">
+        {playground.inspecting&&<span>Проверка состояний: взаимодействия на холсте отключены.
+          <Button disabled={playground.busy} onClick={()=>shell.setPlaygroundInspectState?.(null)}>Продолжить взаимодействие</Button>
+        </span>}
+        {!settings&&playground.sourceChanged&&<span>Источник изменился. Открыта ревизия {playground.revision}.</span>}
+        {!settings&&!!playground.diagnostics?.length&&<span>Незавершённый шаблон: только визуализация.</span>}
+        {!settings&&(playground.error||playground.comparison?.error)&&<span>{playground.error??playground.comparison?.error}</span>}
+        {!settings&&<Button onClick={()=>openSettings()}>Подробнее в настройках</Button>}
+      </div>}
+    <div className={'preview-layout'+(playground&&settings?' playground-settings-open':'')}>
+      <div className="preview-stage">
+        <div className={playground?'playground-experiments'+(playground.comparison?' playground-comparison-grid':''):undefined}>
+          <div id="preview-presentation" className={playground?'playground-comparison-cell':undefined}
+            style={playground?{'--playground-preview-width':Number(playground.configuration.viewport.width)*(typeof playground.zoom==='number'?playground.zoom/100:1)+'px'} as CSSProperties:undefined}>
+            {playground?.comparison&&<strong>Конфигурация {playground.side??'A'} · активная</strong>}
+            <div id="preview-display"><div id="preview-viewport" role="region" aria-label="Экран Preview"/>
+              {!playground&&preview.presentationMode==='responsive'&&<ResponsiveWidthHandle shell={shell} preview={preview}/>}
+            </div>
+            {playground&&<PlaygroundResizeHandle key={playground.side} shell={shell} state={playground}/>}
+          </div>
+          <div className="playground-comparison-cell" hidden={!playground?.comparison}>
+            {playground?.comparison&&<strong>Конфигурация {playground.comparison.other} · сохранённое состояние</strong>}
+            <div id="playground-compare-viewport" role="region" aria-label="Вторая конфигурация Playground"/>
+          </div>
+        </div>
+      </div>
+      {playground?<aside id="playground-settings" aria-label="Конфигурация Playground" hidden={!settings}
+        onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!(event.target instanceof Element&&event.target.closest('dialog[open]'))){event.preventDefault();hideSettings();}}}>
+        <div className="playground-settings-header"><h2>Настройки · {playground.side??'A'}</h2>
+          <Button ref={closeSettings} aria-label="Закрыть настройки Playground" onClick={hideSettings}><X size={18} aria-hidden="true"/></Button>
+        </div>
+        <div className="playground-settings-body">
+          <section aria-label="Сравнение конфигураций" className="playground-comparison-tools">
+            {!playground.comparison?<Button disabled={playground.busy} onClick={()=>shell.duplicatePlayground?.()}>Дублировать конфигурацию</Button>:<>
+              <Button disabled={playground.busy||playground.comparison.busy} onClick={()=>shell.activateComparison?.()}>Активировать {playground.comparison.other}</Button>
+              <Button disabled={playground.comparison.busy} onClick={()=>shell.closeComparison?.()}>Закрыть {playground.comparison.other}</Button>
+              <small>Дубликат начинает взаимодействия с начального состояния. Активная сторона редактируется; вторая показывает подтверждённое состояние.</small>
+              {playground.comparison.error&&<p role="alert">{playground.comparison.error}</p>}
+            </>}
+          </section>
+          <PlaygroundConfigurationPanel key={playground.definition.id+':'+playground.side} state={playground}
+            configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} refreshSource={()=>shell.refreshPlaygroundSource?.()} retry={shell.retryRender}
+            environment={patch=>shell.changePlaygroundEnvironment?.(patch)} inspectState={(states,control,variant)=>shell.setPlaygroundInspectState?.(states,control,variant)}
+            inspectTarget={id=>shell.selectPlaygroundRuntimeTarget?.(id)} highlightSlot={id=>shell.selectPlaygroundSlot?.(id)} loadChoices={kind=>shell.loadPlaygroundChoices?.(kind)}
+            setRuntime={(id,value)=>shell.setPlaygroundVariable?.(id,value)} loadFixture={id=>shell.loadPlaygroundFixture?.(id)??Promise.reject(new Error('Dataset недоступен.'))}/>
+          <PreviewStateInspector shell={shell} preview={preview}/>
+          <div className="preview-theme-control"><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-preview"/></div>
+        </div>
+      </aside>:<PreviewStateInspector shell={shell} preview={preview}/>}
+    </div>
+  </section>;
 }
 
 /** The application shell is mounted once. Feature views are declared directly;
@@ -284,92 +421,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
       </div>
       <div id="editor-view" hidden={state.view !== 'editor'}>
         <StableEditorShell shell={shell} views={views}/>
-        <section id="editor-preview" className={preview.playground?'playground-mode':preview.presentationMode==='responsive'?'responsive-mode':undefined} aria-labelledby="preview-title" hidden={!preview.active}>
-          <header className="document-panel">
-            <h1 id="preview-title">{preview.playground?'Component Playground · '+preview.playground.definition.name+' · rev '+preview.playground.revision:'Preview'}</h1>
-            <Button id="close-preview" type="button" onClick={shell.closePreview}>{"Вернуться в Design"}</Button>
-            <Button id="preview-back" type="button" disabled={!preview.canGoBack} onClick={shell.previewBack}>{"Назад по сценарию"}</Button>
-            <Button id="preview-reset" type="button" onClick={shell.resetPreview}>{preview.playground?'Перезапустить взаимодействие':'Сбросить Preview'}</Button>
-            {!preview.playground&&<select id="preview-presentation-mode" aria-label="Режим Preview"
-              value={preview.presentationMode??'fit'} onChange={event=>shell.changePreviewMode?.(event.currentTarget.value as PreviewPresentationMode)}>
-              <option value="fit">Fit to window</option>
-              <option value="actual">Actual size (100%)</option>
-              <option value="responsive">Responsive</option>
-            </select>}
-            {!preview.playground&&preview.presentationMode==='responsive'&&<ResponsiveWidthSelect shell={shell} preview={preview}/>}
-            <div className="preview-theme-control">
-              <span>Тема приложения</span>
-              <ApplicationThemeSwitch id="application-theme-preview"/>
-            </div>
-            <div className="preview-theme-control">
-              <span id="preview-theme-label">{preview.playground?'Тема эксперимента':'Тема документа'}</span>
-              <ThemeSwitch id="preview-theme" label={preview.playground?'Тема эксперимента':'Тема документа'} theme={preview.theme} onChange={shell.changePreviewTheme}/>
-            </div>
-          </header>
-          <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
-          <div className="preview-layout">
-          {preview.playground&&<PlaygroundConfigurationPanel key={preview.playground.definition.id+':'+preview.playground.side} state={preview.playground}
-            configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} refreshSource={()=>shell.refreshPlaygroundSource?.()} retry={shell.retryRender}
-            environment={patch=>shell.changePlaygroundEnvironment?.(patch)} inspectState={(states,control,variant)=>shell.setPlaygroundInspectState?.(states,control,variant)} inspectTarget={id=>shell.selectPlaygroundRuntimeTarget?.(id)} highlightSlot={id=>shell.selectPlaygroundSlot?.(id)} loadChoices={kind=>shell.loadPlaygroundChoices?.(kind)} setRuntime={(id,value)=>shell.setPlaygroundVariable?.(id,value)} loadFixture={id=>shell.loadPlaygroundFixture?.(id)??Promise.reject(new Error('Dataset недоступен.'))}/>}
-          <div className="preview-stage">
-            {preview.playground&&<div className="playground-comparison-toolbar">
-              {!preview.playground.comparison?<Button disabled={preview.playground.busy} onClick={()=>shell.duplicatePlayground?.()}>Дублировать конфигурацию</Button>:<>
-                <Button disabled={preview.playground.busy||preview.playground.comparison.busy} onClick={()=>shell.activateComparison?.()}>Активировать {preview.playground.comparison.other}</Button>
-                <Button disabled={preview.playground.comparison.busy} onClick={()=>shell.closeComparison?.()}>Закрыть {preview.playground.comparison.other}</Button>
-                <small>Дубликат начинает взаимодействия с начального состояния. Активная сторона редактируется; вторая показывает подтверждённое состояние.</small>
-                {preview.playground.comparison.error&&<p role="alert">{preview.playground.comparison.error}</p>}
-              </>}
-            </div>}
-            <div className={preview.playground?.comparison?'playground-comparison-grid':undefined}>
-              <div id="preview-presentation" className={preview.playground?'playground-comparison-cell':undefined}>
-                {preview.playground&&<strong>Конфигурация {preview.playground.side??'A'} · {preview.playground.inspecting?'Inspect State':'Interactive'}</strong>}
-                <div id="preview-display"><div id="preview-viewport" role="region" aria-label="Экран Preview"/>
-                  {!preview.playground&&preview.presentationMode==='responsive'&&<ResponsiveWidthHandle shell={shell} preview={preview}/>}
-                </div>
-                {preview.playground&&<PlaygroundResizeHandle key={preview.playground.side} shell={shell} state={preview.playground}/>}
-              </div>
-              <div className="playground-comparison-cell" hidden={!preview.playground?.comparison}>
-                {preview.playground?.comparison&&<strong>Конфигурация {preview.playground.comparison.other} · сохранённое runtime-состояние</strong>}
-                <div id="playground-compare-viewport" role="region" aria-label="Вторая конфигурация Playground"/>
-              </div>
-            </div>
-          </div>
-          <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>{if(event.target===event.currentTarget)shell.inspectPreview(event.currentTarget.open);}}>
-            <summary>Preview State Inspector</summary>
-            <div className="preview-inspector-body">
-              {preview.behavior?.length?<table><thead><tr><th>Variable</th><th>Initial</th><th>Current</th></tr></thead><tbody>
-                {preview.behavior.map(v=><tr key={v.id}><td>{v.name}</td><td>{v.initial}</td><td className={v.changed?'behavior-changed':undefined}>{v.current}</td></tr>)}
-              </tbody></table>:<p>No prototype variables</p>}
-              <label>Surface <select aria-label="Inspect surface" value={preview.inspectionSurface??''} onChange={event=>shell.inspectPreview(true,event.currentTarget.value,0)}>
-                {(preview.inspectionSurfaces??[]).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
-              </select></label>
-              <CollectionInspector shell={shell} preview={preview}/>
-              <strong>Effective bindings</strong>
-              {preview.inspectionLoading&&<small role="status">Updating…</small>}
-              {preview.inspectionError&&<p role="alert">{preview.inspectionError}</p>}
-              {preview.inspection&&<>
-                <table><thead><tr><th>Element</th><th>Property</th><th>Current</th></tr></thead><tbody>
-                  {preview.inspection.items.map(row=><tr key={row.nodeId+':'+row.property}><td>{row.name}</td><td>{row.property}</td><td>{row.value}</td></tr>)}
-                </tbody></table>
-                {preview.inspection.total===0&&<small>No bindings on this surface</small>}
-                {preview.inspection.total>preview.inspection.limit&&<div className="behavior-pagination">
-                  <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset===0} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)-32)}>Previous</Button>
-                  <span>{preview.inspection.offset+1}–{Math.min(preview.inspection.total,preview.inspection.offset+preview.inspection.limit)} / {preview.inspection.total}</span>
-                  <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset+preview.inspection.limit>=preview.inspection.total} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)+32)}>Next</Button>
-                </div>}
-                {preview.inspection.lastActions.length>0&&<><strong>Last executed actions</strong><ol>{preview.inspection.lastActions.map((action,i)=><li key={i}>{action}</li>)}</ol></>}
-              </>}
-              {preview.playground&&<section aria-label="Журнал Playground">
-                <strong>Журнал взаимодействий</strong>
-                <Button type="button" disabled={preview.playground.busy||!preview.playground.journal?.length} onClick={()=>shell.clearPlaygroundJournal?.()}>Очистить журнал</Button>
-                {!preview.playground.journal?.length?<p>Нет событий</p>:<ol>{preview.playground.journal.map((event,index)=><li key={String(event.version)+':'+index}>{event.event}{event.role?' · '+event.role:''} · {event.result==='Completed'?'Выполнено':'Отклонено'}</li>)}</ol>}
-              </section>}
-              {preview.lastAction&&<small>Last event: {preview.lastAction}</small>}
-              {preview.behaviorError&&<p role="alert">{preview.behaviorError}</p>}
-            </div>
-          </details>
-          </div>
-        </section>
+        <DocumentPreview shell={shell} preview={preview}/>
       </div>
     </main>
     <div className="feedback">

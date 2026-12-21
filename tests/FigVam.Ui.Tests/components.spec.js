@@ -188,8 +188,20 @@ test('Playground edits component parameters and variants without changing the so
   await show(page,'components');await page.getByRole('button',{name:'Playground / Card',exact:true}).click();
   await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
   const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
-  await expect(panel).toBeVisible();await expect(viewport).toContainText('Base title');
-  await panel.getByLabel('Вариант',{exact:true}).selectOption(variantId);await expect(viewport).toContainText('Hover title');
+  const quick=page.getByRole('group',{name:'Быстрые настройки Playground'});
+  await expect(quick).toBeVisible();
+  await expect(panel).toHaveCount(0);
+  await expect(viewport).toContainText('Base title');
+  const originalSession=await viewport.getAttribute('data-preview-session-id');
+  await show(page,'playground-settings');
+  const settingsClose=panel.getByRole('button',{name:'Закрыть настройки Playground'});
+  await expect(settingsClose).toBeFocused();
+  await settingsClose.press('Escape');
+  await expect(panel).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Настройки',exact:true})).toBeFocused();
+  await expect(viewport).toHaveAttribute('data-preview-session-id',originalSession);
+  await show(page,'playground-settings');
+  await page.getByRole('group',{name:'Быстрые настройки Playground'}).getByLabel('Вариант',{exact:true}).selectOption(variantId);await expect(viewport).toContainText('Hover title');
   const runtimeInspector=panel.getByLabel('Runtime Inspector',{exact:true});
   const titleTarget=runtimeInspector.locator('option').filter({hasText:'Title'}).first();
   await runtimeInspector.selectOption((await titleTarget.getAttribute('value'))??'');
@@ -205,7 +217,7 @@ test('Playground edits component parameters and variants without changing the so
   expect(aSession).not.toBe(bSession);
   await page.getByRole('button',{name:'Активировать B',exact:true}).click();
   await expect(viewport).toHaveAttribute('data-preview-session-id',bSession);
-  await panel.getByLabel('Вариант',{exact:true}).selectOption('');
+  await page.getByRole('group',{name:'Быстрые настройки Playground'}).getByLabel('Вариант',{exact:true}).selectOption('');
   await expect(viewport).toContainText('Base title');await expect(second).toContainText('Hover title');
   await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-ab-comparison.png'),animations:'disabled'});
   await page.getByRole('button',{name:'Активировать A',exact:true}).click();
@@ -221,6 +233,7 @@ test('Playground edits component parameters and variants without changing the so
 
   await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
   await expect(viewport).toContainText('Base title');
+  await show(page,'playground-settings');
   const pinned=await viewport.getAttribute('data-preview-session-id');
   const addedVariant=randomUUID();
   await command('add-component-variant',{definitionId,variantId:addedVariant,name:'New source variant',kind:4,baseVariantId:null,parameterChanges:{[parameterId]:{valueType:'text',value:'New revision title'}}});
@@ -228,9 +241,9 @@ test('Playground edits component parameters and variants without changing the so
   await expect(viewport).toHaveAttribute('data-preview-session-id',pinned);
   await panel.getByRole('button',{name:'Обновить источник',exact:true}).click();
   await panel.getByRole('button',{name:'Подтвердить обновление',exact:true}).click();
-  await expect(panel.getByLabel('Вариант',{exact:true}).locator('option[value="'+addedVariant+'"]')).toHaveCount(1);
+  await expect(page.getByRole('group',{name:'Быстрые настройки Playground'}).getByLabel('Вариант',{exact:true}).locator('option[value="'+addedVariant+'"]')).toHaveCount(1);
   await expect(viewport).not.toHaveAttribute('data-preview-session-id',pinned);
-  await panel.getByLabel('Вариант',{exact:true}).selectOption(addedVariant);
+  await page.getByRole('group',{name:'Быстрые настройки Playground'}).getByLabel('Вариант',{exact:true}).selectOption(addedVariant);
   await expect(viewport).toContainText('New revision title');
   await page.locator('#close-preview').click();
 });
@@ -251,6 +264,7 @@ test('Playground slot content is temporary and can be cleared', async ({page,req
   await show(page,'components');await page.getByRole('button',{name:'Playground / Slotted card',exact:true}).click();
   await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
   const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
+  await show(page,'playground-settings');
   await expect(panel.getByText('Пустой слот',{exact:true})).toBeVisible();await expect(viewport.locator('.preview-screen')).toBeVisible();
   await panel.getByRole('button',{name:'Показать область Content',exact:true}).click();
   await expect(viewport.locator('.playground-slot-highlight')).toHaveCount(1);
@@ -353,7 +367,7 @@ test('Component Playground Gallery generator creates eight usable demo screens',
 
   await selectLayer(gallery.screens.controls,gallery.controls.tabsId);
   await page.getByRole('button',{name:'Открыть Playground: общий заголовок',exact:true}).click();
-  await expect(page.locator('#preview-title')).toContainText('Component Playground');
+  await expect(page.locator('#preview-title')).toContainText('Playground');
   await page.locator('#close-preview').click();
   await show(page,'components');
 
@@ -364,6 +378,7 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const detachedTabs=page.locator('#preview-viewport').getByRole('tab');
   await expect(detachedTabs).toHaveCount(3);
   const tabCount=page.getByLabel('Количество вкладок Playground',{exact:true});
+  await show(page,'playground-settings');
   await tabCount.fill('4');
   await expect(detachedTabs).toHaveCount(4);
   await page.locator('#close-preview').click();
@@ -381,10 +396,11 @@ test('Component Playground Gallery generator creates eight usable demo screens',
     await action();
     await expect.poll(async()=>Number(await cardViewport.getAttribute('data-preview-session-version'))).toBe(version+1);
   }
-  const variant=cardPanel.getByLabel('Вариант',{exact:true});
+  const variant=page.getByRole('group',{name:'Быстрые настройки Playground'}).getByLabel('Вариант',{exact:true});
   await updateCard(()=>variant.selectOption(gallery.saleId));
   await expect(cardViewport).toContainText('Long product title — Espresso Pro special edition');
   await updateCard(()=>variant.selectOption(''));
+  await show(page,'playground-settings');
   const parameterGroup=cardPanel.getByRole('group',{name:'Параметры (7)',exact:true});
   await expect(parameterGroup).toBeVisible();
   const parameter=name=>parameterGroup.locator('.node-property').filter({hasText:new RegExp('^'+name+'\\s')}).first();
@@ -429,8 +445,10 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   await expect(responsiveViewport).toBeVisible();
   await responsiveTheme.getByRole('button',{name:'Светлая тема',exact:true}).click();
   await expect(responsiveTheme.getByRole('button',{name:'Светлая тема',exact:true})).toHaveAttribute('aria-pressed','true');
-  const containerSize=responsivePanel.getByLabel('Стандартный размер Playground');
+  const containerSize=page.getByLabel('Стандартный размер Playground');
   await containerSize.selectOption('320×240');
+  await containerSize.selectOption('custom');
+  await expect(responsivePanel.getByLabel('Ширина Playground')).toBeFocused();
   await expect(responsivePanel.getByLabel('Ширина Playground')).toHaveValue('320');
   await expect(responsivePanel.getByLabel('Высота Playground')).toHaveValue('240');
   const zoom=responsivePanel.getByLabel('Масштаб Playground');
@@ -463,6 +481,7 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   const changed=await field.inputValue();
   console.info(`Component Playground smoke: 15 runtime interactions in ${(performance.now()-interactionStart).toFixed(1)} ms`);
   await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-specialized-control.png'),animations:'disabled'});
+  await show(page,'playground-settings');
   await panel.getByLabel('Режим Playground',{exact:true}).selectOption('Inspect State');
   await expect(viewport).toHaveAttribute('data-playground-inspect','');
   const targets=panel.getByLabel('Функциональная часть Playground',{exact:true});
@@ -490,6 +509,7 @@ test('Component Playground Gallery generator creates eight usable demo screens',
     const cycleViewport=page.locator('#preview-viewport');
     await expect(page.getByRole('region',{name:/^Component Playground/})).toBeVisible();
     await expect(cycleViewport).toHaveAttribute('data-preview-session-id',/.+/);
+    await expect(panel).toHaveCount(0);
     const cycleId=await cycleViewport.getAttribute('data-preview-session-id');
     await page.locator('#close-preview').click();
     await expect(page.getByRole('region',{name:/^Component Playground/})).toHaveCount(0);
@@ -530,6 +550,7 @@ test('Playground inspectors page live occurrences beyond their former cutoffs',a
   await page.getByRole('button',{name:'Inspector paging',exact:true}).click();
   await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
   const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
+  await show(page,'playground-settings');
   const select=panel.getByLabel('Runtime Inspector',{exact:true});
   await expect(select.locator('option')).toHaveCount(101);
   const sessionId=await viewport.getAttribute('data-preview-session-id'),version=await viewport.getAttribute('data-preview-session-version');
@@ -549,6 +570,7 @@ test('Playground inspectors page live occurrences beyond their former cutoffs',a
   await page.locator('#editor-preview').screenshot({path:testInfo.outputPath('playground-runtime-inspector.png'),animations:'disabled'});
   await panel.getByRole('button',{name:'Предыдущие вхождения',exact:true}).click();
   await expect(select).toHaveValue(target);
+  await show(page,'playground-settings');
   await panel.getByLabel('Режим Playground',{exact:true}).selectOption('Inspect State');
   await expect(viewport).toHaveAttribute('data-playground-inspect','');
   const stateSelect=panel.getByLabel('Функциональная часть Playground',{exact:true});
@@ -665,11 +687,11 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await card.click();
   await detail.getByRole('button',{name:'Открыть Playground',exact:true}).click();
   const config=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
-  await expect(config).toBeVisible();await expect(viewport).toContainText('Espresso beans');
+  await expect(config).toHaveCount(0);await expect(viewport).toContainText('Espresso beans');
   const definition=(await (await request.get(target+'/components/'+imported.id,{headers})).json()).component;
   expect(definition.parameters[0].id).not.toBe(kit.parameterId);
   expect(definition.slots[0].id).not.toBe(kit.slotId);
-  await config.getByLabel('Вариант',{exact:true}).selectOption(definition.variants.find(v=>v.name==='Featured').id);
+  await page.getByRole('group',{name:'Быстрые настройки Playground'}).getByLabel('Вариант',{exact:true}).selectOption(definition.variants.find(v=>v.name==='Featured').id);
   await expect(viewport).toContainText('Featured espresso');
   await viewport.screenshot({path:testInfo.outputPath('playground-coffee-package-preview.png'),animations:'disabled'});
   const reexport=await request.post(target+'/component-packages/export',{headers,data:{...metadata,rootComponentIds:[imported.id]}});
