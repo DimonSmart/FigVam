@@ -12,13 +12,14 @@ interface ColorPickerProps {
   disabled?: boolean;
   className?: string;
   scope?: object;
+  ownerMenu?: string;
   'aria-invalid'?: boolean;
   'aria-describedby'?: string;
   onCommit(value: string): void;
 }
 
 /** Palette for the application chrome, not the prototyped ColorPicker control. */
-export function ColorPicker({ label, value, disabled, className, scope, onCommit, ...trigger }: ColorPickerProps) {
+export function ColorPicker({ label, value, disabled, className, scope, ownerMenu, onCommit, ...trigger }: ColorPickerProps) {
   const color = rgbHex.test(value) ? value.toLowerCase() : '#000000';
   const [openedFor, setOpenedFor] = useState<{ scope?: object } | null>(null);
   const open = openedFor !== null && openedFor.scope === scope;
@@ -43,7 +44,7 @@ export function ColorPicker({ label, value, disabled, className, scope, onCommit
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Positioner positionMethod="fixed" side="bottom" align="end" sideOffset={6} collisionPadding={8}
-        className="editor-color-positioner">
+        className="editor-color-positioner" data-editor-menu={ownerMenu}>
         <Popover.Popup aria-label={label} className="editor-color-popup"
           onKeyDownCapture={event => { if (event.key === 'Escape') cancelled.current = true; }}>
           <HexColorPicker className="editor-color-wheel" color={valid ? draft : committed.current}

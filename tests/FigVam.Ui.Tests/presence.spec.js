@@ -96,3 +96,46 @@ test('clears presence and stops polling after access is lost', async ({ page, re
   await page.waitForTimeout(700);
   expect(requests).toBe(requestsAtLoss);
 });
+
+test('participant color palette stays anchored in Share and dismisses before the menu', async ({ page, request }) => {
+  const id = await create(request);
+  await open(page, id);
+  const menu = page.locator('.share-menu');
+  const summary = menu.locator('summary');
+  const trigger = menu.getByRole('button', { name: 'Ваш цвет', exact: true });
+  const popup = page.getByRole('dialog', { name: 'Ваш цвет', exact: true });
+  const swatch = trigger.locator('.editor-color-swatch');
+
+  await summary.click();
+  const original = await swatch.evaluate(element => getComputedStyle(element).backgroundColor);
+  await trigger.click();
+  await expect(popup).toBeVisible();
+  const saturation = popup.getByRole('slider', { name: 'Color', exact: true });
+  const before = await popup.boundingBox();
+  expect(before).not.toBeNull();
+  const point = await saturation.boundingBox();
+  expect(point).not.toBeNull();
+  await page.mouse.click(point.x + point.width * .73, point.y + point.height * .18);
+
+  await expect(menu).toHaveAttribute('open', '');
+  await expect(swatch).not.toHaveCSS('background-color', original);
+  await expect(popup).toBeVisible();
+  const after = await popup.boundingBox();
+  expect(after).not.toBeNull();
+  expect(Math.abs(after.x - before.x)).toBeLessThan(3);
+  expect(Math.abs(after.y - before.y)).toBeLessThan(3);
+
+  await page.keyboard.press('Escape');
+  await expect(popup).toBeHidden();
+  await expect(menu).toHaveAttribute('open', '');
+  await expect(trigger).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).not.toHaveAttribute('open', '');
+  await expect(summary).toBeFocused();
+
+  await summary.click();
+  await trigger.click();
+  await page.locator('#document-title').click();
+  await expect(popup).toBeHidden();
+  await expect(menu).not.toHaveAttribute('open', '');
+});
