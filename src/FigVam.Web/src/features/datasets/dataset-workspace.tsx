@@ -24,11 +24,17 @@ function download(name:string,data:string,type:string){
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function copy(text:string){void navigator.clipboard.writeText(text).catch(()=>alert('Не удалось скопировать данные.'));}
-function CopyPath({path,label}:{path:Segment[];label:string}){
+function usePathCopy(){
   const [copied,setCopied]=useState(false);
   useEffect(()=>{if(!copied)return;const timer=setTimeout(()=>setCopied(false),1200);return ()=>clearTimeout(timer);},[copied]);
-  return <IconButton className="dataset-schema-action" icon={copied?Check:Copy} iconSize={14} label={label} title={copied?'Скопировано':label}
-    onClick={()=>{void navigator.clipboard.writeText(JSON.stringify(path)).then(()=>setCopied(true)).catch(()=>alert('Не удалось скопировать данные.'));}}/>;
+  function copyPath(path:Segment[]){
+    void navigator.clipboard.writeText(JSON.stringify(path)).then(()=>setCopied(true)).catch(()=>alert('Не удалось скопировать данные.'));
+  }
+  return {copied,copyPath};
+}
+function CopyPath({path,label}:{path:Segment[];label:string}){
+  const {copied,copyPath}=usePathCopy();
+  return <IconButton className="dataset-schema-action" icon={copied?Check:Copy} iconSize={14} label={label} title={copied?'Скопировано':label} onClick={()=>copyPath(path)}/>;
 }
 function SchemaTree({node,sources,openTable,showExamples}:{node:SchemaNode;sources:ReadonlySet<string>;openTable(path:Segment[]):void;showExamples:boolean}){
   const [expanded,setExpanded]=useState(true);
@@ -89,7 +95,7 @@ function cellText(value:Json|undefined):string{
   if(typeof value==='object')return '{'+Object.keys(value).length+'}';
   return String(value);
 }
-function CellDialog({value,label,editable,allowMissing,change,close}:{value:Json|undefined;label:string;editable:boolean;allowMissing:boolean;change(v:Json|undefined):void;close():void}){
+function CellDialog({value,label,editable,allowMissing,change,close,path}:{value:Json|undefined;label:string;editable:boolean;allowMissing:boolean;change(v:Json|undefined):void;close():void;path?:Segment[]}){
   const [kind,setKind]=useState<CellKind>(()=>cellKind(value));
   const [raw,setRaw]=useState(()=>typeof value==='string'?value:JSON.stringify(value, null,2)??'');
   const [asset,setAsset]=useState(()=>assetReference(value)??'');
@@ -116,10 +122,10 @@ function CellDialog({value,label,editable,allowMissing,change,close}:{value:Json
     {(kind==='object'||kind==='array')&&<><textarea aria-label={'JSON '+label} rows={12} value={raw} readOnly={!editable} onChange={e=>setRaw(e.currentTarget.value)}/><FixtureAssetEditors text={raw} editable={editable} change={setRaw}/></>}
     {kind==='asset'&&<ImagePicker label={label} value={asset} disabled={!editable} change={setAsset}/>}
     {!valid&&<InlineError>Значение не соответствует выбранному типу или не может быть сохранено без потери точности.</InlineError>}
-    <div className="dataset-toolbar"><Button onClick={close}>{editable?'Отмена':'Закрыть'}</Button>{editable&&<Button disabled={!valid} onClick={apply}>Применить</Button>}</div>
+    <div className="dataset-toolbar">{path&&path.length<=32&&<CopyPath path={path} label="Копировать путь поля"/>}<Button onClick={close}>{editable?'Отмена':'Закрыть'}</Button>{editable&&<Button disabled={!valid} onClick={apply}>Применить</Button>}</div>
   </dialog>;
 }
-function Cell({value,editable,change,label,allowMissing=true}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string;allowMissing?:boolean}){
+function Cell({value,editable,change,label,allowMissing=true,path}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string;allowMissing?:boolean;path?:Segment[]}){
   const [draft,setDraft]=useState<string|null>(null),[dialog,setDialog]=useState(false);
   const display=useRef<HTMLButtonElement>(null),input=useRef<HTMLInputElement>(null);
   const cancelled=useRef(false),selectOnOpen=useRef(true);
@@ -161,7 +167,7 @@ function Cell({value,editable,change,label,allowMissing=true}:{value:Json|undefi
         else if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();setDialog(true);}
         else if(editable&&short&&e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();start(e.key);}
       }}>{preview}</button>}
-    {dialog&&<CellDialog value={value} label={label} editable={editable} allowMissing={allowMissing} change={change} close={close}/>}
+    {dialog&&<CellDialog value={value} label={label} editable={editable} allowMissing={allowMissing} change={change} close={close} path={path}/>}
   </div>;
 }
 function GridMenu({label,children,triggerClass="dataset-grid-menu-trigger"}:{label:string;children:React.ReactNode;triggerClass?:string}){
@@ -169,7 +175,10 @@ function GridMenu({label,children,triggerClass="dataset-grid-menu-trigger"}:{lab
     <Menu.Portal><Menu.Positioner className="dataset-grid-menu-positioner" sideOffset={4} align="end"><Menu.Popup className="dataset-grid-menu">{children}</Menu.Popup></Menu.Positioner></Menu.Portal>
   </Menu.Root>;
 }
-function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(rows:Row[]):void}){
+function TableEditor({rows,sourcePath,editable,change}:{rows:Row[];sourcePath:Segment[];editable:boolean;change(rows:Row[]):void}){
+  const {copied,copyPath}=usePathCopy();
+  const canCopyRecord=sourcePath.length<32;
+  const rowActions=editable||canCopyRecord;
   const [extra,setExtra]=useState<string[]>([]),[query,setQuery]=useState(''),[sort,setSort]=useState<{key:string;desc:boolean}|null>(null),[rowPage,setRowPage]=useState(0);
   const fields=[...new Set([...columns(rows),...extra])];
   const [widths,setWidths]=useState<Record<string,number>>({});
@@ -214,19 +223,27 @@ function TableEditor({rows,editable,change}:{rows:Row[];editable:boolean;change(
       <Button disabled={!editable||!fields.length} onClick={paste}>Вставить TSV</Button>
       <Button disabled={!fields.length} onClick={()=>copy([fields.join('\t'),...visible.map(({row})=>fields.map(k=>Object.hasOwn(row,k)?JSON.stringify(row[k]):'').join('\t'))].join('\n'))}>Копировать TSV</Button>
       <small className="dataset-grid-hint">{editable?'Двойной клик / Enter — правка · ПКМ — тип и значение':'Enter — полное значение'}</small>
+      <small role="status">{copied?'Скопировано':''}</small>
       {sort&&<Button onClick={()=>setSort(null)}>Сбросить сортировку</Button>}{visible.length>pageSize&&<><Button disabled={page===0} onClick={()=>setRowPage(page-1)}>←</Button><small>{page*pageSize+1}–{Math.min((page+1)*pageSize,visible.length)} из {visible.length}</small><Button disabled={(page+1)*pageSize>=visible.length} onClick={()=>setRowPage(page+1)}>→</Button></>}
     </div>
-    <div className="dataset-table-scroll"><table className="dataset-table dataset-grid" style={{width:42+fields.reduce((n,key)=>n+width(key),0)+(editable?40:0)}}><colgroup><col style={{width:42}}/>{fields.map(key=><col key={key} style={{width:width(key)}}/>)}{editable&&<col style={{width:40}}/>}</colgroup><thead><tr><th scope="col" className="dataset-grid-index">#</th>{fields.map(key=><th key={key} scope="col" aria-sort={sort?.key===key?(sort.desc?'descending':'ascending'):'none'}>
+    <div className="dataset-table-scroll"><table className="dataset-table dataset-grid" style={{width:42+fields.reduce((n,key)=>n+width(key),0)+(rowActions?40:0)}}><colgroup><col style={{width:42}}/>{fields.map(key=><col key={key} style={{width:width(key)}}/>)}{rowActions&&<col style={{width:40}}/>}</colgroup><thead><tr><th scope="col" className="dataset-grid-index">#</th>{fields.map(key=><th key={key} scope="col" aria-sort={sort?.key===key?(sort.desc?'descending':'ascending'):'none'}>
       <div className="dataset-grid-heading"><button type="button" className="dataset-grid-sort" onClick={()=>setSort({key,desc:sort?.key===key?!sort.desc:false})}><strong title={key}>{key}{sort?.key===key?(sort.desc?' ↓':' ↑'):''}</strong><small>{types.get(key)}</small></button>
       {editable&&<GridMenu label={'Операции с полем '+key}><Menu.Item onClick={()=>renameField(key)}>Переименовать</Menu.Item><Menu.Item onClick={()=>removeField(key)}>Удалить поле</Menu.Item></GridMenu>}</div>
       <span className="dataset-grid-resize" role="separator" aria-label={'Ширина '+key} aria-orientation="vertical" aria-valuemin={80} aria-valuemax={800} aria-valuenow={width(key)} tabIndex={0} onPointerDown={e=>resize(key,e.clientX,width(key),e)} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();setWidths(prev=>({...prev,[key]:Math.max(80,Math.min(800,width(key)+(e.key==='ArrowLeft'?-16:16)))}));}}}/>
-    </th>)}{editable&&<th scope="col" aria-label="Операции записи"/>}</tr></thead><tbody>
-      {visible.slice(page*pageSize,(page+1)*pageSize).map(({row,index})=><tr key={index}><th scope="row" className="dataset-grid-index">{index+1}</th>{fields.map(key=><td key={key}><Cell label={key+' '+(index+1)} value={Object.hasOwn(row,key)?row[key]:undefined} editable={editable} change={value=>change(setCell(rows,index,key,value))}/></td>)}{editable&&<td className="dataset-grid-row-menu"><GridMenu label={'Операции записи '+(index+1)}>
-        <Menu.Item disabled={index===0||!!sort||!!query} onClick={()=>move(index,-1)}>Переместить выше</Menu.Item>
-        <Menu.Item disabled={index===rows.length-1||!!sort||!!query} onClick={()=>move(index,1)}>Переместить ниже</Menu.Item>
-        <Menu.Item onClick={()=>change([...rows.slice(0,index+1),structuredClone(row),...rows.slice(index+1)])}>Дублировать запись</Menu.Item>
-        <Menu.Item onClick={()=>change(rows.filter((_,i)=>i!==index))}>Удалить запись</Menu.Item>
-      </GridMenu></td>}</tr>)}
+    </th>)}{rowActions&&<th scope="col" aria-label="Операции записи"/>}</tr></thead><tbody>
+      {visible.slice(page*pageSize,(page+1)*pageSize).map(({row,index})=>{
+        const rowPath:Segment[]=[...sourcePath,{type:'index',index}];
+        return <tr key={index}><th scope="row" className="dataset-grid-index">{index+1}</th>{fields.map(key=>{
+          const exists=Object.hasOwn(row,key);
+          return <td key={key}><Cell label={key+' '+(index+1)} value={exists?row[key]:undefined} path={exists?[...rowPath,{type:'property',name:key}]:undefined} editable={editable} change={value=>change(setCell(rows,index,key,value))}/></td>;
+        })}{rowActions&&<td className="dataset-grid-row-menu"><GridMenu label={'Операции записи '+(index+1)}>
+          {canCopyRecord&&<Menu.Item onClick={()=>copyPath(rowPath)}>Копировать путь записи</Menu.Item>}
+          {editable&&<><Menu.Item disabled={index===0||!!sort||!!query} onClick={()=>move(index,-1)}>Переместить выше</Menu.Item>
+          <Menu.Item disabled={index===rows.length-1||!!sort||!!query} onClick={()=>move(index,1)}>Переместить ниже</Menu.Item>
+          <Menu.Item onClick={()=>change([...rows.slice(0,index+1),structuredClone(row),...rows.slice(index+1)])}>Дублировать запись</Menu.Item>
+          <Menu.Item onClick={()=>change(rows.filter((_,i)=>i!==index))}>Удалить запись</Menu.Item></>}
+        </GridMenu></td>}</tr>;
+      })}
     </tbody></table>{!visible.length&&<p className="dataset-empty">{query?'Нет результатов поиска.':'Нет записей. Добавьте поля и первую запись.'}</p>}</div>
   </div>;
 }
@@ -241,8 +258,14 @@ function ValueTable({value,source,text,lossless,editable,change}:{value:Json;sou
   function raw(path:Segment[]){const range=ranges?.get(pathKey(path));return range?text.slice(range.start,range.end):'';}
   const rows=source.kind==='records'?(value as Row[]):null;
   const fields=rows?columns(rows):[];
-  if(rows)return <>{pager}<div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>#</th>{fields.map(key=><th key={key}>{key}<small className="dataset-grid-type">{columnType(rows,key)}</small></th>)}</tr></thead><tbody>
-    {rows.slice(offset,offset+pageSize).map((row,position)=>{const index=offset+position;return <tr key={index}><th>{index+1}</th>{fields.map(key=><td key={key}><code className="dataset-raw-value">{Object.hasOwn(row,key)?raw([...source.path,{type:'index',index},{type:'property',name:key}]):'—'}</code></td>)}</tr>;})}
+  if(rows)return <>{pager}<div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>#</th>{fields.map(key=><th key={key}>{key}<small className="dataset-grid-type">{columnType(rows,key)}</small></th>)}{source.path.length<32&&<th scope="col" aria-label="Операции записи"/>}</tr></thead><tbody>
+    {rows.slice(offset,offset+pageSize).map((row,position)=>{
+      const index=offset+position,rowPath:Segment[]=[...source.path,{type:'index',index}];
+      return <tr key={index}><th scope="row">{index+1}</th>{fields.map(key=>{
+        const path:Segment[]=[...rowPath,{type:'property',name:key}];
+        return <td key={key}>{Object.hasOwn(row,key)?<><code className="dataset-raw-value">{raw(path)}</code>{path.length<=32&&<CopyPath path={path} label={'Копировать путь поля '+key+' '+(index+1)}/>}</>:'—'}</td>;
+      })}{rowPath.length<=32&&<td><CopyPath path={rowPath} label={'Копировать путь записи '+(index+1)}/></td>}</tr>;
+    })}
   </tbody></table></div></>;
   const entries:[string,Json,Segment|null][]=Array.isArray(value)?value.map((v,index)=>[String(index),v,{type:'index',index}]):value!==null&&typeof value==='object'?Object.entries(value).map(([name,v])=>[name,v,{type:'property',name}]):[['$',value,null]];
   function update(segment:Segment|null,next:Json|undefined){
@@ -252,7 +275,7 @@ function ValueTable({value,source,text,lossless,editable,change}:{value:Json;sou
     else if(!segment&&next!==undefined)change(next);
   }
   return <>{pager}<div className="dataset-table-scroll"><table className="dataset-table"><thead><tr><th>{Array.isArray(value)?'Индекс':'Поле'}</th><th>Тип</th><th>Значение</th></tr></thead><tbody>
-    {entries.slice(offset,offset+pageSize).map(([key,v,segment])=><tr key={key}><th>{key}</th><td>{jsonType(v)}</td><td>{lossless?<Cell label={key} value={v} editable={editable} allowMissing={segment?.type==='property'} change={next=>update(segment,next)}/>:<code className="dataset-raw-value">{raw(segment?[...source.path,segment]:source.path)}</code>}</td></tr>)}
+    {entries.slice(offset,offset+pageSize).map(([key,v,segment])=><tr key={key}><th>{key}</th><td>{jsonType(v)}</td><td>{lossless?<Cell label={key} value={v} path={segment?[...source.path,segment]:source.path} editable={editable} allowMissing={segment?.type==='property'} change={next=>update(segment,next)}/>:<code className="dataset-raw-value">{raw(segment?[...source.path,segment]:source.path)}</code>}</td></tr>)}
   </tbody></table></div></>;
 }
 function JsonEditor({text,editable,change}:{text:string;editable:boolean;change(text:string):void}){
@@ -351,7 +374,7 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import'
     {parsed.valid&&source&&sourceValue!==undefined&&<div className="dataset-view-panel" hidden={view!=='table'}>
       <div className="dataset-toolbar"><label>Источник строк <select aria-label="Источник строк" value={pathKey(source.path)} onChange={e=>setSelectedSource(e.currentTarget.value)}>{sources.map(s=><option key={pathKey(s.path)} value={pathKey(s.path)}>{s.label} · {s.kind==='records'?'записи':s.kind==='items'?'элементы':s.kind==='object'?'поля':'значение'}</option>)}</select></label></div>
       {!parsed.lossless&&<p role="status">Таблица только для чтения: JSON содержит числа, которые нельзя безопасно преобразовать в JavaScript Number. Исходные значения показаны без округления. Для редактирования используйте JSON.</p>}
-      {safeRows?<TableEditor key={pathKey(source.path)} rows={safeRows} editable={canEdit} change={changeSource}/>:<ValueTable key={pathKey(source.path)} value={sourceValue} source={source} text={text} lossless={parsed.lossless} editable={canEdit&&parsed.lossless} change={changeSource}/>}
+      {safeRows?<TableEditor key={pathKey(source.path)} rows={safeRows} sourcePath={source.path} editable={canEdit} change={changeSource}/>:<ValueTable key={pathKey(source.path)} value={sourceValue} source={source} text={text} lossless={parsed.lossless} editable={canEdit&&parsed.lossless} change={changeSource}/>}
     </div>}
     <div className="dataset-view-panel" hidden={view!=='json'}><JsonEditor text={text} editable={canEdit} change={change}/></div>
     {view==='schema'&&(parsed.valid?<div className="dataset-schema"><ul><SchemaTree node={describeSchema([parsed.value])} sources={sourceKeys} openTable={openTable} showExamples={parsed.lossless}/></ul></div>:<p>Исправьте JSON для анализа структуры.</p>)}

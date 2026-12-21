@@ -73,19 +73,62 @@ test('Enter in JSON search selects a match without changing the draft',async({pa
  expect(await selection()).toEqual({start:original.lastIndexOf('price'),value:'price'});
  await expect(code).toHaveValue(original);
 });
+test('RES-045 copies absolute row and field paths without changing the dataset',async({page,context,request})=>{
+ await context.grantPermissions(['clipboard-read','clipboard-write']);
+ await open(page);await create(page,'Nested paths','{"rows":[{"id":2,"name":"Beta"},{"id":1,"name":"Alpha"}]}');
+ await expect(page.locator('#dataset-title')).toHaveText('Nested paths');
+ const doc=page.url().split('/').pop(),headers={Authorization:'Bearer '+bearer};
+ const snapshot=async()=>await (await request.get('/api/v1/documents/'+doc+'/document.json',{headers})).json();
+ const before=await snapshot();
+ const clipboard=async()=>JSON.parse(await page.evaluate(()=>navigator.clipboard.readText()));
+ const prop=name=>({type:'property',name}),idx=index=>({type:'index',index});
+ await page.getByRole('tab',{name:'Структура',exact:true}).click();
+ const idRow=page.locator('.dataset-schema-row').filter({has:page.locator('strong[title="id"]')});
+ const relative=idRow.getByRole('button',{name:'Копировать путь элемента',exact:true});
+ await relative.click();await expect(relative).toHaveAttribute('title','Скопировано');expect(await clipboard()).toEqual([prop('id')]);
+ await page.getByRole('button',{name:'Открыть таблицу: rows',exact:true}).click();
+ const grid=page.locator('.dataset-grid'), rows=grid.locator('tbody tr');
+ const copyRow=async index=>{
+   await page.getByRole('button',{name:'Операции записи '+(index+1),exact:true}).click();
+   await page.getByRole('menuitem',{name:'Копировать путь записи',exact:true}).click();
+   await expect.poll(clipboard).toEqual([prop('rows'),idx(index)]);
+   await expect(page.getByRole('status',{exact:false}).filter({hasText:'Скопировано'})).toBeVisible();
+ };
+ await copyRow(0);
+ await grid.getByRole('button',{name:/^id/}).first().click();await expect(rows.first()).toContainText('Alpha');
+ await copyRow(1);
+ const search=page.getByRole('textbox',{name:'Поиск по содержимому',exact:true});
+ await search.fill('Alpha');await expect(rows).toHaveCount(1);await copyRow(1);
+ await cell(page,'id 2').click({button:'right'});
+ const dialog=page.getByRole('dialog'), fieldCopy=dialog.getByRole('button',{name:'Копировать путь поля',exact:true});
+ await fieldCopy.click();await expect(fieldCopy).toHaveAttribute('title','Скопировано');
+ expect(await clipboard()).toEqual([prop('rows'),idx(1),prop('id')]);
+ await dialog.getByRole('button',{name:'Отмена',exact:true}).click();
+ await search.fill('');await search.press('Control+V');
+ await expect(search).toHaveValue(JSON.stringify([prop('rows'),idx(1),prop('id')]));
+ await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
+ expect(await snapshot()).toEqual(before);
+});
 test('retries a lost response with the same command',async({page})=>{
  await open(page);const bodies=[];await page.route('**/commands/add-dataset',async route=>{bodies.push(route.request().postData());if(bodies.length===1){await route.fetch();await route.abort();}else await route.continue();});
  await create(page,'Once','[]');await expect(page.locator('#datasets-error')).toContainText('неизвестен');
  await page.getByRole('button',{name:'Повторить операцию с датасетом'}).click();await expect(page.locator('#dataset-title')).toHaveText('Once');await expect(await json(page)).toHaveValue('[]');
  expect(bodies).toHaveLength(2);expect(bodies[0]).toBe(bodies[1]);
 });
-test('viewer reads fixture without mutation controls',async({page,request})=>{
+test('viewer reads fixture without mutation controls',async({page,request,context})=>{
+ await context.grantPermissions(['clipboard-read','clipboard-write']);
  const id=randomUUID(),datasetId=randomUUID(),headers={Authorization:`Bearer ${bearer}`};
  expect((await request.post('/api/v1/documents',{headers,data:{documentId:id,name:'View'}})).ok()).toBeTruthy();
- expect((await request.post(`/api/v1/documents/${id}/commands/add-dataset`,{headers,data:{commandId:randomUUID(),datasetId,name:'Fixture',fixtureJson:'[1]'}})).ok()).toBeTruthy();
+ expect((await request.post(`/api/v1/documents/${id}/commands/add-dataset`,{headers,data:{commandId:randomUUID(),datasetId,name:'Fixture',fixtureJson:'[{"n":1}]'}})).ok()).toBeTruthy();
  await page.route('**/api/v1/documents?*',async route=>{const response=await route.fetch(),body=await response.json();for(const item of body.items)item.role='Viewer';await route.fulfill({response,json:body});});
  await page.goto(`/documents/${id}`);await enter(page);await workspace(page);await page.locator('#datasets-list').getByRole('button',{name:/Fixture/}).click();
- await expect(page.locator('#dataset-fixture')).toHaveValue('[1]');await expect(page.locator('#dataset-fixture')).not.toBeEditable();await expect(page.getByRole('button',{name:'Новый датасет'})).toBeDisabled();
+ await expect(page.locator('#dataset-fixture')).toHaveValue('[{"n":1}]');await expect(page.locator('#dataset-fixture')).not.toBeEditable();await expect(page.getByRole('button',{name:'Новый датасет'})).toBeDisabled();
+ await page.getByRole('tab',{name:'Таблица',exact:true}).click();
+ await page.getByRole('button',{name:'Операции записи 1',exact:true}).click();
+ const actions=page.getByRole('menu');
+ await expect(actions.getByRole('menuitem')).toHaveCount(1);
+ await actions.getByRole('menuitem',{name:'Копировать путь записи',exact:true}).click();
+ await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe('[{"type":"index","index":0}]');
 });
 test('invalid JSON and conflict keep the draft',async({page})=>{
  await open(page);await create(page,'Fixture','[]');await expect(page.locator('#dataset-title')).toHaveText('Fixture');
@@ -231,7 +274,8 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
  }
 });
 
-test('nested dataset tables preserve the envelope and can be opened from structure',async({page})=>{
+test('nested dataset tables preserve the envelope and can be opened from structure',async({page,context})=>{
+ await context.grantPermissions(['clipboard-read','clipboard-write']);
  await open(page);await create(page,'Nested','{"topics":[{"title":"AI"}],"meta":{"count":2},"other":[{"id":"x"}]}');
  await expect(page.locator('#dataset-title')).toHaveText('Nested');
  await editText(page,'title 1','Updated');
@@ -248,6 +292,12 @@ test('nested dataset tables preserve the envelope and can be opened from structu
  await page.getByLabel('Источник строк').selectOption({label:'$.topics · записи'});
  await expect(page.locator('.dataset-raw-value').filter({hasText:'9007199254740993'})).toBeVisible();
  await expect(page.getByText('Таблица только для чтения:',{exact:false})).toBeVisible();
+ const clipboard=()=>page.evaluate(()=>navigator.clipboard.readText());
+ await page.getByRole('button',{name:'Копировать путь записи 1',exact:true}).click();
+ await expect.poll(clipboard).toBe('[{"type":"property","name":"topics"},{"type":"index","index":0}]');
+ await page.getByRole('button',{name:'Копировать путь поля n 1',exact:true}).click();
+ await expect.poll(clipboard).toBe('[{"type":"property","name":"topics"},{"type":"index","index":0},{"type":"property","name":"n"}]');
+ await expect(await json(page)).toHaveValue('{"topics":[{"n":9007199254740993}]}');
 });
 
 test('object and primitive arrays have usable table views',async({page})=>{
