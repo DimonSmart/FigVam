@@ -1,3 +1,4 @@
+import { GuidedBanner } from '../features/guided/guided-workspace';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { ArrowDownRight, ArrowLeft, SlidersHorizontal, X } from 'lucide-react';
 import { ImagePickerContext } from '../features/assets/image-picker';
@@ -231,12 +232,12 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
     <header className={'document-panel'+(playground?' playground-header':'')}>
       {playground&&<Button id="close-preview" aria-label="Вернуться в редактор" onClick={shell.closePreview}><ArrowLeft size={17} aria-hidden="true"/><span>Редактор</span></Button>}
       <h1 id="preview-title" aria-label={playground?'Component Playground · '+playground.definition.name:undefined}
-        title={playground?.definition.name}>{playground?'Playground / '+playground.definition.name:'Preview'}</h1>
+        title={playground?.definition.name}>{playground?'Playground / '+playground.definition.name:preview.guided?'Сценарий':'Preview'}</h1>
       {playground?<Button id="playground-settings-toggle" ref={settingsButton} aria-expanded={settings} aria-controls="playground-settings"
         onClick={()=>settings?hideSettings():openSettings()}><SlidersHorizontal size={17} aria-hidden="true"/>Настройки</Button>:<>
         <Button id="close-preview" onClick={shell.closePreview}>Вернуться в Design</Button>
-        <Button id="preview-back" disabled={!preview.canGoBack} onClick={shell.previewBack}>Назад по сценарию</Button>
-        <Button id="preview-reset" onClick={shell.resetPreview}>Сбросить Preview</Button>
+        {!preview.guided&&<Button id="preview-back" disabled={!preview.canGoBack} onClick={shell.previewBack}>Назад по сценарию</Button>}
+        <Button id="preview-reset" onClick={shell.resetPreview}>{preview.guided?'Начать заново':'Сбросить Preview'}</Button>
         <select id="preview-presentation-mode" aria-label="Режим Preview"
           value={preview.presentationMode??'fit'} onChange={event=>shell.changePreviewMode?.(event.currentTarget.value as PreviewPresentationMode)}>
           <option value="fit">Fit to window</option><option value="actual">Actual size (100%)</option><option value="responsive">Responsive</option>
@@ -251,6 +252,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
     {playground&&<PlaygroundQuickControls state={playground} theme={preview.theme} configure={patch=>shell.configurePlayground?.(patch)}
       changeTheme={shell.changePreviewTheme} reset={shell.resetPreview} editSize={()=>openSettings('playground-viewport-width')}
       goBack={preview.canGoBack?shell.previewBack:undefined}/>}
+    {preview.guided&&<GuidedBanner view={preview.guided} actions={shell.guided}/>}
     <RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>
     {playground&&(playground.inspecting||!settings&&(playground.sourceChanged||playground.error||playground.comparison?.error||!!playground.diagnostics?.length))&&
       <div className="playground-chrome-feedback" role="status">
@@ -301,7 +303,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
           <PreviewStateInspector shell={shell} preview={preview}/>
           <div className="preview-theme-control"><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-preview"/></div>
         </div>
-      </aside>:<PreviewStateInspector shell={shell} preview={preview}/>}
+      </aside>:!preview.guided&&<PreviewStateInspector shell={shell} preview={preview}/>}
     </div>
   </section>;
 }

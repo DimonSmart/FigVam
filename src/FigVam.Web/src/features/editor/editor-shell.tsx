@@ -1,3 +1,4 @@
+import { GuidedWorkspace, type GuidedActions } from '../guided/guided-workspace';
 import { ComponentPropertyPickerContext,type ComponentPropertyPicker } from './component-property-picker';
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps } from 'react';
 import { Crosshair, PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, type LucideIcon } from 'lucide-react';
@@ -27,8 +28,9 @@ import { History, Settings, Pencil, Download, LogOut, X, ChevronDown, UserRound 
 
 const libraryTabs=[['styles','Стили'],['tokens','Токены'],['images','Изображения'],['fonts','Шрифты']] as const;
 type LibraryTab=typeof libraryTabs[number][0];
-export type DocumentMode = 'editor' | 'library' | 'datasets';
+export type DocumentMode = 'editor' | 'library' | 'datasets' | 'guided';
 interface ShellActions {
+  guided:GuidedActions;
   previewChrome:PreviewChrome;
   canvasChrome:CanvasChrome;zoomIn():void;zoomOut():void;fitCanvas():void;actualSize():void;setGrid(next:Partial<GridSettings>):void;setShowDataPreview?(next:boolean):void;addGuide(axis:GuideAxis):void;
   openPreview():void;closePreview():void;openDataset?(id:string):void;configurePlayground?(patch:Partial<import('../../api/schema.generated').components['schemas']['ComponentPlaygroundStart']>):void;restorePlayground?():void;refreshPlaygroundSource?():void;loadPlaygroundChoices?(kind:'components'|'datasets'):void;loadPlaygroundFixture?(datasetId:string):Promise<string>;clearPlaygroundJournal?():void;duplicatePlayground?():void;activateComparison?():void;closeComparison?():void;changePlaygroundEnvironment?(patch:{zoom?:number|'Fit';background?:string}):void;setPlaygroundVariable?(id:string,value:import('../../api/schema.generated').components['schemas']['PrototypeValue'],item?:import('../../api/schema.generated').components['schemas']['PreviewCollectionAddress'],surface?:string):void;setPlaygroundInspectState?(states:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride'][]|null,control?:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride']|null,variant?:string|null):void;selectPlaygroundRuntimeTarget?(id:string):void;selectPlaygroundSlot?(id:string):void;inspectPreview(open:boolean,surface?:string,offset?:number):void;inspectCollections(open:boolean,repeater?:string,item?:string,offset?:number):void;changeCollection(repeater:string,event:'SetCollectionView'|'SelectCollectionItem'|'SelectAllCollectionItems',value:string|null):void;changePreviewTheme(theme:Theme):void;changePreviewMode?(mode:import('../../canvas/preview-presentation').PreviewPresentationMode):void;changeResponsiveWidth?(width:import('../../canvas/preview-presentation').ResponsiveWidth):void;resetPreview():void;previewBack():void;retryRender():void;
@@ -275,6 +277,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={mode==='editor'} onClick={()=>selectMode('editor')}>{"Редактор"}</Button>
           <Button id="document-mode-library" type="button" className="editor-tab" aria-pressed={mode==='library'} onClick={()=>selectMode('library')}>Библиотека</Button>
           <Button id="document-mode-datasets" type="button" className="editor-tab" aria-pressed={mode==='datasets'} onClick={()=>selectMode('datasets')}>Датасеты</Button>
+          <Button id="document-mode-guided" type="button" className="editor-tab" aria-pressed={mode==='guided'} onClick={()=>selectMode('guided')}>Сценарии</Button>
         </div>
         <div className="document-identity">
           <span className="editor-brand">{"FigVam"}</span>
@@ -532,6 +535,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           {assetContext&&<FontLibrary key={assetContext.scope} context={assetContext} active={mode==='library'&&librarySection==='fonts'} canEdit={canEdit}/>}
         </div>
       </section>
+      {assetContext&&<GuidedWorkspace key={assetContext.scope} documentId={assetContext.documentId} revision={assetContext.revision}
+        actions={shell.guided} active={mode==='guided'} editable={canEdit}/>}
       <section id="dataset-workspace" className="dataset-workspace" aria-label="Датасеты" hidden={mode!=='datasets'}><views.datasets.Component/></section>
     </div>
   );

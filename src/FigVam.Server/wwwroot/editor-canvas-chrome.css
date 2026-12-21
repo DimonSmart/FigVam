@@ -19,3 +19,4 @@
 #screen-boundary .canvas-grid-track-handle:hover{background:#5389d766}
 #screen-boundary .canvas-grid-drop{position:absolute;box-sizing:border-box;pointer-events:none;border:2px solid #3475ce;background:#3475ce33}
 #screen-boundary .canvas-grid-drop[data-valid="false"]{border-color:#d23a3a;background:#d23a3a33}
+#preview-viewport [data-guided-target]{outline:3px solid #635bff!important;outline-offset:3px}

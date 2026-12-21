@@ -1,3 +1,4 @@
+import { guidedExpectationError, matchesGuidedAction, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
 import { inheritedLock } from './visual-geometry';
 import { anchor } from './parent-constraints';
 import { DocumentFontRegistry } from './document-font-registry';
@@ -72,6 +73,91 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const preview=newView(viewport,chrome.preview);
   let context:Context|null=null,contextKey:string|null=null,controller:AbortController|null=null;
   let isPreview=false,playback:Playback|null=null;
+  type GuidedRun={scenario:GuidedScenario;mode:GuidedMode;index:number;paused:boolean;blocked?:string};
+  let guided:GuidedRun|null=null, guidedTimer:ReturnType<typeof setTimeout>|undefined;
+  let guidedSource:{context:Context|null;key:string|null;cancel:AbortController}|null=null;
+  let renderedGuidedScreen:string|null=null;
+  let highlight:HTMLElement|null=null;
+  function clearGuidedTarget(){
+    highlight?.removeAttribute('data-guided-target');highlight=null;
+  }
+  function stopGuided(){
+    clearTimeout(guidedTimer);guidedTimer=undefined;guided=null;clearGuidedTarget();chrome.patch({guided:undefined});
+  }
+  function targetForStep(step:GuidedStep){
+    if(!step.nodeId)return null;
+    const target=activePreviewOccurrences.find(({node,surface})=>surface===baseSurface&&node.id===step.nodeId)?.node;
+    if(!target)return null;
+    const visual=preview.host.querySelector<HTMLElement>('.preview-screen[data-preview-instance=""]:not([inert]) [data-visual-node="'+CSS.escape(target.id)+'"]');
+    if(!visual||!visual.getClientRects().length)return null;
+    const available=step.action==='note'||(step.action==='click'?target.kind==='Button'&&
+      !!visual.querySelector(':scope > button:not(:disabled)'):target.kind==='TextInput'&&target.textInputPart?.enabled!==false&&
+      !target.textInputPart?.isPassword&&!!visual.querySelector(':scope > :is(input,textarea):not(:disabled):not([readonly]):not([type=password])'));
+    return available?{target,visual}:null;
+  }
+  function syncGuided(){
+    const run=guided;if(!run)return;
+    const step=run.scenario.steps[run.index];
+    const currentScreen=playback?.selection.screenId;
+    const loaded=currentScreen!==undefined&&currentScreen===renderedGuidedScreen;
+    if(!step||run.blocked||!loaded||currentScreen!==step.screenId)clearGuidedTarget();
+    if(step&&loaded&&currentScreen!==step.screenId&&!run.blocked)run.blocked='Открыт другой экран. Начните сценарий заново или продолжите без подсказок.';
+    const target=step&&loaded&&!run.blocked?targetForStep(step):null;
+    if(step?.nodeId&&loaded&&!run.blocked&&!target)run.blocked='Элемент не найден, скрыт или недоступен на этом экране.';
+    if(target){
+      if(highlight!==target.visual){clearGuidedTarget();highlight=target.visual;highlight.scrollIntoView({block:'nearest',inline:'nearest'});}
+      highlight?.setAttribute('data-guided-target','');
+    }
+    const phase=run.blocked?'blocked':!step?'complete':!loaded?'loading':'step';
+    const current=chromeStateSignature(run,phase,step?.text);
+    if(current!==lastGuidedView){
+      lastGuidedView=current;
+      chrome.patch({guided:{name:run.scenario.name,mode:run.mode,index:Math.min(run.index+1,run.scenario.steps.length),
+        total:run.scenario.steps.length,text:step?.text??'Все шаги завершены.',phase,action:step?.action,message:run.blocked,paused:run.paused}});
+    }
+    if(!step||phase!=='step'||run.mode!=='watch'||run.paused||guidedTimer!==undefined)return;
+    guidedTimer=setTimeout(()=>{
+      guidedTimer=undefined;
+      if(guided!==run||run.blocked||run.paused||run.scenario.steps[run.index]!==step||playback?.selection.screenId!==step.screenId)return;
+      if(step.action==='note'){advanceGuidedNote();return;}
+      if(!step.nodeId||!targetForStep(step)){run.blocked='Элемент больше недоступен.';syncGuided();return;}
+      const interaction:ControlInteraction=step.action==='click'
+        ?{nodeId:step.nodeId,event:'Click',targetSurfaceId:baseSurface,hasValue:false}
+        :{nodeId:step.nodeId,event:'Change',targetSurfaceId:baseSurface,hasValue:true,value:step.value};
+      void executePreview(0,interaction,undefined,undefined,true);
+    },step.action==='note'?2400:1250);
+  }
+  let lastGuidedView='';
+  function chromeStateSignature(run:GuidedRun,phase:string,description:string|undefined){
+    return JSON.stringify([run.scenario.id,run.mode,phase,run.index,description,run.blocked,run.paused]);
+  }
+  function settleGuided(run:GuidedRun, step:GuidedStep, result:ConfirmedPreviewSession, rejection?:string){
+    if(guided!==run||run.blocked||run.scenario.steps[run.index]!==step)return;
+    clearTimeout(guidedTimer);guidedTimer=undefined;
+    const snapshot=requiredRecord(result.preview.session);
+    const selection=requiredRecord(snapshot.selection);
+    run.blocked=rejection??guidedExpectationError(step,text(selection.screenId),requiredRecord(snapshot.variableValues??{}));
+    if(!run.blocked){run.index++;clearGuidedTarget();}
+    syncGuided();
+  }
+  function advanceGuidedNote(){
+    const run=guided,step=run?.scenario.steps[run.index],result=sessionController.confirmed;
+    if(run&&step?.action==='note'&&result&&renderedGuidedScreen===step.screenId)settleGuided(run,step,result);
+  }
+  function pauseGuided(){
+    if(!guided||guided.mode!=='watch')return;
+    guided.paused=!guided.paused;
+    clearTimeout(guidedTimer);guidedTimer=undefined;
+    syncGuided();
+  }
+  function resetGuided(){
+    if(!guided)return;
+    clearTimeout(guidedTimer);guidedTimer=undefined;clearGuidedTarget();
+    guided={...guided,index:0,paused:false,blocked:undefined};
+    renderedGuidedScreen=null;
+    restartPreview(false);
+    syncGuided();
+  }
   type ComponentSettings=Schema['ComponentPlaygroundStart'];
   interface Experiment {
     view:PlaygroundChromeState; initial:ComponentSettings; confirmed:ComponentSettings|null;
@@ -376,6 +462,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       screenModels.clear();
       requestAnimationFrame(()=>{if(ended.focus?.isConnected&&getContext().documentId===ended.designContext?.documentId)ended.focus.focus();});
     }
+    if(!next&&guidedSource){
+      stopGuided();
+      const old=guidedSource;guidedSource=null;old.cancel.abort();renderedGuidedScreen=null;
+      context=old.context;contextKey=old.key;
+    }
     isPreview = next;
     publishMode(next);
     onDesignChange();
@@ -447,6 +538,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function refresh(nodeEdit = false) {
     const next = getContext();
+    if(guidedSource&&context&&context.documentId===next.documentId&&context.navigationEpoch===next.navigationEpoch&&context.revision===next.revision)return;
+    if(guidedSource)showMode(false);
     if(playground&&context&&context.documentId===next.documentId&&context.navigationEpoch===next.navigationEpoch){
       publishPlayground(playground,{sourceChanged:next.revision!==playground.view.revision});
       return;
@@ -729,7 +822,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const presentations = previewMode ? playback?.surfaces ?? [] : [];
     const interactive = (index:number) => presentations[index]?.interactive ?? index===screens.length-1;
     const key = JSON.stringify([screens, presentations, parameters, variantId, theme, playback?.scopedValues, presentations.map(p=>[tabParameters(previewMode,stateSurface(p.instanceId)),numericParameters(previewMode,stateSurface(p.instanceId))]), tabParameters(previewMode), numericParameters(previewMode), previewMode?screens.map((screen,index)=>splitParameters(screen,index===0?variantId:null,stateSurface(presentations[index]?.instanceId))):null]);
-    if (view.key === key) return;
+    if (view.key === key) {if(previewMode)syncGuided();return;}
     cancelView(view);
     view.key = key;
     const signal = (view.controller = new AbortController()).signal;
@@ -928,6 +1021,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         }
       } else view.host.replaceChildren(content);
       initializeScrollContainers(view.host);
+      if(previewMode&&guidedSource){renderedGuidedScreen=shown?screens[0]??null:null;syncGuided();}
       view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : 'Геометрию экрана не удалось рассчитать.'});
       if (previewMode) {
         onDesignChange();
@@ -978,6 +1072,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
     } catch (error) {
       if (!current() || aborted(error)) return;
+      if(previewMode&&guided){guided.blocked='Не удалось показать нужный экран. '+errorMessage(error);syncGuided();}
       if (error instanceof ApiError && error.status === 403) { closeInaccessibleDocument(403); return; }
       view.key = null;
       view.feedback.patch({ ...(!view.host.hasChildNodes() ? {diagnostics:[]} : {}),status:`Не удалось показать экран. ${errorMessage(error)}`,canRetry:true });
@@ -1119,6 +1214,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function previewError(error:unknown) {
     if(!isPreview||aborted(error))return;
+    if(guided){guided.blocked='Не удалось запустить или продолжить Preview. '+errorMessage(error);syncGuided();}
     if(error instanceof ApiError&&error.status===403){closeInaccessibleDocument(403);return;}
     chrome.patch({behaviorError:errorMessage(error)});
     preview.feedback.patch({status:`Не удалось выполнить взаимодействие Preview. ${errorMessage(error)}`});
@@ -1137,7 +1233,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     });
   }
 
-  function restartPreview() {
+  function restartPreview(resetNotice=true) {
     previewLifetime++;
     previewTransition = null;
     clearPreviewDrafts();
@@ -1145,7 +1241,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     activePreviewNodes = [];
     chrome.patch({canGoBack:false});
     resetView(preview);
-    startPreview(true);
+    startPreview(resetNotice);
   }
 
   function startPreview(resetNotice=false) {
@@ -1163,10 +1259,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       applyPlayback(result);
       if(resetNotice&&sessionController.isCurrent(result))preview.feedback.patch({status:'Preview сброшен: изменилась конфигурация исходного экрана.'});
     }).catch(error=>{if(lifetime===previewLifetime)previewError(error);});
-    renderActive();
+    syncGuided();renderActive();
   }
 
-  async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction,draftKey=interaction?interactionKey(interaction):undefined,presentation?:Schema['PreviewPresentation']) {
+  async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction,draftKey=interaction?interactionKey(interaction):undefined,presentation?:Schema['PreviewPresentation'], guidedAutomatic=false) {
+    const run=guided,step=run?.scenario.steps[run.index];
+    if(run?.mode==='watch'&&step&&!guidedAutomatic&&interaction&&['Click','Change','Submit'].includes(interaction.event))return;
+    const observes=!!(run&&step&&interaction&&renderedGuidedScreen===step.screenId&&matchesGuidedAction(step,interaction));
     if(playground?.view.inspecting&&(operation===0||operation===1))return;
     const submittedEpoch=draftKey?draftEpochs.get(draftKey):undefined;
     const lifetime=previewLifetime;
@@ -1176,7 +1275,14 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       chrome.patch({behaviorError:undefined});
       if(operation!==0&&operation!==4&&operation!==8){clearPreviewDrafts();initializeScrollContainers(preview.host,true);}
       if(draftKey&&draftKey!==(interaction?interactionKey(interaction):undefined)&&draftEpochs.get(draftKey)===submittedEpoch){inputValues.delete(draftKey);draftEpochs.delete(draftKey);}
+      // Use the confirmed engine result, not a local click or timer, to advance the guide.
       applyPlayback(result,interaction?.event==='SetState'?undefined:interaction,submittedEpoch);
+      if(observes&&run&&step)settleGuided(run,step,result,result.simulation?.simulationStatus==='Rejected'
+        ?result.simulation.diagnostics[0]?.message??'Действие отклонено в Preview.'
+        :!result.simulation||Number(result.simulation.completedEventCount)<1?'Preview не подтвердил действие.':undefined);
+      else if(step&&run===guided&&interaction&&playback?.selection.screenId!==step.screenId&&guided){
+        guided.blocked='Открыт другой экран. Начните сценарий заново или продолжите без подсказок.';syncGuided();
+      }
       if(result.simulation?.simulationStatus==='Rejected'){
         const diagnostic=result.simulation.diagnostics[0];
         // The confirmed snapshot (including any completed prefix) has already
@@ -1660,6 +1766,22 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     else { updatePresentation(); renderActive(); }
   }
 
+  function openGuidedPreview(scenario:GuidedScenario,mode:GuidedMode,screen:Screen){
+    const current=getContext();
+    if(isPreview||!current.documentId||current.revision===null||current.authoringRoot||screen.id!==scenario.startScreenId)return false;
+    const cancel=new AbortController(), documentId=current.documentId, revision=current.revision;
+    const nodes=readScreenSourceNodes(request,documentId,screen.id,revision,cancel.signal);
+    void nodes.catch(()=>{}); // The layout read reports the same failure when it needs these nodes.
+    guidedSource={context,key:contextKey,cancel};
+    context={...current,documentId,revision,screen,sourceNodes:{nodes,signal:cancel.signal},variantId:null};
+    if(!controller||controller.signal.aborted)controller=new AbortController();
+    guided={scenario,mode,index:0,paused:false};lastGuidedView='';renderedGuidedScreen=null;
+    chrome.patch({canGoBack:false});
+    cancelView(design);
+    showMode(true);startPreview();
+    document.getElementById('close-preview')?.focus();
+    return true;
+  }
   function openPreview() {
     if(!context||isPreview)return;
     if(design.feedback.getSnapshot().status==='Загрузка экрана…')cancelView(design);
@@ -1689,6 +1811,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     else renderActive();
   }
   function resetPreview() {
+    if(guided){resetGuided();return;}
     if(isPreview)void executePreview(2);
   }
   function goBack() {
@@ -1873,6 +1996,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     fonts.dispose();
   }
   function dispose() {
+    stopGuided();guidedSource?.cancel.abort();guidedSource=null;
     closeComparison();cancelDesignSplit();clearSplitPreviewTimer();
     inspectionAbort?.abort();inspectionAbort=null;
     previewLifetime++;
@@ -1891,5 +2015,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { setShowDataPreview, decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, changePreviewMode, changeResponsiveWidth, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, setDesignGeometryPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { openGuidedPreview,stopGuided,pauseGuided,advanceGuidedNote,setShowDataPreview, decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, changePreviewMode, changeResponsiveWidth, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, setDesignGeometryPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

@@ -1,0 +1,96 @@
+import { requiredRecord } from '../api/decode';
+import type { ControlInteraction } from './preview-session-controller';
+
+export type GuidedMode = 'watch' | 'try';
+type ExpectedValue = string | number | boolean;
+export interface GuidedExpectation {
+  screenId?: string;
+  variable?: {id:string;value:ExpectedValue};
+}
+export interface GuidedStep {
+  text: string;
+  screenId: string;
+  action: 'note' | 'click' | 'input';
+  nodeId?: string;
+  value?: string;
+  expect?: GuidedExpectation;
+}
+export interface GuidedScenario {
+  id: string;
+  name: string;
+  startScreenId: string;
+  steps: readonly GuidedStep[];
+}
+export interface GuidedView {
+  mode: GuidedMode;
+  name: string;
+  index: number;
+  total: number;
+  text: string;
+  phase: 'loading' | 'step' | 'complete' | 'blocked';
+  action?: GuidedStep['action'];
+  message?: string;
+  paused?: boolean;
+}
+
+const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function id(value:unknown, label:string) {
+  if(typeof value!=='string'||!guid.test(value))throw new Error(label+': нужен ID объекта FigVam.');
+  return value.toLowerCase();
+}
+function title(value:unknown, label:string, max:number){
+  if(typeof value!=='string'||!value.trim()||value.trim().length>max)throw new Error(label+': от 1 до '+max+' символов.');
+  return value.trim();
+}
+function readExpectation(value:unknown, label:string):GuidedExpectation|undefined{
+  if(value===undefined)return undefined;
+  const e=requiredRecord(value);
+  const screenId=e.screenId===undefined?undefined:id(e.screenId,label+' · ожидаемый экран');
+  let variable:GuidedExpectation['variable'];
+  if(e.variable!==undefined){
+    const v=requiredRecord(e.variable);
+    const item=v.value;
+    if(typeof item!=='string'&&typeof item!=='boolean'&&(typeof item!=='number'||!Number.isFinite(item)))throw new Error(label+': ожидаемое значение переменной должно быть строкой, числом или флагом.');
+    variable={id:id(v.id,label+' · переменная'),value:item};
+  }
+  if(!screenId&&!variable)throw new Error(label+': укажите экран или значение переменной.');
+  return {...(screenId?{screenId}:{}),...(variable?{variable}:{})};
+}
+
+export function parseGuidedScenario(text:string):GuidedScenario{
+  if(text.length>100_000)throw new Error('Сценарий слишком большой.');
+  const raw=requiredRecord(JSON.parse(text));
+  const startScreenId=id(raw.startScreenId,'Стартовый экран');
+  if(!Array.isArray(raw.steps)||!raw.steps.length||raw.steps.length>50)throw new Error('Нужно от 1 до 50 шагов.');
+  const steps=raw.steps.map((value,index):GuidedStep=>{
+    const s=requiredRecord(value), label='Шаг '+(index+1);
+    const action=s.action;
+    if(action!=='note'&&action!=='click'&&action!=='input')throw new Error(label+': действие должно быть note, click или input.');
+    const nodeId=s.nodeId!==undefined?id(s.nodeId,label+' · элемент'):undefined;
+    if(action!=='note'&&!nodeId)throw new Error(label+': укажите элемент.');
+    const input=action==='input'?title(s.value,label+' · демонстрационный ввод',1024):undefined;
+    const expect=readExpectation(s.expect,label);
+    return {text:title(s.text,label+' · подсказка',500),screenId:id(s.screenId,label+' · экран'),action,
+      ...(nodeId?{nodeId}:{}),...(input!==undefined?{value:input}:{}),...(expect?{expect}:{})};
+  });
+  if(steps[0]?.screenId!==startScreenId)throw new Error('Первый шаг должен начинаться на стартовом экране.');
+  return {id:id(raw.id,'Сценарий'),name:title(raw.name,'Название',120),startScreenId,steps};
+}
+
+export function matchesGuidedAction(step:GuidedStep, actual:ControlInteraction){
+  if(step.nodeId!==actual.nodeId)return false;
+  return step.action==='click'?actual.event==='Click':step.action==='input'&&actual.event==='Change'&&
+    actual.hasValue===true&&typeof actual.value==='string'&&actual.value.trim().length>0;
+}
+
+export function guidedExpectationError(step:GuidedStep, screenId:string, values:Record<string,unknown>):string|undefined{
+  if(step.expect?.screenId&&step.expect.screenId!==screenId)return 'Ожидаемый экран не открылся.';
+  const variable=step.expect?.variable;
+  if(variable) {
+    const actual=values[variable.id];
+    const field=typeof variable.value==='boolean'?'boolean':typeof variable.value==='number'?'number':'string';
+    if(typeof actual!=='object'||actual===null||!(field in actual)||Reflect.get(actual,field)!==variable.value)
+      return 'Ожидаемое состояние прототипа не наступило.';
+  }
+  return undefined;
+}
