@@ -357,6 +357,18 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   await page.locator('#close-preview').click();
   await show(page,'components');
 
+  // A stock Content-sized header must also work outside an assigned TabControl.
+  await page.getByLabel('Поиск компонентов',{exact:true}).fill('Tab Header');
+  await page.getByRole('button',{name:'Tab Header',exact:true}).click();
+  await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
+  const detachedTabs=page.locator('#preview-viewport').getByRole('tab');
+  await expect(detachedTabs).toHaveCount(3);
+  const tabCount=page.getByLabel('Количество вкладок Playground',{exact:true});
+  await tabCount.fill('4');
+  await expect(detachedTabs).toHaveCount(4);
+  await page.locator('#close-preview').click();
+  await show(page,'components');
+
   // Change each public parameter type in a real Playground session. The
   // confirmed session version must advance for every edit, including resources.
   await page.getByLabel('Поиск компонентов',{exact:true}).fill('Gallery / Card');

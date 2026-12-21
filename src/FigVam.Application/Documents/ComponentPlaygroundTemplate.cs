@@ -40,8 +40,14 @@ internal static class ComponentPlaygroundTemplate
                 return new("INVALID_PLAYGROUND_TEMPLATE", Diagnostics: fullErrors.Select(e =>
                     new StructureError(e.Code, e.ObjectId, e.ReferenceId, e.Message, e.Property)).ToArray());
         }
-        else if (selectedRole is not (null or "Header" or "IndividualHeader"))
-            return new("INVALID_PLAYGROUND_TEMPLATE");
+        else
+        {
+            if (selectedRole is not (null or "Header" or "IndividualHeader"))
+                return new("INVALID_PLAYGROUND_TEMPLATE");
+            // Automatic tab templates use the shared header, not the header's own
+            // Content-sized geometry for the synthetic TabControl owner.
+            selectedRole ??= "Header";
+        }
 
         var existing = ComponentVisualProjection.DemoAssignment(source, definition.Id);
         var bindings = existing?.ContextBindings.Where(p => contract.Context.ContainsKey(p.Value)).ToDictionary()
