@@ -1,16 +1,22 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Film, ListOrdered, Play, Plus, MousePointer2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Inputs';
 import { requestConfirmation } from '../../ui/confirmation';
-import { parseGuidedScenario, type GuidedMode, type GuidedScenario, type GuidedStep, type GuidedView } from '../../canvas/guided-preview';
+import { parseGuidedScenario, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep, type GuidedView } from '../../canvas/guided-preview';
 import type { ScreenItem } from '../../api/document-queries';
 import type { ScreenSourceNode } from '../../canvas/screen-source-nodes';
 
-type GuideScreen=ScreenItem & {label:string};
+import { compileGuidedMarkdown, readGuidedMarkdown } from '../../canvas/guided-markdown';
+import { GuidedMarkdownEditor } from './guided-markdown-editor';
+import type { LayoutBox } from '../../canvas/canvas-model';
+
+export type GuideScreen=ScreenItem & {label:string};
 export interface GuidedActions {
   screens(signal:AbortSignal):Promise<GuideScreen[]>;
   nodes(screenId:string,signal:AbortSignal):Promise<ScreenSourceNode[]>;
+  geometry(screenId:string,signal:AbortSignal):Promise<(LayoutBox & {objectId:string})[]>;
+  configure(patch:Partial<GuidedPresentation>):void;
   start(scenario:GuidedScenario,mode:GuidedMode,screen:GuideScreen):void;
   pause():void;
   next():void;
@@ -78,6 +84,9 @@ function StepEditor({step,index,screens,lockedScreen,replace,remove,move,first,l
 export function GuidedWorkspace({documentId,revision,active,editable,actions}:{documentId:string;revision:number;active:boolean;editable:boolean;actions:GuidedActions}){
   const key='figvam:guided:v1:'+documentId;
   const [items,setItems]=useState(()=>load(key)),[draft,setDraft]=useState<GuidedScenario|null>(null);
+  const [checking,setChecking]=useState(false);
+  const check=useRef<AbortController|null>(null);
+  useEffect(()=>()=>{check.current?.abort();check.current=null;},[documentId,revision,active]);
   const [importText,setImportText]=useState(''),[screens,setScreens]=useState<GuideScreen[]>([]);
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[catalogError,setCatalogError]=useState(''),[refresh,setRefresh]=useState(0);
   useEffect(()=>{
@@ -104,17 +113,40 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
     }catch(error){setError(explain(error));}
   }
   function edit(data:GuidedScenario){setDraft(data);setError('');}
-  function newScenario(){
+  function newScenario(markdown=false){
     const screenId=screens[0]?.id??'';
-    edit({id:crypto.randomUUID(),name:'',startScreenId:screenId,steps:[{text:'',screenId,action:'note'}]});
+    edit({id:crypto.randomUUID(),name:'',startScreenId:screenId,steps:[{text:'',screenId,action:'note'}],
+      ...(markdown?{markdown:{text:'# Завести карточку клиента\n\n## Указать имя\nВведите имя клиента.\n',bindings:{}}}:{})});
+  }
+  async function checked(scenario:GuidedScenario,apply:(compiled:GuidedScenario)=>void){
+    if(!scenario.markdown){apply(scenario);return;}
+    const source=scenario.markdown;
+    check.current?.abort();
+    const abort=new AbortController();check.current=abort;setChecking(true);
+    try{
+      const {sections}=readGuidedMarkdown(source.text);
+      const screenIds=new Set(screens.map(s=>s.id));
+      const needed=new Set([scenario.startScreenId]);
+      for(const section of sections)for(const cmd of section.commands){
+        if(cmd.kind==='expect'&&Object.hasOwn(source.bindings,cmd.alias)){
+          const id=source.bindings[cmd.alias]?.screenId;
+          if(id&&screenIds.has(id))needed.add(id);
+        }
+      }
+      const nodes=await Promise.all([...needed].filter(id=>screenIds.has(id)).map(async id=>[id,await actions.nodes(id,abort.signal)] as const));
+      if(!abort.signal.aborted)apply(compileGuidedMarkdown(scenario.id,scenario.startScreenId,source,{screens:screenIds,nodes:new Map(nodes)}));
+    }catch(error){if(!abort.signal.aborted)setError(explain(error));}
+    finally{if(!check.current||check.current===abort){check.current=null;setChecking(false);}}
   }
   function run(scenario:GuidedScenario,mode:GuidedMode){
     setError('');
-    try{
-      const screen=screens.find(s=>s.id===scenario.startScreenId);
-      if(!screen)throw new Error('Стартовый экран не найден.');
-      actions.start(scenario,mode,screen);
-    }catch(error){setError(explain(error));}
+    void checked(scenario,data=>{
+      try{
+        const screen=screens.find(s=>s.id===data.startScreenId);
+        if(!screen)throw new Error('Стартовый экран не найден.');
+        actions.start(data,mode,screen);
+      }catch(error){setError(explain(error));}
+    });
   }
   function updateSteps(steps:GuidedStep[]){
     if(draft)setDraft({...draft,steps:steps.map((step,n)=>n===0&&step.screenId!==draft.startScreenId?{...step,screenId:draft.startScreenId,nodeId:undefined}:step)});
@@ -122,7 +154,10 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
   return <section className="guided-workspace" aria-label="Сценарии демонстрации" hidden={!active}>
     <header className="guided-heading">
       <div><h2><ListOrdered size={20} aria-hidden="true"/> Сценарии</h2><p>Покажите, как пройти путь через несколько экранов, или предложите пройти его самостоятельно.</p></div>
-      {editable&&<Button disabled={loading||!screens.length} onClick={newScenario}><Plus size={16} aria-hidden="true"/> Новый сценарий</Button>}
+      {editable&&<div className="guided-actions">
+        <Button disabled={checking||loading||!screens.length} onClick={()=>newScenario()}><Plus size={16} aria-hidden="true"/> Новый сценарий</Button>
+        <Button disabled={checking||loading||!screens.length} onClick={()=>newScenario(true)}>Новый Markdown-сценарий</Button>
+      </div>}
     </header>
     <p className="guided-muted">Сценарии этой версии хранятся в текущем браузере. Чтобы перенести их, скопируйте JSON. Используйте только демонстрационные данные.</p>
     {catalogError&&<p role="alert">{catalogError} <Button onClick={()=>setRefresh(n=>n+1)}>Загрузить экраны снова</Button></p>}
@@ -133,31 +168,35 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
       return <li key={scenario.id}>
         <div><strong>{scenario.name}</strong><small>Шагов: {scenario.steps.length} · {start?.label??'Стартовый экран недоступен'}</small></div>
         <div className="guided-actions">
-          <Button disabled={loading||!start||!!catalogError} onClick={()=>run(scenario,'watch')}><Play size={15} aria-hidden="true"/> Смотреть</Button>
-          <Button disabled={loading||!start||!!catalogError} onClick={()=>run(scenario,'try')}><MousePointer2 size={15} aria-hidden="true"/> Попробовать</Button>
-          {editable&&<Button onClick={()=>edit(scenario)}>Изменить</Button>}
+          <Button disabled={checking||loading||!start||!!catalogError} onClick={()=>run(scenario,'watch')}><Play size={15} aria-hidden="true"/> Смотреть</Button>
+          <Button disabled={checking||loading||!start||!!catalogError} onClick={()=>run(scenario,'try')}><MousePointer2 size={15} aria-hidden="true"/> Попробовать</Button>
+          <Button disabled={checking||loading||!start||!!catalogError} onClick={()=>run(scenario,'manual')}>По щелчку</Button>
+          {editable&&<Button disabled={checking} onClick={()=>edit(scenario)}>Изменить</Button>}
           <Button onClick={()=>{void navigator.clipboard.writeText(pretty(scenario)).catch(e=>setError(explain(e)));}}>Копировать JSON</Button>
         </div>
       </li>;
     })}</ul>}
     {draft&&editable&&<section className="guided-form" aria-label="Редактор сценария">
       <h3>{items.some(i=>i.id===draft.id)?'Изменить сценарий':'Новый сценарий'}</h3>
-      <label>Название <TextInput aria-label="Название сценария" maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.currentTarget.value})}/></label>
+      <fieldset className="guided-authoring-fields" disabled={checking}>
+      {!draft.markdown&&<label>Название <TextInput aria-label="Название сценария" maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.currentTarget.value})}/></label>}
       <ScreenChoice label="Стартовый экран" value={draft.startScreenId} options={screens} change={startScreenId=>setDraft({...draft,startScreenId,steps:draft.steps.map((s,n)=>n===0?{...s,screenId:startScreenId,nodeId:undefined}:s)})}/>
-      {draft.steps.map((step,index)=><StepEditor key={index} actions={actions} revision={revision} step={step} index={index} screens={screens}
+      {draft.markdown?<GuidedMarkdownEditor source={draft.markdown} onChange={markdown=>setDraft({...draft,markdown})}
+        screens={screens} startScreenId={draft.startScreenId} actions={actions} revision={revision}/>:draft.steps.map((step,index)=><StepEditor key={index} actions={actions} revision={revision} step={step} index={index} screens={screens}
         lockedScreen={index===0} first={index===0} last={index===draft.steps.length-1}
         replace={s=>updateSteps(draft.steps.map((x,n)=>n===index?s:x))}
         remove={()=>updateSteps(draft.steps.filter((_,n)=>n!==index))}
         move={direction=>{const steps=[...draft.steps],other=steps[index+direction];if(other){steps[index]=other;steps[index+direction]=step;updateSteps(steps);}}}/>)}
       <div className="guided-actions">
-        <Button disabled={draft.steps.length>=50} onClick={()=>{const last=draft.steps.at(-1);updateSteps([...draft.steps,{action:'note',text:'',screenId:last?.expect?.screenId??last?.screenId??draft.startScreenId}]);}}>Добавить шаг</Button>
-        <Button onClick={()=>save(pretty(draft))}>Сохранить сценарий</Button>
+        {!draft.markdown&&<Button disabled={draft.steps.length>=50} onClick={()=>{const last=draft.steps.at(-1);updateSteps([...draft.steps,{action:'note',text:'',screenId:last?.expect?.screenId??last?.screenId??draft.startScreenId}]);}}>Добавить шаг</Button>}
+        <Button onClick={()=>{setError('');void checked(draft,data=>save(pretty(data)));}}>Сохранить сценарий</Button>
         <Button onClick={()=>{setDraft(null);setError('');}}>Отмена</Button>
         {items.some(i=>i.id===draft.id)&&<Button onClick={async()=>{if(await requestConfirmation('Удалить сценарий «'+draft.name+'»?',{action:'Удалить',destructive:true})&&persist(items.filter(i=>i.id!==draft.id)))setDraft(null);}}>Удалить сценарий</Button>}
       </div>
+      </fieldset>
     </section>}
     {editable&&<details className="guided-import"><summary>Импорт сценария из JSON</summary>
-      <textarea aria-label="JSON сценария" maxLength={100_000} value={importText} onChange={e=>setImportText(e.currentTarget.value)}/>
+      <textarea aria-label="JSON сценария" maxLength={200_000} value={importText} onChange={e=>setImportText(e.currentTarget.value)}/>
       <Button disabled={!importText.trim()} onClick={()=>save(importText,true)}>Импортировать сценарий</Button>
     </details>}
   </section>;
@@ -165,14 +204,20 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
 export function GuidedBanner({view,actions}:{view:GuidedView;actions:GuidedActions}){
   return <aside className="guided-banner" aria-label="Ход сценария">
     <div aria-live="polite">
-      <small>{view.mode==='watch'?'Смотреть':'Попробовать'} · {view.name} · Шаг {view.index} из {view.total}</small>
-      <strong>{view.phase==='complete'?'Сценарий завершён':view.text}</strong>
+      <small>{view.mode==='watch'?'Смотреть':view.mode==='manual'?'По щелчку':'Попробовать'} · {view.name} · Шаг {view.index} из {view.total}</small>
+      <strong>{view.phase==='complete'?'Сценарий завершён':view.heading??view.text}</strong>
+      {view.phase!=='complete'&&view.heading&&view.text!==view.heading&&<span className="guided-prose">{view.text}</span>}
       {view.phase==='loading'&&<span>Открывается экран…</span>}
       {view.phase==='step'&&view.mode==='try'&&view.action==='input'&&<span>Введите текст и выйдите из поля, чтобы завершить шаг.</span>}
       {view.phase==='blocked'&&<span role="alert">{view.message}</span>}
     </div>
     <div className="guided-actions">
-      {view.phase==='step'&&view.mode==='try'&&view.action==='note'&&<Button onClick={actions.next}>Дальше</Button>}
+      {view.phase==='step'&&(view.mode==='manual'||view.mode==='try'&&view.action==='note')&&<Button disabled={view.busy} onClick={actions.next}>Дальше</Button>}
+      {view.mode==='watch'&&<label>Скорость <select aria-label="Скорость показа" value={view.presentation.speed} onChange={e=>{
+        const speed=Number(e.currentTarget.value);
+        if(speed===0.5||speed===1||speed===2)actions.configure({speed});
+      }}><option value={0.5}>0,5×</option><option value={1}>1×</option><option value={2}>2×</option></select></label>}
+      <label><input type="checkbox" checked={view.presentation.highlights} onChange={e=>actions.configure({highlights:e.currentTarget.checked})}/> Подсветка</label>
       {view.mode==='watch'&&(view.phase==='step'||view.phase==='loading')&&<Button onClick={actions.pause}>{view.paused?'Продолжить показ':'Пауза'}</Button>}
       <Button onClick={actions.exit}>Продолжить без подсказок</Button>
     </div>

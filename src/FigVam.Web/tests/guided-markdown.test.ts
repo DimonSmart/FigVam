@@ -1,0 +1,54 @@
+import { describe, expect, it } from 'vitest';
+import { compileGuidedMarkdown, suggestedGuidedAlias } from '../src/canvas/guided-markdown';
+import { guidedStepDelay, parseGuidedScenario } from '../src/canvas/guided-preview';
+
+const id=(n:number)=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
+const first=id(1), done=id(2), input=id(3), button=id(4), other=id(5);
+const screens=new Set([first,done]);
+const nodes=new Map([[first,[{id:input,tag:'client-name',kind:'TextInput'},{id:button,tag:'save',kind:'Button'}]]]);
+const source=['# Клиент','## Имя','Введите имя.','','Можно использовать пример.','\x60\x60\x60figvam',
+  'highlight @client-name 1s','fill @client-name " Анна "','\x60\x60\x60','## Сохранение','\x60\x60\x60figvam',
+  'click @save','expect screen @done','\x60\x60\x60','## Результат','Готовая карточка.'].join('\n');
+const compile=(text=source)=>compileGuidedMarkdown(id(6),first,{text,bindings:{done:{screenId:done}}},{screens,nodes});
+
+describe('guided Markdown',()=>{
+  it('compiles titles, prose, presentation and real actions, carrying confirmed destination to the next step',()=>{
+    const scenario=compile();
+    expect(scenario.name).toBe('Клиент');
+    expect(scenario.steps).toEqual([
+      {heading:'Имя',text:'Введите имя.\n\nМожно использовать пример.',screenId:first,highlight:{nodeId:input,ms:1000},action:'input',nodeId:input,value:' Анна '},
+      {heading:'Сохранение',text:'Сохранение',screenId:first,action:'click',nodeId:button,expect:{screenId:done}},
+      {heading:'Результат',text:'Готовая карточка.',screenId:done,action:'note'},
+    ]);
+    expect(scenario.markdown?.bindings['client-name']).toEqual({screenId:first,nodeId:input});
+    expect(parseGuidedScenario(JSON.stringify(scenario))).toEqual(scenario);
+  });
+  it('keeps stable identity across tag changes and never silently rebinds a deleted element',()=>{
+    const saved=compile().markdown!;
+    const changed=new Map([[first,[{id:input,tag:'name-renamed',kind:'TextInput'},{id:other,tag:'client-name',kind:'TextInput'},{id:button,kind:'Button'}]]]);
+    expect(compileGuidedMarkdown(id(6),first,saved,{screens,nodes:changed}).steps[0]?.nodeId).toBe(input);
+    changed.set(first,changed.get(first)!.filter(n=>n.id!==input));
+    expect(()=>compileGuidedMarkdown(id(6),first,saved,{screens,nodes:changed})).toThrow('Строка 7: Элемент @client-name удалён');
+  });
+  it('reports ambiguous tags and unsupported collection paths rather than targeting the first match',()=>{
+    const duplicate=new Map([[first,[{id:input,tag:'client-name',kind:'TextInput'},{id:other,tag:'client-name',kind:'TextInput'}]]]);
+    expect(()=>compileGuidedMarkdown(id(6),first,{text:source,bindings:{}},{screens,nodes:duplicate})).toThrow('Строка 7: Тег @client-name неоднозначен');
+    expect(()=>compile(source.replace('click @save','click @orders[3].edit'))).toThrow('Строка 12:');
+  });
+  it('validates duration, command ordering and target kind with source line numbers',()=>{
+    expect(()=>compile(source.replace('1s','0s'))).toThrow('Строка 7: Длительность');
+    expect(()=>compile(source.replace('click @save','click @client-name'))).toThrow('Строка 12: Тип');
+    expect(()=>compile(source.replace('expect screen @done','expect screen @done\nclick @save'))).toThrow('Строка 14: expect screen');
+  });
+  it('shortens only a highlight pause when highlights are off, then applies speed',()=>{
+    const [step,,note]=compile().steps;
+    expect(guidedStepDelay(step!,{speed:1,highlights:true})).toBe(1000);
+    expect(guidedStepDelay(step!,{speed:2,highlights:false})).toBe(250);
+    expect(guidedStepDelay(note!,{speed:0.5,highlights:false})).toBe(4800);
+  });
+  it('reuses a saved alias and avoids collisions for unrelated elements',()=>{
+    const bindings={'client-name':{screenId:first,nodeId:input}};
+    expect(suggestedGuidedAlias('New tag',bindings,{screenId:first,nodeId:input})).toBe('client-name');
+    expect(suggestedGuidedAlias('Client name',bindings,{screenId:first,nodeId:other})).toBe('client-name-2');
+  });
+});

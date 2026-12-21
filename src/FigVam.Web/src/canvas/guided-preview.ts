@@ -1,7 +1,16 @@
 import { requiredRecord } from '../api/decode';
 import type { ControlInteraction } from './preview-session-controller';
 
-export type GuidedMode = 'watch' | 'try';
+export type GuidedMode = 'watch' | 'manual' | 'try';
+export type GuidedSpeed = 0.5 | 1 | 2;
+export interface GuidedPresentation {speed: GuidedSpeed; highlights: boolean}
+export interface GuidedBinding {screenId: string; nodeId?: string}
+export interface GuidedMarkdown {text: string; bindings: Record<string, GuidedBinding>}
+export const guidedAlias = /^[a-z][a-z0-9_-]{0,63}$/;
+export function guidedStepDelay(step:GuidedStep, settings:GuidedPresentation){
+  const ms=step.highlight?.ms??(step.action==='note'?2400:1250);
+  return ms/settings.speed/(step.highlight&&!settings.highlights?2:1);
+}
 type ExpectedValue = string | number | boolean;
 export interface GuidedExpectation {
   screenId?: string;
@@ -9,6 +18,8 @@ export interface GuidedExpectation {
 }
 export interface GuidedStep {
   text: string;
+  heading?: string;
+  highlight?: {nodeId:string; ms:number};
   screenId: string;
   action: 'note' | 'click' | 'input';
   nodeId?: string;
@@ -20,6 +31,7 @@ export interface GuidedScenario {
   name: string;
   startScreenId: string;
   steps: readonly GuidedStep[];
+  markdown?: GuidedMarkdown;
 }
 export interface GuidedView {
   mode: GuidedMode;
@@ -31,6 +43,9 @@ export interface GuidedView {
   action?: GuidedStep['action'];
   message?: string;
   paused?: boolean;
+  heading?: string;
+  busy: boolean;
+  presentation: GuidedPresentation;
 }
 
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -58,7 +73,7 @@ function readExpectation(value:unknown, label:string):GuidedExpectation|undefine
 }
 
 export function parseGuidedScenario(text:string):GuidedScenario{
-  if(text.length>100_000)throw new Error('Сценарий слишком большой.');
+  if(text.length>200_000)throw new Error('Сценарий слишком большой.');
   const raw=requiredRecord(JSON.parse(text));
   const startScreenId=id(raw.startScreenId,'Стартовый экран');
   if(!Array.isArray(raw.steps)||!raw.steps.length||raw.steps.length>50)throw new Error('Нужно от 1 до 50 шагов.');
@@ -68,13 +83,33 @@ export function parseGuidedScenario(text:string):GuidedScenario{
     if(action!=='note'&&action!=='click'&&action!=='input')throw new Error(label+': действие должно быть note, click или input.');
     const nodeId=s.nodeId!==undefined?id(s.nodeId,label+' · элемент'):undefined;
     if(action!=='note'&&!nodeId)throw new Error(label+': укажите элемент.');
-    const input=action==='input'?title(s.value,label+' · демонстрационный ввод',1024):undefined;
+    const input=s.value;
+    if(action==='input'&&(typeof input!=='string'||!input.trim()||input.length>1024))throw new Error(label+': нужен демонстрационный ввод (до 1024 символов).');
+    const heading=s.heading===undefined?undefined:title(s.heading,label+' · заголовок',120);
+    let highlight:GuidedStep['highlight'];
+    if(s.highlight!==undefined){
+      const h=requiredRecord(s.highlight), ms=h.ms;
+      if(typeof ms!=='number'||!Number.isInteger(ms)||ms<100||ms>30_000)throw new Error(label+': длительность подсветки от 0,1 до 30 секунд.');
+      highlight={nodeId:id(h.nodeId,label+' · подсвечиваемый элемент'),ms};
+    }
     const expect=readExpectation(s.expect,label);
     return {text:title(s.text,label+' · подсказка',500),screenId:id(s.screenId,label+' · экран'),action,
-      ...(nodeId?{nodeId}:{}),...(input!==undefined?{value:input}:{}),...(expect?{expect}:{})};
+      ...(nodeId?{nodeId}:{}),...(action==='input'&&typeof input==='string'?{value:input}:{}),...(expect?{expect}:{}),...(heading?{heading}:{}),...(highlight?{highlight}:{})};
   });
   if(steps[0]?.screenId!==startScreenId)throw new Error('Первый шаг должен начинаться на стартовом экране.');
-  return {id:id(raw.id,'Сценарий'),name:title(raw.name,'Название',120),startScreenId,steps};
+  let markdown:GuidedMarkdown|undefined;
+  if(raw.markdown!==undefined){
+    const value=requiredRecord(raw.markdown), source=value.text;
+    if(typeof source!=='string'||!source.trim()||source.length>50_000)throw new Error('Markdown: от 1 до 50 000 символов.');
+    const entries=Object.entries(requiredRecord(value.bindings));
+    if(entries.length>150)throw new Error('Слишком много привязок Markdown.');
+    for(const [alias] of entries)if(!guidedAlias.test(alias))throw new Error('Недопустимый псевдоним @'+alias+'.');
+    markdown={text:source,bindings:Object.fromEntries(entries.map(([alias, item])=>{
+      const binding=requiredRecord(item);
+      return [alias,{screenId:id(binding.screenId,'Экран @'+alias),...(binding.nodeId===undefined?{}:{nodeId:id(binding.nodeId,'Элемент @'+alias)})}];
+    }))};
+  }
+  return {id:id(raw.id,'Сценарий'),name:title(raw.name,'Название',120),startScreenId,steps,...(markdown?{markdown}:{})};
 }
 
 export function matchesGuidedAction(step:GuidedStep, actual:ControlInteraction){

@@ -1,4 +1,4 @@
-import { guidedExpectationError, matchesGuidedAction, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
+import { guidedExpectationError, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
 import { inheritedLock } from './visual-geometry';
 import { anchor } from './parent-constraints';
 import { DocumentFontRegistry } from './document-font-registry';
@@ -73,7 +73,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const preview=newView(viewport,chrome.preview);
   let context:Context|null=null,contextKey:string|null=null,controller:AbortController|null=null;
   let isPreview=false,playback:Playback|null=null;
-  type GuidedRun={scenario:GuidedScenario;mode:GuidedMode;index:number;paused:boolean;blocked?:string};
+  type GuidedRun={scenario:GuidedScenario;mode:GuidedMode;index:number;paused:boolean;busy:boolean;settings:GuidedPresentation;blocked?:string};
   let guided:GuidedRun|null=null, guidedTimer:ReturnType<typeof setTimeout>|undefined;
   let guidedSource:{context:Context|null;key:string|null;cancel:AbortController}|null=null;
   let renderedGuidedScreen:string|null=null;
@@ -84,65 +84,89 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function stopGuided(){
     clearTimeout(guidedTimer);guidedTimer=undefined;guided=null;clearGuidedTarget();chrome.patch({guided:undefined});
   }
-  function targetForStep(step:GuidedStep){
-    if(!step.nodeId)return null;
-    const target=activePreviewOccurrences.find(({node,surface})=>surface===baseSurface&&node.id===step.nodeId)?.node;
+  function guidedVisual(nodeId:string){
+    const target=activePreviewOccurrences.find(({node,surface})=>surface===baseSurface&&node.id===nodeId)?.node;
     if(!target)return null;
     const visual=preview.host.querySelector<HTMLElement>('.preview-screen[data-preview-instance=""]:not([inert]) [data-visual-node="'+CSS.escape(target.id)+'"]');
-    if(!visual||!visual.getClientRects().length)return null;
+    return visual?.getClientRects().length?{target,visual}:null;
+  }
+  function targetForStep(step:GuidedStep){
+    const found=step.nodeId?guidedVisual(step.nodeId):null;
+    if(!found)return null;
+    const {target,visual}=found;
     const available=step.action==='note'||(step.action==='click'?target.kind==='Button'&&
       !!visual.querySelector(':scope > button:not(:disabled)'):target.kind==='TextInput'&&target.textInputPart?.enabled!==false&&
       !target.textInputPart?.isPassword&&!!visual.querySelector(':scope > :is(input,textarea):not(:disabled):not([readonly]):not([type=password])'));
-    return available?{target,visual}:null;
+    return available?found:null;
   }
+  let lastGuidedView='';
   function syncGuided(){
     const run=guided;if(!run)return;
     const step=run.scenario.steps[run.index];
     const currentScreen=playback?.selection.screenId;
     const loaded=currentScreen!==undefined&&currentScreen===renderedGuidedScreen;
-    if(!step||run.blocked||!loaded||currentScreen!==step.screenId)clearGuidedTarget();
-    if(step&&loaded&&currentScreen!==step.screenId&&!run.blocked)run.blocked='Открыт другой экран. Начните сценарий заново или продолжите без подсказок.';
-    const target=step&&loaded&&!run.blocked?targetForStep(step):null;
-    if(step?.nodeId&&loaded&&!run.blocked&&!target)run.blocked='Элемент не найден, скрыт или недоступен на этом экране.';
-    if(target){
-      if(highlight!==target.visual){clearGuidedTarget();highlight=target.visual;highlight.scrollIntoView({block:'nearest',inline:'nearest'});}
+    let visual:HTMLElement|null=null;
+    if(step&&loaded&&!run.blocked&&!run.busy){
+      if(currentScreen!==step.screenId)run.blocked='Открыт другой экран. Начните сценарий заново или продолжите без подсказок.';
+      else{
+        const target=step.nodeId?targetForStep(step):null;
+        const marked=step.highlight?guidedVisual(step.highlight.nodeId):(!run.scenario.markdown?target:null);
+        if(step.nodeId&&!target||step.highlight&&!marked)run.blocked='Элемент не найден, скрыт или недоступен на этом экране.';
+        else if(run.settings.highlights)visual=marked?.visual??null;
+      }
+    }
+    if(highlight!==visual){
+      clearGuidedTarget();highlight=visual;
+      highlight?.scrollIntoView({block:'nearest',inline:'nearest'});
       highlight?.setAttribute('data-guided-target','');
     }
     const phase=run.blocked?'blocked':!step?'complete':!loaded?'loading':'step';
-    const current=chromeStateSignature(run,phase,step?.text);
+    const current=JSON.stringify([run.scenario.id,run.mode,phase,run.index,run.blocked,run.paused,run.busy,run.settings]);
     if(current!==lastGuidedView){
       lastGuidedView=current;
       chrome.patch({guided:{name:run.scenario.name,mode:run.mode,index:Math.min(run.index+1,run.scenario.steps.length),
-        total:run.scenario.steps.length,text:step?.text??'Все шаги завершены.',phase,action:step?.action,message:run.blocked,paused:run.paused}});
+        total:run.scenario.steps.length,text:step?.text??'Все шаги завершены.',heading:step?.heading,phase,action:step?.action,
+        message:run.blocked,paused:run.paused,busy:run.busy,presentation:run.settings}});
     }
-    if(!step||phase!=='step'||run.mode!=='watch'||run.paused||guidedTimer!==undefined)return;
+    if(!step||phase!=='step'||run.mode!=='watch'||run.paused||run.busy||guidedTimer!==undefined)return;
     guidedTimer=setTimeout(()=>{
       guidedTimer=undefined;
-      if(guided!==run||run.blocked||run.paused||run.scenario.steps[run.index]!==step||playback?.selection.screenId!==step.screenId)return;
-      if(step.action==='note'){advanceGuidedNote();return;}
-      if(!step.nodeId||!targetForStep(step)){run.blocked='Элемент больше недоступен.';syncGuided();return;}
-      const interaction:ControlInteraction=step.action==='click'
-        ?{nodeId:step.nodeId,event:'Click',targetSurfaceId:baseSurface,hasValue:false}
-        :{nodeId:step.nodeId,event:'Change',targetSurfaceId:baseSurface,hasValue:true,value:step.value};
-      void executePreview(0,interaction,undefined,undefined,true);
-    },step.action==='note'?2400:1250);
+      if(guided===run&&run.scenario.steps[run.index]===step)advanceGuided();
+    },guidedStepDelay(step,run.settings));
   }
-  let lastGuidedView='';
-  function chromeStateSignature(run:GuidedRun,phase:string,description:string|undefined){
-    return JSON.stringify([run.scenario.id,run.mode,phase,run.index,description,run.blocked,run.paused]);
+  function advanceGuided(){
+    const run=guided,step=run?.scenario.steps[run.index],result=sessionController.confirmed;
+    if(!run||!step||!result||run.blocked||run.busy||run.paused||
+      renderedGuidedScreen!==step.screenId||playback?.selection.screenId!==step.screenId)return;
+    if(step.action==='note'){settleGuided(run,step,result);return;}
+    if(run.mode==='try')return;
+    if(!step.nodeId||!targetForStep(step)){run.blocked='Элемент больше недоступен.';syncGuided();return;}
+    const interaction:ControlInteraction=step.action==='click'
+      ?{nodeId:step.nodeId,event:'Click',targetSurfaceId:baseSurface,hasValue:false}
+      :{nodeId:step.nodeId,event:'Change',targetSurfaceId:baseSurface,hasValue:true,value:step.value};
+    run.busy=true;syncGuided();
+    void executePreview(0,interaction,undefined,undefined,true).finally(()=>{
+      if(guided!==run||!run.busy)return;
+      run.busy=false;
+      if(run.scenario.steps[run.index]===step&&!run.blocked)run.blocked='Preview не подтвердил действие.';
+      syncGuided();
+    });
+  }
+  function configureGuided(patch:Partial<GuidedPresentation>){
+    if(!guided)return;
+    guided.settings={...guided.settings,...patch};
+    clearTimeout(guidedTimer);guidedTimer=undefined;
+    syncGuided();
   }
   function settleGuided(run:GuidedRun, step:GuidedStep, result:ConfirmedPreviewSession, rejection?:string){
     if(guided!==run||run.blocked||run.scenario.steps[run.index]!==step)return;
     clearTimeout(guidedTimer);guidedTimer=undefined;
     const snapshot=requiredRecord(result.preview.session);
     const selection=requiredRecord(snapshot.selection);
+    run.busy=false;
     run.blocked=rejection??guidedExpectationError(step,text(selection.screenId),requiredRecord(snapshot.variableValues??{}));
     if(!run.blocked){run.index++;clearGuidedTarget();}
     syncGuided();
-  }
-  function advanceGuidedNote(){
-    const run=guided,step=run?.scenario.steps[run.index],result=sessionController.confirmed;
-    if(run&&step?.action==='note'&&result&&renderedGuidedScreen===step.screenId)settleGuided(run,step,result);
   }
   function pauseGuided(){
     if(!guided||guided.mode!=='watch')return;
@@ -153,7 +177,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function resetGuided(){
     if(!guided)return;
     clearTimeout(guidedTimer);guidedTimer=undefined;clearGuidedTarget();
-    guided={...guided,index:0,paused:false,blocked:undefined};
+    guided={...guided,index:0,paused:false,busy:false,blocked:undefined};
     renderedGuidedScreen=null;
     restartPreview(false);
     syncGuided();
@@ -1264,7 +1288,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   async function executePreview(operation:PreviewOperation,interaction?:ControlInteraction,draftKey=interaction?interactionKey(interaction):undefined,presentation?:Schema['PreviewPresentation'], guidedAutomatic=false) {
     const run=guided,step=run?.scenario.steps[run.index];
-    if(run?.mode==='watch'&&step&&!guidedAutomatic&&interaction&&['Click','Change','Submit'].includes(interaction.event))return;
+    if(run&&run.mode!=='try'&&step&&!guidedAutomatic&&interaction&&['Click','Change','Submit'].includes(interaction.event))return;
     const observes=!!(run&&step&&interaction&&renderedGuidedScreen===step.screenId&&matchesGuidedAction(step,interaction));
     if(playground?.view.inspecting&&(operation===0||operation===1))return;
     const submittedEpoch=draftKey?draftEpochs.get(draftKey):undefined;
@@ -1775,7 +1799,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     guidedSource={context,key:contextKey,cancel};
     context={...current,documentId,revision,screen,sourceNodes:{nodes,signal:cancel.signal},variantId:null};
     if(!controller||controller.signal.aborted)controller=new AbortController();
-    guided={scenario,mode,index:0,paused:false};lastGuidedView='';renderedGuidedScreen=null;
+    guided={scenario,mode,index:0,paused:false,busy:false,settings:{speed:1,highlights:true}};lastGuidedView='';renderedGuidedScreen=null;
     chrome.patch({canGoBack:false});
     cancelView(design);
     showMode(true);startPreview();
@@ -2015,5 +2039,5 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     clearResourceReads();
     screenModels.clear();designDrawings.clear();previewSourceNodes.clear();screenScenarios.clear();propertyPreviews.clear();inputValues.clear();localPasswordValues.clear();headerStates.clear();controlPartStates.clear();numericDrafts.clear();numericOwners.clear();numericEditorStates.clear();
   }
-  return { openGuidedPreview,stopGuided,pauseGuided,advanceGuidedNote,setShowDataPreview, decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, changePreviewMode, changeResponsiveWidth, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, setDesignGeometryPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
+  return { openGuidedPreview,stopGuided,pauseGuided,advanceGuided,configureGuided,setShowDataPreview, decorateAuthoring,decorateInstanceSlot, dispose, openPreview, openComponentPlayground, loadPlaygroundFixture, loadPlaygroundChoices, refreshPlaygroundSource, configurePlayground, restorePlayground, clearPlaygroundJournal, duplicatePlayground, activateComparison, closeComparison, changePlaygroundEnvironment, setPlaygroundVariable, setPlaygroundInspectState, selectPlaygroundRuntimeTarget, selectPlaygroundSlot, closePreview, inspectPreview, inspectCollections, changeCollection, changeTheme, changePreviewMode, changeResponsiveWidth, resetPreview, goBack, retry:retryPlayground, get currentTheme() { return playground?.view.editorTheme??activeTheme; }, refresh, syncSelection, readDesignModel, cachedSourceNodes, rememberSourceNodes, advanceKnownRevision, invalidateDocumentAccess, setPropertyPreview, setDesignSplitPreview, setDesignGeometryPreview, clearPropertyPreviews() { propertyPreviews.clear(); }, get designModel() { return !isPreview && design.model?.revision === context?.revision && design.model?.theme === activeTheme ? design.model : null; } };
 }

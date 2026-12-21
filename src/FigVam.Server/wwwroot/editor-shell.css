@@ -1824,3 +1824,9 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .guided-import textarea { display:block; width:min(100%,720px); min-height:9em; margin:8px 0; }
 .guided-banner { position:relative; z-index:1; padding:8px 18px; border-block:1px solid var(--ui-border); background:var(--ui-selected); }
 .guided-banner strong { margin-top:3px; }
+.guided-authoring-fields { display:grid; gap:12px; min-width:0; border:0; padding:0; margin:0; }
+.guided-markdown-source { width:100%; min-height:15em; resize:vertical; font-family:monospace; }
+.guided-prose { white-space:pre-wrap; }
+.guided-target-map { position:relative; width:min(100%,36rem); overflow:hidden; background:var(--ui-surface); border:1px solid var(--ui-border); }
+.guided-target-map button { position:absolute; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 2px; color:inherit; border:1px solid var(--ui-border); background:transparent; font-size:11px; }
+.guided-target-map button:is([aria-pressed=true],:hover,:focus-visible) { z-index:1; background:var(--ui-selected); border-color:currentColor; }
