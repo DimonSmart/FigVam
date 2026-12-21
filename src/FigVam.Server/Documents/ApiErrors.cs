@@ -78,6 +78,7 @@ public static class ApiErrors
             "INVALID_TOKEN_IMPORT" => "DTCG import failed validation; inspect diagnostics for codes and paths. No tokens were imported.",
             "REPEATER_NOT_FOUND" => "The node has no repeater configuration in this document revision.",
             "INVALID_REPEATER" => "A repeater requires a local array, exclusively owned concrete template and empty view, and distinct relative scalar bindings within the template.",
+            "DUPLICATE_ITEM_KEY" => "Record keys must be unique within the repeater. Choose a stable key field with a different value for each record.",
             "DATA_REPEATER_LIMIT" => "The repeater exceeds its item or shared expanded node and path work budget.",
             "INVALID_DATA_BINDING" => "A local dataset binding must contain a bounded path and a supported operation and output type.",
             "DATA_BINDING_NOT_FOUND" => "The node property has no data binding.",

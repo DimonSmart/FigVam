@@ -201,3 +201,43 @@ test('explains a real missing repeater path and navigates to its layer and datas
   await expect(page.locator('#diagnostics-status')).toHaveText('Диагностик для выбранного экрана нет.');
   await expect(page.locator('#diagnostics-list')).toBeEmpty();
 });
+
+test('explains duplicate repeater keys without changing the saved collection', async ({ page, request }) => {
+  const { id, screens, headers } = await setup(request);
+  const datasetId = randomUUID(), nodeId = randomUUID(), templateNodeId = randomUUID(), emptyViewNodeId = randomUUID();
+  const command = async (name, data) => {
+    const response = await request.post(`/api/v1/documents/${id}/commands/${name}`, {
+      headers, data: { commandId: randomUUID(), ...data }
+    });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return (await response.json()).revision;
+  };
+  await command('add-dataset', { datasetId, name: 'Repeater keys', fixtureJson:
+    '{"rows":[{"id":"a","category":"same"},{"id":"b","category":"same"}]}' });
+  await command('add-node', { nodeId, parentId: screens[0], kind: 'Frame', name: 'Keyed repeater' });
+  await command('add-node', { nodeId: templateNodeId, parentId: nodeId, kind: 'Text', name: 'Record' });
+  let revision = await command('add-node', { nodeId: emptyViewNodeId, parentId: nodeId, kind: 'Text', name: 'Empty' });
+  revision = await command('set-node-repeater', { nodeId, expectedRevision: revision, repeater: {
+    datasetId, templateNodeId, emptyViewNodeId, bindings: [], itemKey: 'id',
+    items: { path: [{ type: 'property', name: 'rows' }], expectedType: 5, operation: 0 }
+  } });
+  await page.setViewportSize({ width: 1550, height: 1000 });
+  await open(page, id);
+  await show(page, 'layers');
+  await show(page, 'design');
+  await page.locator(`#layers [data-id="${nodeId}"] > .layer-label`).click();
+  const inspector = page.locator('#visual-inspector');
+  await inspector.getByText('Collection / Repeater', { exact: true }).click();
+  const key = inspector.getByRole('textbox', { name: 'Stable key field', exact: true });
+  await expect(key).toHaveValue('id');
+  await key.fill('category');
+  const pending = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/commands/edit-nodes'));
+  await inspector.getByRole('button', { name: 'Apply collection', exact: true }).click();
+  const rejected = await pending;
+  expect(rejected.status()).toBe(409);
+  expect((await rejected.json()).code).toBe('DUPLICATE_ITEM_KEY');
+  await expect(page.locator('#canvas-edit-error')).toHaveText(
+    'Record keys must be unique within the repeater. Choose a stable key field with a different value for each record.'
+  );
+  await expect(page.locator('#revision')).toContainText('ревизия ' + revision);
+});
