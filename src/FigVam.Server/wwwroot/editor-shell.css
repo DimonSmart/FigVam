@@ -1298,7 +1298,8 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .component-visual-large .component-visual-viewport { width:100%; height:140px; }
 .component-visual-actual { overflow:auto; place-items:start; }
 .component-preview-toolbar { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin:4px 0; }
-.component-preview-toolbar label { min-width:0; flex:1; display:grid; }
+.component-preview-toolbar label { min-width:0; flex:1 1 100%; display:grid; }
+.component-preview-toolbar select { min-width:0; width:100%; }
 .component-color-sample { display:inline-block; width:12px;height:12px;border:1px solid var(--ui-border);vertical-align:middle; }
 
 .component-row { position:relative; flex-wrap:wrap; }

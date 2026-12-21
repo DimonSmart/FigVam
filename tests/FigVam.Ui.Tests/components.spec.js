@@ -111,7 +111,7 @@ test('authoring isolates source nodes, resolves variants and restores the former
 });
 
 // A real document: no catalog or visual endpoint is intercepted.
-test('CV-01 CV-10 CV-13 CV-32: library renders authored variant without modifying the document', async ({page,request},testInfo)=>{
+test('CV-01 CV-10 CV-13 CV-32 UX-007: library renders a readable authored variant without modifying the document', async ({page,request},testInfo)=>{
   const id=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),rootId=randomUUID(),childId=randomUUID(),definitionId=randomUUID(),parameterId=randomUUID(),variantId=randomUUID();
   const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+id;
   async function command(name,data){const res=await request.post(base+'/commands/'+name,{headers,data:{commandId:randomUUID(),...data}});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
@@ -129,7 +129,35 @@ test('CV-01 CV-10 CV-13 CV-32: library renders authored variant without modifyin
   const preview=page.locator('#component-detail .component-visual-large');
   await expect(preview.locator('[data-visual-node]').filter({hasText:'Base title'}).first()).toBeVisible();
   await expect(page.locator('#components-list .component-visual-host [data-visual-node]').first()).toBeVisible();
-  await page.locator('#component-detail select').first().selectOption(variantId);
+  await test.step('UX-007: the default catalog sidebar shows the full variant label and selected value', async () => {
+    const toolbar=page.locator('#component-detail .component-preview-toolbar');
+    const picker=toolbar.getByRole('combobox',{name:'Вариант',exact:true});
+    async function expectReadableSelection(text) {
+      await expect(picker.locator('option:checked')).toHaveText(text);
+      const measured=await picker.evaluate(select=>{
+        const label=select.closest('label');
+        const textNode=Array.from(label.childNodes).find(node=>node.nodeType===Node.TEXT_NODE&&node.textContent.trim());
+        const range=document.createRange();
+        range.selectNodeContents(textNode);
+        const labelLines=range.getClientRects().length;
+        const style=getComputedStyle(select);
+        const textWidth=select.ownerDocument.createElement('canvas').getContext('2d');
+        textWidth.font=style.font;
+        const padding=(parseFloat(style.paddingLeft)||0)+(parseFloat(style.paddingRight)||0);
+        const selectWidth=select.getBoundingClientRect().width;
+        return {labelLines,textRoom:selectWidth-padding-24,
+          selectedTextWidth:textWidth.measureText(select.selectedOptions[0].textContent).width,
+          fitsToolbar:select.getBoundingClientRect().right<=select.closest('.component-preview-toolbar').getBoundingClientRect().right+1};
+      });
+      expect(measured.labelLines).toBe(1);
+      expect(measured.textRoom).toBeGreaterThanOrEqual(measured.selectedTextWidth);
+      expect(measured.fitsToolbar).toBeTruthy();
+    }
+    await expectReadableSelection('Base');
+    await picker.selectOption({label:'Hover'});
+    await expectReadableSelection('Hover');
+    await toolbar.screenshot({path:testInfo.outputPath('component-catalog-variant-sidebar.png'),animations:'disabled'});
+  });
   await expect(preview.locator('[data-visual-node]').filter({hasText:'Hover title'}).first()).toBeVisible();
   await expect(page.locator('#component-parameters')).toContainText('Hover title');
   await expect(page.locator('#component-parameters')).toContainText('Задано вариантом');
