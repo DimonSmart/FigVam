@@ -80,6 +80,9 @@ test('guided Preview starts on its own screen and both modes use real Preview ac
   await editAtOtherScreen(page,f);
   await launchGuide(page,f.scenario.name,{manual:true});
   const preview=page.locator('#preview-viewport'), guide=page.getByRole('complementary',{name:'Ход сценария'}), target=preview.locator('[data-guided-target]');
+  const previewHeader=page.locator('header').filter({has:page.locator('#preview-title')});
+  await expect(previewHeader.getByRole('group',{name:'Тема документа',exact:true})).toBeVisible();
+  await expect(previewHeader.getByRole('group',{name:'Тема приложения',exact:true})).toHaveCount(0);
   await expect(target).toHaveAttribute('data-visual-node',f.add);
   await guide.getByRole('button',{name:'Дальше'}).click();
   await expect(target).toHaveAttribute('data-visual-node',f.input);
@@ -92,6 +95,8 @@ test('guided Preview starts on its own screen and both modes use real Preview ac
   await expect(guide).toContainText('Сценарий завершён');
   await guide.getByRole('button',{name:'Продолжить без подсказок'}).click();
   await expect(guide).toHaveCount(0);
+  await expect(previewHeader.getByRole('group',{name:'Тема приложения',exact:true})).toBeVisible();
+  await expect(previewHeader.getByRole('group',{name:'Тема документа',exact:true})).toBeVisible();
   await expect(preview).toContainText('Заказ оформлен');
   await page.getByRole('button',{name:'Вернуться в Design'}).click();
   await launchGuide(page,f.scenario.name,{speed:2.25});

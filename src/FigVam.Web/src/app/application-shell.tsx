@@ -243,7 +243,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
           <option value="fit">Fit to window</option><option value="actual">Actual size (100%)</option><option value="responsive">Responsive</option>
         </select>
         {preview.presentationMode==='responsive'&&<ResponsiveWidthSelect shell={shell} preview={preview}/>}
-        <div className="preview-theme-control"><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-preview"/></div>
+        {!preview.guided&&<div className="preview-theme-control"><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-preview"/></div>}
         <div className="preview-theme-control"><span id="preview-theme-label">Тема документа</span>
           <ThemeSwitch id="preview-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/>
         </div>
