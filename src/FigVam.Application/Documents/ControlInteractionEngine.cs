@@ -468,8 +468,8 @@ public static class ControlInteractionEngine
             {
                 var activeKey = kind == "DatePicker"
                     ? (DateOnly.TryParseExact(effective.Value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                        System.Globalization.DateTimeStyles.None, out var selectedDate) && DateAllowed(effective, selectedDate)
-                        ? selectedDate : DateAllowed(effective, today) ? today :
+                        System.Globalization.DateTimeStyles.None, out var selectedDate) && effective.AllowsDate(selectedDate)
+                        ? selectedDate : effective.AllowsDate(today) ? today :
                             DateOnly.ParseExact(first.Key, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
                         .ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
                     : useTimeColumns ? "hour:" + (parts.FirstOrDefault(p => p.Enabled && p.Selected) ?? first).Key
@@ -544,7 +544,7 @@ public static class ControlInteractionEngine
             var value = interaction.Value ?? "";
             if (kind == "DatePicker" && value.Length != 0 &&
                 (!DateOnly.TryParseExact(value, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var date) || !DateAllowed(occurrence, date)))
+                    System.Globalization.DateTimeStyles.None, out var date) || !occurrence.AllowsDate(date)))
                 throw new PreviewInteractionException("INVALID_DATE", "Date is outside the configured range or is malformed.");
             if (kind == "TimePicker" && value.Length != 0 &&
                 (!TimeOnly.TryParse(value, System.Globalization.CultureInfo.InvariantCulture,
@@ -706,8 +706,10 @@ public static class ControlInteractionEngine
             {
                 if (hasValue) throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "TodayAction accepts Click without a value.");
                 var today = session.PreviewToday;
-                next = Open(session, state with { Month = today.Month, Year = today.Year, ActiveKey = today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) });
-                return new(next, [], role);
+                if (!occurrence.AllowsDate(today))
+                    throw new PreviewInteractionException("PREVIEW_PART_DISABLED", "Today is outside the configured date range.");
+                var result = Commit(today.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+                return new(result.Session, result.Scenarios, role);
             }
             if (role == "Apply" && kind == "ColorPicker")
             {
@@ -793,7 +795,7 @@ public static class ControlInteractionEngine
                     return new(cleared.Session, cleared.Scenarios, role);
                 }
                 if (!DateOnly.TryParseExact(proposed, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var date) || !DateAllowed(occurrence, date))
+                    System.Globalization.DateTimeStyles.None, out var date) || !occurrence.AllowsDate(date))
                     throw new PreviewInteractionException("INVALID_DATE", "Date must be yyyy-MM-dd and within the configured range.");
                 var result = Commit(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
                 return new(result.Session, result.Scenarios, role);
@@ -953,7 +955,7 @@ public static class ControlInteractionEngine
             };
             if (key is "Enter" or "Space")
             {
-                if (!DateAllowed(occurrence, active))
+                if (!occurrence.AllowsDate(active))
                     throw new PreviewInteractionException("INVALID_DATE", "The active date is outside the configured range.");
                 var value = active.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
                 var changed = !string.Equals(current, value, StringComparison.Ordinal);
@@ -1168,7 +1170,7 @@ public static class ControlInteractionEngine
                 var key = date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
                 var stateName = date == today ? "Today" : date.Month != month.Month ? "AdjacentMonth" : null;
                 return Item("CalendarDay", key, key, date.Day.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    DateAllowed(occurrence, date), key == occurrence.Value, key == state.ActiveKey, stateName);
+                    occurrence.AllowsDate(date), key == occurrence.Value, key == state.ActiveKey, stateName);
             }).ToArray();
         }
         if (occurrence.Kind == "TimePicker")
@@ -1224,15 +1226,6 @@ public static class ControlInteractionEngine
         return DateOnly.TryParseExact(current, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
             System.Globalization.DateTimeStyles.None, out var date) ? new DateOnly(date.Year, date.Month, 1) :
             new DateOnly(today.Year, today.Month, 1);
-    }
-
-    private static bool DateAllowed(DisclosureControlPartOccurrence occurrence, DateOnly date)
-    {
-        var min = DateOnly.TryParseExact(occurrence.MinimumDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out var minimum) ? minimum : (DateOnly?)null;
-        var max = DateOnly.TryParseExact(occurrence.MaximumDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out var maximum) ? maximum : (DateOnly?)null;
-        return (min is null || date >= min.Value) && (max is null || date <= max.Value);
     }
 
     private static string WithAlpha(string color, double alpha)

@@ -411,3 +411,67 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   const invalidTrigger=owner(g.controls.invalid.select).locator('[data-control-role="Trigger"] button');
   await expect(invalidTrigger).toHaveAttribute('aria-invalid','true');
 });
+
+test('DatePicker Today selects the current date and honors the date range', async ({ page, request }, testInfo) => {
+  test.setTimeout(60_000);
+  const documentId = randomUUID(), pageId = randomUUID(), screenId = randomUUID();
+  const base = '/api/v1/documents/' + documentId, headers = { Authorization: 'Bearer ' + bearer };
+  const n = value => ({ type: 'number', value }), s = value => ({ type: 'string', value });
+  async function post(url, data) {
+    const response = await request.post(url, { headers, data });
+    expect(response.ok(), await response.text()).toBe(true);
+    return response.json();
+  }
+  const command = (name, data) => post(base + '/commands/' + name, { commandId: randomUUID(), ...data });
+  await post('/api/v1/documents', { documentId, name: 'DatePicker Today' });
+  await command('add-page', { pageId });
+  await command('add-screen', { pageId, screenId, dimensions: { width: 850, height: 630 } });
+  const past = '2000-01-15', today = new Date().toISOString().slice(0, 10);
+  const allowed = randomUUID(), limited = randomUUID(), changed = randomUUID();
+  for (const [nodeId, x, maximum] of [[allowed, 40, ''], [limited, 420, '2000-12-31']]) {
+    await command('add-node', { nodeId, parentId: screenId, kind: 'DatePicker',
+      properties: { x: n(x), y: n(35), width: n(245), height: n(40), value: s(past), maximumDate: s(maximum) } });
+  }
+  await command('add-node', { nodeId: changed, parentId: screenId, kind: 'TextInput',
+    properties: { x: n(40), y: n(455), width: n(245), height: n(40), value: s('Not changed') } });
+  const design = await command('create-scenario', { scenario: { id: randomUUID(), screenId, nodeId: allowed,
+    event: 1, actions: [{ type: 'setDemoValue', nodeId: changed, value: 'Changed' }] } });
+
+  await page.setViewportSize({ width: 1500, height: 1000 });
+  await page.goto('/documents/' + documentId);
+  await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await page.locator('#screens .screen-select[data-screen-id="' + screenId + '"]').click();
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+
+  const root = page.locator('#preview-viewport');
+  const input = id => root.locator('[data-visual-node="' + id + '"][data-control]').locator('input');
+  const date = id => root.locator('[data-control-owner="' + id + '"][data-control-role="InputEditor"] input');
+  const todayButton = id => root.locator('[data-control-owner="' + id + '"][data-control-role="TodayAction"] > button');
+  const field = date(allowed);
+  await expect(field).toHaveValue(past);
+  await field.click();
+  await expect(todayButton(allowed)).toBeEnabled();
+  await todayButton(allowed).click();
+  await expect(field).toHaveValue(today);
+  await expect(todayButton(allowed)).toHaveCount(0);
+  await expect(field).toBeFocused();
+  await expect(input(changed)).toHaveValue('Changed');
+
+  // Reselecting the same value still closes the popup.
+  await field.click();
+  await todayButton(allowed).click();
+  await expect(todayButton(allowed)).toHaveCount(0);
+  await expect(field).toHaveValue(today);
+
+  await date(limited).click();
+  await expect(todayButton(limited)).toBeVisible();
+  await expect(todayButton(limited)).toBeDisabled();
+  await expect(date(limited)).toHaveValue(past);
+  const saved = await request.get(base + '/nodes/' + allowed + '?fields=properties', { headers });
+  expect(saved.ok(), await saved.text()).toBe(true);
+  const persisted = await saved.json();
+  expect(persisted.revision).toBe(design.revision);
+  expect(persisted.items[0].properties.value).toEqual(s(past));
+  await root.screenshot({ path: testInfo.outputPath('today-selection.png') });
+});

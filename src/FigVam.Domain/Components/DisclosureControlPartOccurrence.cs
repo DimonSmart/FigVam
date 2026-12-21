@@ -20,6 +20,15 @@ public sealed record DisclosureControlPartOccurrence(
     string DraftTime, bool ShowAlpha, string DraftColor, double Hue, double Alpha,
     IReadOnlyList<DisclosureOption> Options, IReadOnlyList<string> Swatches)
 {
+    public bool AllowsDate(DateOnly date)
+    {
+        var min = DateOnly.TryParseExact(MinimumDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var minimum) ? minimum : (DateOnly?)null;
+        var max = DateOnly.TryParseExact(MaximumDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var maximum) ? maximum : (DateOnly?)null;
+        return (min is null || date >= min.Value) && (max is null || date <= max.Value);
+    }
+
     public static DisclosureControlPartOccurrence Create(NodeStructure owner, INodeProfile profile,
         string? value, string? query = null, string? activeKey = null, bool expanded = false,
         string? draftValue = null, DateOnly? today = null, int? visibleMonth = null, int? visibleYear = null)

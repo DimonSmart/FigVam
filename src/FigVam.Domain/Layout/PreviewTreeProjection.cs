@@ -1322,6 +1322,8 @@ public static class PreviewTreeProjection
             var partStates = contract.Parts.Where(p => p.IsFunctional).ToDictionary(p => p.Name,
                 p => occurrence.Enabled ? ownerState | Flags(p.Name) : ControlVisualState.Disabled |
                     (occurrence.Invalid ? ControlVisualState.Invalid : ControlVisualState.Default));
+            if (source.Kind == "DatePicker" && !occurrence.AllowsDate(today))
+                partStates["TodayAction"] |= ControlVisualState.Disabled;
             var canClear = (occurrence.HasValue || source.Kind == "ComboBox" && !string.IsNullOrEmpty(occurrence.Query)) &&
                 (source.Kind != "Select" || occurrence.AllowEmpty);
             if (source.Kind == "ComboBox" && !canClear && partStates.ContainsKey("ClearButton"))
