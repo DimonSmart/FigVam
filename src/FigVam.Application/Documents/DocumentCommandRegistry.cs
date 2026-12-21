@@ -59,6 +59,8 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<CreateScenarioCommand>("CreateScenario", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Optional, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<EditGuidesCommand>("EditGuides", DocumentCommandChannel.Single,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<UpdateScenarioCommand>("UpdateScenario", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<DeleteScenarioCommand>("DeleteScenario", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
@@ -273,6 +275,9 @@ public class DocumentCommandExecutor : IDocumentCommandHandler
         => ExecuteAsync(command, actor, cancellationToken);
 
     public Task<CommandResult> HandleAsync(CreateScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ExecuteAsync(command, actor, cancellationToken);
+
+    public Task<CommandResult> HandleAsync(EditGuidesCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
         => ExecuteAsync(command, actor, cancellationToken);
 
     public Task<CommandResult> HandleAsync(UpdateScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default)

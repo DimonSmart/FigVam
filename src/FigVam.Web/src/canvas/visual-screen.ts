@@ -110,7 +110,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       if(guidedNeedsScreen(step)&&currentScreen!==step.screenId)run.blocked='Для этого шага нужен другой экран. Проверьте переход в прототипе.';
       else{
         const target=step.nodeId?targetForStep(step):null;
-        const marked=step.highlight?guidedVisual(step.highlight.nodeId):(!run.scenario.markdown&&(step.text||run.mode==='try')?target:null);
+        const marked=step.highlight?guidedVisual(step.highlight.nodeId):((run.mode==='try'||(run.scenario.implicitHighlights??!run.scenario.markdown)&&step.text)?target:null);
         if(step.nodeId&&!target||step.highlight&&!marked)run.blocked='Элемент не найден, скрыт или недоступен на этом экране.';
         else if(run.settings.highlights)visual=marked?.visual??null;
       }

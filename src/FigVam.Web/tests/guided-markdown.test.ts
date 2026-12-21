@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { compileGuidedMarkdown, suggestedGuidedAlias } from '../src/canvas/guided-markdown';
+import { compileGuidedMarkdown, suggestedGuidedAlias, writeGuidedMarkdown } from '../src/canvas/guided-markdown';
 import { guidedStepDelay, parseGuidedScenario } from '../src/canvas/guided-preview';
 
 const id=(n:number)=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
@@ -71,4 +71,21 @@ it('uses a pinned next target as a precondition without expecting a result from 
   expect(scenario.steps[0]?.expect).toBeUndefined();
   expect(scenario.steps[1]?.action).toBe('banner');
   expect(scenario.steps[2]).toMatchObject({screenId:done,nodeId:other});
+});
+
+it('round trips the visual table, screen guard, aliases and old variable expectations',()=>{
+  const base=compile();
+  const scenario={...base,markdown:undefined,steps:[
+    {screenId:first,action:'banner' as const,text:'Короткая подсказка',durationMs:1700},
+    {screenId:first,action:'highlight' as const,text:'',highlight:{nodeId:input,ms:1000}},
+    {screenId:first,action:'input' as const,text:'',nodeId:input,value:'Анна'},
+    {screenId:first,action:'click' as const,text:'',nodeId:button,expect:{variable:{id:id(8),value:true}}},
+    {screenId:done,action:'require' as const,text:''},
+    {screenId:done,action:'note' as const,text:'Готово'},
+  ]};
+  const source=writeGuidedMarkdown(scenario,new Map([[input,'client-name'],[button,'save'],[done,'details']]));
+  expect(source.text).toContain('fill @client-name "Анна"');
+  expect(source.text).toContain('require screen @details');
+  const rebuilt=compileGuidedMarkdown(scenario.id,first,source,{screens,nodes});
+  expect(rebuilt.steps).toEqual(scenario.steps);
 });

@@ -20,7 +20,7 @@ public static class DocumentStructuralEquality
                 Seq(a.Pages, b.Pages) && Seq(a.Screens, b.Screens) && Seq(a.Nodes, b.Nodes) &&
                 Seq(ResourceFolders.Explicit(a, ResourceFolders.Tokens), ResourceFolders.Explicit(b, ResourceFolders.Tokens)) &&
                 Seq(ResourceFolders.Explicit(a, ResourceFolders.Images), ResourceFolders.Explicit(b, ResourceFolders.Images)) &&
-                Seq(a.Assets, b.Assets) && Seq(a.Fonts, b.Fonts) && Seq(a.Scenarios, b.Scenarios) && Seq(a.PrototypeVariables, b.PrototypeVariables) &&
+                Seq(a.Guides, b.Guides) && Seq(a.Assets, b.Assets) && Seq(a.Fonts, b.Fonts) && Seq(a.Scenarios, b.Scenarios) && Seq(a.PrototypeVariables, b.PrototypeVariables) &&
                 Seq(a.Datasets, b.Datasets) && Seq(a.Tokens, b.Tokens) && Seq(a.Styles, b.Styles) &&
                 Seq(a.ComponentDefinitions, b.ComponentDefinitions) && Seq(a.ComponentInstances, b.ComponentInstances),
             (PageStructure a, PageStructure b) => a.Id == b.Id && a.Name == b.Name && Seq(a.ScreenIds, b.ScreenIds),
@@ -55,6 +55,7 @@ public static class DocumentStructuralEquality
             (ScreenVariant a, ScreenVariant b) => a.Id == b.Id && a.Name == b.Name && Seq(a.Overrides, b.Overrides),
             (ScreenPropertyOverride a, ScreenPropertyOverride b) =>
                 a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Value, b.Value),
+            (DocumentGuide a, DocumentGuide b) => a.Id == b.Id && System.Text.Json.JsonElement.DeepEquals(a.Definition, b.Definition),
             (DocumentFontFamily a, DocumentFontFamily b) => a.Id == b.Id && a.Name == b.Name && Seq(a.Faces, b.Faces),
             (PreviewScenario a, PreviewScenario b) =>
                 a.Id == b.Id && a.ScreenId == b.ScreenId && a.NodeId == b.NodeId && a.Event == b.Event && a.InteractionPointId == b.InteractionPointId && Seq(a.Actions, b.Actions),

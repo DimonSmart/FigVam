@@ -117,6 +117,7 @@ public interface IDocumentAuthorization
 
 [System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = "payloadType")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ScenarioChanged), "SCENARIO_CHANGED")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(GuidesEdited), "GUIDES_EDITED")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ScreenVariantChanged), "SCREEN_VARIANT_CHANGED")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ComponentSlotAdded), "COMPONENT_SLOT_ADDED")]
 [System.Text.Json.Serialization.JsonDerivedType(typeof(ComponentSlotContentSet), "COMPONENT_SLOT_CONTENT_SET")]
@@ -253,6 +254,7 @@ public interface IDocumentCommandHandler
     Task<CommandResult> HandleAsync(SetPropertyBindingCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(RemovePropertyBindingCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(CreateScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
+    Task<CommandResult> HandleAsync(EditGuidesCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(UpdateScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(DeleteScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
     Task<CommandResult> HandleAsync(AddScreenVariantCommand command, DocumentActor actor, CancellationToken cancellationToken = default);

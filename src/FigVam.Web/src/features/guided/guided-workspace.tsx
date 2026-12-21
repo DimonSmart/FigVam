@@ -1,18 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, Film, ListOrdered, Play, Plus, MousePointer2, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Play, Plus, Trash2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { NumberInput, TextInput } from '../../ui/Inputs';
 import { requestConfirmation } from '../../ui/confirmation';
-import { guidedPresentationOnly, parseGuidedScenario, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep, type GuidedView } from '../../canvas/guided-preview';
+import { guidedPresentationOnly, parseGuidedScenario, type GuidedPresentation, type GuidedMarkdown, type GuidedMode, type GuidedScenario, type GuidedStep, type GuidedView } from '../../canvas/guided-preview';
 import type { ScreenItem } from '../../api/document-queries';
 import type { ScreenSourceNode } from '../../canvas/screen-source-nodes';
 
-import { compileGuidedMarkdown, readGuidedMarkdown } from '../../canvas/guided-markdown';
+import { compileGuidedMarkdown, readGuidedMarkdown, writeGuidedMarkdown } from '../../canvas/guided-markdown';
 import { GuidedMarkdownEditor } from './guided-markdown-editor';
 import type { LayoutBox } from '../../canvas/canvas-model';
 
 export type GuideScreen=ScreenItem & {label:string};
 export interface GuidedActions {
+  read(signal:AbortSignal):Promise<GuidedScenario[]>;
+  write(changes:{id:string;definition:GuidedScenario|null;addOnly?:boolean}[],expectedRevision:number):Promise<number>;
   screens(signal:AbortSignal):Promise<GuideScreen[]>;
   nodes(screenId:string,signal:AbortSignal):Promise<ScreenSourceNode[]>;
   geometry(screenId:string,signal:AbortSignal):Promise<(LayoutBox & {objectId:string})[]>;
@@ -22,13 +24,32 @@ export interface GuidedActions {
   next():void;
   exit():void;
 }
-const pretty=(value:GuidedScenario)=>JSON.stringify(value,null,2);
 const explain=(error:unknown)=>error instanceof Error?error.message:'Не удалось выполнить действие.';
-function load(key:string):GuidedScenario[]{
-  try {
-    const raw:unknown=JSON.parse(localStorage.getItem(key)??'[]');
-    return Array.isArray(raw)?raw.map(item=>parseGuidedScenario(JSON.stringify(item))):[];
-  }catch{return [];}
+const modes=[['watch','Смотреть'],['manual','По щелчку'],['try','Попробовать']] as const;
+async function migrationChanges(local:GuidedScenario[],saved:GuidedScenario[]){
+  const existing=new Map(saved.map(guide=>[guide.id,guide]));
+  const changes:{id:string;definition:GuidedScenario;addOnly:true}[]=[];
+  for(const guide of local){
+    const conflict=existing.get(guide.id);
+    let definition=guide;
+    if(conflict){
+      const fingerprint=JSON.stringify(guide);
+      if(fingerprint===JSON.stringify(conflict))continue;
+      // Stable across retries after an accepted write whose response was lost.
+      const bytes=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(fingerprint)));
+      bytes[6]=(bytes[6]!&15)|128;bytes[8]=(bytes[8]!&63)|128;
+      const hex=Array.from(bytes.slice(0,16),number=>number.toString(16).padStart(2,'0')).join('');
+      const id=[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-');
+      if(existing.has(id))continue;
+      definition={...guide,id,name:guide.name.slice(0,96)+' (локальная копия)',markdown:undefined};
+      // Keep bindings and help text; only replace the scenario's title.
+      if(guide.markdown)definition.markdown={...guide.markdown,
+        text:guide.markdown.text.replace(/^# .*$/m,'# '+definition.name)};
+    }
+    existing.set(definition.id,definition);
+    changes.push({id:definition.id,definition,addOnly:true});
+  }
+  return changes;
 }
 function ScreenChoice({label,value,options,change,optional=false}:{label:string;value:string;options:GuideScreen[];change(v:string):void;optional?:boolean}){
   return <label>{label}<select aria-label={label} value={value} onChange={event=>change(event.currentTarget.value)}>
@@ -107,74 +128,133 @@ function StepEditor({step,index,screens,replace,remove,move,first,last,actions,r
 
 export function GuidedWorkspace({documentId,revision,active,editable,actions}:{documentId:string;revision:number;active:boolean;editable:boolean;actions:GuidedActions}){
   const key='figvam:guided:v1:'+documentId;
-  const [items,setItems]=useState(()=>load(key)),[draft,setDraft]=useState<GuidedScenario|null>(null);
-  const [checking,setChecking]=useState(false);
-  const check=useRef<AbortController|null>(null);
-  useEffect(()=>()=>{check.current?.abort();check.current=null;},[documentId,revision,active]);
-  const [addOpen,setAddOpen]=useState(false);
-  const [importText,setImportText]=useState(''),[screens,setScreens]=useState<GuideScreen[]>([]);
+  const [items,setItems]=useState<GuidedScenario[]>([]),[draft,setDraft]=useState<GuidedScenario|null>(null);
+  const [source,setSource]=useState<GuidedMarkdown|null>(null),[sourceEdited,setSourceEdited]=useState(false);
+  const [mode,setMode]=useState<'visual'|'markdown'>('visual'),[base,setBase]=useState<GuidedScenario|null>(null);
+  const [baseRevision,setBaseRevision]=useState(revision),[addOpen,setAddOpen]=useState(false),[launch,setLaunch]=useState(false);
+  const [checking,setChecking]=useState(false),[screens,setScreens]=useState<GuideScreen[]>([]);
   const [loading,setLoading]=useState(true),[error,setError]=useState(''),[catalogError,setCatalogError]=useState(''),[refresh,setRefresh]=useState(0);
+  const migration=useRef(false), busy=useRef(false);
   useEffect(()=>{
     if(!active)return;
     const abort=new AbortController();setLoading(true);setCatalogError('');
-    void actions.screens(abort.signal).then(result=>{if(!abort.signal.aborted)setScreens(result);})
-      .catch(error=>{if(!abort.signal.aborted)setCatalogError(explain(error));})
+    void Promise.all([actions.screens(abort.signal),actions.read(abort.signal)]).then(async ([screens,guides])=>{
+      if(abort.signal.aborted)return;
+      setScreens(screens);setItems(guides);
+      if(!editable||migration.current)return;
+      const raw=localStorage.getItem(key);
+      if(!raw)return;
+      const parsed:unknown=JSON.parse(raw);
+      if(!Array.isArray(parsed))throw new Error('Локальные сценарии не прочитались. Исходные данные сохранены.');
+      const local=parsed.map(item=>parseGuidedScenario(JSON.stringify(item)));
+      const changes=await migrationChanges(local,guides);
+      if(abort.signal.aborted)return;
+      if(changes.length){
+        migration.current=true;
+        try{
+          await actions.write(changes,revision);
+          // Keep the original until the server confirms the revision. Another
+          // browser tab may have changed this key while the write was pending.
+          if(localStorage.getItem(key)===raw)localStorage.removeItem(key);
+          if(!abort.signal.aborted)setItems([...guides,...changes.map(x=>x.definition)]);
+        }finally{migration.current=false;}
+      }else if(localStorage.getItem(key)===raw)localStorage.removeItem(key);
+    }).catch(error=>{if(!abort.signal.aborted)setCatalogError(explain(error));})
       .finally(()=>{if(!abort.signal.aborted)setLoading(false);});
     return()=>abort.abort();
-  },[active,revision,actions,refresh]);
-  function persist(next:GuidedScenario[]){
-    try {localStorage.setItem(key,JSON.stringify(next));setItems(next);setError('');return true;}
-    catch(error){setError(explain(error));return false;}
+  },[active,revision,actions,refresh,editable,key]);
+  const dirty=!!draft&&(draft!==base||sourceEdited);
+  function open(data:GuidedScenario){
+    setDraft(data);setBase(data);setBaseRevision(revision);setSource(data.markdown??null);setSourceEdited(false);
+    setMode('visual');setError('');setAddOpen(false);setLaunch(false);
   }
-  function save(raw:string,importing=false){
-    try{
-      const parsed=parseGuidedScenario(raw);
-      const data=importing&&items.some(i=>i.id===parsed.id)?{...parsed,id:crypto.randomUUID()}:parsed;
-      const old=items.findIndex(i=>i.id===data.id);
-      if(old<0&&items.length>=50)throw new Error('В одном документе можно сохранить до 50 сценариев.');
-      if(persist(old<0?[...items,data]:items.map((i,n)=>n===old?data:i))){
-        setDraft(null);setImportText('');
-      }
-    }catch(error){setError(explain(error));}
+  function newScenario(){
+    open({id:crypto.randomUUID(),name:'',startScreenId:screens[0]?.id??'',steps:[],implicitHighlights:false});
+    setBase(null);
   }
-  function edit(data:GuidedScenario){setDraft(data);setError('');setAddOpen(false);}
-  function newScenario(markdown=false){
-    const screenId=screens[0]?.id??'';
-    edit({id:crypto.randomUUID(),name:'',startScreenId:screenId,steps:[],
-      ...(markdown?{markdown:{text:'# Завести карточку клиента\n\n## Указать имя\nВведите имя клиента.\n',bindings:{}}}:{})});
-  }
-  async function checked(scenario:GuidedScenario,apply:(compiled:GuidedScenario)=>void){
-    if(!scenario.markdown){apply(scenario);return;}
-    const source=scenario.markdown;
-    check.current?.abort();
-    const abort=new AbortController();check.current=abort;setChecking(true);
-    try{
-      const {sections}=readGuidedMarkdown(source.text);
-      const screenIds=new Set(screens.map(s=>s.id));
-      const needed=new Set([scenario.startScreenId]);
-      for(const section of sections)for(const cmd of section.commands){
-        if(cmd.kind!=='banner'&&Object.hasOwn(source.bindings,cmd.alias)){
-          const id=source.bindings[cmd.alias]?.screenId;
-          if(id&&screenIds.has(id))needed.add(id);
-        }
-      }
-      const nodes=await Promise.all([...needed].filter(id=>screenIds.has(id)).map(async id=>[id,await actions.nodes(id,abort.signal)] as const));
-      if(!abort.signal.aborted)apply(compileGuidedMarkdown(scenario.id,scenario.startScreenId,source,{screens:screenIds,nodes:new Map(nodes)}));
-    }catch(error){if(!abort.signal.aborted)setError(explain(error));}
-    finally{if(!check.current||check.current===abort){check.current=null;setChecking(false);}}
-  }
-  function run(scenario:GuidedScenario,mode:GuidedMode){
-    setError('');
-    void checked(scenario,data=>{
-      try{
-        const screen=screens.find(s=>s.id===data.startScreenId);
-        if(!screen)throw new Error('Стартовый экран не найден.');
-        actions.start(data,mode,screen);
-      }catch(error){setError(explain(error));}
-    });
+  function changeVisual(value:GuidedScenario){
+    setDraft({...value,markdown:undefined});
   }
   function updateSteps(steps:GuidedStep[]){
-    if(draft)setDraft({...draft,steps});
+    if(draft)changeVisual({...draft,steps});
+  }
+  async function catalog(screenIds:Iterable<string>){
+    const screensById=new Set(screens.map(s=>s.id));
+    const signal=AbortSignal.timeout(20_000);
+    const nodes=await Promise.all([...new Set(screenIds)].filter(id=>screensById.has(id)).map(async id=>[id,await actions.nodes(id,signal)] as const));
+    return {screens:screensById,nodes:new Map(nodes)};
+  }
+  async function compile(scenario:GuidedScenario,input:GuidedMarkdown){
+    const {sections}=readGuidedMarkdown(input.text);
+    const needed=new Set([scenario.startScreenId]);
+    for(const section of sections)for(const cmd of section.commands){
+      if('alias' in cmd&&Object.hasOwn(input.bindings,cmd.alias)){
+        const id=input.bindings[cmd.alias]?.screenId;if(id)needed.add(id);
+      }
+    }
+    const result=compileGuidedMarkdown(scenario.id,scenario.startScreenId,input,await catalog(needed));
+    return {...result,implicitHighlights:scenario.implicitHighlights??!scenario.markdown};
+  }
+  async function format(scenario:GuidedScenario){
+    if(scenario.markdown)return scenario.markdown;
+    const {nodes}=await catalog(scenario.steps.filter(s=>s.nodeId||s.highlight).map(s=>s.screenId));
+    const names=new Map(screens.map(s=>[s.id,s.name||s.label]));
+    for(const screenNodes of nodes.values())for(const node of screenNodes)names.set(node.id,node.tag||node.name||node.kind);
+    return writeGuidedMarkdown({...scenario,markdown:source??undefined},names);
+  }
+  async function operation(action:()=>Promise<void>){
+    if(busy.current)return;
+    busy.current=true;setChecking(true);setError('');setLaunch(false);
+    try{await action();}catch(error){setError(explain(error));}
+    finally{busy.current=false;setChecking(false);}
+  }
+  function switchMode(next:'visual'|'markdown'){
+    if(!draft||next===mode)return;
+    void operation(async()=>{
+      if(next==='markdown'){
+        const formatted=await format(draft);
+        setSource(formatted);setSourceEdited(false);
+      }else if(source&&sourceEdited){
+        const compiled=await compile(draft,source);
+        setDraft(compiled);setSource(compiled.markdown??null);setSourceEdited(false);
+      }
+      setMode(next);
+    });
+  }
+  function run(scenario:GuidedScenario,playMode:GuidedMode){
+    const screen=screens.find(s=>s.id===scenario.startScreenId);
+    if(!screen)throw new Error('Стартовый экран не найден.');
+    actions.start(scenario,playMode,screen);
+  }
+  function save(playMode?:GuidedMode){
+    if(!draft)return;
+    void operation(async()=>{
+      let result:GuidedScenario;
+      if(mode==='markdown'&&source&&sourceEdited)result=await compile(draft,source);
+      else {
+        const validated=parseGuidedScenario(JSON.stringify(draft));
+        const markup=await format({...validated,markdown:draft.markdown});
+        result={...validated,markdown:markup,implicitHighlights:validated.implicitHighlights??!validated.markdown};
+      }
+      const accepted=await actions.write([{id:result.id,definition:result}],baseRevision);
+      setBaseRevision(accepted);setBase(result);setDraft(result);setSource(result.markdown??null);setSourceEdited(false);
+      setItems(prior=>prior.some(item=>item.id===result.id)?prior.map(item=>item.id===result.id?result:item):[...prior,result]);
+      if(playMode)run(result,playMode);
+    });
+  }
+  function leave(){
+    void operation(async()=>{
+      if(dirty&&!await requestConfirmation('Уйти без сохранения изменений?',{action:'Не сохранять',destructive:true}))return;
+      setDraft(null);setSource(null);setBase(null);setSourceEdited(false);
+    });
+  }
+  function removeGuide(){
+    if(!draft)return;
+    void operation(async()=>{
+      if(!await requestConfirmation('Удалить сценарий «'+(base?.name??draft.name)+'»?',{action:'Удалить',destructive:true}))return;
+      await actions.write([{id:draft.id,definition:null}],baseRevision);
+      setItems(prior=>prior.filter(item=>item.id!==draft.id));setDraft(null);setBase(null);setSource(null);setSourceEdited(false);
+    });
   }
   function addStep(action:NewAction){
     if(!draft||draft.steps.length>=50)return;
@@ -185,40 +265,44 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
     setAddOpen(false);
   }
   return <section className="guided-workspace" aria-label="Сценарии демонстрации" hidden={!active}>
-    <header className="guided-heading">
-      <div><h2><ListOrdered size={20} aria-hidden="true"/> Сценарии</h2><p>Покажите, как пройти путь через несколько экранов, или предложите пройти его самостоятельно.</p></div>
-      {editable&&<div className="guided-actions">
-        <Button disabled={checking||loading||!screens.length} onClick={()=>newScenario()}><Plus size={16} aria-hidden="true"/> Новый сценарий</Button>
-        <Button disabled={checking||loading||!screens.length} onClick={()=>newScenario(true)}>Новый Markdown-сценарий</Button>
-      </div>}
-    </header>
-    <p className="guided-muted">Сценарии этой версии хранятся в текущем браузере. Чтобы перенести их, скопируйте JSON. Используйте только демонстрационные данные.</p>
-    {catalogError&&<p role="alert">{catalogError} <Button onClick={()=>setRefresh(n=>n+1)}>Загрузить экраны снова</Button></p>}
+    {catalogError&&<p role="alert">{catalogError} <Button onClick={()=>setRefresh(n=>n+1)}>Обновить список</Button></p>}
     {error&&<p role="alert">{error}</p>}
-    {!items.length&&!draft&&<div className="guided-empty"><Film size={26} aria-hidden="true"/><strong>Сценариев пока нет</strong><span>Начните с одного пути: объясните шаг, укажите кнопку или поле и добавьте ожидаемый экран.</span></div>}
-    {items.length>0&&<ul className="guided-list">{items.map(scenario=>{
-      const start=screens.find(s=>s.id===scenario.startScreenId);
-      return <li key={scenario.id}>
-        <div><strong>{scenario.name}</strong><small>Шагов: {scenario.steps.length} · {start?.label??'Стартовый экран недоступен'}</small></div>
-        <div className="guided-actions">
-          <Button disabled={checking||loading||!start||!!catalogError} onClick={()=>run(scenario,'watch')}><Play size={15} aria-hidden="true"/> Смотреть</Button>
-          <Button disabled={checking||loading||!start||!!catalogError} onClick={()=>run(scenario,'try')}><MousePointer2 size={15} aria-hidden="true"/> Попробовать</Button>
-          <Button disabled={checking||loading||!start||!!catalogError} onClick={()=>run(scenario,'manual')}>По щелчку</Button>
-          {editable&&<Button disabled={checking} onClick={()=>edit(scenario)}>Изменить</Button>}
-          <Button onClick={()=>{void navigator.clipboard.writeText(pretty(scenario)).catch(e=>setError(explain(e)));}}>Копировать JSON</Button>
+    {!draft&&<>
+      {editable&&<div className="guided-list-toolbar"><Button disabled={checking||loading||!screens.length} onClick={newScenario}>
+        <Plus size={16} aria-hidden="true"/> Новый сценарий</Button></div>}
+      {loading&&items.length===0?<p>Загружаются сценарии…</p>:items.length===0?<p>Сценариев пока нет</p>:
+        <table className="guided-step-table" aria-label="Список сценариев">
+          <thead><tr><th>Название</th><th>Стартовый экран</th><th>Шагов</th></tr></thead>
+          <tbody>{items.map(data=><tr key={data.id}><td><Button onClick={()=>open(data)}>{data.name}</Button></td>
+            <td>{screens.find(s=>s.id===data.startScreenId)?.label??'Экран недоступен'}</td><td>{data.steps.length}</td></tr>)}</tbody>
+        </table>}
+    </>}
+    {draft&&<section className="guided-form guided-open" aria-label="Редактор сценария">
+      <header className="guided-open-heading">
+        <Button disabled={checking} onClick={leave}><ArrowLeft size={16}/> К списку</Button>
+        {mode==='visual'&&editable?<TextInput aria-label="Название сценария" placeholder="Название сценария" maxLength={120} value={draft.name}
+          disabled={checking} onChange={e=>changeVisual({...draft,name:e.currentTarget.value})}/>:<strong>{draft.name||'Новый сценарий'}</strong>}
+        {editable&&<div className="guided-actions" aria-label="Вид редактора">
+          <Button aria-pressed={mode==='visual'} disabled={checking} onClick={()=>switchMode('visual')}>Визуально</Button>
+          <Button aria-pressed={mode==='markdown'} disabled={checking} onClick={()=>switchMode('markdown')}>Markdown</Button>
+        </div>}
+        <div className="guided-run">
+          <Button disabled={loading||checking||(!draft.steps.length&&mode==='visual')} aria-expanded={launch} onClick={()=>setLaunch(v=>!v)}>
+            <Play size={15} aria-hidden="true"/> {dirty?'Сохранить и запустить':'Запустить'} ▾
+          </Button>
+          {launch&&<div className="guided-run-options" role="group" aria-label="Режим запуска">{modes.map(([choice,label])=><Button key={choice}
+            onClick={()=>dirty?save(choice):void operation(async()=>run(draft,choice))}>{label}</Button>)}</div>}
         </div>
-      </li>;
-    })}</ul>}
-    {draft&&editable&&<section className="guided-form" aria-label="Редактор сценария">
-      <h3>{items.some(i=>i.id===draft.id)?'Изменить сценарий':'Новый сценарий'}</h3>
-      <fieldset className="guided-authoring-fields" disabled={checking}>
-      {!draft.markdown&&<label>Название <TextInput aria-label="Название сценария" maxLength={120} value={draft.name} onChange={e=>setDraft({...draft,name:e.currentTarget.value})}/></label>}
-      {draft.markdown?<><ScreenChoice label="Стартовый экран" value={draft.startScreenId} options={screens} change={startScreenId=>setDraft({...draft,startScreenId})}/>
-        <GuidedMarkdownEditor source={draft.markdown} onChange={markdown=>setDraft({...draft,markdown})}
+      </header>
+      <fieldset className="guided-authoring-fields" disabled={checking||!editable}>
+      {mode==='markdown'&&source?<><ScreenChoice label="Стартовый экран" value={draft.startScreenId} options={screens} change={startScreenId=>{
+        setDraft({...draft,startScreenId});setSourceEdited(true);
+      }}/>
+        <GuidedMarkdownEditor source={source} onChange={next=>{setSource(next);setSourceEdited(true);}}
           screens={screens} startScreenId={draft.startScreenId} actions={actions} revision={revision}/></>:<>
         <table className="guided-step-table" aria-label="Шаги сценария"><thead><tr><th>№</th><th>Действие</th><th>Параметры</th><th aria-label="Управление"/></tr></thead><tbody>
           <tr><td>0</td><th scope="row">Открыть экран в начале</th><td><select aria-label="Стартовый экран" value={draft.startScreenId}
-            onChange={e=>setDraft({...draft,startScreenId:e.currentTarget.value})}>
+            onChange={e=>changeVisual({...draft,startScreenId:e.currentTarget.value})}>
             {screens.map(screen=><option key={screen.id} value={screen.id}>{screen.name||screen.label}</option>)}
             {!screens.some(screen=>screen.id===draft.startScreenId)&&<option value={draft.startScreenId}>Недоступный экран</option>}
           </select></td><td/></tr>
@@ -233,17 +317,12 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
           {addOpen&&<div className="guided-actions" role="group" aria-label="Тип шага">{newActions.map(([action,label])=><Button key={action} onClick={()=>addStep(action)}>{label}</Button>)}</div>}
         </div>
       </>}
-      <div className="guided-actions">
-        <Button onClick={()=>{setError('');void checked(draft,data=>save(pretty(data)));}}>Сохранить сценарий</Button>
-        <Button onClick={()=>{setDraft(null);setError('');}}>Отмена</Button>
-        {items.some(i=>i.id===draft.id)&&<Button onClick={async()=>{if(await requestConfirmation('Удалить сценарий «'+draft.name+'»?',{action:'Удалить',destructive:true})&&persist(items.filter(i=>i.id!==draft.id)))setDraft(null);}}>Удалить сценарий</Button>}
-      </div>
+      {editable&&<div className="guided-actions">
+        <Button disabled={!dirty} onClick={()=>save()}>Сохранить сценарий</Button>
+        {base&&<Button onClick={removeGuide}>Удалить сценарий</Button>}
+      </div>}
       </fieldset>
     </section>}
-    {editable&&<details className="guided-import"><summary>Импорт сценария из JSON</summary>
-      <textarea aria-label="JSON сценария" maxLength={200_000} value={importText} onChange={e=>setImportText(e.currentTarget.value)}/>
-      <Button disabled={!importText.trim()} onClick={()=>save(importText,true)}>Импортировать сценарий</Button>
-    </details>}
   </section>;
 }
 export function GuidedBanner({view,actions}:{view:GuidedView;actions:GuidedActions}){

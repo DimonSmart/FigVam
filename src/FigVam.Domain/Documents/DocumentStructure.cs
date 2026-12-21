@@ -34,6 +34,8 @@ public sealed record DocumentStructure(Guid Id, IReadOnlyList<PageStructure> Pag
     public ResourceFolderState? ResourceFolders { get; init; }
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<FigVam.Domain.Preview.PreviewScenario> Scenarios { get; init; } = [];
+    // Separate from the prototype's event handlers (Scenarios).
+    public IReadOnlyList<DocumentGuide> Guides { get; init; } = [];
     // Optional in legacy document snapshots.
     public IReadOnlyList<PrototypeVariable> PrototypeVariables { get; init; } = [];
     [System.Text.Json.Serialization.JsonRequired]
@@ -430,6 +432,9 @@ public static class DocumentStructureValidator
         if (document.Tokens is null || document.Tokens.Any(t => t is null)) { errors.Add(new("invalid-tokens", document.Id, null, "Tokens are required.")); return errors; }
         if (!DatasetValidator.IsValid(document.Datasets)) { errors.Add(new("INVALID_DATASET", document.Id, null, "Datasets or fixtures are invalid or exceed their limits.")); return errors; }
         if (document.Scenarios is null || document.Scenarios.Any(s => s is null)) return [new("INVALID_SCENARIO", document.Id, null, "Scenarios are required.")];
+        if (document.Guides is null || document.Guides.Count > DocumentGuide.Limit || document.Guides.Any(g => g is null || !g.IsValid()) ||
+            document.Guides.Select(g => g.Id).Distinct().Count() != document.Guides.Count)
+            return [new("INVALID_GUIDE", document.Id, null, "Guided scenario definitions are invalid.", "guides")];
         if (!ResourceFolders.ValidState(document.ResourceFolders)) return [new("INVALID_RESOURCE_PATH", document.Id, null, "Explicit resource folders are invalid.")];
         if (!DocumentAssetValidator.IsValid(document.Assets)) return [new("INVALID_ASSET_MANIFEST", document.Id, null, "Asset manifest is invalid or exceeds its limits.")];
         foreach (var asset in document.Assets) Register(asset.Id, "asset");

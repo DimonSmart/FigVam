@@ -12,6 +12,10 @@ public sealed class DocumentEventApplier(INodeProfile profile)
             case AssetAdded asset:
                 document = asset.Apply(document);
                 break;
+            case GuidesEdited guides:
+                document = guides.Patch.Apply(document)
+                    ?? throw new InvalidDataException("Guided scenario preconditions failed during recovery.");
+                break;
             case BatchApplied batch:
                 document = batch.Patch.Apply(document)
                     ?? throw new InvalidDataException("Batch preconditions failed during recovery.");

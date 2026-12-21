@@ -1,12 +1,14 @@
 import { guidedAlias, parseGuidedScenario, validGuidedDuration, type GuidedBinding, type GuidedMarkdown, type GuidedScenario, type GuidedStep } from './guided-preview';
 
-type LocatorNode = {id:string; kind:string; tag?:string};
+type LocatorNode = {id:string; kind:string; tag?:string; name?:string};
 type Catalog = {screens:ReadonlySet<string>; nodes:ReadonlyMap<string,readonly LocatorNode[]>};
 type Command =
   | {kind:'highlight'; alias:string; ms:number; line:number}
   | {kind:'click'; alias:string; line:number}
   | {kind:'fill'; alias:string; value:string; line:number}
-  | {kind:'expect'|'require'; alias:string; line:number}
+  | {kind:'expect'|'require'|'scope'|'point'; alias:string; line:number}
+  | {kind:'caption'; value:string; line:number}
+  | {kind:'variable'; id:string; value:string|number|boolean; line:number}
   | {kind:'banner'; ms:number; line:number};
 type Section={heading:string; line:number; prose:string[]; commands:Command[]};
 const problem=(line:number,message:string):never=>{throw new Error('Строка '+line+': '+message);};
@@ -57,7 +59,17 @@ function duration(text:string,line:number){
 function readCommand(text:string,line:number):Command {
   if(text.startsWith('banner '))return {kind:'banner',line,ms:duration(text.slice(7).trim(),line)};
 
-  const match=/^(highlight|click|fill|expect screen|require screen) @([a-z][a-z0-9_-]{0,63})(?:[ \t]+(.+))?$/.exec(text);
+  if(text.startsWith('caption ')){
+    try{const value:unknown=JSON.parse(text.slice(8));if(typeof value==='string')return {kind:'caption',value,line};}catch{/* error below */}
+    return problem(line,'Для caption нужен текст в двойных кавычках.');
+  }
+  const variable=/^expect variable ([0-9a-f-]{36}) (.+)$/i.exec(text);
+  if(variable?.[1]&&variable[2]){
+    try{const value:unknown=JSON.parse(variable[2]);if(typeof value==='string'||typeof value==='number'||typeof value==='boolean')
+      return {kind:'variable',id:variable[1],value,line};}catch{/* error below */}
+    return problem(line,'Недопустимое значение переменной.');
+  }
+  const match=/^(highlight|click|fill|expect screen|require screen|scope|point) @([a-z][a-z0-9_-]{0,63})(?:[ \t]+(.+))?$/.exec(text);
   if(!match||!match[2])return problem(line,'Ожидается highlight @client-name 1s, click @save, fill @client-name "текст" или require screen @next-screen.');
   const verb=match[1],alias=match[2],arg=match[3]??'';
   if(verb==='highlight')return {kind:'highlight',alias,line,ms:duration(arg,line)};
@@ -68,7 +80,7 @@ function readCommand(text:string,line:number):Command {
     return {kind:'fill',alias,line,value};
   }
   if(arg)return problem(line,'Лишние аргументы команды.');
-  return {kind:verb==='click'?'click':verb==='require screen'?'require':'expect',alias,line};
+  return {kind:verb==='click'?'click':verb==='require screen'?'require':verb==='scope'?'scope':verb==='point'?'point':'expect',alias,line};
 }
 
 export function compileGuidedMarkdown(scenarioId:string, startScreenId:string, source:GuidedMarkdown,catalog:Catalog):GuidedScenario{
@@ -76,17 +88,17 @@ export function compileGuidedMarkdown(scenarioId:string, startScreenId:string, s
   const used=new Map<string,GuidedBinding>();
   let screenId=startScreenId;
   if(!catalog.screens.has(screenId))throw new Error('Стартовый экран не найден.');
-  function bound(cmd:Exclude<Command,{kind:'banner'}>,screenId:string):GuidedBinding {
+  function bound(cmd:Extract<Command,{alias:string}>,screenId:string):GuidedBinding {
     const saved=used.get(cmd.alias)??(Object.hasOwn(source.bindings,cmd.alias)?source.bindings[cmd.alias]:undefined);
     let binding=saved;
-    if(!binding&&cmd.kind!=='expect'&&cmd.kind!=='require'){
+    if(!binding&&cmd.kind!=='expect'&&cmd.kind!=='require'&&cmd.kind!=='scope'){
       const tagged=catalog.nodes.get(screenId)?.filter(n=>n.tag===cmd.alias)??[];
       if(tagged.length>1)return problem(cmd.line,'Тег @'+cmd.alias+' неоднозначен на этом экране. Выберите элемент.');
       const hit=tagged[0];
       if(hit)binding={screenId,nodeId:hit.id};
     }
     if(!binding)return problem(cmd.line,'Привяжите @'+cmd.alias+' в редакторе.');
-    if(cmd.kind==='expect'||cmd.kind==='require'){
+    if(cmd.kind==='expect'||cmd.kind==='require'||cmd.kind==='scope'){
       if(binding.nodeId||!catalog.screens.has(binding.screenId))return problem(cmd.line,'@'+cmd.alias+' должен ссылаться на существующий экран.');
     }else{
       if(binding.screenId!==screenId)return problem(cmd.line,'@'+cmd.alias+' находится на другом экране.');
@@ -100,13 +112,23 @@ export function compileGuidedMarkdown(scenarioId:string, startScreenId:string, s
   }
   const steps=sections.flatMap((section):GuidedStep[]=>{
     const prose=section.prose.join('\n').trim();
-    const step:GuidedStep={text:prose||section.heading,heading:section.heading,screenId,action:'note'};
+    const silent=section.heading==='—';
+    const heading=silent?undefined:section.heading;
+    const step:GuidedStep={text:prose||heading||'',...(heading?{heading}:{}),screenId,action:'note'};
     if(step.text.length>500||section.heading.length>120)problem(section.line,'До 120 символов в заголовке и до 500 в пояснении.');
     const prefix:GuidedStep[]=[];
     for(const [index,cmd] of section.commands.entries()){
-      if(step.expect)problem(cmd.line,'expect screen должен быть последней командой шага.');
+      if(step.expect&&cmd.kind!=='expect'&&cmd.kind!=='variable')problem(cmd.line,'expect screen должен быть последней командой шага.');
+      if(cmd.kind==='caption'){step.text=cmd.value;continue;}
+      if(cmd.kind==='variable'){
+        step.expect={...step.expect,variable:{id:cmd.id,value:cmd.value}};continue;
+      }
+      if(cmd.kind==='scope'){
+        if(index!==0)problem(cmd.line,'scope ставится первым в шаге.');
+        step.screenId=screenId=bound(cmd,screenId).screenId;continue;
+      }
       if(cmd.kind==='banner'){
-        if(index!==0&&!(index===1&&section.commands[0]?.kind==='require'))problem(cmd.line,'banner ставится перед подсветкой или действием.');
+        if(section.commands.slice(0,index).some(c=>c.kind!=='scope'&&c.kind!=='caption'&&c.kind!=='require'))problem(cmd.line,'banner ставится перед подсветкой или действием.');
         prefix.push({action:'banner',screenId,text:step.text,heading:step.heading,durationMs:cmd.ms});
         step.text='';step.heading=undefined;continue;
       }
@@ -118,7 +140,7 @@ export function compileGuidedMarkdown(scenarioId:string, startScreenId:string, s
       // A pinned target can declare the screen of its own step without a
       // second instruction on the preceding action.
       if(cmd.kind!=='expect'&&step.action==='note'&&!step.highlight&&
-        section.commands[0]?.kind!=='require'&&Object.hasOwn(source.bindings,cmd.alias)){
+        section.commands[0]?.kind!=='require'&&section.commands[0]?.kind!=='scope'&&Object.hasOwn(source.bindings,cmd.alias)){
         const pinned=source.bindings[cmd.alias];
         if(pinned?.nodeId)step.screenId=screenId=pinned.screenId;
       }
@@ -127,7 +149,9 @@ export function compileGuidedMarkdown(scenarioId:string, startScreenId:string, s
         if(step.highlight||step.action!=='note')problem(cmd.line,'Одна подсветка до действия в шаге.');
         step.highlight={nodeId:binding.nodeId!,ms:cmd.ms};
       }else if(cmd.kind==='expect'){
-        step.expect={screenId:binding.screenId};
+        step.expect={...step.expect,screenId:binding.screenId};
+      }else if(cmd.kind==='point'){
+        step.nodeId=binding.nodeId;
       }else{
         if(step.action!=='note')problem(cmd.line,'В шаге может быть только один click или fill.');
         step.nodeId=binding.nodeId;step.action=cmd.kind==='fill'?'input':'click';
@@ -140,6 +164,7 @@ export function compileGuidedMarkdown(scenarioId:string, startScreenId:string, s
       else if(!step.expect&&(!prose||prefix.some(s=>s.action==='banner')))return prefix;
       else if(!step.text){step.text=prose||section.heading;step.heading=section.heading;}
     }
+    if(silent&&step.action==='note'&&step.highlight&&!step.text)step.action='highlight';
     return [...prefix,step];
   });
   return parseGuidedScenario(JSON.stringify({id:scenarioId,name,startScreenId,steps,markdown:{text:source.text,bindings:Object.fromEntries(used)}}));
@@ -153,4 +178,38 @@ export function suggestedGuidedAlias(label:string, bindings:Record<string,Guided
   let alias=base, counter=2;
   while(Object.hasOwn(bindings,alias))alias=base+'-'+counter++;
   return alias;
+}
+
+// Markdown is another view of the same stable IDs. Preserve aliases already used
+// by the author; generate readable aliases for newly picked objects.
+export function writeGuidedMarkdown(scenario:GuidedScenario,names:ReadonlyMap<string,string>):GuidedMarkdown{
+  const bindings={...scenario.markdown?.bindings};
+  const active=new Map<string,GuidedBinding>();
+  function ref(screenId:string,nodeId?:string){
+    const binding={screenId,...(nodeId?{nodeId}:{})};
+    const alias=suggestedGuidedAlias(names.get(nodeId??screenId)||'',bindings,binding);
+    bindings[alias]=binding;active.set(alias,binding);
+    return '@'+alias;
+  }
+  const seconds=(ms:number)=>String(ms/1000)+'s';
+  let screen=scenario.startScreenId;
+  const sections=scenario.steps.map(step=>{
+    const commands:string[]=[];
+    const captionIsPlain=step.text!==''&&!step.text.split('\n').some(line=>/^(?:# |## |\x60\x60\x60)/.test(line.trim())||line!==line.trim());
+    if(step.action!=='require'&&step.screenId!==screen)commands.push('scope '+ref(step.screenId));
+    if(!captionIsPlain&&step.text!==(step.heading??'')&&(step.action!=='require'||step.text))commands.push('caption '+JSON.stringify(step.text));
+    if(step.action==='require')commands.push('require screen '+ref(step.screenId));
+    if(step.action==='banner')commands.push('banner '+seconds(step.durationMs??2400));
+    if(step.highlight)commands.push('highlight '+ref(step.screenId,step.highlight.nodeId)+' '+seconds(step.highlight.ms));
+    if(step.nodeId){
+      const target=ref(step.screenId,step.nodeId);
+      commands.push(step.action==='input'?'fill '+target+' '+JSON.stringify(step.value):step.action==='click'?'click '+target:'point '+target);
+    }
+    if(step.expect?.screenId)commands.push('expect screen '+ref(step.expect.screenId));
+    if(step.expect?.variable)commands.push('expect variable '+step.expect.variable.id+' '+JSON.stringify(step.expect.variable.value));
+    screen=step.expect?.screenId??step.screenId;
+    return ['## '+(step.heading??'—'),...(captionIsPlain?[step.text]:[]),
+      ...(commands.length?['\x60\x60\x60figvam',...commands,'\x60\x60\x60']:[])].join('\n');
+  });
+  return {text:['# '+(scenario.name.trim()||'Новый сценарий'),...sections].join('\n\n')+'\n',bindings:Object.fromEntries(active)};
 }

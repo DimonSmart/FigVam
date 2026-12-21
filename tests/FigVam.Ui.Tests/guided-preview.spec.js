@@ -51,16 +51,28 @@ async function editAtOtherScreen(page,f){
   await page.getByRole('button',{name:'Вернуться в Design'}).click();
   await page.getByRole('button',{name:'Сценарии',exact:true}).click();
 }
-async function importScenario(page,scenario){
-  await page.getByText('Импорт сценария из JSON',{exact:true}).click();
-  await page.getByRole('textbox',{name:'JSON сценария'}).fill(JSON.stringify(scenario));
-  await page.getByRole('button',{name:'Импортировать сценарий'}).click();
+async function saveFixture(request,f,definition){
+  const before=await f.read();
+  const response=await request.post('/api/v1/documents/'+f.documentId+'/commands/edit-guides',{
+    headers:{Authorization:'Bearer '+bearer},
+    data:{commandId:randomUUID(),expectedRevision:before.revision,changes:[{id:definition.id,definition,addOnly:false}]}
+  });
+  expect(response.ok(),await response.text()).toBeTruthy();
+}
+async function openGuide(page,name){
+  await page.getByRole('table',{name:'Список сценариев'}).getByRole('button',{name,exact:true}).click();
+}
+async function launchGuide(page,name){
+  await page.getByRole('button',{name:/^(Сохранить и )?запустить/i}).click();
+  await page.getByRole('group',{name:'Режим запуска'}).getByRole('button',{name,exact:true}).click();
 }
 test('guided Preview starts on its own screen and both modes use real Preview actions',async({page,request})=>{
-  const f=await seed(request), before=await f.read();
+  const f=await seed(request);
+  await saveFixture(request,f,f.scenario);
+  const before=await f.read();
   await editAtOtherScreen(page,f);
-  await importScenario(page,f.scenario);
-  await page.getByRole('button',{name:'Попробовать',exact:true}).click();
+  await openGuide(page,f.scenario.name);
+  await launchGuide(page,'Попробовать');
   const preview=page.locator('#preview-viewport'), guide=page.getByRole('complementary',{name:'Ход сценария'}), target=preview.locator('[data-guided-target]');
   await expect(target).toHaveAttribute('data-visual-node',f.add);
   await preview.getByRole('button',{name:'Новый заказ'}).click();
@@ -77,7 +89,7 @@ test('guided Preview starts on its own screen and both modes use real Preview ac
   await expect(guide).toHaveCount(0);
   await expect(preview).toContainText('Заказ оформлен');
   await page.getByRole('button',{name:'Вернуться в Design'}).click();
-  await page.getByRole('button',{name:'Смотреть',exact:true}).click();
+  await launchGuide(page,'Смотреть');
   await expect(guide).toContainText('Сценарий завершён',{timeout:15000});
   await expect(preview).toContainText('Заказ оформлен');
   await page.getByRole('button',{name:'Начать заново'}).click();
@@ -86,10 +98,11 @@ test('guided Preview starts on its own screen and both modes use real Preview ac
 });
 test('guided Preview reports a mismatch instead of declaring success',async({page,request})=>{
   const f=await seed(request);
-  await editAtOtherScreen(page,f);
   const step={...f.scenario.steps[0],expect:{screenId:f.done}};
-  await importScenario(page,{...f.scenario,steps:[step]});
-  await page.getByRole('button',{name:'Смотреть',exact:true}).click();
+  await saveFixture(request,f,{...f.scenario,steps:[step]});
+  await editAtOtherScreen(page,f);
+  await openGuide(page,f.scenario.name);
+  await launchGuide(page,'Смотреть');
   const guide=page.getByRole('complementary',{name:'Ход сценария'});
   await expect(guide.getByRole('alert')).toHaveText('Ожидаемый экран не открылся.');
   await expect(page.locator('#preview-viewport').getByRole('textbox',{name:'Имя'})).toBeVisible();
@@ -119,22 +132,26 @@ test('authors and reopens a scenario using the workspace, without changing the d
   await expect(table.getByRole('row')).toHaveCount(5);
   await expect(table.getByText('Ожидаемый экран после шага')).toHaveCount(0);
   await page.getByRole('button',{name:'Сохранить сценарий'}).click();
+  await expect(page.getByRole('button',{name:'Запустить ▾',exact:true})).toBeEnabled();
   await page.reload();
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.getByRole('button',{name:'Сценарии',exact:true}).click();
-  await expect(page.getByText('Переход к форме',{exact:true})).toBeVisible();
-  await page.getByRole('button',{name:'Попробовать',exact:true}).click();
+  await openGuide(page,'Переход к форме');
+  await launchGuide(page,'Попробовать');
   await page.getByRole('complementary',{name:'Ход сценария'}).getByRole('button',{name:'Дальше'}).click();
   await page.locator('#preview-viewport').getByRole('button',{name:'Новый заказ'}).click();
   await expect(page.getByRole('complementary',{name:'Ход сценария'})).toContainText('Сценарий завершён');
-  expect(await f.read()).toEqual(before);
+  const after=await f.read();
+  expect(after.document.guides).toHaveLength(1);
+  expect({...after.document,guides:[]}).toEqual(before.document);
 });
 
 test('Markdown picker binds a readable reference and manual playback waits before acting',async({page,request})=>{
   const f=await seed(request), before=await f.read();
   await editAtOtherScreen(page,f);
-  await page.getByRole('button',{name:'Новый Markdown-сценарий'}).click();
+  await page.getByRole('button',{name:'Новый сценарий',exact:true}).click();
+  await page.getByRole('button',{name:'Markdown',exact:true}).click();
   await page.getByRole('combobox',{name:'Стартовый экран'}).selectOption(f.form);
   const source=page.getByRole('textbox',{name:'Markdown сценария'});
   const prose=['# Клиент','## Указать имя','Введите имя клиента.','\x60\x60\x60figvam'].join('\n');
@@ -148,13 +165,15 @@ test('Markdown picker binds a readable reference and manual playback waits befor
   await expect(source).toHaveValue(prose+'\nhighlight @client-name');
   await source.fill(prose+'\nhighlight @client-name 5s\nfill @client-name "Анна"\n\x60\x60\x60');
   await page.getByRole('button',{name:'Сохранить сценарий'}).click();
-  await expect(page.getByText('Клиент',{exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Запустить ▾',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Сохранить сценарий'})).toBeDisabled();
 
   await page.reload();
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await page.getByRole('button',{name:'Сценарии',exact:true}).click();
-  await page.getByRole('button',{name:'По щелчку'}).click();
+  await openGuide(page,'Клиент');
+  await launchGuide(page,'По щелчку');
   const guide=page.getByRole('complementary',{name:'Ход сценария'}), preview=page.locator('#preview-viewport');
   await expect(guide).toContainText('Указать имя');
   await expect(guide).toContainText('Введите имя клиента.');
@@ -169,7 +188,7 @@ test('Markdown picker binds a readable reference and manual playback waits befor
   await expect(guide).toContainText('Сценарий завершён');
   await expect(field).toHaveValue('Анна');
   await page.getByRole('button',{name:'Вернуться в Design'}).click();
-  await page.getByRole('button',{name:'Смотреть',exact:true}).click();
+  await launchGuide(page,'Смотреть');
   await expect(mark).toHaveAttribute('data-visual-node',f.input);
   await expect(field).toHaveValue('');
   await guide.getByRole('button',{name:'Пауза',exact:true}).click();
@@ -179,19 +198,86 @@ test('Markdown picker binds a readable reference and manual playback waits befor
   await guide.getByRole('button',{name:'Продолжить показ'}).click();
   await expect(guide).toContainText('Сценарий завершён');
   await expect(field).toHaveValue('Анна');
-  expect(await f.read()).toEqual(before);
+  const after=await f.read();
+  expect(after.document.guides).toHaveLength(1);
+  expect({...after.document,guides:[]}).toEqual(before.document);
 });
 
 
 test('an explicit screen precondition stops a guide instead of secretly navigating', async({page,request})=>{
   const f=await seed(request);
-  await editAtOtherScreen(page,f);
   const {expect:_,...click}=f.scenario.steps[0];
-  await importScenario(page,{...f.scenario,steps:[click,{action:'require',text:'',screenId:f.done}]});
-  await page.getByRole('button',{name:'По щелчку'}).click();
+  await saveFixture(request,f,{...f.scenario,steps:[click,{action:'require',text:'',screenId:f.done}]});
+  await editAtOtherScreen(page,f);
+  await openGuide(page,f.scenario.name);
+  await launchGuide(page,'По щелчку');
   const banner=page.getByRole('complementary',{name:'Ход сценария'});
   await banner.getByRole('button',{name:'Дальше'}).click();
   await expect(banner.getByRole('alert')).toHaveText('Для этого шага нужен другой экран. Проверьте переход в прототипе.');
   await expect(page.locator('#preview-viewport').getByRole('textbox',{name:'Имя'})).toBeVisible();
   await expect(banner).not.toContainText('Сценарий завершён');
+});
+
+test('migrates a local guide once, hides the list while open and retains targets when switching modes',async({page,request})=>{
+  const f=await seed(request);
+  await page.addInitScript(({key,scenario})=>{
+    if(sessionStorage.getItem('guide-seeded'))return;
+    sessionStorage.setItem('guide-seeded','true');
+    localStorage.setItem(key,JSON.stringify([scenario]));
+  },{key:'figvam:guided:v1:'+f.documentId,scenario:f.scenario});
+  await editAtOtherScreen(page,f);
+  await openGuide(page,f.scenario.name);
+  await expect(page.getByRole('table',{name:'Список сценариев'})).toHaveCount(0);
+  await expect(page.getByText('Импорт сценария из JSON')).toHaveCount(0);
+  await expect.poll(async()=>await page.evaluate(key=>localStorage.getItem(key),'figvam:guided:v1:'+f.documentId)).toBeNull();
+  const before=await f.read();
+  expect(before.document.guides).toHaveLength(1);
+  await page.getByRole('button',{name:'Markdown',exact:true}).click();
+  const source=page.getByRole('textbox',{name:'Markdown сценария'});
+  await expect(source).toBeVisible();
+  const previous=await source.inputValue();
+  expect(previous).toContain('click @');
+  await source.fill(previous.replace('Укажите имя заказчика.','Введите имя.'));
+  await page.getByRole('button',{name:'Визуально',exact:true}).click();
+  await expect(page.getByRole('table',{name:'Шаги сценария'})).toBeVisible();
+  await expect(page.getByRole('textbox',{name:'Подсказка шага 2'})).toHaveValue('Введите имя.');
+  await page.getByRole('button',{name:'Сохранить сценарий'}).click();
+  await expect(page.getByRole('button',{name:'Запустить ▾',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Сохранить сценарий'})).toBeDisabled();
+  const saved=await f.read();
+  expect(saved.document.guides).toHaveLength(1);
+  const definition=saved.document.guides[0].definition;
+  expect(definition.steps[1].nodeId).toBe(f.input);
+  expect(definition.steps[2].expect.variable.value).toBe(true);
+});
+
+test('saves before launching and persists through restart, undo and redo',async({page,request,server})=>{
+  const f=await seed(request);
+  await editAtOtherScreen(page,f);
+  await page.getByRole('button',{name:'Новый сценарий',exact:true}).click();
+  await page.getByRole('textbox',{name:'Название сценария'}).fill('Новая подсказка');
+  await page.getByRole('combobox',{name:'Стартовый экран',exact:true}).selectOption(f.catalog);
+  await page.getByRole('button',{name:'Добавить шаг',exact:true}).click();
+  await page.getByRole('button',{name:'Показать подсказку',exact:true}).click();
+  await page.getByRole('textbox',{name:'Подсказка шага 1'}).fill('Покажите каталог.');
+  await expect(page.getByRole('button',{name:/Сохранить и запустить/})).toBeVisible();
+  await launchGuide(page,'По щелчку');
+  await expect(page.getByRole('complementary',{name:'Ход сценария'})).toContainText('Покажите каталог.');
+  const saved=await f.read();
+  expect(saved.document.guides).toHaveLength(1);
+  // Read the persisted historical revision too, so journal replay is covered.
+  const path='/api/v1/documents/'+f.documentId;
+  const headers={Authorization:'Bearer '+bearer};
+  const replay=await request.get(path+'/guides?revision='+saved.revision,{headers});
+  expect(replay.ok()).toBeTruthy();
+  expect((await replay.json()).items[0].definition.name).toBe('Новая подсказка');
+  for(const [command,count] of [['undo',0],['redo',1]]){
+    const res=await request.post(path+'/commands/'+command,{headers,data:{commandId:randomUUID()}});
+    expect(res.ok(),await res.text()).toBeTruthy();
+    expect((await f.read()).document.guides).toHaveLength(count);
+  }
+  await server.restart();
+  const recovered=await fetch(server.url+path+'/guides',{headers});
+  expect(recovered.ok).toBeTruthy();
+  expect((await recovered.json()).items[0].definition.name).toBe('Новая подсказка');
 });

@@ -44,6 +44,10 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
     public async Task<IActionResult> RemovePropertyBinding(Guid documentId, RemovePropertyBindingRequest request, CancellationToken ct) =>
         Result(await handler.HandleAsync(new RemovePropertyBindingCommand(documentId, request.CommandId, request.NodeId, request.Property, request.ExpectedRevision), User.GetDocumentActor(), ct));
 
+    [HttpPost("edit-guides"), RequestSizeLimit(12 * 1024 * 1024), EndpointSummary("Save or remove guided demonstrations at an exact document revision")]
+    public async Task<IActionResult> EditGuides(Guid documentId, EditGuidesRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new EditGuidesCommand(documentId, request.CommandId, request.ExpectedRevision, request.Changes), User.GetDocumentActor(), ct));
+
     [HttpPost("create-scenario"), RequestSizeLimit(1024 * 1024), EndpointSummary("Create a saved prototype event and ordered actions")]
     [EndpointDescription("Scenario requires a globally unique ID, screenId, nodeId, numeric event (Click=0, Change=1, Hover=2, Leave=3, Submit=4), and 1-32 typed actions. Profile must explicitly support the event, actions and demo value targets.")]
     public async Task<IActionResult> CreateScenario(Guid documentId, CreateScenarioRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new CreateScenarioCommand(documentId, request.CommandId, request.Scenario, request.ExpectedRevision), User.GetDocumentActor(), ct));

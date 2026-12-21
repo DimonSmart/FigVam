@@ -30,6 +30,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
 
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<EntityChange<DocumentAsset>> Assets { get; init; } = [];
+    public IReadOnlyList<EntityChange<DocumentGuide>> Guides { get; init; } = [];
     public IReadOnlyList<EntityChange<DocumentFontFamily>> Fonts { get; init; } = [];
     public IReadOnlyList<EntityChange<PrototypeVariable>> PrototypeVariables { get; init; } = [];
 
@@ -60,6 +61,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         Name = before.Name == after.Name ? null : new(before.Name, after.Name),
         Assets = Diff(before.Assets, after.Assets, a => a.Id),
         Fonts = Diff(before.Fonts, after.Fonts, f => f.Id),
+        Guides = Diff(before.Guides, after.Guides, g => g.Id),
         Scenarios = Diff(before.Scenarios, after.Scenarios, s => s.Id),
         PrototypeVariables = Diff(before.PrototypeVariables, after.PrototypeVariables, v => v.Id),
         Datasets = Diff(before.Datasets, after.Datasets, d => d.Id),
@@ -118,6 +120,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         Name = Name is null ? null : new(Name.After, Name.Before),
         Assets = Reverse(Assets),
         Fonts = Reverse(Fonts),
+        Guides = Reverse(Guides),
         Scenarios = Reverse(Scenarios),
         PrototypeVariables = Reverse(PrototypeVariables),
         Datasets = Reverse(Datasets),
@@ -158,6 +161,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         var pages = Apply(current.Pages, Pages, p => p.Id);
         var screens = Apply(current.Screens, Screens, s => s.Id);
         var nodes = Apply(current.Nodes, Nodes, n => n.Id);
+        var guides = Apply(current.Guides, Guides, g => g.Id);
         var scenarios = Apply(current.Scenarios, Scenarios, s => s.Id);
         var variables = Apply(current.PrototypeVariables, PrototypeVariables, v => v.Id);
         var datasets = Apply(current.Datasets, Datasets, d => d.Id);
@@ -165,11 +169,12 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         var styles = Apply(current.Styles, Styles, s => s.Id);
         var instances = Apply(current.ComponentInstances, ComponentInstances, i => i.NodeId);
         var components = Apply(current.ComponentDefinitions, ComponentDefinitions, d => d.Id);
-        return variables is null || fonts is null || assets is null || scenarios is null || datasets is null || instances is null || components is null || tokens is null || styles is null || pages is null || screens is null || nodes is null ? null : current with
+        return guides is null || variables is null || fonts is null || assets is null || scenarios is null || datasets is null || instances is null || components is null || tokens is null || styles is null || pages is null || screens is null || nodes is null ? null : current with
         {
             Name = Name?.After ?? current.Name,
             Assets = assets,
             Fonts = fonts,
+            Guides = guides,
             Scenarios = scenarios,
             PrototypeVariables = variables,
             Datasets = datasets,

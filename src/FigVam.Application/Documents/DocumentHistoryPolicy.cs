@@ -22,6 +22,7 @@ public static class DocumentHistoryPolicy
         {
             DocumentDeleted or VersionSaved or HistoryCompensated => null,
             BatchApplied batch => batch.Patch,
+            GuidesEdited guides => guides.Patch,
             ScreenDuplicated screen => screen.Patch,
             ComponentDefinitionDeleted component => component.Patch,
             ComponentInstanceDetached instance => instance.Patch,

@@ -42,6 +42,7 @@ export interface GuidedScenario {
   startScreenId: string;
   steps: readonly GuidedStep[];
   markdown?: GuidedMarkdown;
+  implicitHighlights?: boolean;
 }
 export interface GuidedView {
   mode: GuidedMode;
@@ -123,7 +124,7 @@ export function parseGuidedScenario(text:string):GuidedScenario{
       return [alias,{screenId:id(binding.screenId,'Экран @'+alias),...(binding.nodeId===undefined?{}:{nodeId:id(binding.nodeId,'Элемент @'+alias)})}];
     }))};
   }
-  return {id:id(raw.id,'Сценарий'),name:title(raw.name,'Название',120),startScreenId,steps,...(markdown?{markdown}:{})};
+  return {id:id(raw.id,'Сценарий'),name:title(raw.name,'Название',120),startScreenId,steps,...(markdown?{markdown}:{}),...(typeof raw.implicitHighlights==='boolean'?{implicitHighlights:raw.implicitHighlights}:{})};
 }
 
 export function matchesGuidedAction(step:GuidedStep, actual:ControlInteraction){
