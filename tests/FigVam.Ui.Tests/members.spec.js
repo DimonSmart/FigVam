@@ -12,6 +12,18 @@ async function openDocument(page) {
   await show(page, 'share');
 }
 
+test('new sharing form grants Viewer by default', async ({page}) => {
+  await openDocument(page);
+  const role=page.getByLabel('Роль участника');
+  await expect(role).toHaveValue('Viewer');
+  await expect(role.locator('option:checked')).toHaveText('Просмотр');
+  await page.getByLabel('ID участника').fill('default-viewer');
+  const sent=page.waitForRequest(request=>request.method()==='PUT'&&request.url().endsWith('/members'));
+  await page.getByRole('button',{name:'Назначить роль'}).click();
+  expect((await sent).postDataJSON()).toEqual({memberId:'default-viewer',role:'Viewer'});
+  await expect(page.locator('#member-status')).toContainText('Просмотр');
+});
+
 test('keyboard assignment and confirmed removal use the real API', async ({ page }) => {
   await openDocument(page);
   const member = page.getByLabel('ID участника');
@@ -19,7 +31,7 @@ test('keyboard assignment and confirmed removal use the real API', async ({ page
   await expect(page.getByLabel('Роль участника')).toBeFocused();
   await page.getByLabel('Роль участника').selectOption('Editor');
   await page.keyboard.press('Tab'); await expect(page.getByRole('button', { name: 'Назначить роль' })).toBeFocused();
-  await page.keyboard.press('Enter'); await expect(page.locator('#member-status')).toContainText('Editor');
+  await page.keyboard.press('Enter'); await expect(page.locator('#member-status')).toContainText('Редактирование');
   let requests = 0; page.on('request', req => { if (req.method() === 'DELETE' && req.url().includes('/members/')) requests++; });
   await page.getByRole('button', { name: 'Удалить участника' }).click();
   const dialog=page.getByRole('alertdialog');
@@ -61,6 +73,7 @@ for (const role of ['Editor', 'Viewer']) test(`${role} does not see controls`, a
 test('own demotion and removal update the current context', async ({ page }) => {
   await openDocument(page);
   await page.getByLabel('ID участника').fill('another-owner');
+  await page.getByLabel('Роль участника').selectOption('Owner');
   await page.getByRole('button', { name: 'Назначить роль' }).click();
   await expect(page.locator('#member-status')).toContainText('назначена');
   await page.getByLabel('ID участника').fill('local-developer');
@@ -73,6 +86,7 @@ test('own demotion and removal update the current context', async ({ page }) => 
 test('own removal leaves the document', async ({ page }) => {
   await openDocument(page);
   await page.getByLabel('ID участника').fill('another-owner');
+  await page.getByLabel('Роль участника').selectOption('Owner');
   await page.getByRole('button', { name: 'Назначить роль' }).click();
   await expect(page.locator('#member-status')).toContainText('назначена');
   await page.getByLabel('ID участника').fill('local-developer');

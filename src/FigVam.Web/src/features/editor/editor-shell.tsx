@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps } from 'react';
+import { PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, type LucideIcon } from 'lucide-react';
 import { ImageLibrary, type ImageLibraryContext } from '../assets/image-library';
 import { IconButton } from '../../ui/IconButton';
 import { DockingSurface } from '../../ui/DockableToolbar';
@@ -18,6 +18,7 @@ import type { PreviewChrome } from '../../app/preview-chrome';
 import type { Theme } from '../../core/tokens/token-model';
 import { TextInput, NumberInput } from '../../ui/Inputs';
 import { Menu } from '@base-ui/react/menu';
+import { Popover } from '@base-ui/react/popover';
 import { inlineRenameEvents } from '../../ui/inline-rename';
 import { History, Settings, Pencil, Download, LogOut, X, ChevronDown, UserRound } from 'lucide-react';
 
@@ -85,32 +86,58 @@ function TokenWorkspace({active,views}:{active:boolean;views:ApplicationViews}){
   );
 }
 function CanvasHint({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <p id="canvas-edit-hint" role="status">{state.hint}</p>;}
-function CanvasToolbar({shell,theme}:{shell:EditorShellController;theme:Theme}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <div className="viewport-controls" role="group" aria-label="Управление холстом" aria-describedby="canvas-selection">
-  <p id="canvas-selection" className="visually-hidden">{state.caption}</p>
-  <div className="canvas-zoom-controls" role="group" aria-label="Масштабирование">
-    <div className="canvas-zoom-segments">
-      <IconButton id="zoom-out" icon={Minus} label="Уменьшить" disabled={!state.available} onClick={shell.zoomOut}/>
-      <output id="zoom-level" aria-label="Масштаб" title={state.caption?'Текущий масштаб · '+state.caption:'Текущий масштаб'}>{state.zoomPercent+'%'}</output>
-      <IconButton id="zoom-in" icon={Plus} label="Увеличить" disabled={!state.available} onClick={shell.zoomIn}/>
+function CanvasSetting({icon: Icon,label,...props}:ComponentProps<typeof Button>&{icon:LucideIcon;label:string}){
+  return <Button className="canvas-setting" title={label} aria-label={label} {...props}><Icon size={15} aria-hidden="true"/>{label}</Button>;
+}
+function CanvasToolbar({shell,theme}:{shell:EditorShellController;theme:Theme}){
+  const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);
+  return <div className="viewport-controls" role="group" aria-label="Управление холстом" aria-describedby="canvas-selection">
+    <p id="canvas-selection" className="visually-hidden">{state.caption}</p>
+    <div className="canvas-zoom-controls" role="group" aria-label="Масштабирование">
+      <span className="canvas-zoom-label" aria-hidden="true">Масштаб</span>
+      <div className="canvas-zoom-segments">
+        <IconButton id="zoom-out" icon={Minus} label="Уменьшить" disabled={!state.available} onClick={shell.zoomOut}/>
+        <output id="zoom-level" aria-label="Масштаб" title={state.caption?'Текущий масштаб · '+state.caption:'Текущий масштаб'}>{state.zoomPercent+'%'}</output>
+        <IconButton id="zoom-in" icon={Plus} label="Увеличить" disabled={!state.available} onClick={shell.zoomIn}/>
+      </div>
+      <Button id="fit-screen" aria-label="Вместить экран" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}><Scan size={15} aria-hidden="true"/><span>Вместить</span></Button>
+      <Button id="actual-size" title="Исходный масштаб (100%)" disabled={!state.available} onClick={shell.actualSize}>К 100%</Button>
     </div>
-    <IconButton id="fit-screen" icon={Scan} label="Вместить экран" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}/>
-    <Button id="actual-size" type="button" title="Исходный масштаб (100%)" disabled={!state.available} onClick={shell.actualSize}>100%</Button>
-  </div>
-  <IconButton id="show-data-preview" icon={Database} label="Show data preview" aria-pressed={state.showDataPreview!==false} disabled={!state.available||!!state.authoring} onClick={()=>shell.setShowDataPreview?.(state.showDataPreview===false)}/>
-  <IconButton id="grid-visible" icon={Grid3X3} label="Показать сетку" aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
-  <select id="grid-step" aria-label="Шаг сетки" title="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select>
-  <div className="canvas-snapping-controls">
-    <div className="canvas-snap-group" role="group" aria-label="Привязка">
-      <IconButton id="snap-objects" icon={Magnet} label="Привязка к объектам" aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>
-      <IconButton id="snap-grid" icon={Grid2X2Check} label="Привязка к сетке" aria-pressed={state.grid.snap} disabled={!state.available} onClick={()=>shell.setGrid({snap:!state.grid.snap})}/>
-      <IconButton id="snap-guides" icon={ArrowLeftToLine} label="Привязка к направляющим" aria-pressed={state.grid.snapGuides!==false} disabled={!state.available} onClick={()=>shell.setGrid({snapGuides:state.grid.snapGuides===false})}/>
-    </div>
-    <IconButton id="guides-visible" icon={state.grid.guidesVisible!==false?Eye:EyeOff} label="Показать направляющие" aria-pressed={state.grid.guidesVisible!==false} disabled={!state.available} onClick={()=>shell.setGrid({guidesVisible:state.grid.guidesVisible===false})}/>
-  </div>
-  <IconButton id="guide-vertical" icon={MoveHorizontal} label="Добавить вертикальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('x')}/>
-  <IconButton id="guide-horizontal" icon={MoveVertical} label="Добавить горизонтальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('y')}/>
-  <ThemeSwitch id="design-theme" label="Тема документа" theme={theme} onChange={shell.changePreviewTheme}/>
-</div>;}
+    <Popover.Root>
+      <Popover.Trigger id="canvas-view-trigger" className="canvas-view-trigger" type="button">Вид <ChevronDown size={12} aria-hidden="true"/></Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner positionMethod="fixed" side="top" align="end" sideOffset={6} collisionPadding={8} className="canvas-view-positioner">
+          <Popover.Popup className="canvas-view-popup" aria-label="Настройки вида холста">
+            <section aria-labelledby="canvas-grid-heading">
+              <h3 id="canvas-grid-heading">Сетка</h3>
+              <CanvasSetting id="grid-visible" icon={Grid3X3} label="Показать сетку" aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
+              <label className="canvas-setting">Шаг сетки
+                <select id="grid-step" title="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select>
+              </label>
+            </section>
+            <section role="group" aria-labelledby="canvas-snap-heading">
+              <h3 id="canvas-snap-heading">Привязка</h3>
+              <CanvasSetting id="snap-objects" icon={Magnet} label="Привязка к объектам" aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>
+              <CanvasSetting id="snap-grid" icon={Grid2X2Check} label="Привязка к сетке" aria-pressed={state.grid.snap} disabled={!state.available} onClick={()=>shell.setGrid({snap:!state.grid.snap})}/>
+              <CanvasSetting id="snap-guides" icon={ArrowLeftToLine} label="Привязка к направляющим" aria-pressed={state.grid.snapGuides!==false} disabled={!state.available} onClick={()=>shell.setGrid({snapGuides:state.grid.snapGuides===false})}/>
+            </section>
+            <section aria-labelledby="canvas-guides-heading">
+              <h3 id="canvas-guides-heading">Направляющие</h3>
+              <CanvasSetting id="guides-visible" icon={state.grid.guidesVisible!==false?Eye:EyeOff} label="Показать направляющие" aria-pressed={state.grid.guidesVisible!==false} disabled={!state.available} onClick={()=>shell.setGrid({guidesVisible:state.grid.guidesVisible===false})}/>
+              <CanvasSetting id="guide-vertical" icon={MoveHorizontal} label="Добавить вертикальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('x')}/>
+              <CanvasSetting id="guide-horizontal" icon={MoveVertical} label="Добавить горизонтальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('y')}/>
+            </section>
+            <section aria-labelledby="canvas-display-heading">
+              <h3 id="canvas-display-heading">Отображение</h3>
+              <CanvasSetting id="show-data-preview" icon={Database} label="Показать данные на холсте" aria-pressed={state.showDataPreview!==false} disabled={!state.available||!!state.authoring} onClick={()=>shell.setShowDataPreview?.(state.showDataPreview===false)}/>
+              <div className="canvas-setting canvas-theme-setting">Тема документа <ThemeSwitch id="design-theme" label="Тема документа" theme={theme} onChange={shell.changePreviewTheme}/></div>
+            </section>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  </div>;
+}
 export function EditorShell({shell,views}:{shell:EditorShellController;views:ApplicationViews}){
   const state=useSyncExternalStore(shell.document.subscribe,shell.document.getSnapshot);
   const authoring=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot).authoring;
@@ -176,12 +203,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     body.style.top=`${openAbove?anchor.top-gap-body.offsetHeight:lowerEdge+gap}px`;
   }
   function onScreenMenuToggle(){positionNavigatorMenu();}
-  function openCreateScreen(){
-    if(canEdit&&!state.hasPage){shell.createPage();return;}
-    if(!screenMenu.current||!canEdit)return;
-    setLeftTab('layers');setLeftCollapsed(false);shell.menu.publish('screen-create');
-    requestAnimationFrame(()=>{positionNavigatorMenu();screenWidth.current?.focus();});
-  }
   function positionPalette(){
     const menu=paletteMenu.current, popup=palettePopup.current, trigger=menu?.querySelector('summary');
     if(!menu||!popup||!trigger)return;
@@ -423,8 +444,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           ]}>
           <div className="canvas-blank" id="canvas-empty" hidden={state.hasScreen || state.structureLoading}>
             <h2>{state.hasPage?"На странице нет экранов":"В документе нет страниц"}</h2>
-            <p>{state.hasPage?"Создайте экран, чтобы начать работу.":"Создайте первую страницу, затем добавьте экран."}</p>
-            <Button type="button" className="primary-action" aria-label="Открыть создание экрана" hidden={!canEdit} onClick={openCreateScreen}>{state.hasPage?"Создать экран":"Создать страницу"}</Button>
+            {canEdit&&<p>{state.hasPage?'Добавьте экран в панели «Страницы и экраны».':'Добавьте первую страницу в панели «Страницы и экраны».'}</p>}
           </div>
           <div id="viewport" tabIndex={0} role="region" aria-label="Область холста" aria-describedby="canvas-help">
             <div id="screen-boundary" hidden/><div id="canvas-grid-overlay" hidden><div id="canvas-manual-guides"/><span id="canvas-snap-x" hidden/><span id="canvas-snap-y" hidden/></div>

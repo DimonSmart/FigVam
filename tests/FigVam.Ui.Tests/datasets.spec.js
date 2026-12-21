@@ -1,4 +1,5 @@
 const { test, expect, bearer } = require('./fixtures');
+const { show } = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
 async function enter(page) {
  await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
@@ -265,9 +266,11 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
  await newsProjection.getByText('New release',{exact:true}).click();
  await expect(page.locator('#layers [aria-selected=true]')).toHaveAttribute('data-id',news.owner);
  await page.screenshot({path:testInfo.outputPath('dataset-radiomanager-design-collection.png')});
+ await show(page,'canvas-view');
  await page.locator('#show-data-preview').click();
  await expect(page.locator('#screen-boundary [data-design-occurrence]')).toHaveCount(0);
  await page.locator('#show-data-preview').click();
+ await page.keyboard.press('Escape');
  await expect(newsProjection).toHaveCount(1);
  expect((await mcp.call('get_document')).structuredContent.revision).toBe(revision);
  await page.locator('#open-preview').click();

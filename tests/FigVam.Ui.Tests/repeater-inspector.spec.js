@@ -1,4 +1,5 @@
 const {test, expect, bearer} = require('./fixtures');
+const { show } = require('./ui-panels');
 const {randomUUID} = require('node:crypto');
 
 test('Repeater inspector restores saved configuration and applies edits without losing fields', async ({server, page}) => {
@@ -119,8 +120,10 @@ test('Repeater inspector restores saved configuration and applies edits without 
     return revision;
   };
 
-  const dataPreview = page.getByRole('button',{name:'Show data preview',exact:true});
+  await show(page,'canvas-view');
+  const dataPreview = page.locator('#show-data-preview');
   if(await dataPreview.getAttribute('aria-pressed')==='false') await dataPreview.click();
+  await page.keyboard.press('Escape');
   await select(owner);
   await checkSaved();
   const projection = page.locator(`#screen-boundary [data-visual-node="${owner}"]`);

@@ -112,6 +112,16 @@ function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:Grid
 }
 const splitFields=['splitOrientation','splitRatio','splitterThickness','splitterColor'] as const;
 const gridFields=['gridColumns','gridRows','gridColumnGap','gridRowGap','gridHorizontalAlignment','gridVerticalAlignment'] as const;
+// The visual profile describes valid properties, not their order in the inspector.
+const primaryFields=[
+  'text','asset','iconName','options','value','minimum','maximum','step','checked',
+  'group','placeholder','inputType','multiline','allowEmpty','allowCustom','allowIndeterminate',
+  'indeterminate','orientation','minimumDate','maximumDate','minimumTime','maximumTime','minuteStep',
+  'weekStartsOn','hourCycle','showAlpha','swatches','fit','altText','lineDirection','startArrow','endArrow',
+  'enabled','validationPattern','invalid','designState'
+] as const;
+const advancedFields=['stickyHorizontal','stickyOffsetX','stickyVertical','stickyOffsetY','controlSlot'] as const;
+const layoutFields=new Set(['layout','mainAlignment','crossAlignment','overflow','scrollbarVisibility','aspectRatioLocked','rotation','transformScale']);
 interface SplitEditorActions {count:number;addPanels():void}
 function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions,splitActions}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>;gridActions?:GridEditorActions;splitActions?:SplitEditorActions}){
   const flow=useSyncExternalStore(layout.field.store.subscribe,layout.field.store.getSnapshot);
@@ -197,7 +207,16 @@ function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPrese
 }
 export function PropertyFields({entries,inspector,gridChild=false,splitChild=false,gridActions,constraintActions,splitActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions;splitActions?:SplitEditorActions}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
-  const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>(),layout:ReactNode[]=[];
+  const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>();
+  const primary:ReactNode[]=[],layout:ReactNode[]=[],appearance:ReactNode[]=[],advanced:ReactNode[]=[];
+  for(const name of primaryFields){
+    const entry=fields.get(name);
+    if(entry){grouped.add(name);primary.push(<PropertyRow key={name} entry={entry}/>);}
+  }
+  for(const name of advancedFields){
+    const entry=fields.get(name);
+    if(entry){grouped.add(name);advanced.push(<PropertyRow key={name} entry={entry}/>);}
+  }
   if((constraintActions||splitChild)&&fields.has('positionMode')){
     ['positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'].forEach(name=>grouped.add(name));
     if(!splitChild&&constraintActions)layout.push(<ConstraintEditor key="constraints" fields={fields} actions={constraintActions}/>);
@@ -237,8 +256,16 @@ export function PropertyFields({entries,inspector,gridChild=false,splitChild=fal
   for(const entry of entries){
     if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions} splitActions={splitActions}/>);
     if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap} flow={flow}/>);}
-    if(!grouped.has(entry.name))layout.push(<PropertyRow key={entry.name} entry={entry}/>);
+    if(!grouped.has(entry.name)){
+      const section=layoutFields.has(entry.name)?layout:appearance;
+      section.push(<PropertyRow key={entry.name} entry={entry}/>);
+    }
   }
-  return <>{layout}</>;
+  return <>
+    {primary.length>0&&<><strong>Основное</strong>{primary}</>}
+    {layout.length>0&&<><strong>Компоновка</strong>{layout}</>}
+    {appearance.length>0&&<><strong>Оформление</strong>{appearance}</>}
+    {advanced.length>0&&<details><summary>Дополнительно</summary>{advanced}</details>}
+  </>;
 }
 export function createPropertyFieldModels(){return {...createVisualEditorViews(),required:createViewModel(PropertyFields),optional:createViewModel(PropertyFields),inspector:createViewModel(PropertyFields)};}

@@ -11,6 +11,8 @@ const labels:Record<string,string> = {
   minWidth: 'Мин. ширина', maxWidth: 'Макс. ширина', minHeight: 'Мин. высота', maxHeight: 'Макс. высота',
   widthWeight: 'Вес ширины', heightWeight: 'Вес высоты',
   positionMode: 'Позиционирование', horizontalConstraint: 'Горизонтальная привязка', verticalConstraint: 'Вертикальная привязка', rightOffset: 'Отступ справа', bottomOffset: 'Отступ снизу',
+  stickyHorizontal: 'Закрепление при прокрутке по горизонтали', stickyVertical: 'Закрепление при прокрутке по вертикали',
+  stickyOffsetX: 'Отступ закрепления по горизонтали', stickyOffsetY: 'Отступ закрепления по вертикали', controlSlot: 'Слот контрола',
   widthMode: 'Режим ширины', heightMode: 'Режим высоты', visible: 'Видимость', opacity: 'Непрозрачность',
   layout: 'Компоновка', paddingTop: 'Отступ сверху', paddingRight: 'Отступ справа',
   paddingBottom: 'Отступ снизу', paddingLeft: 'Отступ слева', gap: 'Между элементами', layoutWrap: 'Перенос элементов', lineGap: 'Между рядами',
@@ -44,9 +46,11 @@ const labels:Record<string,string> = {
   checked: 'Выбран', allowIndeterminate: 'Разрешить неопределённое состояние', indeterminate: 'Неопределённое состояние',
   group: 'Группа выбора', options: 'Варианты (id=подпись)', allowEmpty: 'Разрешить отсутствие выбора', allowCustom: 'Разрешить произвольный ввод',
   minimum: 'Минимум', maximum: 'Максимум', step: 'Шаг', orientation: 'Ориентация',
+  minimumDate: 'Минимальная дата', maximumDate: 'Максимальная дата', weekStartsOn: 'Первый день недели',
+  minimumTime: 'Минимальное время', maximumTime: 'Максимальное время', minuteStep: 'Шаг в минутах', hourCycle: 'Формат времени',
   trackColor: 'Цвет дорожки', activeColor: 'Активный цвет', invalid: 'Некорректное состояние', designState: 'Состояние в Design',
   hoverBackgroundColor: 'Фон при наведении', pressedBackgroundColor: 'Фон при нажатии', invalidBorderColor: 'Цвет рамки ошибки',
-  showAlpha: 'Редактировать прозрачность'
+  showAlpha: 'Редактировать прозрачность', swatches: 'Образцы цветов'
 };
 
 export const propertyLabel = (name:string) => labels[name] ?? name;

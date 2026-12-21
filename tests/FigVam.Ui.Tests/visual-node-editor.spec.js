@@ -110,6 +110,39 @@ test('palette uploads an image, rejects invalid content, and creates the origina
   await expect(page.locator(`[data-visual-node="${image.nodeId}"] img`)).toBeVisible();
 });
 
+test('numeric inspector prioritizes value and range and keeps sticky settings in Advanced', async ({ page, request }) => {
+  const { documentId, screenId, base } = await seedText(request);
+  const nodeId = randomUUID();
+  await post(request, `${base}/commands/add-node`, { commandId: randomUUID(), nodeId, parentId: screenId, kind: 'NumericInput' });
+  await page.goto(`/documents/${documentId}`);
+  await login(page);
+  await page.locator('#screens button.screen-select').first().click();
+  await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
+  const inspector = page.locator('#visual-inspector');
+  const value = inspector.getByLabel('Демонстрационное значение', { exact: true });
+  await expect(value).toHaveValue('0');
+  const order = await inspector.locator('#visual-properties').evaluate(el =>
+    [...el.querySelectorAll('input, select')].map(field => field.id));
+  const width = order.indexOf('visual-property-width');
+  for (const name of ['value','minimum','maximum','step']) {
+    const position = order.indexOf('visual-property-' + name);
+    expect(position).toBeGreaterThanOrEqual(0);
+    expect(position).toBeLessThan(width);
+  }
+  const focusColorId = await inspector.getByRole('textbox', { name: 'Цвет рамки при фокусе', exact: true }).getAttribute('id');
+  expect(order.indexOf(focusColorId)).toBeGreaterThan(width);
+  const advanced = inspector.locator('details').filter({ has: page.getByText('Дополнительно', { exact: true }) });
+  const offset = advanced.getByLabel('Отступ закрепления по вертикали', { exact: true });
+  await expect(offset).toBeHidden();
+  await advanced.getByText('Дополнительно', { exact: true }).click();
+  await expect(offset).toBeVisible();
+  await expect(offset).toHaveValue('0');
+  await value.fill('12');
+  await value.press('Enter');
+  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  expect((await readNodes(request, base, screenId)).find(node => node.id === nodeId).properties.value).toEqual(number(12));
+});
+
 test('inspector applies valid properties automatically, rejects invalid values and retries a rejected edit', async ({ page, request }) => {
   const { documentId, screenId, nodeId, tokenId, base } = await seedText(request);
   await page.goto(`/documents/${documentId}`);

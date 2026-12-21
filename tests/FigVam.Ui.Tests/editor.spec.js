@@ -251,7 +251,7 @@ test('shows selected screen and provides local accessible viewport controls', as
   const zoomOut = zoomControls.getByRole('button', { name: 'Уменьшить', exact: true });
   const zoomIn = zoomControls.getByRole('button', { name: 'Увеличить', exact: true });
   const fitScreen = zoomControls.getByRole('button', { name: 'Вместить экран', exact: true });
-  const actualSize = zoomControls.getByRole('button', { name: '100%', exact: true });
+  const actualSize = zoomControls.getByRole('button', { name: 'К 100%', exact: true });
   await expect(zoomOut).toBeDisabled();
   await expect(zoomIn).toBeDisabled();
   await expect(fitScreen).toBeDisabled();
@@ -264,7 +264,7 @@ test('shows selected screen and provides local accessible viewport controls', as
   const revision = await page.locator('#revision').textContent();
   await page.getByRole('button', { name: 'Вместить экран' }).focus();
   await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: '100%', exact: true })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'К 100%', exact: true })).toBeFocused();
   expect(await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle)).toBe('solid');
   await page.keyboard.press('Enter'); await expect(page.locator('#zoom-level')).toHaveText('100%');
   await expect(area).toHaveCSS('background-size', '20px 20px');

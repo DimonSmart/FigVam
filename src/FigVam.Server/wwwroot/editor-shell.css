@@ -512,44 +512,14 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .canvas-resize-handle { background: var(--ui-accent); }
 .app-shell .viewport-controls {
   position: absolute; bottom: 18px; right: 17px; z-index: 7;
-  display: flex; gap: 2px; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  display: flex; gap: 5px; flex-wrap: nowrap; align-items: center; justify-content: flex-end;
   max-width: calc(100% - 34px);
   padding: 4px; background: var(--ui-surface); box-shadow: 0 2px 10px var(--ui-shadow-color);
   border: 1px solid var(--ui-border); border-radius: 9px;
 }
-.app-shell .viewport-controls button { white-space: nowrap; border-color: transparent; }
-.canvas-snapping-controls { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; }
-.canvas-snap-group {
-  display: flex; align-items: center; gap: 1px; padding: 2px;
-  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
-  background: var(--ui-muted-surface);
-}
-.canvas-snapping-controls::before {
-  content: ''; order: 1; width: 1px; height: 22px; background: var(--ui-border);
-}
-.canvas-snapping-controls > #guides-visible { order: 2; }
-.app-shell .viewport-controls .canvas-snapping-controls button {
-  display: grid; place-items: center; flex: 0 0 auto;
-  width: var(--ui-control); height: var(--ui-control); min-height: var(--ui-control);
-  padding: 0; border: 1px solid transparent; background: transparent;
-  border-radius: 4px; color: var(--ui-text); outline: none;
-}
-.app-shell .viewport-controls .canvas-snapping-controls button:hover:not(:disabled) {
-  background: var(--ui-hover); border-color: var(--ui-border);
-}
-.app-shell .viewport-controls .canvas-snapping-controls button[aria-pressed=true]:not(:disabled) {
-  background: var(--ui-selected); color: var(--ui-selected-text);
-}
-.app-shell .viewport-controls .canvas-snapping-controls button:focus-visible {
-  outline: 2px solid var(--ui-accent); outline-offset: 1px; z-index: 1;
-}
-.app-shell .viewport-controls .canvas-snapping-controls button:disabled {
-  color: var(--ui-control-disabled-text); outline: none;
-}
-
-.canvas-zoom-controls {
-  display: flex; flex: 0 0 auto; align-items: center; gap: 4px;
-}
+.app-shell .viewport-controls button { white-space: nowrap; }
+.canvas-zoom-controls { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
+.canvas-zoom-label { padding-inline: 3px; font-size: 12px; color: var(--ui-muted); }
 .canvas-zoom-segments {
   display: flex; align-items: center; flex: 0 0 auto;
   border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
@@ -579,17 +549,51 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-.app-shell .viewport-controls .canvas-zoom-controls #fit-screen { width: var(--ui-control); }
+.app-shell .viewport-controls .canvas-zoom-controls #fit-screen,
+.app-shell .viewport-controls .canvas-view-trigger {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-height: var(--ui-control); padding: 0 6px; border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+.app-shell .viewport-controls .canvas-zoom-controls #fit-screen { color: var(--ui-accent); }
 .app-shell .viewport-controls .canvas-zoom-controls #actual-size {
   min-width: 44px; padding-inline: 6px; background: var(--ui-muted-surface);
   font-size: 12px; font-variant-numeric: tabular-nums;
 }
-.app-shell .viewport-controls .canvas-zoom-controls button:hover:not(:disabled) {
+.app-shell .viewport-controls .canvas-zoom-controls button:hover:not(:disabled),
+.app-shell .viewport-controls .canvas-view-trigger:hover {
   background: var(--ui-hover); border-color: var(--ui-border);
 }
 .app-shell .viewport-controls .canvas-zoom-controls button:focus-visible { z-index: 1; }
-.app-shell .viewport-controls .canvas-zoom-controls button:disabled {
-  color: var(--ui-control-disabled-text);
+.app-shell .viewport-controls .canvas-zoom-controls button:disabled { color: var(--ui-control-disabled-text); }
+.canvas-view-positioner { z-index: 80; }
+.canvas-view-popup {
+  width: min(292px, calc(100vw - 20px)); max-height: min(76dvh, var(--available-height, 76dvh));
+  box-sizing: border-box; overflow: auto; padding: 6px;
+  color: var(--ui-text); background: var(--ui-surface); border: 1px solid var(--ui-border);
+  border-radius: 8px; box-shadow: 0 8px 24px var(--ui-shadow-color);
+}
+.canvas-view-popup section + section { border-top: 1px solid var(--ui-border); margin-top: 5px; padding-top: 5px; }
+.canvas-view-popup h3 { margin: 3px 6px 4px; font-size: 11px; font-weight: 650; color: var(--ui-muted); }
+.canvas-view-popup .canvas-setting {
+  display: flex; align-items: center; gap: 6px; box-sizing: border-box;
+  width: 100%; min-height: 28px; padding: 4px 6px; border: 1px solid transparent;
+  border-radius: 4px; background: transparent; color: var(--ui-text); text-align: start; font-size: 12px;
+}
+.canvas-view-popup .canvas-setting svg { flex: 0 0 auto; }
+.canvas-view-popup .canvas-setting select { margin-left: auto; }
+.canvas-view-popup .canvas-theme-setting { justify-content: space-between; }
+.canvas-view-popup button.canvas-setting:disabled { color: var(--ui-control-disabled-text); }
+.canvas-view-popup button.canvas-setting:hover:not(:disabled) { background: var(--ui-hover); }
+.canvas-view-popup button.canvas-setting[aria-pressed=true]:not(:disabled) { color: var(--ui-selected-text); background: var(--ui-selected); }
+.canvas-view-popup button.canvas-setting[aria-pressed=true]::after { content: '✓'; margin-left: auto; }
+.canvas-view-popup :is(button,select):focus-visible,
+.app-shell .viewport-controls .canvas-view-trigger:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
+@media (max-width: 650px) {
+  .app-shell .viewport-controls .canvas-zoom-label { display: none; }
+}
+@media (max-width: 370px) {
+  .app-shell .viewport-controls #fit-screen span { display: none; }
 }
 .app-shell .canvas-blank {
   position: absolute; top: 51%; left: 50%; transform: translate(-50%, -50%);
@@ -1398,16 +1402,14 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
   max-width: min(96px, 30vw);
 }
 .app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) .viewport-controls,
-.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) :is(.canvas-zoom-controls, .canvas-zoom-segments, .canvas-snap-group, .canvas-snapping-controls) {
+.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) :is(.canvas-zoom-controls, .canvas-zoom-segments) {
   flex-direction: column; flex-wrap: nowrap; align-items: center; justify-content: flex-start;
 }
 .app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) #zoom-level {
   border-inline: 0; border-block: 1px solid var(--ui-border);
   min-width: 0; padding: 3px 4px;
 }
-.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) .canvas-snapping-controls::before {
-  width: 22px; height: 1px;
-}
+.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) :is(.canvas-zoom-label, #fit-screen span) { display: none; }
 .app-shell .toolbar-dock-target {
   position: absolute; z-index: 10; pointer-events: none; opacity: 0; box-sizing: border-box;
   border: 1px dashed var(--ui-accent); border-radius: var(--ui-radius);
@@ -1432,11 +1434,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
   border-style: solid; background: color-mix(in srgb, var(--ui-accent) 36%, transparent);
 }
 
-/* Document theme remains independent of application chrome, but travels with
-   the canvas controls instead of reserving a separate row. */
-.app-shell .dockable-toolbar #design-theme { flex: 0 0 auto; }
-.app-shell .dockable-toolbar #design-theme > button { min-height: 26px; padding: 0; }
-.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) #design-theme { flex-direction: column; }
 .app-shell .dockable-toolbar .drawing-toolbar {
   min-height: 0; min-width: 0; flex: 0 1 auto; padding: 0; border: 0; background: transparent;
 }

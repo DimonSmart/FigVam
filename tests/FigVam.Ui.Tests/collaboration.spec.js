@@ -433,13 +433,16 @@ test('shared guides migrate once, synchronize, commit a drag once and support hi
   await expect(line(second)).toHaveCSS('left', '100px');
   await page.locator('#redo').click();
   await expect(line(second)).toHaveCSS('left', writes[0].guides[0].position + 'px');
+  await show(second,'canvas-view');
   await second.locator('#guides-visible').click();
   await expect(line(second)).toBeHidden();
   await expect(line(page)).toBeVisible();
   await second.locator('#guides-visible').click();
   await expect(line(second)).toBeVisible();
+  await show(page,'canvas-view');
   await expect(page.locator('#guide-horizontal')).toBeEnabled();
   await page.locator('#guide-horizontal').click();
+  await page.keyboard.press('Escape');
   await expect(second.locator('.canvas-manual-guide')).toHaveCount(2);
   await expect(line(page)).toBeEnabled();
   await line(page).focus(); await page.keyboard.press('Delete');

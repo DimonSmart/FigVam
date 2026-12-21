@@ -1,4 +1,5 @@
 const { test, expect, bearer } = require('./fixtures');
+const { show } = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
 
 const number = value => ({ type: 'number', value });
@@ -584,9 +585,11 @@ test('repeater rows extend the scroll range without materializing document nodes
   }});
   const before = await layout();
   // Inspect the source template, rather than the default data-expanded Design view.
+  await show(page,'canvas-view');
   const dataPreview=page.locator('#show-data-preview');
   if(await dataPreview.getAttribute('aria-pressed')==='true')await dataPreview.click();
   await expect(dataPreview).toHaveAttribute('aria-pressed','false');
+  await page.keyboard.press('Escape');
   await expect(page.locator('#screen-boundary '+visual(empty))).toBeVisible();
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const host = page.locator('#preview-viewport '+visual(stack)+' > .visual-children');
@@ -632,6 +635,7 @@ test('manual guides snap independently, are preferred over grid, and do not snap
   await command('edit-screen-guides',{screenId:screen,expectedRevision:(await layout()).revision,action:'create',guides:[{id,axis:'x',position:79}]});
   const line=page.locator('[data-guide-id="'+id+'"]'),node=page.locator(visual(child));
   await expect(line).toBeVisible();
+  await show(page,'canvas-view');
   const group=page.getByRole('group',{name:'Привязка',exact:true});
   const objects=group.getByRole('button',{name:'Привязка к объектам',exact:true});
   const grid=group.getByRole('button',{name:'Привязка к сетке',exact:true});
@@ -659,16 +663,19 @@ test('manual guides snap independently, are preferred over grid, and do not snap
   await expect(visibility).toHaveAttribute('aria-pressed','true');
   // Initial left edge is 54; a raw displacement of 26 would land on grid x=80.
   await page.locator('#snap-grid').click();
+  await page.keyboard.press('Escape');
   const move=await startDrag(page,node);
   await move(26,0);
   await expect(node).toHaveCSS('left','55px');
   await page.mouse.up();
   await expect.poll(async()=>nodeBounds(await layout(),child).x).toBe(79);
+  await show(page,'canvas-view');
   await visibility.click();
   await expect(visibility).toHaveAttribute('aria-pressed','false');
   await expect(guides).toHaveAttribute('aria-pressed','true');
   await expect(line).toBeHidden();
   await page.locator('#snap-grid').click();
+  await page.keyboard.press('Escape');
   const moveAgain=await startDrag(page,node);
   await moveAgain(4,0);
   await expect(node).toHaveCSS('left','59px'); // raw displacement, hidden guide ignored
@@ -726,6 +733,7 @@ test('manual guide retains its drag preview and only updates one of 128 lines pe
     await expect.poll(()=>sent).toBe(1);
     await expect(line).toHaveCSS('left','280px');
   }finally{release();}
+  await show(page,'canvas-view');
   await expect(page.locator('#guide-vertical')).toBeEnabled();
   await expect(line).toHaveCSS('left','280px');
   await client.detach();

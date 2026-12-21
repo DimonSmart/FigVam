@@ -6,7 +6,9 @@ import { useRef } from 'react';
 import { Button } from '../../ui/Button';
 import { ApiError, type ApiClient } from '../../api/api-client';
 import { requiredRecord, aborted, errorMessage } from '../../api/decode';
-type Role='Owner'|'Editor'|'Viewer';
+const roleLabels = {Viewer:'Просмотр',Editor:'Редактирование',Owner:'Владелец'} as const;
+type Role=keyof typeof roleLabels;
+function isRole(role:string):role is Role{return Object.hasOwn(roleLabels,role);}
 interface Workspace {isEditorVisible():boolean;documentId:string|null;documentRole:string|null;navigationEpoch:number;token:string|null}
 interface Options {
   model:ReturnType<typeof createMembersModel>;
@@ -25,7 +27,7 @@ function MemberForm({state,change}:{state:State;change(remove:boolean,id:string,
     <h2 id="members-title">Управление участниками</h2><p>Укажите разрешённого пользователя по email (либо его ID).</p>
     <form id="member-form" key={state.resetKey} onSubmit={e=>{e.preventDefault();submit(false);}}>
       <label htmlFor="member-id">ID участника</label><TextInput ref={id} id="member-id" list="member-options" required maxLength={256} autoComplete="off" disabled={state.busy}/><datalist id="member-options"/>
-      <label htmlFor="member-role">Роль участника</label><select ref={role} id="member-role" disabled={state.busy} defaultValue="Owner">{(['Owner','Editor','Viewer'] as const).map(r=><option key={r}>{r}</option>)}</select>
+      <label htmlFor="member-role">Роль участника</label><select ref={role} id="member-role" disabled={state.busy} defaultValue="Viewer">{Object.entries(roleLabels).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select>
       <Button type="submit" disabled={state.busy}>Назначить роль</Button><Button id="member-remove" disabled={state.busy} onClick={()=>submit(true)}>Удалить участника</Button>
     </form><StatusMessage id="member-status">{state.status}</StatusMessage><InlineError id="member-error">{state.error}</InlineError>
   </>;
@@ -43,7 +45,7 @@ export function createMembers({model,element,request,findRole,openDocument,loadL
     if(controller||workspace.documentRole!=='Owner'||!workspace.token||!workspace.documentId||!workspace.isEditorVisible())return;
     render({status:'',error:''});
     if(!memberId.trim()||memberId.length>256||(remove&&memberId.includes('/'))){render({error:'Укажите корректный ID участника (от 1 до 256 символов; для удаления без /).'});element('member-id').focus();return;}
-    if(!remove&&!['Owner','Editor','Viewer'].includes(role)){render({error:'Выберите допустимую роль.'});return;}
+    if(!remove&&!isRole(role)){render({error:'Выберите допустимую роль.'});return;}
     const id=workspace.documentId,epoch=workspace.navigationEpoch,requestToken=workspace.token;
     if(remove&&!(await requestConfirmation('Удалить участника «'+memberId+'» из документа?',{action:'Удалить'})))return;
     if(controller||id!==workspace.documentId||epoch!==workspace.navigationEpoch||requestToken!==workspace.token||workspace.documentRole!=='Owner'||!workspace.isEditorVisible())return;
@@ -57,7 +59,7 @@ export function createMembers({model,element,request,findRole,openDocument,loadL
       if(!active())return;
       if(result.code!=='ACCEPTED'||typeof result.documentId!=='string'||result.documentId.toLowerCase()!==id.toLowerCase())throw new TypeError('Некорректное подтверждение');
       accepted=true;const currentRole=await findRole(id,op.signal);if(!active())return;
-      const success=remove?'Участник удалён.':'Роль участника назначена: '+role+'.';
+      const success=remove?'Участник удалён.':'Роль участника назначена: '+(isRole(role)?roleLabels[role]:role)+'.';
       if(currentRole!=='Owner'){
         if(currentRole){const reopening=openDocument(id),nextEpoch=workspace.navigationEpoch;await reopening;if(nextEpoch===workspace.navigationEpoch&&workspace.token&&workspace.documentId===id&&workspace.isEditorVisible())message(success+' Ваши права изменились.');}
         else{const loading=loadList(),nextEpoch=workspace.navigationEpoch;await loading;if(nextEpoch===workspace.navigationEpoch&&workspace.token)message(success+' Доступ к документу больше не предоставлен.');}

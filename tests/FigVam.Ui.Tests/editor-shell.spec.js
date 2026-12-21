@@ -1,4 +1,5 @@
 const { test, expect, bearer } = require('./fixtures');
+const { show } = require('./ui-panels');
 
 async function openEditor(page) {
   await page.goto('/');
@@ -41,7 +42,8 @@ test('editor shell gives the canvas first-screen priority and retains existing t
   expect(geometry.rightOverflow).toBe('auto');
 
   await expect(page.getByRole('tab', { name: 'Слои' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.locator('#canvas-empty')).toBeVisible();
+  await expect(page.locator('#canvas-empty')).toContainText('В документе нет страниц');
+  await expect(page.locator('#canvas-empty button')).toHaveCount(0);
   const previewButton = page.getByRole('button', { name: 'Preview', exact: true });
   await expect(previewButton).toBeDisabled();
   await expect(previewButton).toHaveAccessibleDescription('Создайте или выберите экран, чтобы открыть Preview.');
@@ -60,7 +62,10 @@ test('editor shell gives the canvas first-screen priority and retains existing t
 
   await page.getByRole('button', { name: 'Создать страницу', exact: true }).click();
   await expect(page.locator('#pages button.page-select')).toHaveCount(1);
-  await page.locator('#canvas-empty button').click();
+  await expect(page.locator('#canvas-empty')).toContainText('На странице нет экранов');
+  await expect(page.locator('#canvas-empty button')).toHaveCount(0);
+  const screenTrigger=page.locator('.screen-options > summary');
+  if(!await page.locator('#screen-create').isVisible()) await screenTrigger.press('Enter');
   await expect(page.locator('#screen-create')).toBeVisible();
   await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
@@ -197,13 +202,16 @@ test('desktop document navigation, identity and commands share one header and th
   await expect(page.locator('.app-toolbar .document-mode-switch')).toHaveCount(1);
   await expect(page.locator('.canvas-caption-row')).toHaveCount(0);
   const toolbar = page.locator('[data-toolbar-id="canvas-controls"]');
-  const theme = toolbar.locator('#design-theme');
+  await show(page,'canvas-view');
+  const theme = page.locator('#design-theme');
   await expect(theme).toBeVisible();
   await theme.getByRole('button', { name: 'Тёмная тема' }).click();
   await expect(theme.getByRole('button', { name: 'Тёмная тема' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
   await toolbar.getByRole('button', { name: 'Положение панели инструментов' }).click();
   await page.getByRole('menuitem', { name: 'Справа', exact: true }).click();
   await expect(toolbar).toHaveAttribute('data-placement', 'right');
+  await show(page,'canvas-view');
   await expect(theme).toBeVisible();
   await theme.getByRole('button', { name: 'Светлая тема' }).click();
   await expect(theme.getByRole('button', { name: 'Светлая тема' })).toHaveAttribute('aria-pressed', 'true');
@@ -437,10 +445,12 @@ test('drawing tools dock independently and preserve the addition options', async
   await expect(canvas).toHaveAttribute('data-placement', 'floating');
   await expect(drawing.getByText('Инструменты', { exact: true })).toHaveCount(0);
   await expect(drawing.getByRole('button', { name: 'Выбор и перемещение' })).toHaveAttribute('title', 'Выбор и перемещение');
-  await expect(canvas.getByText('Шаг сетки', { exact: true })).toHaveCount(0);
-  await expect(canvas.getByRole('combobox', { name: 'Шаг сетки' })).toBeVisible();
-  await expect(canvas.getByRole('combobox', { name: 'Шаг сетки' })).toHaveAttribute('title', 'Шаг сетки');
-  await expect(canvas.getByRole('button', { name: 'Показать сетку' })).toHaveAttribute('title', 'Показать сетку');
+  await expect(canvas.getByRole('combobox', { name: 'Шаг сетки' })).toHaveCount(0);
+  await show(page,'canvas-view');
+  await expect(page.getByRole('combobox', { name: 'Шаг сетки' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Шаг сетки' })).toHaveAttribute('title', 'Шаг сетки');
+  await expect(page.getByRole('button', { name: 'Показать сетку' })).toHaveAttribute('title', 'Показать сетку');
+  await page.keyboard.press('Escape');
   async function dock(toolbar, label) {
     await toolbar.getByRole('button', { name: 'Положение панели инструментов' }).click();
     await page.getByRole('menuitem', { name: label, exact: true }).click();
@@ -543,4 +553,38 @@ test('dock target thickness matches the dragged toolbar in its current orientati
     await expect(toolbar).toHaveAttribute('data-dragging', 'false');
     await expect(page.locator('.toolbar-dock-target[data-active="true"]')).toHaveCount(0);
   }
+});
+
+test('canvas zoom stays compact at 1100px and View groups settings behind one labelled button', async ({page},testInfo)=>{
+  await page.setViewportSize({width:1100,height:850});
+  await openEditor(page);
+  await page.getByRole('button',{name:'Создать страницу',exact:true}).click();
+  await show(page,'screen');
+  await page.locator('#screen-create').getByRole('button',{name:'Создать экран',exact:true}).click();
+  await expect(page.locator('#screen-boundary')).toBeVisible();
+  const toolbar=page.locator('[data-toolbar-id="canvas-controls"]');
+  const view=toolbar.getByRole('button',{name:'Вид',exact:true});
+  await expect(view).toBeVisible();
+  await expect(toolbar.getByText('Масштаб',{exact:true})).toBeVisible();
+  await expect(toolbar.getByRole('button',{name:'Вместить экран'})).toBeVisible();
+  await expect.poll(()=>toolbar.evaluate(el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight)).toBe(true);
+  await expect(page.getByRole('combobox',{name:'Шаг сетки'})).toBeHidden();
+  await view.focus();
+  await page.keyboard.press('Enter');
+  const popup=page.getByRole('dialog',{name:'Настройки вида холста'});
+  await expect(popup).toBeVisible();
+  for(const name of ['Сетка','Привязка','Направляющие','Отображение']){
+    await expect(popup.getByRole('heading',{name,exact:true})).toBeVisible();
+  }
+  const step=popup.getByRole('combobox',{name:'Шаг сетки'});
+  await step.selectOption('25');
+  await expect(step).toHaveValue('25');
+  const grid=popup.getByRole('button',{name:'Показать сетку',exact:true});
+  const shown=await grid.getAttribute('aria-pressed');
+  await grid.click();
+  await expect(grid).toHaveAttribute('aria-pressed', shown==='true'?'false':'true');
+  await page.screenshot({path:testInfo.outputPath('canvas-view-1100.png')});
+  await page.keyboard.press('Escape');
+  await expect(popup).toBeHidden();
+  await expect(view).toBeFocused();
 });
