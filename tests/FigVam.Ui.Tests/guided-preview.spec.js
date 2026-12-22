@@ -306,6 +306,17 @@ test('shared playback settings and a floating banner leave the full viewport to 
   const highlight=settings.getByRole('checkbox',{name:'Подсветка'});
   await expect(table.getByRole('checkbox')).toHaveCount(0);
   await expect(table.getByRole('combobox')).toHaveCount(0);
+  await expect(table.getByRole('columnheader')).toHaveCount(2);
+  const secondRow=guideRow(page,another.name);
+  await expect(secondRow.getByRole('cell')).toHaveCount(2);
+  const firstCell=secondRow.getByRole('cell').first();
+  const launch=firstCell.getByRole('button',{name:'Пуск',exact:true});
+  const scenarioName=firstCell.getByRole('button',{name:another.name,exact:true});
+  await expect(launch).toHaveText('');
+  await expect(launch).toHaveAttribute('title','Запустить сценарий');
+  const launchBounds=await launch.boundingBox(),nameBounds=await scenarioName.boundingBox();
+  expect(nameBounds.x-launchBounds.x-launchBounds.width).toBeGreaterThanOrEqual(0);
+  expect(nameBounds.x-launchBounds.x-launchBounds.width).toBeLessThanOrEqual(12);
   await expect(speed).toHaveValue('1');
   await expect(speed.locator('option')).toHaveCount(20);
   await expect(pause).toHaveValue('2000');

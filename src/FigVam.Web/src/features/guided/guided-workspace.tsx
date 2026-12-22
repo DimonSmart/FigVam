@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, Play, Plus, Trash2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
+import { IconButton } from '../../ui/IconButton';
 import { Checkbox, NumberInput, TextInput } from '../../ui/Inputs';
 import { requestConfirmation } from '../../ui/confirmation';
 import { defaultGuidedPauseMs, guidedPausesMs, guidedSpeeds, readGuidedPause, validGuidedSpeed, parseGuidedScenario, type GuidedPresentation, type GuidedMarkdown, type GuidedMode, type GuidedScenario, type GuidedStep } from '../../canvas/guided-preview';
@@ -297,13 +298,14 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
       </fieldset>
       {loading&&items.length===0?<p>Загружаются сценарии…</p>:items.length===0?<p>Сценариев пока нет</p>:
         <table className="guided-step-table guided-catalog" aria-label="Список сценариев">
-          <thead><tr><th className="guided-catalog-name">Название</th><th>Стартовый экран</th><th aria-label="Запуск"/></tr></thead>
+          <thead><tr><th className="guided-catalog-name">Название</th><th>Стартовый экран</th></tr></thead>
           <tbody>{items.map(data=>{
             const screen=screens.find(s=>s.id===data.startScreenId);
-            return <tr key={data.id}><td><Button className="guided-scenario-name" onClick={()=>open(data)}>{data.name}</Button></td>
-              <td>{screen?.label??'Экран недоступен'}</td>
-              <td><Button disabled={loading||checking||!screen} onClick={()=>{void operation(async()=>run(data,settings));}}>
-                <Play size={15} aria-hidden="true"/> Пуск</Button></td></tr>;
+            return <tr key={data.id}><td><div className="guided-catalog-entry">
+              <IconButton className="guided-launch" icon={Play} iconSize={15} label="Пуск" title="Запустить сценарий"
+                disabled={loading||checking||!screen} onClick={()=>{void operation(async()=>run(data,settings));}}/>
+              <Button className="guided-scenario-name" onClick={()=>open(data)}>{data.name}</Button>
+            </div></td><td>{screen?.label??'Экран недоступен'}</td></tr>;
           })}</tbody>
         </table>}
       {editable&&<div className="guided-list-toolbar"><Button disabled={checking||loading||!screens.length} onClick={newScenario}>
