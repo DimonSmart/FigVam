@@ -1,5 +1,6 @@
 const { test, expect, bearer } = require('./fixtures');
 const { randomUUID } = require('node:crypto');
+const { show } = require('./ui-panels');
 
 // A synthetic test-only local transport credential, never an OpenAI API key.
 const key = 'fvmt_' + 'A'.repeat(64);
@@ -42,9 +43,8 @@ test('ChatGPT tunnel can be granted, revoked and switched without copying tokens
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await page.getByRole('link', { name: 'Tunnel A', exact: true }).click();
   await expect(page).toHaveURL(new RegExp('/documents/' + a + '$'));
-  const menu = page.locator('#mcp-access-menu summary');
   const panel = page.getByRole('region', { name: 'ChatGPT Tunnel' });
-  await menu.click();
+  await show(page,'mcp');
   const scope = page.getByRole('checkbox', { name: 'Все мои редактируемые документы' });
   const direct = page.getByRole('switch', { name: 'Прямое MCP-подключение', exact: true });
   const tunnel = panel.getByRole('switch', { name: 'Доступ через ChatGPT', exact: true });
@@ -73,12 +73,12 @@ test('ChatGPT tunnel can be granted, revoked and switched without copying tokens
   await expect(tunnel).toHaveAttribute('aria-checked', 'true');
   await expect(page.getByLabel('Токен доступа', {exact:true})).toHaveCount(0);
   expect((await call('get_document')).structuredContent.documentId).toBe(a);
-  await menu.click();
+  await page.locator('#document-mode-editor').click();
   async function open(name, documentId) {
     await page.getByRole('link', { name: '← Документы' }).click();
     await page.getByRole('link', { name, exact: true }).click();
     await expect(page).toHaveURL(new RegExp('/documents/' + documentId + '$'));
-    await menu.click();
+    await show(page,'mcp');
   }
 
   await open('Tunnel B', b);
@@ -98,6 +98,6 @@ test('ChatGPT tunnel can be granted, revoked and switched without copying tokens
   await tunnel.click();
   await expect(panel.getByText('Доступ через ChatGPT не предоставлен', { exact: true })).toBeVisible();
   expect((await call('create_page')).structuredContent.code).toBe('MCP_TUNNEL_ACCESS_REQUIRED');
-  await menu.click();
+  await page.locator('#document-mode-editor').click();
   await expect(panel).toHaveCount(0);
 });

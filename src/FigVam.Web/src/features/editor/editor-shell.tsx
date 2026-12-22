@@ -18,9 +18,9 @@ import { Button } from '../../ui/Button';
 import { useWorkspacePanels } from './workspace-panels';
 import { WorkspaceDivider } from './workspace-divider';
 import { StatusBar } from '../../ui/StatusBar';
+import { SettingsWorkspace, PresenceShortcut, type SettingsSection, type AccountIdentity } from './settings-workspace';
 import { ScreenVariantManagementContext } from './screen-variants';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
-import { ApplicationThemeSwitch } from '../../ui/ApplicationTheme';
 import { RenderFeedback } from './render-feedback';
 import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
@@ -30,12 +30,12 @@ import { SizeEditor, SizeNumberField, screenSizePresets, sizeSummary } from '../
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { inlineRenameEvents } from '../../ui/inline-rename';
-import { History, Settings, Pencil, Download, Info, X, ChevronDown, UserRound, ArrowLeft, CircleAlert } from 'lucide-react';
+import { History, Pencil, Download, Info, X, ChevronDown, ArrowLeft, CircleAlert } from 'lucide-react';
 
 const libraryTabs=[['styles','Стили'],['tokens','Токены'],['images','Изображения'],['fonts','Шрифты']] as const;
 type LibraryTab=typeof libraryTabs[number][0];
-export type DocumentMode = 'editor' | 'library' | 'datasets' | 'guided';
-const documentModes = [['editor','Редактор'],['library','Библиотека'],['datasets','Датасеты'],['guided','Сценарии']] as const;
+export type DocumentMode = 'editor' | 'library' | 'datasets' | 'guided' | 'settings';
+const documentModes = [['editor','Редактор'],['library','Библиотека'],['datasets','Датасеты'],['guided','Сценарии'],['settings','Настройки']] as const;
 interface ShellActions {
   guided:GuidedActions;
   previewChrome:PreviewChrome;
@@ -53,7 +53,6 @@ interface ShellActions {
   document:DocumentShellModel;
   deletion:DeletionViewModel;
   renameDocument(retry?:boolean):void;
-  closeDocument():void;
   retryDeletion():void;
   createScreen():void;
   refreshPages():void;
@@ -61,13 +60,26 @@ interface ShellActions {
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
   const signoutLabel=createPanelStore('Выйти из аккаунта');
-  const accountIdentity=createPanelStore<{ email: string; name: string | null } | 'bearer' | null>(null);
+  const accountIdentity=createPanelStore<AccountIdentity>(null);
   const componentLibraryIntent=createPanelStore(0);
   const inspectorTarget=createPanelStore<'layer'|'component'>('layer');
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
   const librarySection=createPanelStore<LibraryTab>('styles');
+  const settingsSection=createPanelStore<SettingsSection>('collaboration');
   const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|'details'|null>(null);
-  return {...actions, componentLibraryIntent, inspectorTarget, drawingTools, signoutLabel, accountIdentity, assetContext, librarySection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
+  // Treat the MCP page as a scoped access surface, not as a header menu.
+  const mcpOpen=()=>mode.getSnapshot()==='settings'&&settingsSection.getSnapshot()==='mcp'&&!actions.previewChrome.getSnapshot().active;
+  const mcpSurface={
+    getSnapshot:mcpOpen,
+    subscribe(listener:()=>void){
+      let previous=mcpOpen();
+      const changed=()=>{const next=mcpOpen();if(next!==previous){previous=next;listener();}};
+      const disposeMode=mode.subscribe(changed),disposeSection=settingsSection.subscribe(changed),disposePreview=actions.previewChrome.subscribe(changed);
+      return ()=>{disposeMode();disposeSection();disposePreview();};
+    },
+    close(){if(mcpOpen())settingsSection.publish('collaboration');}
+  };
+  return {...actions, componentLibraryIntent, inspectorTarget, drawingTools, signoutLabel, accountIdentity, assetContext, librarySection, settingsSection, mcpSurface, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -190,6 +202,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const componentInspector=leftTab==='components'&&inspectorTarget==='component';
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
   const mode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
+  const settingsSection=useSyncExternalStore(shell.settingsSection.subscribe,shell.settingsSection.getSnapshot);
   const variant=useSyncExternalStore(views.screenVariants.subscribe,views.screenVariants.getSnapshot);
   const selectedScreenOnly=useSyncExternalStore(views.screenResize.subscribe,()=>views.screenResize.getSnapshot()?.visible===true);
   const [propertyPicker,setPropertyPicker]=useState<ComponentPropertyPicker|null>(null);
@@ -234,10 +247,11 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     apply();
   }
   function selectMode(next:DocumentMode,focus=false){
-    const apply=()=>{shell.mode.publish(next);if(focus)requestAnimationFrame(()=>document.getElementById('document-mode-'+next)?.focus());};
+    const apply=()=>{if(mode!==next)shell.menu.publish(null);shell.mode.publish(next);if(focus)requestAnimationFrame(()=>document.getElementById('document-mode-'+next)?.focus());};
     if(next!=='editor'&&mode==='editor'&&rightTab==='prototype'&&!shell.beforePrototypeLeave(apply))return;
     apply();
   }
+  function openSettings(section:SettingsSection){shell.settingsSection.publish(section);selectMode('settings');}
   function modeKeyDown(event:ReactKeyboardEvent<HTMLDivElement>){
     if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
     const index=documentModes.findIndex(([id])=>event.target instanceof HTMLElement&&event.target.id==='document-mode-'+id);
@@ -360,45 +374,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           {documentModes.map(([id,label])=><Button key={id} id={'document-mode-'+id} className="editor-tab"
             role="tab" aria-selected={mode===id} aria-controls={id==='datasets'?'dataset-workspace':id+'-workspace'} tabIndex={mode===id?0:-1}
             onClick={()=>selectMode(id)}>{label}</Button>)}
-        </div>
-        <div className="app-header-actions">
-          <details className="editor-menu share-menu" data-editor-menu="share" open={activeMenu==='share'}>
-            <summary className="menu-trigger" onClick={menuClick('share')}><span>Поделиться</span><views.presence.badge.Component/></summary>
-            <div className="menu-body">
-              <section className="editor-group">
-                <h3 className="editor-group-title">{"Совместная работа"}</h3>
-                <views.members.Component/>
-                <section aria-labelledby="presence-title">
-                  <p className="visually-hidden">{"Настройки присутствия"}</p>
-                  <h2 id="presence-title">{"Участники в документе"}</h2>
-                  <ul id="presence-list" aria-label="Присутствующие участники" className="presence-members"><views.presence.list.Component/></ul>
-                  <views.presence.settings.Component/>
-                </section>
-              </section>
-            </div>
-          </details>
-          <details className="editor-menu mcp-menu" id="mcp-access-menu" data-editor-menu="mcp" open={activeMenu==='mcp'}>
-            <summary className="menu-trigger" onClick={menuClick('mcp')}>{"MCP-доступ"}</summary>
-            <div className="menu-body" id="mcp-access-body"><views.mcp.Component/></div>
-          </details>
-          <span className="header-separator" aria-hidden="true"/>
-          <details className="editor-menu settings-menu" data-editor-menu="settings" open={activeMenu==='settings'}>
-            <summary title="Настройки приложения" aria-label="Настройки приложения" onClick={menuClick('settings')}><Settings size={17} aria-hidden="true"/></summary>
-            <div className="menu-body"><h2>Настройки приложения</h2><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-settings"/></div>
-          </details>
-          <details className="editor-menu account-menu" data-editor-menu="account" open={activeMenu==='account'}>
-            <summary title="Учётная запись" aria-label="Учётная запись" onClick={menuClick('account')}><UserRound size={17} aria-hidden="true"/></summary>
-            <div className="menu-body">
-              {accountIdentity && <div className="account-identity">
-                {accountIdentity === 'bearer' ? <span>Локальный доступ (Bearer)</span> : <>
-                  {accountIdentity.name && <strong>{accountIdentity.name}</strong>}
-                  <span>{accountIdentity.email}</span>
-                </>}
-              </div>}
-              <Button id="editor-close-document" type="button" onClick={shell.closeDocument}>К документам</Button>
-              <Button id="editor-signout" type="button" onClick={shell.signOut}>{signoutLabel}</Button>
-            </div>
-          </details>
         </div>
       </header>
       <section id="document-rename-dialog" className="document-operation-panel rename-document-panel" role="dialog" aria-labelledby="rename-dialog-title" hidden={documentPanel!=='rename'||!canEdit}>
@@ -581,13 +556,13 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         {mode==='editor'&&!preview.active&&!documentPanel&&<views.propertyFields.visualActions.MenuComponent/>}
       </div>
       </ComponentPropertyPickerContext.Provider>
-      {mode==='editor'?<StatusBar start={!authoring&&state.hasScreen?<views.diagnostics.Component/>:null}
+      {mode==='editor'?<StatusBar start={<>{!authoring&&state.hasScreen&&<views.diagnostics.Component/>}<PresenceShortcut views={views} open={()=>openSettings('collaboration')}/></>}
         middle={<CanvasHint shell={shell}/>}
         end={authoring?<span>{authoring.name}</span>:state.hasScreen?
           <><span className="screen-status-context" title={state.screenName}>{state.screenName||'Экран'} ·</span>
             {variantInInspector?<strong data-variant-active={!!variant?.selected}>{variant?.selected?variant.selectedName||'Сохранённый вариант':'Базовый'}</strong>:
               <ScreenVariantManagementContext.Provider value={false}><views.screenVariants.Component/></ScreenVariantManagementContext.Provider>}</>:<span>Экран не выбран</span>}/>
-        :<div className="workspace-command-bar" role="group" aria-label="Действия документа"><views.history.toolbar.Component/><PreviewAction shell={shell} unavailable={previewUnavailable}/></div>}
+        :mode!=='settings'?<div className="workspace-command-bar" role="group" aria-label="Действия документа"><views.history.toolbar.Component/><PreviewAction shell={shell} unavailable={previewUnavailable}/></div>:null}
       <section id="library-workspace" className="document-library" role="tabpanel" aria-labelledby="document-mode-library" hidden={mode!=='library'}>
         <nav className="document-library-nav" aria-label="Разделы библиотеки">
           <h2>Библиотека</h2>
@@ -605,6 +580,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
       {assetContext&&<GuidedWorkspace key={assetContext.scope} documentId={assetContext.documentId} revision={assetContext.revision}
         actions={shell.guided} active={mode==='guided'} editable={canEdit}/>}
       <section id="dataset-workspace" className="dataset-workspace" role="tabpanel" aria-labelledby="document-mode-datasets" hidden={mode!=='datasets'}><views.datasets.Component/></section>
+      <SettingsWorkspace active={mode==='settings'} selected={settingsSection} select={shell.settingsSection.publish} views={views}
+        accountIdentity={accountIdentity} signoutLabel={signoutLabel} signOut={shell.signOut}/>
     </div>
   );
 }

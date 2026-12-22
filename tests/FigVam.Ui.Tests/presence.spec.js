@@ -30,7 +30,7 @@ test('publishes changes, recovers and removes expired participants', async ({ pa
   await expect(page.locator('#presence-list')).toBeVisible();
   await page.locator('#presence-list summary').filter({hasText:'Другой'}).click();
   await expect(page.locator('#presence-list li')).toContainText('выбранные ID');
-  await page.keyboard.press('Escape');
+  await page.locator('#document-mode-editor').click();
   await page.locator('#screens button.screen-select').click();
   await expect(page.locator('.presence-marker')).toContainText('Другой');
   await page.locator('#layers .layer-label').click();
@@ -110,16 +110,15 @@ test('clears presence and stops polling after access is lost', async ({ page, re
   expect(requests).toBe(requestsAtLoss);
 });
 
-test('participant color palette stays anchored in Share and dismisses before the menu', async ({ page, request }) => {
+test('participant color palette stays anchored in collaboration settings and dismisses independently', async ({ page, request }) => {
   const id = await create(request);
   await open(page, id);
-  const menu = page.locator('.share-menu');
-  const summary = menu.locator(':scope > summary');
+  const menu=page.locator('#settings-panel-collaboration');
   const trigger = menu.getByRole('button', { name: 'Ваш цвет', exact: true });
   const popup = page.getByRole('dialog', { name: 'Ваш цвет', exact: true });
   const swatch = trigger.locator('.editor-color-swatch');
 
-  await summary.click();
+  await show(page,'share');
   const original = await swatch.evaluate(element => getComputedStyle(element).backgroundColor);
   await trigger.click();
   await expect(popup).toBeVisible();
@@ -130,7 +129,7 @@ test('participant color palette stays anchored in Share and dismisses before the
   expect(point).not.toBeNull();
   await page.mouse.click(point.x + point.width * .73, point.y + point.height * .18);
 
-  await expect(menu).toHaveAttribute('open', '');
+  await expect(menu).toBeVisible();
   await expect(swatch).not.toHaveCSS('background-color', original);
   await expect(popup).toBeVisible();
   const after = await popup.boundingBox();
@@ -140,15 +139,14 @@ test('participant color palette stays anchored in Share and dismisses before the
 
   await page.keyboard.press('Escape');
   await expect(popup).toBeHidden();
-  await expect(menu).toHaveAttribute('open', '');
+  await expect(menu).toBeVisible();
   await expect(trigger).toBeFocused();
-  await page.keyboard.press('Escape');
-  await expect(menu).not.toHaveAttribute('open', '');
-  await expect(summary).toBeFocused();
+  await page.locator('#document-mode-editor').click();
+  await expect(menu).toBeHidden();
 
-  await summary.click();
+  await show(page,'share');
   await trigger.click();
   await page.locator('#document-title').click();
   await expect(popup).toBeHidden();
-  await expect(menu).not.toHaveAttribute('open', '');
+  await expect(menu).toBeVisible();
 });

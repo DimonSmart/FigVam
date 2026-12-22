@@ -1,5 +1,6 @@
 const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
+const { show }=require('./ui-panels');
 
 test('Google mode shows sign-in without a bearer input', async ({ page }) => {
   await page.route('**/api/auth/config', route => route.fulfill({ json: { mode: 'google' } }));
@@ -44,7 +45,7 @@ test('Google cookie session restores workspace and logout sends CSRF header', as
 });
 
 // Use the loopback test server for document operations, simulating only the Google session.
-test('editor account menu shows the current Google identity, wraps long email and retains signout', async ({ page }) => {
+test('editor account settings show the current Google identity, wraps long email and retains signout', async ({ page }) => {
   const firstEmail = `${'a'.repeat(64)}@${'b'.repeat(63)}.example.com`;
   let account = { email: firstEmail, name: 'First User' };
   await page.setExtraHTTPHeaders({ Authorization: `Bearer ${bearer}` });
@@ -58,10 +59,10 @@ test('editor account menu shows the current Google identity, wraps long email an
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page.locator('#editor-view')).toBeVisible();
   const editorUrl = page.url();
-  const menu = page.locator('.account-menu');
-  await menu.locator('summary').click();
+  const menu=page.locator('#settings-panel-account');
+  await show(page,'account');
   const identity = menu.locator('.account-identity');
-  const signout = menu.getByRole('button', { name: 'Выйти', exact: true });
+  const signout = menu.getByRole('button', { name: 'Выйти из аккаунта', exact: true });
   await expect(identity.getByText('First User', { exact: true })).toBeVisible();
   await expect(identity.getByText(firstEmail, { exact: true })).toBeVisible();
   await expect(signout).toBeVisible();
@@ -73,7 +74,7 @@ test('editor account menu shows the current Google identity, wraps long email an
   account = { email: 'second@example.com', name: null };
   await page.goto(editorUrl);
   await expect(page.locator('#editor-view')).toBeVisible();
-  await menu.locator('summary').click();
+  await show(page,'account');
   await expect(identity.getByText('second@example.com', { exact: true })).toBeVisible();
   await expect(identity.getByText(firstEmail, { exact: true })).toHaveCount(0);
   await expect(signout).toBeVisible();

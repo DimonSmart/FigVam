@@ -1,5 +1,4 @@
 import { useState } from 'react';
-import type { EditorMenu } from '../../app/editor-menu';
 import { createViewModel } from '../../app/view-model';
 import { Plug } from 'lucide-react';
 import { Checkbox } from '../../ui/Inputs';
@@ -130,8 +129,9 @@ function McpView({state}:{state:McpViewState}){
   return <><p role="alert">{state.message}</p><Button onClick={state.reload}>Обновить</Button></>;
 }
 export function createMcpAccessModel(){return createViewModel(McpView);}
-export function createMcpAccess({model,request,getContext,menu}:{model:ReturnType<typeof createMcpAccessModel>;request:ApiClient;getContext():Context;menu:EditorMenu}) {
-  const isOpen = () => menu.getSnapshot() === 'mcp';
+interface AccessSurface {getSnapshot(): boolean; subscribe(listener:()=>void):()=>void; close():void}
+export function createMcpAccess({model,request,getContext,surface}:{model:ReturnType<typeof createMcpAccessModel>;request:ApiClient;getContext():Context;surface:AccessSurface}) {
+  const isOpen = surface.getSnapshot;
   let controller: AbortController | null = null, current: Operation | null = null;
   let shownStatus: Access | null = null, pending = false;
   const valid = (operation: Operation) => {
@@ -144,7 +144,7 @@ export function createMcpAccess({model,request,getContext,menu}:{model:ReturnTyp
     shownStatus = null; pending = false;
     model.clear();
   }
-  function reset() { menu.close('mcp'); clear(); }
+  function reset() { surface.close(); clear(); }
   async function load(method: Method = 'GET', tunnel = false, workspaceAccess = false, replaceSelectionId?: string) {
     if (method !== 'GET' && pending) return;
     const previous = method === 'GET' ? null : shownStatus;
@@ -178,7 +178,7 @@ export function createMcpAccess({model,request,getContext,menu}:{model:ReturnTyp
       model.publish({state:{kind:'error',message,reload:()=>void load()}});
     }
   }
-  const unsubscribe = menu.subscribe(() => { if (isOpen()) void load(); else clear(); });
+  const unsubscribe = surface.subscribe(() => { if (isOpen()) void load(); else clear(); });
   function dispose() { unsubscribe(); reset(); }
   return {reset, dispose};
 }

@@ -74,7 +74,7 @@ async function waitForRevision(page, revision) {
 }
 
 async function grant(page) {
-  await page.locator('#mcp-access-menu summary').click();
+  await show(page,'mcp');
   await page.getByRole('switch', { name: 'Прямое MCP-подключение', exact: true }).click();
   const secret = page.getByLabel('Токен доступа', { exact: true });
   await expect(secret).toBeVisible();
@@ -90,10 +90,10 @@ async function grant(page) {
       return config.mcpServers.figvam.url === endpoint && config.mcpServers.figvam.headers.Authorization === 'Bearer ' + token;
     } catch { return false; }
   }).toBe(true);
-  await page.locator('#mcp-access-menu').getByRole('button', { name: 'Показать', exact: true }).click();
+  await page.locator('#settings-panel-mcp').getByRole('button', { name: 'Показать', exact: true }).click();
   await expect(secret).toHaveAttribute('type', 'text');
-  await page.locator('#mcp-access-menu').getByRole('button', { name: 'Скрыть', exact: true }).click();
-  await page.locator('#mcp-access-menu summary').click();
+  await page.locator('#settings-panel-mcp').getByRole('button', { name: 'Скрыть', exact: true }).click();
+  await page.locator('#document-mode-editor').click();
   await expect(secret).toHaveCount(0);
   return { token, endpoint };
 }
@@ -227,7 +227,7 @@ test('MCP builds the login prototype, both editors see changes and restart inval
       expect((await newCall('get_document')).documentId).toBe(documentPath.split('/').pop());
       await reopened.locator('#screens .screen-select[data-screen-id="' + loginScreen + '"]').click();
       await preview(reopened, false);
-      await reopened.locator('#mcp-access-menu summary').click();
+      await show(reopened,'mcp');
       await reopened.getByRole('switch', { name: 'Прямое MCP-подключение', exact: true }).click();
       await expect(reopened.getByText('Доступ не предоставлен', { exact: true })).toBeVisible();
       expect((await request.get(access.endpoint, { headers: { Authorization: 'Bearer ' + access.token } })).status()).toBe(401);
@@ -524,7 +524,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
   await expect(page.locator('#screen-boundary')).toContainText('Sign in');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.locator('#preview-viewport')).toContainText('Sign in');
-  await expect(page.locator('#editor-preview #mcp-access-menu')).toHaveCount(0);
+  await expect(page.locator('#editor-preview #settings-workspace')).toHaveCount(0);
   await page.locator('#preview-theme button[data-theme=Dark]').click();
   await expect(page.locator('#preview-theme button[data-theme=Dark]')).toHaveAttribute('aria-pressed', 'true');
   await expect(page.locator('#preview-viewport [data-visual-node="' + background + '"] > .visual-surface')).toHaveCSS('background-color', 'rgb(16, 32, 48)');
@@ -557,7 +557,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
   await call('save_version', { name: 'P2 Login Prototype' });
   // Both screenshot tools work without any editor tab.
   expect(await page.evaluate(() => window.displayMediaRequests)).toBe(0);
-  await page.locator('#mcp-access-menu summary').click();
+  await show(page,'mcp');
   await expect(page.getByRole('region', { name: 'Screen Capture' })).toHaveCount(0);
   const documentUrl = page.url();
   const documentPath = new URL(documentUrl).pathname;

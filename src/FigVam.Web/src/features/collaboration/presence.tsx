@@ -27,7 +27,7 @@ function PresenceMarkers({visible,animate=false}:{visible:Marker[];animate?:bool
   return <>{visible.map(({p,i,x,y})=><span key={p.actorId??i} className="presence-marker" data-animate={animate} style={{left:x,top:y,borderColor:p.color}}>{'◆ '+p.name}</span>)}</>;
 }
 function PresenceSettings({name,color,status,changeName,changeColor}:{name:string;color:string;status:string;changeName(value:string):void;changeColor(value:string):void}){
-  return <><label htmlFor="presence-name">Ваше имя для участников</label><TextInput id="presence-name" maxLength={128} value={name} autoComplete="off" onChange={event=>changeName(event.currentTarget.value)}/><label htmlFor="presence-color">Ваш цвет</label><ColorPicker id="presence-color" ownerMenu="share" label="Ваш цвет" value={color} onCommit={changeColor}/><StatusMessage id="presence-status">{status}</StatusMessage></>;
+  return <><label htmlFor="presence-name">Ваше имя для участников</label><TextInput id="presence-name" maxLength={128} value={name} autoComplete="off" onChange={event=>changeName(event.currentTarget.value)}/><label htmlFor="presence-color">Ваш цвет</label><ColorPicker id="presence-color" label="Ваш цвет" value={color} onCommit={changeColor}/><StatusMessage id="presence-status">{status}</StatusMessage></>;
 }
 export function createPresenceModels(){return {list:createViewModel(PresenceList),badge:createViewModel(PresenceBadge),markers:createViewModel(PresenceMarkers),settings:createViewModel(PresenceSettings)};}
 const cursorPreference = 'figvam.presence.showCursors';

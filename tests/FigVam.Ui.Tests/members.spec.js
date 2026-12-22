@@ -150,6 +150,7 @@ test('live access reconciliation demotes and restores an open document', async (
   await show(page, 'share');
   await expect(page.locator('#member-management')).toBeVisible();
 
+  await page.locator('#document-mode-editor').click();
   const screenReads = [];
   page.on('request', request => {
     const url = new URL(request.url());
@@ -166,7 +167,9 @@ test('live access reconciliation demotes and restores an open document', async (
   });
   await expect(page.locator('#page-access')).toHaveText('Только просмотр страниц.',{timeout:25000});
   await expect(visual(b)).toBeVisible();
+  await show(page,'share');
   await expect(page.locator('#member-management')).toBeHidden();
+  await page.locator('#document-mode-editor').click();
   await expect(page.getByRole('heading',{name:'Members target'})).toBeVisible();
   expect(page.url()).toBe(documentUrl);
   await button(a).click();

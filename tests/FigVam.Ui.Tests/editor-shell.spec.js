@@ -236,7 +236,7 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 500 
   });
 }
 
-test('desktop document navigation, identity and commands share one header and theme moves with canvas controls', async ({ page }) => {
+test('desktop document navigation and identity share one balanced header and theme moves with canvas controls', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);
   for (const width of [1440, 1902]) {
@@ -245,10 +245,9 @@ test('desktop document navigation, identity and commands share one header and th
       const header = document.querySelector('.app-toolbar').getBoundingClientRect();
       const bounds = selector => document.querySelector(selector).getBoundingClientRect();
       const modes = bounds('.document-mode-switch'), identity = bounds('.document-identity');
-      const actions = bounds('.app-header-actions');
-      return header.height <= 56 && [modes, identity, actions].every(rect =>
+      return header.height <= 56 && [modes, identity].every(rect =>
         rect.top >= header.top && rect.bottom <= header.bottom && rect.left >= 0 && rect.right <= innerWidth) &&
-        identity.right <= modes.left && modes.right <= actions.left;
+        identity.right <= modes.left && Math.abs((modes.left+modes.right)/2-innerWidth/2)<=125;
     })).toBe(true);
   }
   await expect(page.locator('.app-toolbar .document-mode-switch')).toHaveCount(1);
@@ -272,7 +271,7 @@ test('desktop document navigation, identity and commands share one header and th
 test('document library owns the four catalogs and preserves the last section', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);
-  await expect(page.getByRole('tablist',{name:'Режим документа'}).getByRole('tab')).toHaveText(['Редактор','Библиотека','Датасеты','Сценарии']);
+  await expect(page.getByRole('tablist',{name:'Режим документа'}).getByRole('tab')).toHaveText(['Редактор','Библиотека','Датасеты','Сценарии','Настройки']);
   await expect(page.getByRole('tablist',{name:'Разделы документа'}).getByRole('tab')).toHaveText(['Слои','Компоненты']);
   await page.locator('#document-mode-library').click();
   await expect(page.getByRole('navigation',{name:'Разделы библиотеки'}).getByRole('button')).toHaveText(['Стили','Токены','Изображения','Шрифты']);
@@ -311,7 +310,7 @@ test('document toolbar keeps all actions inside narrow viewports', async ({ page
   for (const width of [1440, 1280, 1121, 1024, 768, 640, 481, 480, 414, 390, 375, 361, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(() => page.locator('#editor-design').evaluate(editor => {
-      const actions = editor.querySelectorAll('.app-header-actions > button, .app-header-actions > details > summary, #file-menu-trigger, .document-mode-switch > button');
+      const actions = editor.querySelectorAll('#file-menu-trigger, .document-mode-switch > button');
       const outside = [...actions].filter(action => action.getClientRects().length > 0).flatMap(action => {
         const rect = action.getBoundingClientRect();
         return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth ? [] : [{
@@ -434,14 +433,13 @@ test('application theme is global, follows the system only in System mode and pe
     }
     await expect(page.locator('.properties-sidebar')).toHaveCSS('color-scheme', scheme);
   }
-  const menu = page.locator('.settings-menu > summary');
-  const preference = page.locator('.settings-menu').getByRole('group',{name:'Тема приложения'});
+  const preference = page.locator('#settings-panel-appearance').getByRole('group',{name:'Тема приложения'});
   async function selectTheme(theme) {
-    await menu.click();
+    await show(page,'settings');
     const button=preference.locator('[data-theme="'+theme+'"]');
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed','true');
-    await page.keyboard.press('Escape');
+    await page.locator('#document-mode-editor').click();
   }
   const light = 'rgb(255, 255, 255)', dark = 'rgb(32, 40, 54)';
   await expectChrome('dark', dark);
@@ -710,7 +708,7 @@ test('document tabs stay put and side panels resize, collapse and restore locall
     const {x,y,width,height}=item.getBoundingClientRect();return {x,y,width,height};
   }));
   const initial=await positions();
-  for(const name of ['Библиотека','Датасеты','Сценарии','Редактор']){
+  for(const name of ['Библиотека','Датасеты','Сценарии','Настройки','Редактор']){
     const tab=page.getByRole('tab',{name,exact:true});
     await tab.click();
     await expect(tab).toHaveAttribute('aria-selected','true');
@@ -778,7 +776,7 @@ test('document tabs stay put and side panels resize, collapse and restore locall
   await expect(left).toBeHidden();await expect(right).toBeHidden();
   for(const side of ['left','right'])await expectEmbedded(side,10);
   const mobileTabs=await positions();
-  for(const name of ['Библиотека','Датасеты','Сценарии','Редактор']){
+  for(const name of ['Библиотека','Датасеты','Сценарии','Настройки','Редактор']){
     await page.getByRole('tab',{name,exact:true}).click();
     await expect.poll(positions).toEqual(mobileTabs);
   }
@@ -839,4 +837,51 @@ test('compact workspace command bars keep document tools and screen status out o
   await page.getByRole('tab',{name:'Редактор',exact:true}).click();
   await expect(drawing.locator('#undo')).toBeVisible();
   await expect(status).toBeVisible();
+});
+
+test('settings tab consolidates document sharing, MCP, appearance and account without adding header buttons',async({page},testInfo)=>{
+  await page.setViewportSize({width:1440,height:940});
+  await openEditor(page);
+  const header=page.locator('.app-toolbar'), tabs=header.getByRole('tab');
+  await expect(tabs).toHaveText(['Редактор','Библиотека','Датасеты','Сценарии','Настройки']);
+  await expect(header.locator('.app-header-actions,.share-menu,.mcp-menu,.settings-menu,.account-menu')).toHaveCount(0);
+  const settings=page.locator('#settings-workspace');
+  await page.getByRole('tab',{name:'Настройки',exact:true}).click();
+  await expect(settings).toBeVisible();
+  await expect(settings.getByRole('navigation').getByRole('heading')).toHaveText(['Документ','Приложение']);
+  await expect(settings.getByRole('navigation').getByRole('button')).toHaveText(['Совместная работа','MCP','Интерфейс','Учётная запись']);
+  await expect(page.locator('#member-management')).toBeVisible();
+  await expect(page.getByLabel('Роль участника')).toHaveValue('Viewer');
+  await expect(page.getByLabel('Ваше имя для участников')).toBeVisible();
+  await page.locator('#settings-section-mcp').click();
+  const direct=page.getByRole('switch',{name:'Прямое MCP-подключение'});
+  await expect(direct).toHaveAttribute('aria-checked','false');
+  await direct.click();
+  const secret=page.getByLabel('Токен доступа',{exact:true});
+  await expect(secret).toHaveAttribute('type','password');
+  await page.getByRole('button',{name:'Показать',exact:true}).click();
+  await expect(secret).toHaveAttribute('type','text');
+  await page.locator('#settings-section-appearance').click();
+  await expect(secret).toHaveCount(0);
+  const theme=page.locator('#settings-panel-appearance').getByRole('group',{name:'Тема приложения'});
+  await theme.locator('[data-theme=Dark]').click();
+  await expect(page.locator('html')).toHaveCSS('color-scheme','dark');
+  await page.locator('#settings-section-mcp').click();
+  await expect(secret).toHaveAttribute('type','password');
+  await direct.click();
+  await expect(direct).toHaveAttribute('aria-checked','false');
+  await expect(secret).toHaveCount(0);
+  await page.locator('#settings-section-account').click();
+  await expect(page.locator('#settings-panel-account .account-identity')).toContainText('Локальный доступ');
+  await expect(page.locator('#editor-signout')).toBeVisible();
+  await page.locator('#settings-section-collaboration').click();
+  await page.screenshot({path:testInfo.outputPath('settings-collaboration.png')});
+  await page.setViewportSize({width:390,height:844});
+  await expect(settings).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({width:1440,height:940});
+  await page.locator('#document-mode-editor').click();
+  await expect(page.locator('.workspace-status-bar')).toBeVisible();
+  await expect(page.locator('#open-preview')).toBeVisible();
+  await expect(settings).toBeHidden();
 });

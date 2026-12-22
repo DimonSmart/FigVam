@@ -42,9 +42,10 @@ test('independent users receive live cursors at different zooms and can hide the
     await page.locator('#screens [data-screen-id="'+screen+'"]').click();
     await expect(page.locator('#screen-boundary [data-visual-node="'+node+'"]')).toBeVisible();
     await page.locator('#actual-size').click();
-    await page.locator('.share-menu > summary').click();
+    await page.locator('#document-mode-settings').click();
+    await page.locator('#settings-section-collaboration').click();
     await page.locator('#presence-name').fill(name);
-    await page.keyboard.press('Escape');
+    await page.locator('#document-mode-editor').click();
   }
   async function point(page,x,y){
     const box=await page.locator('#screen-boundary').boundingBox();
@@ -95,6 +96,9 @@ test('independent users receive live cursors at different zooms and can hide the
     await b.locator('#zoom-in').click();
     await expect(a.locator('.presence-count')).toHaveText('2');
     await expect(b.locator('.presence-count')).toHaveText('2');
+    await b.locator('#status-participants').click();
+    await expect(b.locator('#settings-panel-collaboration')).toBeVisible();
+    await b.locator('#document-mode-editor').click();
     await expect(b.locator('#zoom-level')).toHaveText('125%');
     const timings=[];
     for(const [x,y] of [[230,180],[310,210],[360,280]])timings.push(await move(a,b,'Alice',x,y));

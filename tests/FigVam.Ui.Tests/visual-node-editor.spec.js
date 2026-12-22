@@ -423,8 +423,7 @@ test('retry after a lost acknowledgement reuses the identical atomic edit', asyn
   await text.fill('Сохранить один раз');
   const retry = panel.getByRole('button', { name: 'Повторить сохранение свойств', exact: true });
   await expect(retry).toBeVisible();
-  await show(page,'account');
-  await page.locator('#editor-close-document').click();
+  await page.getByRole('link',{name:'← Документы'}).click();
   const warning=page.getByRole('alertdialog');
   await expect(warning).toContainText('Сервер не подтвердил сохранение');
   await warning.getByRole('button',{name:'Остаться'}).click();
@@ -988,7 +987,7 @@ for (const back of [false, true]) test('inspector drains newer input on ' + (bac
       window.addEventListener('popstate',()=>resolve(),{once:true});
       history.back();
     }));
-    else {await show(page,'account');await page.locator('#editor-close-document').click();}
+    else {await page.getByRole('link',{name:'← Документы'}).click();}
     await expect(page.locator('#editor-view')).toBeVisible();
     release();
     await expect(page).toHaveURL(/\/$/);
@@ -1003,8 +1002,7 @@ test('inspector invalid draft requires explicit discard on close',async ({page,r
   await openInspector(page,documentId,nodeId);
   await page.locator('#visual-property-width').fill('-1');
   for(const name of ['Остаться','Выйти без сохранения']){
-    await show(page,'account');
-    await page.locator('#editor-close-document').click();
+    await page.getByRole('link',{name:'← Документы'}).click();
     await page.getByRole('alertdialog').getByRole('button',{name}).click();
     if(name==='Остаться')await expect(page.locator('#visual-property-width')).toHaveValue('-1');
   }

@@ -163,12 +163,11 @@ test('the inspector and Design/Preview share themed spacing without changing the
     await page.keyboard.press('Escape');
   }
   await checkDesignTheme('Light');
-  const appTheme = page.locator('.settings-menu').getByLabel('Тема приложения');
-  const appMenu = page.locator('.settings-menu > summary');
+  const appTheme = page.locator('#settings-panel-appearance').getByRole('group',{name:'Тема приложения'});
   async function setAppTheme(theme) {
-    await appMenu.click();
+    await show(page,'settings');
     await appTheme.locator('[data-theme="'+theme+'"]').click();
-    await page.keyboard.press('Escape');
+    await page.locator('#document-mode-editor').click();
   }
   const inputSurface = design.locator(visual(input) + ' > .visual-surface');
   const designColors = () => inputSurface.evaluate(element => {

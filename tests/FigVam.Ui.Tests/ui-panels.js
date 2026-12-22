@@ -3,6 +3,14 @@ const { expect } = require('@playwright/test');
 async function show(page, panel) {
   // Wait for async navigation to finish before testing responsive panel visibility.
   await expect(page.locator('#editor-view')).toBeVisible();
+  const settingsSections={share:'collaboration',mcp:'mcp',settings:'appearance',account:'account'};
+  if(settingsSections[panel]){
+    await page.locator('#document-mode-settings').click();
+    await page.locator('#settings-section-'+settingsSections[panel]).click();
+    await expect(page.locator('#settings-panel-'+settingsSections[panel])).toBeVisible();
+    return;
+  }
+  if(await page.locator('#settings-workspace').isVisible())await page.locator('#document-mode-editor').click();
   if (panel === 'playground-settings') {
     if(await page.locator('#playground-settings').isHidden())await page.locator('#playground-panel-toggle').click();
     const trigger=page.locator('#playground-settings-toggle');
@@ -62,7 +70,6 @@ async function show(page, panel) {
     return;
   }
   const menus = {
-    settings: '.settings-menu', account: '.account-menu', share: '.share-menu',
     palette: '.palette-options', screen: '.screen-options',
     page: '#pages > li:has(> .page-select[aria-pressed="true"]) > .navigator-context-menu'
   };

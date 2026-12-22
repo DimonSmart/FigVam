@@ -1,10 +1,11 @@
 const { randomUUID } = require('node:crypto');
 const { expect } = require('@playwright/test');
+const { show } = require('./ui-panels');
 
 async function openMcp(page, server, timeout) {
-  const menu = page.locator('#mcp-access-menu');
-  await menu.locator('summary').click();
-  await menu.getByRole('button', { name: 'Разрешить', exact: true }).click();
+  const menu=page.locator('#settings-panel-mcp');
+  await show(page,'mcp');
+  await menu.getByRole('switch',{name:'Прямое MCP-подключение'}).click();
   const secret = menu.getByLabel('Токен доступа', { exact: true });
   await expect(secret).toBeVisible();
   const token = await secret.inputValue();
@@ -12,7 +13,7 @@ async function openMcp(page, server, timeout) {
   if (endpoint.origin !== server.url || endpoint.pathname !== '/mcp' || endpoint.search || endpoint.hash) {
     throw new Error('Expected the direct loopback MCP endpoint');
   }
-  await menu.locator('summary').click();
+  await page.locator('#document-mode-editor').click();
 
   let nextId = 0;
   let protocolVersion;
