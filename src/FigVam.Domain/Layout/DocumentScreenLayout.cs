@@ -42,7 +42,10 @@ public static class DocumentScreenLayout
         if (projectTabs && (document.ComponentInstances.Count > 0 || document.Nodes.Any(n => n.Kind == "TabControl" && n.TabControl is not null || n.Kind == "NumericInput" && !n.TemplateVisual || (n.Kind == "Button" || n.Kind == "TextInput") && !n.TemplateVisual || (ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) && !n.TemplateVisual)) && document.Screens.Any(s => s.Id == screenId))
         {
             var projectionDiagnostics = new List<LayoutDiagnostic>();
-            var projected = PreviewTreeProjection.Expand(document, screenId, profile!, null, theme, projectionDiagnostics, expandComponents: false, expandDesignComponents: true);
+            var projected = PreviewTreeProjection.Expand(document, screenId, profile!, null, theme, projectionDiagnostics, new PreviewProjectionOptions {
+            ExpandComponents = false,
+            ExpandDesignComponents = true
+        });
             if (!ReferenceEquals(projected, document))
             {
                 var result = CalculateCore(projected, screenId, installedProfile, viewport, theme, projectTabs: false);

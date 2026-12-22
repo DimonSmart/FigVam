@@ -41,7 +41,10 @@ public sealed class DesignComponentProjectionTests
         var profile=new VisualNodeProfile();
         var diagnostics=new List<LayoutDiagnostic>();
         var design=PreviewTreeProjection.Expand(doc,screen,profile,null,TokenTheme.Light,diagnostics,
-            expandComponents:false,expandDesignComponents:true);
+            new PreviewProjectionOptions {
+            ExpandComponents = false,
+            ExpandDesignComponents = true
+        });
         var preview=PreviewTreeProjection.Expand(doc,screen,profile,null,TokenTheme.Light,[]);
         Assert.Empty(diagnostics);
         Assert.Equal(preview.Nodes.Select(n=>n.Id).Order().ToArray(),design.Nodes.Select(n=>n.Id).Order().ToArray());

@@ -96,7 +96,9 @@ public sealed class UniversalControlTemplateTests
             var profile = new VisualNodeProfile();
             var diagnostics = new List<LayoutDiagnostic>();
             var projected = PreviewTreeProjection.Expand(document, screen, profile, null, TokenTheme.Light, diagnostics,
-                numericValues: new Dictionary<Guid, double> { [owner] = value });
+                new PreviewProjectionOptions {
+            NumericValues = new Dictionary<Guid, double> { [owner] = value }
+        });
             Assert.Empty(diagnostics);
             var geometry = projected.Nodes.Where(n => n.RangeGeometry is not null).ToArray();
             Assert.Equal(slider ? 2 : 1, geometry.Length);

@@ -26,7 +26,9 @@ public sealed class NumericTemplateProjectionTests
         var diagnostics = new List<LayoutDiagnostic>();
         var first = PreviewTreeProjection.Expand(document, screen, Profile, null, TokenTheme.Light, diagnostics);
         var second = PreviewTreeProjection.Expand(document, screen, Profile, null, TokenTheme.Dark, diagnostics,
-            numericValues: new Dictionary<Guid, double> { [owner] = 100 });
+            new PreviewProjectionOptions {
+            NumericValues = new Dictionary<Guid, double> { [owner] = 100 }
+        });
         Assert.Empty(diagnostics);
         var parts = first.Nodes.Where(n => n.NumericPart is not null).ToDictionary(n => n.NumericPart!.Role);
         Assert.Equal(3, parts.Count);

@@ -143,7 +143,9 @@ public sealed class ButtonTemplateTests
         Assert.Null(native.ButtonState);
         Assert.Equal(new NodeStringValue("Legacy"), native.Properties["text"]);
         var explicitPreview = PreviewTreeProjection.Expand(doc, screen.Id, Profile, null, TokenTheme.Light, diagnostics,
-            controlPartStates: new Dictionary<Guid, ControlVisualState> { [owner.Id] = ControlVisualState.Hover });
+            new PreviewProjectionOptions {
+            ControlPartStates = new Dictionary<Guid, ControlVisualState> { [owner.Id] = ControlVisualState.Hover }
+        });
         Assert.Empty(diagnostics);
         var hovered = explicitPreview.Nodes.Single(n => n.Id == owner.Id);
         Assert.Equal(ControlVisualState.Hover, hovered.ButtonState);
@@ -161,7 +163,9 @@ public sealed class ButtonTemplateTests
         Assert.Empty(DocumentStructureValidator.Validate(doc, Profile));
         var diagnostics = new List<LayoutDiagnostic>();
         var projection = PreviewTreeProjection.Expand(doc, screen.Id, Profile, null, TokenTheme.Light, diagnostics,
-            controlPartStates: new Dictionary<Guid, ControlVisualState> { [owner.Id] = ControlVisualState.Pressed });
+            new PreviewProjectionOptions {
+            ControlPartStates = new Dictionary<Guid, ControlVisualState> { [owner.Id] = ControlVisualState.Pressed }
+        });
         Assert.Empty(diagnostics);
         var root = projection.Nodes.Single(n => n.Id == owner.Id);
         Assert.Equal(ControlVisualState.Pressed, root.ButtonState);

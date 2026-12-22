@@ -209,7 +209,10 @@ public sealed partial class NodeRepeaterTests : IDisposable
         var diagnostics = new List<FigVam.Domain.Layout.LayoutDiagnostic>();
         var contexts = new Dictionary<Guid, RepeaterItemContext>();
         var expanded = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics,
-            runtimeOccurrence: (_, _, _) => { }, runtimeItem: (id, context) => contexts[id] = context);
+            new FigVam.Domain.Layout.PreviewProjectionOptions {
+            RuntimeOccurrence = (_, _, _) => { },
+            RuntimeItem = (id, context) => contexts[id] = context
+        });
         Assert.Empty(diagnostics);
         var rows = expanded.Nodes.Single(n => n.Id == owner).ChildIds;
         Assert.Equal(2, rows.Count);
@@ -229,7 +232,9 @@ public sealed partial class NodeRepeaterTests : IDisposable
         var diagnostics = new List<FigVam.Domain.Layout.LayoutDiagnostic>();
         var runtimeSources = new Dictionary<Guid, Guid>();
         var runtime = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics,
-            runtimeOccurrence: (_, source, id) => runtimeSources[id] = source);
+            new FigVam.Domain.Layout.PreviewProjectionOptions {
+            RuntimeOccurrence = (_, source, id) => runtimeSources[id] = source
+        });
         var layout = FigVam.Domain.Layout.PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics);
         Assert.Empty(diagnostics);
         var ids = layout.Nodes.Single(n => n.Id == owner).ChildIds;

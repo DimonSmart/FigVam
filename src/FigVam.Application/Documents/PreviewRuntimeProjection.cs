@@ -530,20 +530,26 @@ public sealed class PreviewRuntimeProjection
         var componentById = runtimeAddresses is null ? null : document.ComponentInstances.ToDictionary(item => item.NodeId);
         var nodeById = runtimeAddresses is null ? null : document.Nodes.ToDictionary(item => item.Id);
         var projected = PreviewTreeProjection.Expand(effective, screenId, profile, selection.DatasetId, selection.Theme,
-            diagnostics, session.TabSelections(), numericValues: session.NumericValues(), semanticPartStates: partStates,
-            toggleValues: session.ToggleValues(), textValues: session.TextInputValues(),
-            disclosureStates: session.DisclosureStates, disclosureValues: session.Values, previewToday: session.PreviewToday,
-            applyBehavior: session.HasBehaviorBindings ? (node, id, origin) => session.ApplyBehaviorProperties(node, id, profile, origin) : null,
-            collectionView: (id, view) => session.ResolveCollectionView(session.RuntimeSurfaceId ?? Guid.Empty, id, view),
-            collectionVariable: id => session.VariableValues[id],
-            groupExpanded: (id, key) => session.IsGroupExpanded(session.RuntimeSurfaceId ?? Guid.Empty, id, key),
-            propertyOrigin: (nodeId, property, origin) => AddOrigin(propertyOrigins, nodeId, property, origin),
-            sourcePropertyOrigins: sourceOrigins.ToDictionary(pair => pair.Key,
+            diagnostics, new PreviewProjectionOptions {
+            TabSelections = session.TabSelections(),
+            NumericValues = session.NumericValues(),
+            SemanticPartStates = partStates,
+            ToggleValues = session.ToggleValues(),
+            TextValues = session.TextInputValues(),
+            DisclosureStates = session.DisclosureStates,
+            DisclosureValues = session.Values,
+            PreviewToday = session.PreviewToday,
+            ApplyBehavior = session.HasBehaviorBindings ? (node, id, origin) => session.ApplyBehaviorProperties(node, id, profile, origin) : null,
+            CollectionView = (id, view) => session.ResolveCollectionView(session.RuntimeSurfaceId ?? Guid.Empty, id, view),
+            CollectionVariable = id => session.VariableValues[id],
+            GroupExpanded = (id, key) => session.IsGroupExpanded(session.RuntimeSurfaceId ?? Guid.Empty, id, key),
+            PropertyOrigin = (nodeId, property, origin) => AddOrigin(propertyOrigins, nodeId, property, origin),
+            SourcePropertyOrigins = sourceOrigins.ToDictionary(pair => pair.Key,
                 pair => (IReadOnlyList<PreviewPropertyOrigin>)pair.Value),
-            temporaryParameterOverrides: temporaryParameterOverrides,
-            evaluateParameter: session.EvaluateComponentParameter,
-            runtimeInteraction: interactionOccurrences is null ? null : interactionOccurrences.Add,
-            runtimeAddress: (nodeId, sourceNodeId, scopeId, repeaterId, itemKey, componentSourceId, componentOccurrenceId) =>
+            TemporaryParameterOverrides = temporaryParameterOverrides,
+            EvaluateParameter = session.EvaluateComponentParameter,
+            RuntimeInteraction = interactionOccurrences is null ? null : interactionOccurrences.Add,
+            RuntimeAddress = (nodeId, sourceNodeId, scopeId, repeaterId, itemKey, componentSourceId, componentOccurrenceId) =>
             {
                 if (runtimeAddresses is null) return;
                 var instance = componentSourceId is Guid anchorId ? componentById!.GetValueOrDefault(anchorId) : null;
@@ -573,7 +579,8 @@ public sealed class PreviewRuntimeProjection
                             ["nodeId"] = session.SourceNodeId(sourceNodeId) } : null,
                     ["surfaceId"] = session.RuntimeSurfaceId ?? Guid.Empty
                 };
-            });
+            }
+        });
         if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
             throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "The active screen exceeds preview expansion limits.");
         var result = FromProjected(projected, screenId, session);

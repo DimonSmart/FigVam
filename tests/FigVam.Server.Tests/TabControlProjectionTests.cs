@@ -85,7 +85,9 @@ public sealed class TabControlProjectionTests
         var diagnostics = new List<LayoutDiagnostic>();
         var before = PreviewTreeProjection.Expand(document, screen, Profile, null, TokenTheme.Light, diagnostics);
         var next = PreviewTreeProjection.Expand(document, screen, Profile, null, TokenTheme.Light, diagnostics,
-            new Dictionary<Guid, Guid?> { [control] = config.Tabs[1].ContentNodeId });
+            new PreviewProjectionOptions {
+            TabSelections = new Dictionary<Guid, Guid?> { [control] = config.Tabs[1].ContentNodeId }
+        });
         Assert.Empty(diagnostics);
         Assert.Equal(before.Nodes.Where(n => n.TabHeader is not null).Select(n => n.Id),
             next.Nodes.Where(n => n.TabHeader is not null).Select(n => n.Id));
@@ -103,10 +105,15 @@ public sealed class TabControlProjectionTests
         document = TabControlDocument.SetDefinition(document, control, config with { Tabs = [config.Tabs[0], disabled, config.Tabs[2]] });
         var requested = new Dictionary<Guid, Guid?> { [control] = disabled.ContentNodeId };
         var diagnostics = new List<LayoutDiagnostic>();
-        var design = PreviewTreeProjection.Expand(document, screen, Profile, null, TokenTheme.Light, diagnostics, requested, expandComponents: false);
+        var design = PreviewTreeProjection.Expand(document, screen, Profile, null, TokenTheme.Light, diagnostics, new PreviewProjectionOptions {
+            TabSelections = requested,
+            ExpandComponents = false
+        });
         Assert.Empty(diagnostics);
         Assert.Contains(design.Nodes, n => n.Id == disabled.ContentNodeId);
-        var preview = PreviewTreeProjection.Expand(document, screen, Profile, null, TokenTheme.Light, diagnostics, requested);
+        var preview = PreviewTreeProjection.Expand(document, screen, Profile, null, TokenTheme.Light, diagnostics, new PreviewProjectionOptions {
+            TabSelections = requested
+        });
         Assert.DoesNotContain(preview.Nodes, n => n.Id == disabled.ContentNodeId);
         Assert.Contains(diagnostics, d => d.Code == "INVALID_TAB_SELECTION");
     }

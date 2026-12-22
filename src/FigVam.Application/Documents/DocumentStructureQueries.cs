@@ -298,26 +298,38 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             try
             {
                 projected = PreviewTreeProjection.Expand(document, query.ScreenId, profile, query.DatasetId, query.Theme, diagnostics,
-                query.TabSelections, query.TabHeaderStates, expandComponents: query.Viewport is not null, numericValues: query.NumericValues, controlPartStates: query.ControlPartStates, semanticPartStates: semantic, tabAliases: aliases, toggleValues: query.ToggleValues, textValues: query.TextValues,
-                disclosureStates: query.PreviewSession?.DisclosureStates, disclosureValues: query.PreviewSession?.Values,
-                previewToday: query.PreviewSession?.PreviewToday,
-                applyBehavior: query.PreviewSession is { HasBehaviorBindings: true } behaviorSession
+                new PreviewProjectionOptions {
+            TabSelections = query.TabSelections,
+            TabHeaderStates = query.TabHeaderStates,
+            ExpandComponents = query.Viewport is not null,
+            NumericValues = query.NumericValues,
+            ControlPartStates = query.ControlPartStates,
+            SemanticPartStates = semantic,
+            TabAliases = aliases,
+            ToggleValues = query.ToggleValues,
+            TextValues = query.TextValues,
+            DisclosureStates = query.PreviewSession?.DisclosureStates,
+            DisclosureValues = query.PreviewSession?.Values,
+            PreviewToday = query.PreviewSession?.PreviewToday,
+            ApplyBehavior = query.PreviewSession is { HasBehaviorBindings: true } behaviorSession
                     ? (node, id, origin) => behaviorSession.ApplyBehaviorProperties(node, id, profile, origin) : null,
-                 collectionView: query.PreviewSession is { } collectionSession ? (id, view) => collectionSession.ResolveCollectionView(collectionSession.RuntimeSurfaceId ?? Guid.Empty, id, view) : null,
-                 collectionVariable: query.PreviewSession is { } variableSession ? id => variableSession.VariableValues[id] : null,
-                 groupExpanded: query.PreviewSession is { } groupSession ? (id, key) => groupSession.IsGroupExpanded(groupSession.RuntimeSurfaceId ?? Guid.Empty, id, key) : null,
-                 visualOccurrence: visualOccurrence,
-                 evaluateParameter: query.PreviewSession is { } parameterSession ? parameterSession.EvaluateComponentParameter : null,
-                 designCollectionLimit: query.DesignDataPreview ? designLimit : null,
-                 designSampleTemplate: designSampleTemplate, designSampleIndex: query.DesignSampleIndex ?? 0,
-                 expandDesignComponents: designComponentProjection,
-                 runtimeAddress: !designProjection ? null : (id, sourceId, scope, owner, key, componentSource, componentOccurrence) => designAddresses[id] = (sourceId, owner, key),
-                 runtimeCollection: !designProjection ? null : (id, info) =>
+            CollectionView = query.PreviewSession is { } collectionSession ? (id, view) => collectionSession.ResolveCollectionView(collectionSession.RuntimeSurfaceId ?? Guid.Empty, id, view) : null,
+            CollectionVariable = query.PreviewSession is { } variableSession ? id => variableSession.VariableValues[id] : null,
+            GroupExpanded = query.PreviewSession is { } groupSession ? (id, key) => groupSession.IsGroupExpanded(groupSession.RuntimeSurfaceId ?? Guid.Empty, id, key) : null,
+            VisualOccurrence = visualOccurrence,
+            EvaluateParameter = query.PreviewSession is { } parameterSession ? parameterSession.EvaluateComponentParameter : null,
+            DesignCollectionLimit = query.DesignDataPreview ? designLimit : null,
+            DesignSampleTemplate = designSampleTemplate,
+            DesignSampleIndex = query.DesignSampleIndex ?? 0,
+            ExpandDesignComponents = designComponentProjection,
+            RuntimeAddress = !designProjection ? null : (id, sourceId, scope, owner, key, componentSource, componentOccurrence) => designAddresses[id] = (sourceId, owner, key),
+            RuntimeCollection = !designProjection ? null : (id, info) =>
                  {
                      var config = designSources![info.SourceNodeId].Repeater!;
                      designCollections[id] = new(config.DatasetId, document.Datasets.FirstOrDefault(d => d.Id == config.DatasetId)?.Name ?? "Dataset unavailable",
                          config.TemplateNodeId, info.SourceCount, info.VisibleCount, Math.Min(info.VisibleCount, designLimit));
-                 });
+                 }
+        });
             }
             catch (BehaviorEvaluationException error)
             {

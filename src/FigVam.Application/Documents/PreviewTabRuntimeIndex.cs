@@ -50,19 +50,22 @@ internal sealed class PreviewTabRuntimeIndex
             var interactions = new List<PreviewInteractionOccurrence>();
             var diagnostics = new List<LayoutDiagnostic>();
             var projected = needsOccurrences ? PreviewTreeProjection.Expand(document, screen.Id, profile, datasetId, theme, diagnostics,
-                runtimeOccurrence: (scope, source, target) =>
+                new PreviewProjectionOptions {
+            RuntimeOccurrence = (scope, source, target) =>
                 {
                     index.SourceIds[target] = source;
                     if (scope == Guid.Empty) return;
                     if (!scopes.TryGetValue(scope, out var map)) scopes[scope] = map = [];
                     map[source] = target;
-                }, runtimeItem: (target, item) => { itemContexts[target] = item; index.ItemContexts.TryAdd(target, item); },
-                collectionView: session is null ? null : (id, view) => session.ResolveCollectionView(surface, id, view),
-                collectionVariable: session is null ? null : id => session.VariableValues[id],
-                runtimeCollection: (id, info) => index.Collections[new(surface, id)] = info,
-                groupExpanded: session is null ? null : (id, key) => session.IsGroupExpanded(surface, id, key),
-                runtimeGroup: (id, group) => index.Groups[new(surface, id)] = group,
-                runtimeInteraction: interactions.Add) : document;
+                },
+            RuntimeItem = (target, item) => { itemContexts[target] = item; index.ItemContexts.TryAdd(target, item); },
+            CollectionView = session is null ? null : (id, view) => session.ResolveCollectionView(surface, id, view),
+            CollectionVariable = session is null ? null : id => session.VariableValues[id],
+            RuntimeCollection = (id, info) => index.Collections[new(surface, id)] = info,
+            GroupExpanded = session is null ? null : (id, key) => session.IsGroupExpanded(surface, id, key),
+            RuntimeGroup = (id, group) => index.Groups[new(surface, id)] = group,
+            RuntimeInteraction = interactions.Add
+        }) : document;
             if (diagnostics.Any(d => d.Code == "PREVIEW_EXPANSION_LIMIT"))
                 throw new InvalidOperationException("The tab session tree exceeds the preview expansion limit.");
 

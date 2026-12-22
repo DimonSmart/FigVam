@@ -2453,7 +2453,9 @@ public sealed class DocumentPreviewTests
             var nodes = new EnumeratedNodes(document.Nodes);
             var diagnostics = new List<LayoutDiagnostic>();
             var projected = PreviewTreeProjection.Expand(document with { Nodes = nodes }, screen,
-                new VisualNodeProfile(), null, TokenTheme.Light, diagnostics, expandComponents: false);
+                new VisualNodeProfile(), null, TokenTheme.Light, diagnostics, new PreviewProjectionOptions {
+            ExpandComponents = false
+        });
             Assert.Empty(diagnostics);
             foreach (var control in tabControls)
                 Assert.Single(projected.Nodes, node => node.TabHeader is { Selected: true } header && header.ControlId == control);

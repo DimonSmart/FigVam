@@ -13,7 +13,10 @@ public sealed partial class NodeRepeaterTests
         var document = Document("""{"rows":[{"person":{"name":"Alice"}},{"person":{"name":"Bob"}}]}""");
         document = document with { Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = Config() } : n).ToArray() };
         var diagnostics = new List<LayoutDiagnostic>();
-        var design = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics, expandComponents: false, designCollectionLimit: 20);
+        var design = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics, new PreviewProjectionOptions {
+            ExpandComponents = false,
+            DesignCollectionLimit = 20
+        });
         var preview = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, []);
         var designIds = design.Nodes.Single(n => n.Id == owner).ChildIds;
         Assert.Equal(preview.Nodes.Single(n => n.Id == owner).ChildIds.ToArray(), designIds.ToArray());
@@ -41,7 +44,11 @@ public sealed partial class NodeRepeaterTests
     {
         var document = Document("""{"rows":[{"person":{"name":"Alice"}},{"person":{"name":"Bob"}}]}""");
         document = document with { Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = Config() } : n).ToArray() };
-        var sample = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, [], expandComponents: false, designSampleTemplate: template, designSampleIndex: 1);
+        var sample = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, [], new PreviewProjectionOptions {
+            ExpandComponents = false,
+            DesignSampleTemplate = template,
+            DesignSampleIndex = 1
+        });
         Assert.Equal(template, Assert.Single(sample.Nodes.Single(n => n.Id == owner).ChildIds));
         Assert.Equal(new NodeStringValue("Bob"), sample.Nodes.Single(n => n.Id == template).Properties["text"]);
         Assert.False(document.Nodes.Single(n => n.Id == template).Properties.ContainsKey("text"));
@@ -56,7 +63,10 @@ public sealed partial class NodeRepeaterTests
             Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = Config() with { Bindings = [] } } : n.Id == template
                 ? n with { PrototypeBindings = n.PrototypeBindings.SetItem("text", new BehaviorVariableReference(variable)) } : n).ToArray() };
         var diagnostics = new List<LayoutDiagnostic>();
-        var projected = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics, expandComponents: false, designCollectionLimit: 20);
+        var projected = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, diagnostics, new PreviewProjectionOptions {
+            ExpandComponents = false,
+            DesignCollectionLimit = 20
+        });
         var item = Assert.Single(projected.Nodes.Single(n => n.Id == owner).ChildIds);
         Assert.Equal(new NodeStringValue("Initial"), projected.Nodes.Single(n => n.Id == item).Properties["text"]);
         Assert.Empty(diagnostics);
@@ -67,7 +77,10 @@ public sealed partial class NodeRepeaterTests
     {
         var document = Document("""{"rows":[]}""");
         document = document with { Nodes = document.Nodes.Select(n => n.Id == owner ? n with { Repeater = Config() } : n).ToArray() };
-        var design = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, [], expandComponents: false, designCollectionLimit: 20);
+        var design = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, [], new PreviewProjectionOptions {
+            ExpandComponents = false,
+            DesignCollectionLimit = 20
+        });
         var preview = PreviewTreeProjection.Expand(document, screen, new Profile(), null, default, []);
         Assert.Equal(Assert.Single(preview.Nodes.Single(n => n.Id == owner).ChildIds), Assert.Single(design.Nodes.Single(n => n.Id == owner).ChildIds));
     }
