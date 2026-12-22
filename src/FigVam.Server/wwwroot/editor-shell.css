@@ -1119,21 +1119,36 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 
 .app-shell #screen-resize:not([hidden]) { display: grid; gap: 8px; }
 /* One compact size editor, shared between screens and Playground. */
-.size-editor { display:grid; gap:6px; min-width:0; }
-.size-editor-toolbar { display:flex; gap:6px; align-items:center; justify-content:flex-end; min-width:0; }
-.size-editor-toolbar > select { flex:1; min-width:0; width:100%; }
-.size-editor-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:start; }
+/* Collapsed inspector row and its anchored editor. No permanent duplicate dimensions. */
+.size-editor { min-width:0; position:relative; }
+.size-editor-row { display:flex; align-items:center; justify-content:space-between; gap:8px; min-width:0; }
+.size-editor-label { font-size:12px; font-weight:600; color:var(--ui-text); min-width:0; }
+.size-editor-trigger { display:inline-flex; align-items:center; justify-content:space-between; gap:7px; padding:4px 8px; min-height:30px; min-width:106px; max-width:60%; flex:0 0 auto; border:1px solid var(--ui-border); background:var(--ui-surface); color:var(--ui-text); border-radius:var(--ui-radius); font-size:13px; font-variant-numeric:tabular-nums; cursor:pointer; }
+.size-editor-trigger > span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.size-editor-trigger > svg { flex:none; }
+.size-editor-trigger[aria-expanded=true] { border-color:var(--ui-accent); background:var(--ui-selected); }
+.size-editor-trigger[aria-expanded=true] > svg { transform:rotate(180deg); }
+.size-editor-portal-host { position:absolute; width:0; height:0; }
+.size-editor-positioner { z-index:100; }
+.size-editor-popup { box-sizing:border-box; width:min(320px,calc(100vw - 16px)); max-width:var(--available-width,calc(100vw - 16px)); max-height:var(--available-height,calc(100vh - 16px)); overflow:auto; display:grid; gap:8px; padding:10px; outline:none; border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-surface); color:var(--ui-text); box-shadow:0 6px 20px var(--ui-shadow-color); }
+.size-editor-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; align-items:start; }
+.size-editor-fields--swap { grid-template-columns:repeat(2,minmax(0,1fr)) auto; align-items:end; }
 .size-editor-axis { display:grid; gap:5px; min-width:0; }
 .size-editor-field { display:grid; gap:3px; min-width:0; }
 .size-editor-field > span { color:var(--ui-muted); font-size:11px; }
 .size-editor-field input { width:100%; min-width:0; margin:0; font-variant-numeric:tabular-nums; }
-.size-editor-swap { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; padding:4px 7px; }
+.size-editor-swap { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; padding:4px 7px; min-height:32px; }
 .size-editor-axis .node-property { min-width:0; margin:0; }
 .size-editor-axis .node-property label { font-size:12px; color:var(--ui-muted); }
 .size-editor-axis .node-property :is(input,select) { width:100%; }
-.size-editor :is(input,select) { font-size:13px; min-height:32px; }
-#playground-settings .size-editor :is(input,select) { font-size:13px; min-height:32px; }
-#playground-settings .size-editor-axis .node-property > button { justify-self:start; min-height:26px; font-size:12px; padding:3px 6px; }
+.size-editor-popup :is(input,select), #playground-settings .size-editor-popup :is(input,select) { font-size:13px; min-height:32px; }
+.size-editor-popup .size-editor-axis .node-property > button { justify-self:start; min-height:26px; font-size:12px; padding:3px 6px; }
+.size-editor-presets { display:grid; gap:2px; padding-block-start:6px; border-top:1px solid var(--ui-border); }
+.size-editor-presets-title { color:var(--ui-muted); font-size:11px; padding:2px 6px; }
+.size-editor-popup .size-editor-preset, .app-shell #screen-create .size-editor-popup .size-editor-preset, #playground-settings .size-editor-popup .size-editor-preset { display:flex; align-items:center; justify-content:space-between; gap:8px; text-align:start; border:0; background:transparent; color:var(--ui-text); font-size:13px; min-height:28px; padding:4px 6px; width:100%; }
+.size-editor-popup .size-editor-preset[aria-pressed=true], .app-shell #screen-create .size-editor-popup .size-editor-preset[aria-pressed=true], #playground-settings .size-editor-popup .size-editor-preset[aria-pressed=true] { background:var(--ui-selected); color:var(--ui-accent); }
+.size-editor-popup .size-editor-preset:hover:not(:disabled):not([aria-pressed=true]), .app-shell #screen-create .size-editor-popup .size-editor-preset:hover:not(:disabled):not([aria-pressed=true]), #playground-settings .size-editor-popup .size-editor-preset:hover:not(:disabled):not([aria-pressed=true]) { background:var(--ui-muted-surface); }
+.size-editor-popup .size-editor-preset > svg { flex:none; }
 .app-shell #screen-size-empty { margin: 0; color: var(--ui-muted); }
 .app-shell :is(#screen-size-status,#screen-size-error):empty { display: none; }
 
@@ -1415,10 +1430,10 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .playground-advanced { padding-block-start:10px; border-block-start:1px solid var(--ui-border); }
 .playground-advanced[hidden] { display:none !important; }
 .playground-mode .playground-configuration .playground-public-parameters { margin-top:0; border:0; padding:7px 0 10px; }
-.playground-mode .playground-configuration .playground-size-section { border:0; border-top:1px solid var(--ui-border); padding:7px 0 10px; margin:8px 0; }
+.playground-mode .playground-configuration .playground-size-section { border:0; border-top:1px solid var(--ui-border); padding:6px 0; margin:4px 0; }
 .playground-mode .playground-configuration :is(.playground-public-parameters,.playground-size-section) legend { padding:0 5px 0 0; }
 .playground-size-limits { font-size:12px; }
-.playground-size-limits[open] .size-editor { margin-block:6px; }
+.playground-size-limits[open] .size-editor-fields { margin-block:6px; }
 .playground-public-parameters .node-property { margin:0; }
 .playground-mode .playground-configuration .playground-public-parameters .node-property > label {
   grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:5px; font-size:13px; font-weight:600;

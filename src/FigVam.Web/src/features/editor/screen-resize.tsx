@@ -1,13 +1,19 @@
+import { useEffect, useState } from 'react';
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
-import { SizeEditor, SizeNumberField, screenSizePresets } from '../../ui/SizeEditor';
+import { SizeEditor, SizeNumberField, screenSizePresets, sizeSummary } from '../../ui/SizeEditor';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 
 function ResizeView({available, visible, draft, readOnly, pending, retry, error, change, apply, cancel, repeat}: {
   available: boolean; visible:boolean; draft: Record<Axis,string>; readOnly: boolean; pending: boolean;
   retry: boolean; error: string; change(axis: Axis,value: string): void; apply(): void; cancel(): void; repeat(): void;
 }) {
+  const [open,setOpen]=useState(false);
+  useEffect(()=>{if(!visible)setOpen(false);},[visible]);
+  const feedback=<><Button id="resize-retry" hidden={!retry} onClick={repeat}>Повторить</Button>
+    <StatusMessage id="screen-size-status">{pending?'Сохранение…':''}</StatusMessage>
+    <InlineError id="screen-size-error">{error}</InlineError></>;
   const field=(axis:Axis)=><SizeNumberField label={axis==='width'?'Ширина':'Высота'} id={'resize-'+axis}
     min={0} required readOnly={readOnly} value={draft[axis]}
     onChange={event=>change(axis,event.currentTarget.value)}
@@ -19,19 +25,16 @@ function ResizeView({available, visible, draft, readOnly, pending, retry, error,
   const dimensions=draft.width+'x'+draft.height;
   const preset=screenSizePresets.some(item=>item.value===dimensions)?dimensions:'custom';
   return <section aria-labelledby="screen-size-title" hidden={!visible}>
-    <h2 id="screen-size-title">Размер экрана</h2>
+    <h2 id="screen-size-title" className="visually-hidden">Размер экрана</h2>
     <p id="screen-size-empty" hidden={available}>Выберите экран.</p>
     <form id="screen-resize" hidden={!available} noValidate onSubmit={event => {event.preventDefault(); apply();}}
       onBlur={event => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) apply();}}>
-      <SizeEditor width={field('width')} height={field('height')} disabled={readOnly}
-        preset={{label:'Стандартный размер выбранного экрана',value:preset,options:[...screenSizePresets,{value:'custom',label:'Другой размер'}],
-          onChange:value=>{if(value==='custom'){document.getElementById('resize-width')?.focus();return;}
-            const [width,height]=value.split('x');if(width&&height){change('width',width);change('height',height);apply();}}}}
+      <SizeEditor label="Размер экрана" summary={sizeSummary(draft.width,draft.height)} open={open} onOpenChange={setOpen} feedback={open?feedback:undefined} width={field('width')} height={field('height')} disabled={readOnly}
+        preset={{label:'Стандартный размер выбранного экрана',value:preset,options:screenSizePresets,
+          onChange:value=>{const [width,height]=value.split('x');if(width&&height){change('width',width);change('height',height);apply();}}}}
         onSwap={()=>{change('width',draft.height);change('height',draft.width);apply();}}/>
-      <Button id="resize-retry" hidden={!retry} onClick={repeat}>Повторить</Button>
+      {!open&&feedback}
     </form>
-    <StatusMessage id="screen-size-status">{pending ? 'Сохранение…' : ''}</StatusMessage>
-    <InlineError id="screen-size-error">{error}</InlineError>
   </section>;
 }
 

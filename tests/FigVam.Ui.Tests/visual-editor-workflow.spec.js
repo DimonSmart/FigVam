@@ -1,7 +1,7 @@
 const { openCreateDocument } = require('./home-dialogs');
 const {uploadImage,pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
-const { show } = require('./ui-panels');
+const { show, openSize} = require('./ui-panels');
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DA8J8BAAf/Af8Bf4mnAAAAAElFTkSuQmCC', 'base64');
 const number = value => ({ type: 'number', value });
@@ -91,7 +91,7 @@ test('creates, previews, saves and reopens a visual design after a server restar
   };
 
   await page.getByRole('button', { name: 'Создать страницу', exact: true }).click();
-  await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('800');
+  await show(page, 'screen'); await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
   await page.getByRole('button', { name: 'Создать экран', exact: true }).click();
   const frame = await addLayer(page, 'Frame');
@@ -211,7 +211,7 @@ test('uploads image formats and animates Image in Design and Preview', async ({ 
   await expect(page).toHaveURL(/\/documents\/[a-f0-9-]+$/);
   await page.getByRole('button', { name: 'Создать страницу', exact: true }).click();
   await show(page, 'screen');
-  await page.getByLabel('Ширина экрана').fill('800');
+  await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
   await page.getByRole('button', { name: 'Создать экран', exact: true }).click();
   const frame = await addLayer(page, 'Frame');

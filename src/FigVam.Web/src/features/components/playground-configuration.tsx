@@ -5,7 +5,7 @@ import type { Theme } from '../../core/tokens/token-model';
 import { OpenDatasetButton } from '../datasets/dataset-navigation';
 import { ColorPicker } from '../../ui/ColorPicker';
 import { Button } from '../../ui/Button';
-import { SizeEditor, SizeNumberField } from '../../ui/SizeEditor';
+import { SizeEditor, SizeEditorFields, SizeNumberField, sizeSummary } from '../../ui/SizeEditor';
 import { ValueEditor } from '../editor/component-source-editor';
 import { PlaygroundSlotsPanel } from './playground-slots';
 import { ContextField, PlaygroundContextPanel } from './playground-context';
@@ -104,6 +104,13 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
     const overrides={...c.overrides};if(value)overrides[id]=value;else delete overrides[id];
     configure({overrides});
   };
+  function instanceDimension(axis:'width'|'height'){
+    const value=(name:string)=>c.rootSize?.[name]??state.sizeFields?.find(field=>field.name===name)?.value;
+    const mode=value(axis+'Mode');
+    if(mode&&'value' in mode&&typeof mode.value==='string'&&mode.value!=='Fixed')return mode.value;
+    const dimension=value(axis);
+    return dimension&&'value' in dimension&&typeof dimension.value==='number'?dimension.value:null;
+  }
   function sizeField(name:string,label:string){
     const field=state.sizeFields?.find(item=>item.name===name);
     if(!field)return null;
@@ -134,24 +141,24 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       })}
       {!!d.parameters.length&&<Button disabled={!Object.keys(c.overrides??{}).length} onClick={()=>configure({overrides:{}})}>Сбросить изменения</Button>}
     </fieldset>
-    <fieldset className="playground-size-section"><legend>Размер контейнера</legend>
-      <SizeEditor preset={{label:'Стандартный размер Playground',value:viewportPresets.some(item=>viewportKey(item)===viewportKey(c.viewport))?viewportKey(c.viewport):'',
-        options:[...(!viewportPresets.some(item=>viewportKey(item)===viewportKey(c.viewport))?[{value:'',label:c.viewport.width+' × '+c.viewport.height}]:[]),
-          ...viewportPresets.map(size=>({value:viewportKey(size),label:size.width+' × '+size.height})),{value:'custom',label:'Свой размер…'}],
-        onChange:value=>{const size=viewportPresets.find(item=>viewportKey(item)===value);if(size)configure({viewport:size});
-          else if(value==='custom')document.getElementById('playground-viewport-width')?.focus();}}}
+    <fieldset className="playground-size-section"><legend className="visually-hidden">Размер контейнера</legend>
+      <SizeEditor label="Размер контейнера" summary={sizeSummary(width,height)} preset={{label:'Стандартный размер Playground',value:viewportKey(c.viewport),
+        options:viewportPresets.map(size=>({value:viewportKey(size),label:size.width+' × '+size.height})),
+        onChange:value=>{const size=viewportPresets.find(item=>viewportKey(item)===value);if(size)configure({viewport:size});}}}
         onSwap={()=>{setWidth(height);setHeight(width);dimensions(height,width);}}
         width={<SizeNumberField id="playground-viewport-width" label="Ширина" aria-label="Ширина Playground" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/>}
         height={<SizeNumberField label="Высота" aria-label="Высота Playground" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/>}/>
     </fieldset>
-    {!!state.sizeFields?.length&&<fieldset className="playground-size-section"><legend>Размер экземпляра</legend>
-      <SizeEditor width={<>{sizeField('widthMode','Режим ширины')}{sizeField('width','Ширина')}</>}
-        height={<>{sizeField('heightMode','Режим высоты')}{sizeField('height','Высота')}</>}/>
-      {!!state.sizeFields.some(field=>/^min|^max/.test(field.name))&&<details className="playground-size-limits"><summary>Ограничения размеров</summary>
-        <SizeEditor width={<>{sizeField('minWidth','Мин. ширина')}{sizeField('maxWidth','Макс. ширина')}</>}
-          height={<>{sizeField('minHeight','Мин. высота')}{sizeField('maxHeight','Макс. высота')}</>}/>
-      </details>}
-      {!!Object.keys(c.rootSize??{}).length&&<Button onClick={()=>configure({rootSize:null})}>Восстановить размер экземпляра</Button>}
+    {!!state.sizeFields?.length&&<fieldset className="playground-size-section"><legend className="visually-hidden">Размер экземпляра</legend>
+      <SizeEditor label="Размер экземпляра" summary={sizeSummary(instanceDimension('width'),instanceDimension('height'))}
+        width={<>{sizeField('widthMode','Режим ширины')}{sizeField('width','Ширина')}</>}
+        height={<>{sizeField('heightMode','Режим высоты')}{sizeField('height','Высота')}</>}>
+        {!!state.sizeFields.some(field=>/^min|^max/.test(field.name))&&<details className="playground-size-limits"><summary>Ограничения размеров</summary>
+          <SizeEditorFields width={<>{sizeField('minWidth','Мин. ширина')}{sizeField('maxWidth','Макс. ширина')}</>}
+            height={<>{sizeField('minHeight','Мин. высота')}{sizeField('maxHeight','Макс. высота')}</>}/>
+        </details>}
+        {!!Object.keys(c.rootSize??{}).length&&<Button onClick={()=>configure({rootSize:null})}>Восстановить размер экземпляра</Button>}
+      </SizeEditor>
     </fieldset>}
     <div className="playground-advanced" id="playground-advanced" hidden={!advanced}>
       {comparison}

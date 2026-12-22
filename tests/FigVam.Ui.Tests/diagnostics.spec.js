@@ -1,5 +1,5 @@
 const { test, expect, bearer } = require('./fixtures');
-const { show } = require('./ui-panels');
+const { show, openSize} = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
 
 async function setup(request) {
@@ -91,6 +91,7 @@ test('Viewer can read diagnostics without sending mutations', async ({ page, req
   await open(page, id); await page.locator('#screens button.screen-select').first().click(); await show(page,'diagnostics');
   await expect(page.locator('#diagnostics-list')).toContainText('VIEW');
   expect(methods).toEqual(['GET']);
+  await openSize(page,'#screen-resize');
   await expect(page.locator('#resize-width')).toHaveAttribute('readonly','');
   await expect(page.locator('#resize-height')).toHaveAttribute('readonly','');
 });

@@ -1,6 +1,6 @@
 const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
-const { show } = require('./ui-panels');
+const { show, openSize, closeSize} = require('./ui-panels');
 
 async function openEditor(page) {
   await page.goto('/');
@@ -68,7 +68,7 @@ test('editor shell gives the canvas first-screen priority and retains existing t
   const screenTrigger=page.locator('.screen-options > summary');
   if(!await page.locator('#screen-create').isVisible()) await screenTrigger.press('Enter');
   await expect(page.locator('#screen-create')).toBeVisible();
-  await page.getByLabel('Ширина экрана').fill('800');
+  await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
   await page.locator('#screen-create button[type=submit]').click();
   await expect(page.locator('#pages > li > #screens')).toHaveCount(1);
@@ -108,34 +108,34 @@ test('screen presets initialize dimensions, follow manual edits, and reset toget
   await openEditor(page);
   await page.getByRole('button', { name: 'Создать страницу', exact: true }).click();
 
-  const preset = page.getByLabel('Типовой размер экрана');
+  await openSize(page,'#screen-create');
+  const preset = page.locator('#screen-preset');
   const width = page.getByLabel('Ширина экрана');
   const height = page.getByLabel('Высота экрана');
-  await expect(preset).toHaveValue('1440x900');
+  await expect(preset.locator('[data-preset="1440x900"]')).toHaveAttribute('aria-pressed','true');
   await expect(width).toHaveValue('1440');
   await expect(height).toHaveValue('900');
 
-  await preset.selectOption('390x844');
+  await preset.locator('[data-preset="390x844"]').click();
   await expect(width).toHaveValue('390');
   await expect(height).toHaveValue('844');
   await width.fill('420');
-  await expect(preset).toHaveValue('custom');
+  await expect(preset.locator('[aria-pressed=true]')).toHaveCount(0);
 
-  await preset.selectOption('768x1024');
+  await preset.locator('[data-preset="768x1024"]').click();
   await expect(width).toHaveValue('768');
   await expect(height).toHaveValue('1024');
-  await preset.selectOption('custom');
   await expect(width).toHaveValue('768');
   await expect(height).toHaveValue('1024');
 
   await width.fill('1440');
-  await expect(preset).toHaveValue('custom');
+  await expect(preset.locator('[aria-pressed=true]')).toHaveCount(0);
   await height.fill('900');
-  await expect(preset).toHaveValue('1440x900');
+  await expect(preset.locator('[data-preset="1440x900"]')).toHaveAttribute('aria-pressed','true');
 
-  await preset.selectOption('390x844');
+  await preset.locator('[data-preset="390x844"]').click();
   await page.locator('#screen-create').evaluate(form => form.reset());
-  await expect(preset).toHaveValue('1440x900');
+  await expect(preset.locator('[data-preset="1440x900"]')).toHaveAttribute('aria-pressed','true');
   await expect(width).toHaveValue('1440');
   await expect(height).toHaveValue('900');
 
@@ -165,9 +165,12 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 500 
 
     await expectUnclipped('.screen-options-body');
     await page.locator('#pages > li > .navigator-context-menu > summary').click({ trial: true });
-    await page.getByLabel('Типовой размер экрана').selectOption('390x844');
+    await openSize(page,'#screen-create');
+    await expectUnclipped('.size-editor-popup');
+    await page.locator('#screen-preset [data-preset="390x844"]').click();
     await expect(page.getByLabel('Ширина экрана')).toHaveValue('390');
     await expect(page.getByLabel('Высота экрана')).toHaveValue('844');
+    await closeSize(page,'#screen-create');
     await page.locator('#screen-create button[type=submit]').click();
     await expect(page.locator('#screens .screen-select')).toHaveCount(1);
 
@@ -341,7 +344,7 @@ test('navigation and selected-screen layers are separate, resizable and keyboard
   const pageNode = page.locator('#pages > li > .page-select');
   await expect(pageNode).toHaveAttribute('aria-expanded', 'true');
 
-  await page.getByLabel('Ширина экрана').fill('800');
+  await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
   await page.locator('#screen-create button[type=submit]').click();
   await expect(page.locator('#pages > li > #screens .screen-select')).toHaveCount(1);

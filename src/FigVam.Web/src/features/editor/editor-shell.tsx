@@ -22,7 +22,7 @@ import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
 import type { Theme } from '../../core/tokens/token-model';
 import { TextInput } from '../../ui/Inputs';
-import { SizeEditor, SizeNumberField, screenSizePresets } from '../../ui/SizeEditor';
+import { SizeEditor, SizeNumberField, screenSizePresets, sizeSummary } from '../../ui/SizeEditor';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { inlineRenameEvents } from '../../ui/inline-rename';
@@ -188,8 +188,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const [split,setSplit]=useState(42);
   const dragging=useRef(false),layersPage=useRef<HTMLDivElement>(null);
   const screenWidth=useRef<HTMLInputElement>(null),screenHeight=useRef<HTMLInputElement>(null);
-  const [screenSubmitAttempted,setScreenSubmitAttempted]=useState(false);
-  useEffect(()=>{if(activeMenu!=='screen-create')setScreenSubmitAttempted(false);},[activeMenu]);
+  const [screenSubmitAttempted,setScreenSubmitAttempted]=useState(false),[screenSizeOpen,setScreenSizeOpen]=useState(false);
+  useEffect(()=>{if(activeMenu!=='screen-create'){setScreenSubmitAttempted(false);setScreenSizeOpen(false);}},[activeMenu]);
   const invalidScreenWidth=parseNewScreenDimension(state.screenWidth)===null,invalidScreenHeight=parseNewScreenDimension(state.screenHeight)===null;
   const showScreenDimensionError=screenSubmitAttempted&&(invalidScreenWidth||invalidScreenHeight);
   const [palettePosition,setPalettePosition]=useState<{left:number;top:number;maxHeight:number}>();
@@ -439,13 +439,14 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                             event.preventDefault();
                             if(invalidScreenWidth||invalidScreenHeight){
                               setScreenSubmitAttempted(true);
-                              (invalidScreenWidth?screenWidth:screenHeight).current?.focus();
+                              setScreenSizeOpen(true);
+                              requestAnimationFrame(()=>{(invalidScreenWidth?screenWidth:screenHeight).current?.focus();});
                               return;
                             }
                             shell.createScreen();
                           }}>
-                          <SizeEditor disabled={!state.hasPage} preset={{id:'screen-preset',label:'Типовой размер экрана',value:state.screenPreset,
-                            options:[...screenSizePresets,{value:'custom',label:'Другой размер'}],onChange:value=>{shell.document.setScreenPreset(value);if(value==='custom')screenWidth.current?.focus();}}}
+                          <SizeEditor label="Размер экрана" summary={sizeSummary(state.screenWidth,state.screenHeight)} open={screenSizeOpen} onOpenChange={setScreenSizeOpen} keepOpenOnSubmit initialFocus={showScreenDimensionError?(invalidScreenWidth?screenWidth:screenHeight):undefined} side="right" disabled={!state.hasPage} feedback={screenSizeOpen&&showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>} preset={{id:'screen-preset',label:'Типовой размер экрана',value:state.screenPreset,
+                            options:screenSizePresets,onChange:shell.document.setScreenPreset}}
                             onSwap={()=>{shell.document.setScreenDimension('screenWidth',state.screenHeight);shell.document.setScreenDimension('screenHeight',state.screenWidth);}}
                             width={<SizeNumberField label="Ширина" aria-label="Ширина экрана" id="screen-width" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenWidth} ref={screenWidth} disabled={!state.hasPage}
                               aria-invalid={screenSubmitAttempted&&invalidScreenWidth||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
@@ -453,7 +454,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                             height={<SizeNumberField label="Высота" aria-label="Высота экрана" id="screen-height" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenHeight} ref={screenHeight} disabled={!state.hasPage}
                               aria-invalid={screenSubmitAttempted&&invalidScreenHeight||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
                               onChange={event=>shell.document.setScreenDimension('screenHeight',event.currentTarget.value)}/>}/>
-                          {showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>}
+                          {!screenSizeOpen&&showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>}
                           <Button type="submit" disabled={!state.hasPage}>{"Создать экран"}</Button>
                         </form>
                       </div>

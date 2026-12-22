@@ -1,6 +1,6 @@
 const {pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
-const { show } = require('./ui-panels');
+const { show, openSize, closeSize} = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
 
 test('catalog searches, pages and reads detail and usages at the editor revision', async ({ page }) => {
@@ -193,7 +193,8 @@ test('Playground edits component parameters and variants without changing the so
   await expect(quick).toBeVisible();
   await expect(panel).toBeVisible();
   await expect(panel.locator('.playground-public-parameters')).toBeVisible();
-  await expect(panel.getByLabel('Ширина Playground')).toBeVisible();
+  await expect(panel.getByRole('button',{name:/Размер контейнера:/})).toBeVisible();
+  await expect(panel.getByLabel('Ширина Playground')).toBeHidden();
   await expect(panel.getByLabel('Runtime Inspector')).toBeHidden();
   await expect(viewport).toContainText('Base title');
   const originalSession=await viewport.getAttribute('data-preview-session-id');
@@ -283,7 +284,7 @@ test('Playground slot content is temporary and can be cleared', async ({page,req
   // Resize by keyboard on the same accessible resize handle used by pointer drag.
   const resize=page.getByRole('button',{name:'Изменить размер контейнера перетаскиванием'});
   await resize.focus();await resize.press('ArrowRight');
-  await expect(panel.getByLabel('Ширина Playground')).toHaveValue('650');
+  await expect(panel.getByRole('button',{name:/Размер контейнера: 650 ×/})).toBeVisible();
   await expect(viewport).toHaveCSS('width','650px');
   await page.locator('#close-preview').click();
   expect(await (await request.get(base+'/components/'+definitionId,{headers})).json()).toEqual(before);
@@ -450,12 +451,12 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   await expect(responsiveViewport).toBeVisible();
   await responsiveTheme.getByRole('button',{name:'Светлая тема',exact:true}).click();
   await expect(responsiveTheme.getByRole('button',{name:'Светлая тема',exact:true})).toHaveAttribute('aria-pressed','true');
-  const containerSize=page.getByLabel('Стандартный размер Playground');
-  await containerSize.selectOption('320×240');
-  await containerSize.selectOption('custom');
-  await expect(responsivePanel.getByLabel('Ширина Playground')).toBeFocused();
+  const containerSize=responsivePanel.getByRole('group',{name:'Размер контейнера',exact:true});
+  await openSize(page,containerSize);
+  await containerSize.locator('[data-preset="320×240"]').click();
   await expect(responsivePanel.getByLabel('Ширина Playground')).toHaveValue('320');
   await expect(responsivePanel.getByLabel('Высота Playground')).toHaveValue('240');
+  await closeSize(page,containerSize);
   await show(page,'playground-settings');
   const zoom=responsivePanel.getByLabel('Масштаб Playground');
   await zoom.selectOption('100');

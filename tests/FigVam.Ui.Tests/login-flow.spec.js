@@ -1,6 +1,6 @@
 const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
-const { show, renameRow } = require('./ui-panels');
+const { show, renameRow, openSize} = require('./ui-panels');
 const { createDemo } = require('./demo-overlay');
 const { dragLayer, layerRow } = require('./layer-drag-helper');
 
@@ -13,7 +13,7 @@ async function signIn(page) {
 
 async function createScreen(page, name) {
   await show(page, 'screen');
-  await page.getByLabel('Ширина экрана').fill('800');
+  await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
   const posted = page.waitForResponse(response => response.url().endsWith('/commands/add-screen'));
   await page.getByRole('button', { name: 'Создать экран', exact: true }).click();

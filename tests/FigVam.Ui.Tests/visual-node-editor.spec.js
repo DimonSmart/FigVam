@@ -1,7 +1,7 @@
 const { openCreateDocument } = require('./home-dialogs');
 const {openImport,closeImport,pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
-const { show } = require('./ui-panels');
+const { show, openSize} = require('./ui-panels');
 const { exposeFrontendModules, importFrontendModule } = require('./frontend-modules');
 const { randomUUID } = require('node:crypto');
 
@@ -63,7 +63,7 @@ test('palette uploads an image, rejects invalid content, and creates the origina
   await expect(page).toHaveURL(/\/documents\/[a-f0-9-]+$/);
   const base = `/api/v1${new URL(page.url()).pathname}`;
   await page.getByRole('button', { name: 'Создать страницу' }).click();
-  await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('800');
+  await show(page, 'screen'); await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
   await page.getByRole('button', { name: 'Создать экран' }).click();
   // Wait until the asynchronous screen creation has selected the new screen.

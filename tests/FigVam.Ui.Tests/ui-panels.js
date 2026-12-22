@@ -95,4 +95,17 @@ async function renameRow(row, kind) {
   await row.locator(':scope > .navigator-context-menu').getByRole('button',
     {name: kind === 'page' ? 'Переименовать страницу' : 'Переименовать экран', exact: true}).click();
 }
-module.exports = { show, renameRow };
+async function openSize(page, selector) {
+  const scope=typeof selector==='string'?page.locator(selector):selector;
+  const trigger=scope.locator('.size-editor-trigger').first();
+  await expect(trigger).toBeVisible();
+  if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
+  await expect(scope.locator('.size-editor-popup').first()).toBeVisible();
+}
+async function closeSize(page, selector) {
+  const scope=typeof selector==='string'?page.locator(selector):selector;
+  const trigger=scope.locator('.size-editor-trigger').first();
+  if(await trigger.isVisible()&&await trigger.getAttribute('aria-expanded')==='true')await trigger.click();
+  await expect(scope.locator('.size-editor-popup').first()).toBeHidden();
+}
+module.exports = { show, renameRow, openSize, closeSize };

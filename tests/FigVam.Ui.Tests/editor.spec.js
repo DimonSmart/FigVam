@@ -1,7 +1,7 @@
 const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 const { fulfillLayerPage } = require('./layer-fixture');
-const { show, renameRow } = require('./ui-panels');
+const { show, renameRow, openSize} = require('./ui-panels');
 
 async function postSuccessfully(request, url, options) {
   const started = performance.now();
@@ -200,6 +200,7 @@ test('creates and selects all screens in the page tree, validates dimensions and
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);
+  await openSize(page,'#screen-create');
   const width = page.getByLabel('Ширина экрана'), height = page.getByLabel('Высота экрана');
   await width.fill('-1'); await height.fill('600');
   await page.getByRole('button', { name: 'Создать экран' }).click();
@@ -257,7 +258,7 @@ test('shows selected screen and provides local accessible viewport controls', as
   await expect(zoomIn).toBeDisabled();
   await expect(fitScreen).toBeDisabled();
   await expect(actualSize).toBeDisabled();
-  await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('800'); await page.getByLabel('Высота экрана').fill('600');
+  await show(page, 'screen'); await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800'); await page.getByLabel('Высота экрана').fill('600');
   await page.getByRole('button', { name: 'Создать экран' }).click();
   await expect(page.getByText('Экран: 800 × 600 uiUnit')).toBeVisible();
   const boundary = page.locator('#screen-boundary'), area = page.getByRole('region', { name: 'Область холста' });
@@ -295,14 +296,15 @@ test('shows selected screen and provides local accessible viewport controls', as
   await page.mouse.wheel(0, -100); await expect(page.locator('#zoom-level')).not.toHaveText('125%');
   await page.getByRole('button', { name: 'Вместить экран' }).click();
   expect(await page.locator('#revision').textContent()).toBe(revision);
-  await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('0'); await page.getByLabel('Высота экрана').fill('0');
+  await show(page, 'screen'); await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('0'); await page.getByLabel('Высота экрана').fill('0');
   await page.getByRole('button', { name: 'Создать экран' }).click();
   await expect(page.locator('#screen-create-error')).toContainText('32');
   // Creation enforces 32×32; resizing an existing screen still accepts zero.
-  await page.getByLabel('Ширина экрана').fill('32');
+  await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('32');
   await page.getByLabel('Высота экрана').fill('32');
   await page.getByRole('button', { name: 'Создать экран' }).click();
   await expect(page.getByText('Экран: 32 × 32 uiUnit')).toBeVisible();
+  await openSize(page,'#screen-resize');
   await page.locator('#resize-width').fill('0');
   await page.locator('#resize-height').fill('0');
   await page.locator('#resize-height').press('Enter');
@@ -336,7 +338,7 @@ test('reads paginated nested layers and clears selection on failures and page ch
     all.splice(1, 0, { id: 'child', parentId: root, name: 'Nested', kind: 'Text', childCount: 0 });
     await fulfillLayerPage(route, all);
   });
-  await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('800'); await page.getByLabel('Высота экрана').fill('600');
+  await show(page, 'screen'); await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800'); await page.getByLabel('Высота экрана').fill('600');
   await page.getByRole('button', { name: 'Создать экран' }).click();
   await expect(page.locator('#screens button.screen-select')).toHaveCount(1);
   const screenId = await page.locator('#screens button.screen-select').getAttribute('data-screen-id');
@@ -584,6 +586,7 @@ test('new screen creation requires an accessible minimum of 32 on both axes', as
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);
 
+  await openSize(page,'#screen-create');
   const width = page.getByRole('spinbutton', { name: 'Ширина экрана' });
   const height = page.getByRole('spinbutton', { name: 'Высота экрана' });
   const submit = page.getByRole('button', { name: 'Создать экран', exact: true });

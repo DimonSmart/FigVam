@@ -1,7 +1,7 @@
 const { test, expect, bearer } = require('./fixtures');
 const { fulfillLayerPage } = require('./layer-fixture');
 const { randomUUID } = require('node:crypto');
-const { show, renameRow } = require('./ui-panels');
+const { show, renameRow, openSize} = require('./ui-panels');
 
 async function open(page, id) {
   await page.goto(`/documents/${id}`);
@@ -132,7 +132,7 @@ test('two clients converge through authenticated events while local commands ret
   await page.getByLabel('Имя страницы', {exact:true}).press('Enter');
   await expect(second.locator('#pages > li > .page-select')).toHaveText('Renamed remotely');
   await show(second, 'screen');
-  await second.getByLabel('Ширина экрана').fill('640');
+  await openSize(second,'#screen-create'); await second.getByLabel('Ширина экрана').fill('640');
   await second.getByLabel('Высота экрана').fill('480');
   await second.getByRole('button', { name: 'Создать экран' }).click();
   await expect(page.locator('#screens button.screen-select')).toContainText('640 × 480');
@@ -261,7 +261,7 @@ test('logout during a local command leaves the next session editable', async ({ 
     await route.fulfill({ response }).catch(() => {});
   });
   await show(page, 'screen');
-  await page.getByLabel('Ширина экрана').fill('640');
+  await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('640');
   await page.getByLabel('Высота экрана').fill('480');
   await page.getByRole('button', { name: 'Создать экран' }).click(); await held;
   await show(page, 'account'); await page.locator('#editor-signout').click();
@@ -272,7 +272,7 @@ test('logout during a local command leaves the next session editable', async ({ 
   await expect(page.locator('#screens button.screen-select')).toHaveCount(1);
   await show(page, 'screen');
   await show(page, 'screen');
-  await page.getByLabel('Ширина экрана').fill('800');
+  await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
   await page.getByRole('button', { name: 'Создать экран' }).click();
   await expect(page.locator('#screens button.screen-select')).toHaveCount(2);
