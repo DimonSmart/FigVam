@@ -2003,3 +2003,44 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .app-shell #visual-inspector .border-corner-field .token-value-name { display:none; }
 .app-shell #visual-inspector .border-corner-field .token-value-reference { grid-template-columns:minmax(0,1fr); align-content:center; }
 .app-shell #visual-inspector .border-corner-field .token-value-resolved { grid-column:1; color:var(--ui-text); font-variant-numeric:tabular-nums; }
+
+/* The inspector uses the same typography ribbon with its existing value stores. */
+.app-shell #visual-inspector .typography-editor { display:grid; gap:6px; min-width:0; margin-block:6px; padding-block:6px; border-top:1px solid var(--ui-border); }
+.typography-editor-heading { font-size:12px; }
+.app-shell #visual-inspector .typography-ribbon { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px; align-items:start; }
+.app-shell #visual-inspector .typography-ribbon > :is(.inspector-typography-field--fontFamily,.inspector-typography-field--textColor,.typography-formatting) { grid-column:1/-1; }
+.app-shell #visual-inspector .typography-formatting { height:auto; grid-row:2; min-height:32px; align-items:stretch; overflow:visible; }
+.app-shell #visual-inspector .inspector-typography-field--fontFamily { grid-row:1; }
+.app-shell #visual-inspector .inspector-typography-field--fontSize { grid-row:3; grid-column:1; }
+.app-shell #visual-inspector .inspector-typography-field--lineHeight { grid-row:3; grid-column:2; }
+.app-shell #visual-inspector .inspector-typography-field--letterSpacing { grid-row:3; grid-column:3; }
+.app-shell #visual-inspector .inspector-typography-field--textColor { grid-row:4; }
+.app-shell #visual-inspector .typography-formatting > .node-property { flex:1; min-width:0; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:1px; }
+.app-shell #visual-properties-form .typography-toggle-value { height:30px; width:30px; padding:0; display:grid; place-items:center; border:0; border-radius:0; }
+.app-shell #visual-inspector .typography-toggle.is-on:not(.is-inherited) .typography-toggle-value { background:var(--ui-accent); color:var(--ui-on-accent,white); }
+.app-shell #visual-inspector .typography-toggle.is-on.is-inherited .typography-toggle-value { background:var(--ui-selected); color:var(--ui-accent); }
+.app-shell #visual-properties-form .typography-weight-trigger { width:20px; min-width:20px; padding:0; height:30px; border:0; }
+.app-shell #visual-inspector .typography-formatting .typography-toggle { border:0; }
+.app-shell #visual-inspector .inspector-typography-field { display:flex; min-width:0; gap:2px; align-items:end; }
+.app-shell #visual-inspector .inspector-typography-field > .node-property { flex:1; min-width:0; }
+.app-shell #visual-inspector .typography-editor .token-value-layout { grid-template-columns:minmax(0,1fr); gap:2px; }
+.app-shell #visual-inspector .typography-editor .token-value-link { flex:0 0 23px; width:23px; min-width:23px; padding:2px; }
+.app-shell #visual-inspector .typography-editor .token-value-label { font-size:11px; }
+.app-shell #visual-inspector .typography-editor input[type=number] { min-width:0; padding:3px; font-variant-numeric:tabular-nums; }
+.app-shell #visual-inspector .typography-editor .typography-field-icon { display:none; }
+.app-shell #visual-inspector .typography-editor .typography-unit { padding-bottom:7px; }
+.app-shell #visual-properties-form .typography-editor :is(.style-override-reset,.variant-override-reset) { width:auto; min-width:20px; min-height:20px; padding:2px; margin:1px 0 0 auto; }
+.app-shell #visual-inspector .typography-editor .node-property-error:empty { display:none; }
+.app-shell #visual-inspector .typography-editor .node-property-error { overflow-wrap:anywhere; }
+.app-shell #visual-inspector .typography-inherited-source { display:inline-flex; color:var(--ui-muted); vertical-align:middle; }
+.inspector-weight-popup .token-value-label { font-size:12px; color:var(--ui-muted); }
+.inspector-weight-popup .token-value-layout { display:grid; gap:4px; }
+.inspector-weight-popup .token-value-editor { display:flex; gap:4px; min-width:0; }
+.inspector-weight-popup .token-value-direct { min-width:0; flex:1; }
+.inspector-weight-popup .token-value-reference[hidden],.inspector-weight-popup .token-value-direct[hidden],.inspector-weight-popup .token-value-popover[hidden] { display:none !important; }
+.app-shell #visual-inspector .typography-editor .style-property-picker--compact { display:flex; align-items:end; gap:4px; min-width:0; }
+.app-shell #visual-inspector .typography-editor .style-property-picker--compact label { flex:1; min-width:0; }
+.app-shell #visual-properties-form .typography-editor .style-property-picker--compact button { width:28px; min-width:28px; padding:3px; }
+.app-shell #visual-inspector .typography-editor .token-value-layout.is-inherited .token-value-link { color:var(--ui-accent); background:var(--ui-selected); filter:none; }
+.app-shell #visual-inspector .typography-formatting .typography-inherited-source { flex:none; margin-inline:2px; }
+.app-shell .inspector-weight-popup .token-value-popover--inline { position:static; min-width:0; max-height:220px; box-shadow:none; grid-column:1/-1; }

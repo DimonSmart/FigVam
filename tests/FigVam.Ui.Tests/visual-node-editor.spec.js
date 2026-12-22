@@ -188,7 +188,7 @@ test('inspector applies valid properties automatically, rejects invalid values a
   await saved();
   await text.fill('Первая строка\nВторая строка');
   await saved();
-  await panel.getByRole('combobox', { name: 'Толщина шрифта' }).selectOption('Bold');
+  await panel.getByRole('button', { name: 'Жирный', exact: true }).click();
   await saved();
   await panel.getByRole('checkbox', { name: 'Перенос строк' }).uncheck();
   await saved();
@@ -692,6 +692,9 @@ test('letter spacing exposes a local style override reset and restores inherited
   const inspector = page.locator('#visual-inspector');
   const reset = inspector.getByRole('button', { name: 'Сбросить к стилю: Межбуквенный интервал' });
   await expect(reset).toBeVisible();
+  const typographyPanel=inspector.locator('.typography-editor');
+  await expect(typographyPanel.getByLabel('Межбуквенный интервал',{exact:true})).toHaveValue('5');
+  await expect(typographyPanel.getByLabel('Размер шрифта',{exact:true})).toHaveValue('16');
   await expect(inspector.locator('.node-property').filter({
     has: page.getByRole('button', { name: 'Сбросить к стилю: Межбуквенный интервал' })
   })).toHaveAttribute('data-style-override', 'true');
@@ -703,6 +706,7 @@ test('letter spacing exposes a local style override reset and restores inherited
   await expect.poll(async () => (await readNodes(request, base, screenId))[0].properties)
     .toEqual({ textStyle: { type: 'style', styleId } });
   await expect(reset).toBeHidden();
+  await expect(typographyPanel.getByLabel('Межбуквенный интервал',{exact:true})).toHaveValue('2');
   await expect(page.locator('[data-visual-node="' + nodeId + '"] .visual-surface'))
     .toHaveCSS('letter-spacing', '2px');
 });
@@ -1385,3 +1389,61 @@ test('parent constraints diagram and selectors stay synchronized', async ({ page
   await expect.poll(async () => (await properties()).verticalConstraint).toEqual({ type: 'enum', value: 'End' });
 });
 
+
+test('shared typography ribbon edits a Button without materializing inherited properties', async ({page,request},testInfo)=>{
+  const {documentId,screenId,base,tokenId}=await seedText(request);
+  const nodeId=randomUUID(),styleId=randomUUID(),weightId=randomUUID();
+  await post(request,base+'/commands/add-token',{commandId:randomUUID(),tokenId:weightId,name:'Heavy',type:7,values:{Light:{expression:'literal',value:{type:'fontWeight',value:800}},Dark:{expression:'literal',value:{type:'fontWeight',value:800}}}});
+  await post(request,base+'/commands/upsert-style',{commandId:randomUUID(),expectedRevision:(await (await request.get(base+'/styles',{headers})).json()).revision,style:{id:styleId,name:'Button text',type:0,fields:{
+    fontFamily:{type:'string',value:'Arial'},fontSize:number(18),fontWeight:number(700),fontStyle:{type:'enum',value:'Italic'},underline:{type:'boolean',value:true},textColor:{type:'token',tokenId}
+  }}});
+  await post(request,base+'/commands/add-node',{commandId:randomUUID(),nodeId,parentId:screenId,kind:'Button',properties:{text:{type:'string',value:'Button'},textStyle:{type:'style',styleId}}});
+  await page.goto('/documents/'+documentId);await login(page);
+  await page.locator('#screens button.screen-select').first().click();
+  await page.locator('[role=treeitem][data-id="'+nodeId+'"]').press('Enter');
+  const panel=page.locator('#visual-inspector'),ribbon=panel.locator('.typography-editor');
+  const bold=ribbon.getByRole('button',{name:'Жирный',exact:true}),italic=ribbon.getByRole('button',{name:'Курсив',exact:true});
+  const props=async()=> (await readNodes(request,base,screenId)).find(n=>n.id===nodeId).properties;
+  await expect(bold).toHaveAttribute('aria-pressed','true');
+  await expect(italic).toHaveAttribute('aria-pressed','true');
+  await expect(ribbon.getByRole('button',{name:'Подчёркнутый',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(ribbon.getByLabel('Размер шрифта',{exact:true})).toHaveValue('18');
+  expect(await props()).toEqual({text:{type:'string',value:'Button'},textStyle:{type:'style',styleId}});
+  await bold.click();
+  await expect.poll(async()=> (await props()).fontWeight).toEqual({type:'enum',value:'Normal'});
+  await ribbon.getByRole('button',{name:'Сбросить к стилю: Толщина шрифта'}).click();
+  await expect.poll(async()=> (await props()).fontWeight).toBeUndefined();
+  await expect(bold).toHaveAttribute('aria-pressed','true');
+  await italic.click();
+  await expect.poll(async()=> (await props()).fontStyle).toEqual({type:'enum',value:'Normal'});
+  await ribbon.getByRole('button',{name:'Толщина шрифта — параметры'}).click();
+  await page.getByRole('dialog',{name:'Толщина шрифта — параметры'}).getByRole('combobox',{name:'Толщина шрифта — пресет'}).selectOption('Medium');
+  await expect.poll(async()=> (await props()).fontWeight).toEqual({type:'enum',value:'Medium'});
+  const weightDialog=page.getByRole('dialog',{name:'Толщина шрифта — параметры'});
+  await weightDialog.getByRole('button',{name:'Привязать токен'}).click();
+  await weightDialog.getByRole('button',{name:/Heavy/}).click();
+  await expect.poll(async()=> (await props()).fontWeight).toEqual({type:'token',tokenId:weightId});
+  await expect(bold).toHaveAttribute('aria-pressed','true');
+  await page.keyboard.press('Escape');
+  await ribbon.scrollIntoViewIfNeeded();
+  await page.screenshot({path:testInfo.outputPath('inspector-typography.png')});
+});
+
+test('typography shows variant style values before masked base properties', async ({page,request})=>{
+  const {documentId,screenId,nodeId,base}=await seedText(request);
+  const styleId=randomUUID(),variantId=randomUUID();
+  await post(request,base+'/commands/upsert-style',{commandId:randomUUID(),expectedRevision:(await (await request.get(base+'/styles',{headers})).json()).revision,style:{id:styleId,name:'Variant text',type:0,fields:{fontSize:number(24),fontWeight:number(700)}}});
+  await post(request,base+'/commands/set-node-properties',{commandId:randomUUID(),nodeId,properties:{fontSize:number(16),fontWeight:number(400),letterSpacing:number(3)}});
+  await post(request,base+'/commands/add-screen-variant',{commandId:randomUUID(),screenId,variantId,name:'Alternate'});
+  await post(request,base+'/commands/set-screen-variant-override',{commandId:randomUUID(),screenId,variantId,nodeId,property:'textStyle',value:{type:'style',styleId}});
+  await page.goto('/documents/'+documentId);await login(page);
+  await page.locator('#screens button.screen-select').first().click();
+  await page.locator('[role=treeitem][data-id="'+nodeId+'"]').press('Enter');
+  const panel=page.locator('#visual-inspector .typography-editor'),size=panel.getByLabel('Размер шрифта',{exact:true}),bold=panel.getByRole('button',{name:'Жирный',exact:true});
+  await expect(size).toHaveValue('16');await expect(bold).toHaveAttribute('aria-pressed','false');
+  await page.locator('#screen-variants-trigger').click();
+  await page.locator('#screen-variants-list [data-variant-id="'+variantId+'"]').click();
+  await expect(size).toHaveValue('24');await expect(bold).toHaveAttribute('aria-pressed','true');
+  await expect(panel.getByLabel('Межбуквенный интервал',{exact:true})).toHaveValue('3');
+  await expect(page.locator('[data-visual-node="'+nodeId+'"] .visual-surface')).toHaveCSS('font-size','24px');
+});

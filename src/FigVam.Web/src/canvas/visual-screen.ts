@@ -700,7 +700,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     if(authoringDefinition&&authoring){const values=requiredRecord(authoring.effectiveParameters);for(const b of authoringDefinition.bindings??[]){const value=requiredRecord(requiredRecord(values[b.parameterId]).value);const type=value.valueType;const converted=nodeProperty({...value,type:type==='text'?'string':type==='bool'?'boolean':type});const fields=overrides.get(b.nodeId)??{};fields[b.property]=converted;overrides.set(b.nodeId,fields);}}
     return {
-      ...shared, authoringDefinition, overridden: new Map([...overrides].map(([id, values]) => [id, new Set(Object.keys(values))])),
+      ...shared, authoringDefinition, baseProperties: new Map(nodes.map(node=>[node.id,node.properties])), overridden: new Map([...overrides].map(([id, values]) => [id, new Set(Object.keys(values))])),
       nodes: new Map(nodes.map(node => [node.id, {
         ...node, properties: { ...node.properties, ...overrides.get(node.id) }
       }]))

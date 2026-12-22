@@ -65,8 +65,13 @@ async function saveProperties(page, values = {}, toggles = {}, enums = {}, shado
     const box = inspector.getByRole('checkbox', { name: label });
     if (checked) await box.check(); else await box.uncheck();
   }
-  for (const [label, value] of Object.entries(enums))
-    await inspector.getByRole('combobox', { name: label }).selectOption(value);
+  for (const [label, value] of Object.entries(enums)) {
+    if(label==='Толщина шрифта — пресет'){
+      await inspector.getByRole('button',{name:'Толщина шрифта — параметры'}).click();
+      await page.getByRole('dialog',{name:'Толщина шрифта — параметры'}).getByRole('combobox',{name:label}).selectOption(value);
+      await page.keyboard.press('Escape');
+    }else await inspector.getByRole('combobox', { name: label }).selectOption(value);
+  }
   if (shadow) {
     await inspector.getByRole('button', { name: 'Add drop shadow', exact: true }).click();
     const effects = inspector.locator('.shadow-effects');

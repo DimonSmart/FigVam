@@ -1,7 +1,9 @@
 import { useSyncExternalStore, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { parseTracks, type GridAxis, type TrackChange } from '../canvas/grid-edit';
 import { Button } from './Button';
-import { RotateCcw } from 'lucide-react';
+import { RotateCcw, Link2, ChevronDown } from 'lucide-react';
+import { Popover } from '@base-ui/react/popover';
+import { TypographyEditor, TypographyToggle, formatting, typographyProperties, type TypographyProperty, type FormattingProperty } from './typography-editor';
 import { BorderEditor, borderProperties, borderCorners, borderNumber, borderRadius, isBorderProperty, type BorderProperty, type BorderValues } from './border-editor';
 import { rawArray } from './property-control-contract';
 import type { RawValue } from './property-control-contract';
@@ -15,12 +17,12 @@ import { createVisualEditorViews } from '../features/editor/visual-editor-views'
 const sides=[['top','paddingTop','Сверху','Отступ сверху'],['right','paddingRight','Справа','Отступ справа'],['bottom','paddingBottom','Снизу','Отступ снизу'],['left','paddingLeft','Слева','Отступ слева']] as const;
 export const paddingProperties=sides.map(([,name])=>name);
 export interface FieldPresentation {
-  name:string;field:ValueField;variantOverride?:boolean;styleOverride?:boolean;componentParameter?:string;componentVariantOnly?:boolean;
+  name:string;field:ValueField;inheritedFrom?:string;variantOverride?:boolean;styleOverride?:boolean;componentParameter?:string;componentVariantOnly?:boolean;
   resetVariant?():void;resetStyle?():void;resetLocal?():void;onLeave?():void;onKey?(event:KeyboardEvent<HTMLDivElement>):void;
   shadow?:{active:boolean;toggle?:()=>void};
   gradient?:{active:boolean;toggle?:()=>void};
 }
-function PropertyRow({entry,displayLabel,placeholder,compact=false}:{entry:FieldPresentation;displayLabel?:string;placeholder?:string;compact?:boolean}){
+function PropertyRow({entry,displayLabel,placeholder,compact=false,compactValue=false,typographyFormat}:{entry:FieldPresentation;displayLabel?:string;placeholder?:string;compact?:boolean;compactValue?:boolean;typographyFormat?:FormattingProperty}){
   const {field,name}=entry,state=useSyncExternalStore(field.store.subscribe,field.store.getSnapshot);
   const feedbackId=field.id+'-validation';
   const row=<div className={'node-property'+(field.spec.kind==='reference'?' node-property--token':'')+(isGeometryField(name,field.spec)?' node-property--geometry':'')}
@@ -29,7 +31,8 @@ function PropertyRow({entry,displayLabel,placeholder,compact=false}:{entry:Field
       hidden={entry.shadow?!entry.shadow.active:entry.gradient?!entry.gradient.active:undefined}
       onBlur={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))entry.onLeave?.();}}
       onKeyDown={entry.onKey}>
-    <FieldValue field={field} displayLabel={displayLabel} describedBy={feedbackId} placeholder={placeholder}/>
+    {typographyFormat?<InspectorFormatting entry={entry} name={typographyFormat}/>:<FieldValue field={field} displayLabel={displayLabel} describedBy={feedbackId} placeholder={placeholder} compact={compactValue} inheritedFrom={entry.inheritedFrom}/>}
+    {entry.inheritedFrom&&!typographyFormat&&field.spec.kind!=='reference'&&<span className="typography-inherited-source" title={'Наследуется: '+entry.inheritedFrom} aria-label={'Наследуется: '+entry.inheritedFrom}><Link2 size={12}/></span>}
     {entry.componentParameter&&<small className="component-parameter-indicator">Параметр: {entry.componentParameter}</small>}
     {entry.componentVariantOnly&&<small>Только Base</small>}
     <p className="node-property-error" id={feedbackId} aria-live="polite">{state.validation.error??''}</p>
@@ -59,7 +62,7 @@ export function PaddingEditor({fields}:{fields:ReadonlyMap<string,FieldPresentat
     </div>
   </section>;
 }
-function resolveBorderField(field:ValueField,raw:RawValue):ResolvableValue|null{
+function resolveFieldValue(field:ValueField,raw:RawValue):ResolvableValue|null{
   const spec=field.spec;
   if(spec.kind==='reference'){
     const [mode,literal,id]=rawArray(raw);
@@ -73,6 +76,47 @@ function resolveBorderField(field:ValueField,raw:RawValue):ResolvableValue|null{
   const value=spec.validate(raw);
   return value.error?null:value.value??null;
 }
+function InspectorFormatting({entry,name}:{entry:FieldPresentation;name:FormattingProperty}){
+  const {field}=entry,state=useSyncExternalStore(field.store.subscribe,field.store.getSnapshot);
+  const value=resolveFieldValue(field,state.raw);
+  const current=value&&'value' in value?String(value.value):'';
+  const display=name==='fontWeight'?String(({Normal:400,Medium:500,Semibold:600,Bold:700} as Record<string,number>)[current]??current):current;
+  const {enabled,values}=formatting.find(item=>item.field===name)!;
+  const on=enabled(display),label=name==='fontWeight'?'Жирный':name==='fontStyle'?'Курсив':propertyLabel(name);
+  function toggle(){
+    const next=values[on?0:1];
+    const raw:RawValue=name==='fontWeight'?[on?'Normal':'Bold',next]:name==='fontStyle'?next:next==='true';
+    field.edit(field.spec.kind==='reference'?[field.spec.mode,raw,'']:raw,'discrete');
+  }
+  const token=field.spec.kind==='reference'&&rawArray(state.raw)[0]==='token'?field.spec.getToken(String(rawArray(state.raw)[2]??'')):undefined;
+  const weightOptions=name==='fontWeight'?<Popover.Root>
+    <Popover.Trigger type="button" className="typography-weight-trigger" aria-label="Толщина шрифта — параметры" title={token?'Токен: '+token.name:entry.inheritedFrom?'Наследуется: '+entry.inheritedFrom:'Толщина шрифта — параметры'}>{token||entry.inheritedFrom?<Link2 size={12}/>:<ChevronDown size={12}/>} </Popover.Trigger>
+    <Popover.Portal container={document.querySelector<HTMLElement>('.app-shell')??undefined}><Popover.Positioner positionMethod="fixed" side="bottom" align="end" sideOffset={4} collisionPadding={8}>
+      <Popover.Popup className="style-source-popup inspector-weight-popup" aria-label="Толщина шрифта — параметры">
+        <FieldValue field={field} compact inlineTokenPopup/>
+      </Popover.Popup>
+    </Popover.Positioner></Popover.Portal>
+  </Popover.Root>:entry.inheritedFrom?<span className="typography-inherited-source" title={'Наследуется: '+entry.inheritedFrom} aria-label={'Наследуется: '+entry.inheritedFrom}><Link2 size={12}/></span>:null;
+  return <TypographyToggle field={name} id={name==='fontWeight'?field.id+'-toggle':field.id} label={label} on={on}
+    inherited={!!entry.inheritedFrom} disabled={state.disabled} onToggle={toggle} source={weightOptions}/>;
+}
+function InspectorTypography({fields}:{fields:ReadonlyMap<string,FieldPresentation>}){
+  const supported=typographyProperties.filter(name=>fields.has(name));
+  const style=fields.get('textStyle'),legacy=fields.get('typography');
+  const labels:Partial<Record<TypographyProperty,string>>={fontFamily:'Шрифт',fontSize:'Размер',lineHeight:'Строки',letterSpacing:'Буквы',textColor:'Цвет текста',fontFallback:'Запасной шрифт'};
+  return <TypographyEditor supported={supported} inspector
+    heading={<><strong className="typography-editor-heading">Текст</strong>{style&&<PropertyRow entry={style} compact compactValue/>}</>}
+    renderField={(name,unit,Icon)=>{
+      const entry=fields.get(name)!;
+      return <div className={'inspector-typography-field inspector-typography-field--'+name} title={propertyLabel(name)}>
+        {Icon&&<Icon className="typography-field-icon" size={14} aria-hidden="true"/>}
+        <PropertyRow entry={entry} displayLabel={labels[name]} placeholder={name==='lineHeight'?'Авто':undefined} compact compactValue/>
+        {unit&&<span className="typography-unit" aria-hidden="true">{unit}</span>}
+      </div>;
+    }}
+    renderFormatting={name=><PropertyRow key={name} entry={fields.get(name)!} compact typographyFormat={name}/>}
+    advanced={legacy&&<PropertyRow entry={legacy} compact/>}/>;
+}
 function InspectorBorder({fields}:{fields:ReadonlyMap<string,FieldPresentation>}){
   const entries=borderProperties.flatMap(name=>{const entry=fields.get(name);return entry?[entry]:[];});
   // Subscribe to exactly the existing field stores: the diagram follows live
@@ -82,7 +126,7 @@ function InspectorBorder({fields}:{fields:ReadonlyMap<string,FieldPresentation>}
     return ()=>unsub.forEach(fn=>fn());
   },()=>JSON.stringify(entries.map(e=>[e.name,e.field.store.getSnapshot()])));
   const values:BorderValues=Object.fromEntries(entries.map(({name,field})=>[name,
-    resolveBorderField(field,field.read())??resolveBorderField(field,field.readBaseline())]));
+    resolveFieldValue(field,field.read())??resolveFieldValue(field,field.readBaseline())]));
   const labels:Partial<Record<BorderProperty,string>>={borderColor:'Цвет',borderWidth:'Толщина',borderPattern:'Линия',cornerRadius:'Радиус'};
   return <BorderEditor values={values} supported={entries.map(e=>e.name).filter(isBorderProperty)}
     hasIndividual={borderCorners.some(([name])=>borderNumber(values[name])!==undefined)}
@@ -278,6 +322,8 @@ export function PropertyFields({entries,inspector,borderScope,gridChild=false,sp
   }
   const hasPadding=paddingProperties.every(name=>fields.has(name));
   const firstPadding=hasPadding?entries.find(entry=>paddingProperties.some(name=>name===entry.name))?.name:null;
+  const firstTypography=entries.find(entry=>typographyProperties.some(name=>name===entry.name))?.name;
+  if(firstTypography)for(const name of [...typographyProperties,'textStyle','typography'])grouped.add(name);
   const hasBorder=fields.has('borderColor')&&fields.has('borderWidth')&&fields.has('cornerRadius');
   const firstBorder=hasBorder?entries.find(entry=>isBorderProperty(entry.name))?.name:null;
   if(hasBorder)borderProperties.forEach(name=>grouped.add(name));
@@ -297,6 +343,7 @@ export function PropertyFields({entries,inspector,borderScope,gridChild=false,sp
   }
   for(const entry of entries){
     if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions} splitActions={splitActions}/>);
+    if(entry.name===firstTypography)appearance.push(<InspectorTypography key={'typography:'+borderScope} fields={fields}/>);
     if(entry.name===firstBorder)appearance.push(<InspectorBorder key={'border:'+borderScope} fields={fields}/>);
     if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap} flow={flow}/>);}
     if(!grouped.has(entry.name)){

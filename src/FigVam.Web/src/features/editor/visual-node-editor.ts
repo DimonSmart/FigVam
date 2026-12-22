@@ -1,6 +1,7 @@
 import { isTypographyField } from '../../core/tokens/token-model';
+import { typographyProperties } from '../../ui/typography-editor';
 import { borderNumber, isBorderProperty } from '../../ui/border-editor';
-import { resolveStyleSample, type DesignStyle } from '../styles/style-values';
+import { resolveStyleSample, resolveStyleField, expandStyleFields, type DesignStyle } from '../styles/style-values';
 import { anchor, automaticParent, positioned, planConstraintChange, type ConstraintField } from '../../canvas/parent-constraints';
 import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
@@ -25,7 +26,7 @@ import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/proper
 
 interface Context {usageTarget?:import('../components/catalog').Usage|null;authoringRoot?:string|null;authoringVariant?:string|null;documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
-interface Model extends PropertyModel {styles?:ReadonlyMap<string,DesignStyle>;authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
+interface Model extends PropertyModel {baseProperties?:ReadonlyMap<string,NodeProperties>;styles?:ReadonlyMap<string,DesignStyle>;authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface CommandSelection {intent:number;nodeIds:readonly string[]}
 interface Options {openDataset?(id:string):void;openPlayground?:ComponentInspectorProps['openPlayground'];findComponentUsages?(id:string,mode?:import('../components/catalog').UsageMode):void;createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string,sample?:number):void}
 interface Draft {linkedSize?:boolean;values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
@@ -56,8 +57,7 @@ export function createVisualNodeEditor({
   models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate, selectAuthoringVariant, decorateAuthoring, decorateInstanceSlot, createSelectionComponent, findComponentUsages, openPlayground, openDataset
 }:Options) {
   let optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
-  const textStyledFields = new Set(['textColor', 'fontFamily', 'fontSize', 'fontWeight',
-    'lineHeight', 'letterSpacing', 'fontStyle','underline','strikethrough', 'fontFallback']);
+  const textStyledFields = new Set<string>(typographyProperties);
   const borderStyledFields = new Set(['borderColor', 'borderWidth', 'cornerRadius', 'borderPattern', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft']);
   const operations=new Map<string,Operation>(),paletteDrafts=new Map<string,Palette>(),inspectorDrafts=new Map<string,Draft>(),canvasDrafts=new Map<string,Draft>();
   let context:Context=getContext(),model:Model|null=null,modelKey:string|null=null,resolvedModelKey:string|null=null,modelScope:string|null=null,loadedKey:string|undefined,loadError='',queued=false;
@@ -306,7 +306,35 @@ export function createVisualNodeEditor({
     const borderStyle=prefix==='visual-property'&&values?.borderStyle?.type==='style'?model?.styles?.get(values.borderStyle.styleId):undefined;
     const inheritedBorder=borderStyle&&model?.styles?resolveStyleSample(borderStyle,model.styles,model.tokens,context.theme):{};
     const variantFields=context.variantId?model?.overridden?.get(node?.id??''):undefined;
+    const baseProperties=prefix==='visual-property'?(context.variantId?model?.baseProperties?.get(node?.id??'')??values:values):undefined;
+    function typographySources(source:NodeProperties|null|undefined){
+      const inherited=new Map<string,{value:NodePropertyValue;label:string}>();
+      if(!source||!model)return inherited;
+      const style=source.textStyle?.type==='style'?model.styles?.get(source.textStyle.styleId):undefined;
+      const sample=style&&model.styles?resolveStyleSample(style,model.styles,model.tokens,context.theme):{};
+      const compositeFields=source.typography?expandStyleFields({typography:source.typography}):{};
+      for(const name of textStyledFields){
+        const composite=compositeFields[name];
+        const resolved=composite?resolveStyleField(name,composite,model.tokens,context.theme).value:sample[name]?.value;
+        if(!resolved)continue;
+        const value=resolved.type==='fontFamily'?{type:'string' as const,value:resolved.value}:
+          ['dimension','fontWeight','spacing'].includes(resolved.type)&&'value' in resolved&&typeof resolved.value==='number'?{type:'number' as const,value:resolved.value}:
+          propertyValue(resolved);
+        if(value)inherited.set(name,{value,label:composite?.type==='token'?model.tokens.get(composite.tokenId)?.name??'Токен типографики':composite?'Типографика':style?.name??'Стиль текста'});
+      }
+      return inherited;
+    }
+    const variantSource:NodeProperties={};
+    if(variantFields?.has('textStyle')&&values?.textStyle)variantSource.textStyle=values.textStyle;
+    if(variantFields?.has('typography')&&values?.typography)variantSource.typography=values.typography;
+    const baseTypography=typographySources(baseProperties),variantTypography=typographySources(variantSource);
+    function inheritedTypography(name:string){
+      if(!textStyledFields.has(name)||!baseProperties||variantFields?.has(name))return undefined;
+      // Variant resources override base literals only for the properties they supply.
+      return variantTypography.get(name)??(baseProperties[name]===undefined?baseTypography.get(name):undefined);
+    }
     function inheritedValue(name:string):NodePropertyValue|undefined{
+      if(textStyledFields.has(name))return inheritedTypography(name)?.value;
       const variantStyleWins=variantFields?.has('borderStyle')&&!variantFields.has(name);
       if(!isBorderProperty(name)||values?.[name]!==undefined&&!variantStyleWins)return undefined;
       const resolved=inheritedBorder[name]?.value;
@@ -412,7 +440,7 @@ export function createVisualNodeEditor({
         const raw=state.values.get(name);if(!sameRaw(field.read(),raw))field.write(raw??null);field.validate();
       }else if(!sameRaw(field.read(),field.readBaseline())){field.write(field.readBaseline());field.validate();}
       field.lastRaw=field.read();
-      const entry:FieldPresentation={name,field};
+      const entry:FieldPresentation={name,field,inheritedFrom:inheritedTypography(name)?.label};
       if(prefix==='visual-property'&&context.authoringRoot){const binding=boundParameter(node?.id,name);entry.componentParameter=model?.authoringDefinition?.parameters.find(p=>p.id===binding?.parameterId)?.name;entry.componentVariantOnly=!!context.authoringVariant&&!binding;}
       if(state&&prefix==='visual-property'){
         entry.onLeave=()=>finishApply(state);

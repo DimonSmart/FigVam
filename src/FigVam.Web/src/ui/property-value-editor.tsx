@@ -1,5 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Link2 } from 'lucide-react';
+import { Link2, ArrowUpRight } from 'lucide-react';
 import { FontFamilyInput } from '../features/assets/font-family-input';
 import { StyleNavigationContext } from '../features/styles/style-navigation';
 import { ImagePicker } from '../features/assets/image-picker';
@@ -12,7 +12,7 @@ import type { ValueSpec, ValueField, EditKind, ReferenceSpec, ScalarSpec, ColorS
 import { shadowDimensions, weightPresets } from './property-value';
 import { tokenValueText } from '../core/tokens/token-resolution';
 
-interface EditorProps {spec:ValueSpec;raw:RawValue;baseline?:RawValue;scope?:object;disabled:boolean;ids:readonly string[];invalid?:number;describedBy?:string;displayLabel?:string;placeholder?:string;bare?:boolean;onEdit(raw:RawValue,kind:EditKind):void}
+interface EditorProps {spec:ValueSpec;raw:RawValue;baseline?:RawValue;scope?:object;disabled:boolean;ids:readonly string[];invalid?:number;describedBy?:string;displayLabel?:string;placeholder?:string;bare?:boolean;compact?:boolean;inheritedFrom?:string;inlineTokenPopup?:boolean;onEdit(raw:RawValue,kind:EditKind):void}
 function propsFor(p:EditorProps,index=0){
   return {id:p.ids[index],disabled:p.disabled,'aria-invalid':p.invalid===index?true:undefined,'aria-describedby':p.describedBy};
 }
@@ -43,7 +43,7 @@ function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
     const Input=spec.fontFamily?FontFamilyInput:TextInput;
     control=<Input {...common} aria-label={ariaLabel} maxLength={spec.maxLength} value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>;
   }
-  if(spec.manageStyle&&openStyleLibrary&&!p.bare)return <div className="style-property-picker"><Labeled label={label}>{control}</Labeled><Button type="button" onClick={()=>openStyleLibrary(value)}>Управление стилями</Button></div>;
+  if(spec.manageStyle&&openStyleLibrary&&!p.bare)return <div className={'style-property-picker'+(p.compact?' style-property-picker--compact':'')}><Labeled label={label}>{control}</Labeled><Button type="button" aria-label="Управление стилями" title="Управление стилями" onClick={()=>openStyleLibrary(value)}>{p.compact?<ArrowUpRight size={14}/>: 'Управление стилями'}</Button></div>;
   return p.bare?control:spec.type==='checkbox'?<label className="ui-checkbox-row"><span>{label}</span>{control}</label>:<Labeled label={label}>{control}</Labeled>;
 }
 function ColorEditor(p:EditorProps&{spec:ColorSpec}){
@@ -75,11 +75,12 @@ function ReferenceEditor(p:EditorProps&{spec:ReferenceSpec}){
   function close(focus=false){setOpen(false);if(focus)trigger.current?.focus();}
   useLayoutEffect(()=>{
     if(!open||!trigger.current||!popover.current)return;
+    if(p.inlineTokenPopup){searchRef.current?.focus();return;}
     const rect=trigger.current.getBoundingClientRect(),width=Math.min(270,window.innerWidth-16);
     popover.current.style.left=Math.max(8,Math.min(rect.right-width,window.innerWidth-width-8))+'px';
     popover.current.style.top=(rect.bottom+8+260<window.innerHeight?rect.bottom+5:Math.max(8,rect.top-265))+'px';
     popover.current.style.width=width+'px';searchRef.current?.focus();
-  },[open]);
+  },[open,p.inlineTokenPopup]);
   useEffect(()=>{
     if(!open)return;
     const outside=(event:PointerEvent)=>{if(!(event.target instanceof Node)||!root.current?.contains(event.target))close();};
@@ -88,18 +89,18 @@ function ReferenceEditor(p:EditorProps&{spec:ReferenceSpec}){
     return()=>{document.removeEventListener('pointerdown',outside,true);document.removeEventListener('keydown',escape,true);};
   },[open]);
   const compatible=open?spec.getCompatible():[],matches=compatible.filter(t=>t.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
-  return <div ref={root} className={'token-value-layout'+(spec.direct.kind==='shadow'?' token-value-layout--shadow':'')+(linked?' is-linked':'')+(resolved?.error?' is-invalid':'')}>
+  return <div ref={root} className={'token-value-layout'+(spec.direct.kind==='shadow'?' token-value-layout--shadow':'')+(linked?' is-linked':'')+(!linked&&p.inheritedFrom?' is-inherited':'')+(resolved?.error?' is-invalid':'')}>
     <span className="token-value-label" title={(p.displayLabel??spec.displayLabel)!==spec.label?spec.label:undefined}>{p.displayLabel??spec.displayLabel}</span>
     <div className="token-value-editor">
-      <div className="token-value-direct" hidden={linked}><ValueEditor {...childProps(p,spec.direct,literal??null,0,(value,kind)=>onEdit([source??spec.mode,value,tokenId],kind),rawArray(p.baseline??spec.initial)[1])} bare={spec.mode==='number'&&!spec.customDirect}/></div>
+      <div className="token-value-direct" hidden={linked}><ValueEditor {...childProps(p,spec.direct,literal??null,0,(value,kind)=>onEdit([source??spec.mode,value,tokenId],kind),rawArray(p.baseline??spec.initial)[1])} bare={(spec.mode==='number'||p.compact&&spec.direct.kind==='scalar')&&!spec.customDirect}/></div>
       <div className="token-value-reference" hidden={!linked} title={resolved?(resolved.error??(name+' · '+tokenValueText(resolved.value)+' · '+spec.theme)):undefined}>
         <span className="token-value-swatch" aria-hidden="true" hidden={!color} style={color?{backgroundColor:'rgba('+[color.red,color.green,color.blue,color.alpha/255].join(', ')+')'}:undefined}/>
         <span className="token-value-name">{name}</span><span className={'token-value-resolved'+(resolved?.error?' is-invalid':'')}>{resultText}</span>
       </div>
       <Button {...propsFor(p,spec.direct.count)} ref={trigger} disabled={false} className="token-value-link" aria-haspopup="dialog" aria-expanded={open} aria-pressed={linked}
-        aria-label={p.disabled?'Просмотреть дизайн-токен':linked?'Изменить привязку токена':'Привязать токен'} onClick={()=>{if(open)close(true);else{setSearch('');setOpen(true);}}}><Link2 size={14} aria-hidden="true"/></Button>
+        title={!linked&&p.inheritedFrom?'Наследуется: '+p.inheritedFrom:undefined} aria-label={p.disabled?'Просмотреть дизайн-токен':linked?'Изменить привязку токена':'Привязать токен'} onClick={()=>{if(open)close(true);else{setSearch('');setOpen(true);}}}><Link2 size={14} aria-hidden="true"/></Button>
     </div>
-    <div ref={popover} className="token-value-popover" hidden={!open} role="dialog" aria-label={spec.label+' — дизайн-токены'}>
+    <div ref={popover} className={'token-value-popover'+(p.inlineTokenPopup?' token-value-popover--inline':'')} hidden={!open} role="dialog" aria-label={spec.label+' — дизайн-токены'}>
       <TextInput ref={searchRef} type="search" className="token-value-search" placeholder="Поиск токена" aria-label="Поиск токена" value={search} onChange={event=>setSearch(event.currentTarget.value)}/>
       <div className="token-value-choices">
         {!matches.length&&<p className="token-value-empty">{compatible.length?'По запросу токены не найдены.':'Нет совместимых токенов.'}</p>}
@@ -166,8 +167,8 @@ function ValueEditor(p:EditorProps){
     }
   }
 }
-export function FieldValue({field,displayLabel,describedBy,placeholder}:{field:ValueField;displayLabel?:string;describedBy?:string;placeholder?:string}){
+export function FieldValue({field,displayLabel,describedBy,placeholder,compact,inheritedFrom,inlineTokenPopup}:{field:ValueField;displayLabel?:string;describedBy?:string;placeholder?:string;compact?:boolean;inheritedFrom?:string;inlineTokenPopup?:boolean}){
   const state=useSyncExternalStore(field.store.subscribe,field.store.getSnapshot);
   return <ValueEditor spec={field.spec} raw={state.raw} baseline={state.baseline} scope={field} disabled={state.disabled} ids={Array.from({length:field.spec.count},(_,i)=>field.inputId(i))}
-    invalid={state.validation.error?state.validation.index:undefined} displayLabel={displayLabel} describedBy={describedBy} placeholder={placeholder} onEdit={field.edit}/>;
+    invalid={state.validation.error?state.validation.index:undefined} displayLabel={displayLabel} describedBy={describedBy} placeholder={placeholder} compact={compact} inheritedFrom={inheritedFrom} inlineTokenPopup={inlineTokenPopup} onEdit={field.edit}/>;
 }

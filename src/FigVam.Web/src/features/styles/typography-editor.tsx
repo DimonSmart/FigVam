@@ -1,5 +1,5 @@
-import { Bold, Italic, Underline, Strikethrough, AlignVerticalSpaceAround, ArrowLeftRight } from 'lucide-react';
-import { Button } from '../../ui/Button';
+import { ArrowLeftRight } from 'lucide-react';
+import { TypographyEditor as TypographyLayout, TypographyToggle, formatting, typographyProperties } from '../../ui/typography-editor';
 import { TextInput } from '../../ui/Inputs';
 import { ColorPicker } from '../../ui/ColorPicker';
 import { FontFamilyInput } from '../assets/font-family-input';
@@ -8,13 +8,6 @@ import { displayStyleValue, type FieldDraft } from './style-values';
 import { StyleSourcePicker, type StylePropertyEditorProps } from './style-source-picker';
 
 export type TypographyEditorProps=StylePropertyEditorProps;
-
-const toggles = [
-  {field:'fontWeight',Icon:Bold,enabled:(v:string)=>Number(v)>=600,values:['400','700']},
-  {field:'fontStyle',Icon:Italic,enabled:(v:string)=>v==='Italic',values:['Normal','Italic']},
-  {field:'underline',Icon:Underline,enabled:(v:string)=>v==='true',values:['false','true']},
-  {field:'strikethrough',Icon:Strikethrough,enabled:(v:string)=>v==='true',values:['false','true']}
-] as const;
 
 /** Compact, reusable typography ribbon. Absence, literal and token sources are
  * represented by the same property controls, without a second override table. */
@@ -35,36 +28,30 @@ export function TypographyEditor(props:TypographyEditorProps){
       {source(row)}
     </div>;
   }
-  const color=byField('textColor'),colorValue=color.active&&color.mode==='literal'?color.direct:displayStyleValue('textColor',sample);
-  const fallback=byField('fontFallback');
-  return <div className="typography-editor" aria-label="Типографика">
-    <div className="typography-ribbon">
-      {field('fontFamily')}{field('fontSize','px')}
-      <div className="typography-formatting" role="group" aria-label="Начертание">
-        {toggles.map(({field,Icon,enabled,values})=>{
-          const row=byField(field),on=enabled(displayStyleValue(field,sample));
-          return <div key={field} className={'typography-toggle'+(on?' is-on':'')+(!row.active?' is-inherited':'')}>
-            <Button className="typography-toggle-value" title={row.label} aria-label={row.label} aria-pressed={on}
-              onClick={()=>change(field,'literal',values[on?0:1])}><Icon size={16}/></Button>
-            {source(row)}
-          </div>;
-        })}
-      </div>
-      {field('lineHeight','×',AlignVerticalSpaceAround)}{field('letterSpacing','px',ArrowLeftRight)}
-      <div className="typography-field typography-field--textColor">
-        <ColorPicker label="Выбрать цвет текста" value={colorValue.slice(0,7)} onCommit={hex=>change('textColor','literal',hex+(/^#[0-9a-f]{8}$/i.test(colorValue)?colorValue.slice(7):'FF'))}/>
+  return <TypographyLayout supported={typographyProperties} renderField={(name,unit,Icon)=>{
+    if(name==='textColor'){
+      const color=byField(name),colorValue=color.active&&color.mode==='literal'?color.direct:displayStyleValue(name,sample);
+      return <div className="typography-field typography-field--textColor">
+        <ColorPicker label="Выбрать цвет текста" value={colorValue.slice(0,7)} onCommit={hex=>change(name,'literal',hex+(/^#[0-9a-f]{8}$/i.test(colorValue)?colorValue.slice(7):'FF'))}/>
         <TextInput aria-label="Цвет текста" value={colorValue} aria-invalid={!!invalid.textColor||undefined}
-          readOnly={color.active&&color.mode==='alias'} onChange={e=>change('textColor','literal',e.currentTarget.value)}/>
+          readOnly={color.active&&color.mode==='alias'} onChange={e=>change(name,'literal',e.currentTarget.value)}/>
         {source(color)}
-      </div>
-    </div>
-    <details className="typography-advanced"><summary>Дополнительно</summary>
-      <label>Запасной шрифт <div className="typography-field">
-        <select aria-label="Запасной шрифт" value={fallback.active?fallback.direct:displayStyleValue('fontFallback',sample)}
-          onChange={e=>change('fontFallback','literal',e.currentTarget.value)}>
+      </div>;
+    }
+    if(name==='fontFallback'){
+      const fallback=byField(name);
+      return <label>Запасной шрифт <div className="typography-field">
+        <select aria-label="Запасной шрифт" value={fallback.active?fallback.direct:displayStyleValue(name,sample)}
+          onChange={e=>change(name,'literal',e.currentTarget.value)}>
           <option value="SansSerif">Sans serif</option><option value="Serif">Serif</option><option value="Monospace">Monospace</option>
         </select>{source(fallback)}
-      </div></label>
-    </details>
-  </div>;
+      </div></label>;
+    }
+    return field(name,unit,Icon);
+  }} renderFormatting={name=>{
+    const row=byField(name),{enabled,values}=formatting.find(x=>x.field===name)!;
+    const on=enabled(displayStyleValue(name,sample));
+    return <TypographyToggle key={name} field={name} label={row.label} on={on} inherited={!row.active}
+      onToggle={()=>change(name,'literal',values[on?0:1])} source={source(row)}/>;
+  }}/>;
 }
