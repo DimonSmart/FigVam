@@ -400,3 +400,62 @@ test('Markdown source fills the available editor height without hiding the actio
   await expect(page.getByRole('table',{name:'Шаги сценария'})).toBeVisible();
   expect(await source.count()).toBe(0);
 });
+
+test('retries guided save with the original command after losing its accepted response',async({page,request})=>{
+  const f=await seed(request),before=await f.read();
+  await editAtOtherScreen(page,f);
+  await page.getByRole('button',{name:'Новый сценарий',exact:true}).click();
+  await page.getByRole('textbox',{name:'Название сценария'}).fill('Потерянный ответ');
+  await page.getByRole('button',{name:'Добавить шаг',exact:true}).click();
+  await page.getByRole('button',{name:'Показать подсказку',exact:true}).click();
+  await page.getByRole('textbox',{name:'Подсказка шага 1'}).fill('Пример');
+  const sent=[];
+  await page.route('**/commands/edit-guides',async route=>{
+    sent.push(route.request().postDataJSON());
+    const response=await route.fetch();
+    expect(response.ok(),await response.text()).toBeTruthy();
+    if(sent.length===1)await route.abort('failed');
+    else await route.fulfill({response});
+  });
+  const save=page.getByRole('button',{name:'Сохранить сценарий',exact:true});
+  await save.click();
+  await expect.poll(()=>sent.length).toBe(1);
+  await expect(save).toBeEnabled();
+  expect((await f.read()).revision).toBe(before.revision+1);
+  await save.click();
+  await expect(save).toBeDisabled();
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  const after=await f.read();
+  expect(after.revision).toBe(before.revision+1);
+  expect(after.document.guides).toHaveLength(1);
+});
+
+test('retries component creation without duplicating a committed component',async({page,request})=>{
+  const f=await seed(request),before=await f.read();
+  await editAtOtherScreen(page,f);
+  await page.locator('#document-mode-editor').click();
+  await page.locator('#tab-components').click();
+  await page.getByRole('button',{name:'Создать компонент',exact:true}).click();
+  await page.getByRole('group',{name:'Новый компонент'}).getByLabel('Название',{exact:true}).fill('Retry component');
+  const sent=[];
+  await page.route('**/commands/edit-nodes',async route=>{
+    sent.push(route.request().postDataJSON());
+    const response=await route.fetch();
+    expect(response.ok(),await response.text()).toBeTruthy();
+    if(sent.length===1)await route.abort('failed');
+    else await route.fulfill({response});
+  });
+  const create=page.getByRole('button',{name:'Создать и открыть',exact:true});
+  await create.click();
+  await expect.poll(()=>sent.length).toBe(1);
+  await expect(create).toBeEnabled();
+  expect((await f.read()).revision).toBe(before.revision+1);
+  await create.click();
+  await expect(create).toHaveCount(0);
+  expect(sent).toHaveLength(2);
+  expect(sent[1]).toEqual(sent[0]);
+  const after=await f.read();
+  expect(after.revision).toBe(before.revision+1);
+  expect(after.document.componentDefinitions.filter(c=>c.name==='Retry component')).toHaveLength(1);
+});

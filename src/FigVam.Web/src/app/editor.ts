@@ -3,6 +3,7 @@ import { parseGuidedScenario, type GuidedMode, type GuidedPresentation, type Gui
 import { readScreenSourceNodes } from '../canvas/screen-source-nodes';
 import { confirmation, requestConfirmation } from '../ui/confirmation';
 import { createDocumentCommand } from '../api/document-commands';
+import { createCommandRetrySlot } from './command-retry-slot';
 import type { ComponentCreationInput } from '../features/components/components';
 import { planComponentPlacement } from '../canvas/component-placement';
 import type { LibraryEditorContext } from '../features/components/component-actions';
@@ -48,6 +49,8 @@ import { createDocumentWorkspace } from './document-workspace';
 import { createDocumentSync } from './document-sync';
 import { isValidBearerToken, logoutGoogleSession, readAuthenticationMode, restoreGoogleSession } from '../features/home/session-authentication';
 import { createDocumentNavigator, type NavigatorKind, type RenameDraft } from '../features/editor/document-navigator';
+const guideWrite = createCommandRetrySlot<null>();
+const componentCreation = createCommandRetrySlot<string>();
 const sessionState = createSessionLifecycle();
 const auth = createAuthContext();
 const { setToken, startRequest } = sessionState;
@@ -259,6 +262,7 @@ function discardDocumentReceipts(id: string, keepDeletion = false) {
   documentMutations.discardDocument(id, keepDeletion);
 }
 function discardDocumentEdits(id: string, keepReceipts = false) {
+  guideWrite.discard(id); componentCreation.discard(id);
   scenarios.clearDocumentCommands(id); pageCommands.discard(id); visualNodeEditor.clearDocument(id);
   layers.discardDocument(id); screenResize.discardDocument(id);
   screenVariants.discardDocument(id); datasets.discardDocument(id,keepReceipts); tokens.discardDocument(id);
@@ -648,9 +652,11 @@ async function writeDocumentGuides(changes:{id:string;definition:GuidedScenario|
   if(!id||revisions.revision===null||!canEditDocument(getDocumentRole()))throw new Error('Документ недоступен для записи.');
   const current=()=>workspace.documentId===id&&sessionState.navigationEpoch===epoch;
   const abort=new AbortController();
-  const operation=createDocumentCommand(id,'edit-guides',{expectedRevision,changes:changes.map(item=>({...item,addOnly:item.addOnly??false}))});
-  const result=await operation.execute({request,signal:abort.signal,isCurrent:current,
+  const normalized=changes.map(item=>({...item,addOnly:item.addOnly??false}));
+  const entry=guideWrite.prepare(id,JSON.stringify(normalized),()=>({operation:createDocumentCommand(id,'edit-guides',{expectedRevision,changes:normalized}),value:null}));
+  const result=await entry.operation.execute({request,signal:abort.signal,isCurrent:current,
     synchronize:ack=>synchronizeConfirmation(abort.signal,ack.revision,current)});
+  guideWrite.settle(entry,result);
   if(result.kind==='conflict')throw new Error('Документ изменился. Черновик не перезаписан. Вернитесь к списку и откройте последнюю версию.');
   if(result.kind==='rejected'||result.kind==='uncertain')throw result.error;
   if(result.kind!=='confirmed'||!current())throw new Error('Сохранение сценария не подтверждено.');
@@ -712,19 +718,23 @@ async function createLibraryComponent(input:ComponentCreationInput):Promise<bool
   if(!id||revision===null||!canEditDocument(getDocumentRole())||visualNodeEditor.editPending||screenVariants.selectedVariantId)return false;
   const nodeIds=input.fromSelection?[...layers.selectedIds]:[];
   if(input.fromSelection&&!nodeIds.length)return false;
-  const root=nodeIds.length===1?nodeIds[0]!:crypto.randomUUID(),definitionId=crypto.randomUUID();
-  const operation=createDocumentCommand(id,'edit-nodes',{expectedRevision:revision,operations:[{
-    action:'edit-component-contract',nodeId:definitionId,componentEdit:{action:input.fromSelection?'create-selection':'create-empty',
-      definitionId,nodeId:root,nodeIds,name:input.name,description:input.description,width:input.width,height:input.height}}]});
-  let confirmed=false;
+  let confirmed=false, root:string|undefined;
   await run(null,async(signal,current)=>{
     const valid=()=>current()&&workspace.documentId===id;
-    const outcome=await operation.execute({request,signal,isCurrent:valid,synchronize:ack=>synchronizeConfirmation(signal,ack.revision,valid,[],true)});
+    const entry=componentCreation.prepare(id,JSON.stringify({input,nodeIds}),()=>{
+      const root=nodeIds.length===1?nodeIds[0]!:crypto.randomUUID(),definitionId=crypto.randomUUID();
+      const operation=createDocumentCommand(id,'edit-nodes',{expectedRevision:revision,operations:[{
+        action:'edit-component-contract',nodeId:definitionId,componentEdit:{action:input.fromSelection?'create-selection':'create-empty',
+          definitionId,nodeId:root,nodeIds,name:input.name,description:input.description,width:input.width,height:input.height}}]});
+      return {operation,value:root};
+    });
+    const outcome=await entry.operation.execute({request,signal,isCurrent:valid,synchronize:ack=>synchronizeConfirmation(signal,ack.revision,valid,[],true)});
+    componentCreation.settle(entry,outcome);
     if(outcome.kind==='rejected'||outcome.kind==='conflict'||outcome.kind==='uncertain')throw outcome.error;
-    if(outcome.kind!=='confirmed'||outcome.synchronization!=='synced')throw new Error('Создание не подтверждено. Обновите документ перед повторной попыткой.');
-    confirmed=valid();
+    if(outcome.kind!=='confirmed'||outcome.synchronization!=='synced')throw new Error('Создание не подтверждено. Повторите исходную операцию.');
+    confirmed=valid();root=entry.value;
   });
-  if(confirmed)await openTemplateSource(root);
+  if(confirmed&&root)await openTemplateSource(root);
   return confirmed;
 }
 function componentEditorContext():LibraryEditorContext {
