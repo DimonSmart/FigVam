@@ -1,5 +1,6 @@
 import { requestConfirmation } from '../../ui/confirmation';
 import { useEffect, useRef, useState } from 'react';
+import { ExternalLink, X } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import type { ApiClient } from '../../api/api-client';
 import { ApiError } from '../../api/api-client';
@@ -34,6 +35,8 @@ export function BehaviorInspector(props:Props){
 }
 function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,catalog,request,isCurrent,synchronize}:Props){
   const [variablesOpen,setVariablesOpen]=useState(false),[bindingsOpen,setBindingsOpen]=useState(false);
+  const variablesDialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{const dialog=variablesDialog.current;if(!dialog)return;if(variablesOpen&&!dialog.open)dialog.showModal();else if(!variablesOpen&&dialog.open)dialog.close();},[variablesOpen]);
   const [variable,setVariable]=useState<{creating:boolean;value:Variable}|null>(null);
   const [binding,setBinding]=useState<BindingResponse|null>(null);
   const [property,setProperty]=useState<string>(''),[expression,setExpression]=useState<Expression|null>(null);
@@ -85,8 +88,8 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
   };
   const expected=property==='context'?3:binding?.supportedProperties[property];
   return <section aria-label="Prototype behavior" className="behavior-inspector">
-    <details open={variablesOpen} onToggle={e=>setVariablesOpen(e.currentTarget.open)}>
-      <summary>Variables ({catalog.variables?.length??0})</summary>
+    <dialog ref={variablesDialog} className="behavior-variables-dialog" aria-label="Переменные документа" onCancel={e=>{e.preventDefault();if(!busy)setVariablesOpen(false);}}>
+      <div className="behavior-variables-heading"><h3>Переменные документа</h3><Button aria-label="Закрыть переменные документа" disabled={busy} onClick={()=>setVariablesOpen(false)}><X size={16}/></Button></div>
       {(catalog.variables??[]).map(v=><div key={v.id} className="behavior-variable-row">
         <span><strong>{v.name}</strong> · {v.scope===1?'Item · ':''}{valueTypes[v.type]} = {displayValue(v.initialValue)}</span>
         <div><Button type="button" disabled={disabled} onClick={()=>setVariable({creating:false,value:structuredClone(v)})}>Edit</Button>
@@ -103,9 +106,11 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
       {usages&&<div><strong>{usages.name}: {usages.total} usages</strong><Button type="button" onClick={()=>setUsages(null)}>Close</Button>
         <ul>{usages.items.map((u,i)=><li key={i}>{u.kind} · {u.property??''} {catalog.nodes.find(n=>n.id===u.objectId)?.label??u.objectId}</li>)}</ul>{usages.total>usages.items.length&&<small>First {usages.items.length} usages shown</small>}
       </div>}
-    </details>
+      {error&&<p role="alert">{error}</p>}
+      {retry&&<Button type="button" disabled={busy} onClick={()=>{if(pending.current)void commit(pending.current);}}>Retry command</Button>}
+    </dialog>
     {nodeId&&<details open={bindingsOpen} onToggle={e=>setBindingsOpen(e.currentTarget.open)}>
-      <summary>Property bindings</summary>
+      <summary>Привязки свойств</summary>
       {!binding?<small>Loading supported properties…</small>:<>
         {(binding.canSetBindingContext||binding.bindingContextOwnerId)&&<div className="behavior-variable-row">
           <span><strong>Binding Context</strong> · {binding.bindingContextOwnerId===nodeId?'Own':binding.bindingContextOwnerId?'Inherited from '+(catalog.nodes.find(n=>n.id===binding.bindingContextOwnerId)?.label??'container'):'None'} {binding.bindingContextSource&&describeExpression(binding.bindingContextSource,catalog)}</span>
@@ -127,7 +132,8 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
         </fieldset>}
       </>}
     </details>}
-    {error&&<p role="alert">{error}</p>}
-    {retry&&<Button type="button" disabled={busy} onClick={()=>{if(pending.current)void commit(pending.current);}}>Retry command</Button>}
+    <Button className="behavior-variables-trigger" aria-haspopup="dialog" disabled={busy||retry} onClick={()=>setVariablesOpen(true)}>Переменные документа ({catalog.variables?.length??0}) <ExternalLink size={13} aria-hidden="true"/></Button>
+    {!variablesOpen&&error&&<p role="alert">{error}</p>}
+    {!variablesOpen&&retry&&<Button type="button" disabled={busy} onClick={()=>{if(pending.current)void commit(pending.current);}}>Retry command</Button>}
   </section>;
 }

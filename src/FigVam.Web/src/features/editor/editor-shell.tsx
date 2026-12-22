@@ -72,7 +72,7 @@ export function createEditorShell(actions:ShellActions) {
 }
 export type EditorShellController=ReturnType<typeof createEditorShell>;
 const leftTabs=[['layers','Слои'],['components','Компоненты']] as const;
-const rightTabs=[['design','Дизайн'],['prototype','Prototype']] as const;
+const rightTabs=[['design','Дизайн'],['prototype','Взаимодействия']] as const;
 type LeftTab=typeof leftTabs[number][0];
 type RightTab=typeof rightTabs[number][0];
 function TabBar<K extends string>({entries,label,selected,select}:{entries:readonly (readonly [K,string])[];label:string;selected:K;select(key:K,focus?:boolean):void}){

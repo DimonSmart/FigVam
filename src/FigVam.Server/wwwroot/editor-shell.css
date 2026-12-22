@@ -850,41 +850,55 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .scenario-group-name { font-weight: 650; overflow-wrap: anywhere; }
 .app-shell .scenario-group-count { color: var(--ui-muted); font-size: 11px; }
 .app-shell .scenario-group-items { margin: 4px 0 0 14px; padding-left: 12px; border-left: 1px solid var(--ui-border); }
-.app-shell .scenario-entry { min-width: 0; padding: 6px 0 8px; }
-.app-shell .scenario-entry + .scenario-entry { border-top: 1px solid var(--ui-border); }
-.app-shell .scenario-event { display: flex; align-items: baseline; gap: 7px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
-.app-shell .scenario-event::before { content: ''; width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: var(--ui-accent); }
-.app-shell .scenario-event .scenario-source-select {
-  min-height: 24px; padding: 0 2px; border: 0; border-radius: 3px; background: transparent;
-  font: inherit; text-align: start; overflow-wrap: anywhere; min-width: 0;
+.app-shell .scenario-entry { min-width: 0; padding: 3px 0; }
+.app-shell .scenario-row { display:flex; align-items:center; gap:4px; min-width:0; }
+.app-shell .scenario-row-trigger, .app-shell .scenario-row-readonly {
+  display:flex; align-items:center; gap:6px; flex:1; min-width:0; min-height:30px;
+  padding:4px 7px; font-size:12px; text-align:left; border:1px solid var(--ui-border); border-radius:var(--ui-radius);
 }
-.app-shell .scenario-event .scenario-source-select:hover { background: var(--ui-selected); color: var(--ui-accent); }
-.app-shell .scenario-actions { margin: 3px 0 0 13px; display: grid; gap: 4px; font-size: 12px; }
-.app-shell .scenario-action { display: flex; align-items: baseline; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
-.app-shell .scenario-action-order, .app-shell .scenario-action-arrow { flex: none; color: var(--ui-muted); }
-.app-shell .scenario-action-arrow, .app-shell .scenario-target-name { color: var(--ui-accent); }
-.app-shell .scenario-target { min-width: 0; display: grid; gap: 1px; }
-.app-shell .scenario-target-name { font-weight: 600; }
-.app-shell .scenario-target-page { color: var(--ui-muted); font-size: 11px; }
-.app-shell .scenario-entry-controls { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0 13px; }
-.app-shell .scenario-entry-controls button { min-height: 26px; font-size: 11px; padding: 3px 6px; }
+.app-shell .scenario-row-trigger[aria-expanded=true] { border-color:var(--ui-accent); }
+.app-shell .scenario-row-caption { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.app-shell .scenario-row-trigger svg { flex:none; }
+.app-shell .scenario-row-menu, .app-shell .interaction-action-menu { display:grid; place-items:center; width:27px; min-height:27px; padding:0; flex:none; }
 .app-shell #scenarios-pagination { display: flex; justify-content: center; align-items: center; gap: 8px; margin-top: 10px; color: var(--ui-muted); font-size: 11px; }
 .app-shell #scenarios-pagination button { min-height: 26px; width: 28px; padding: 0; font-size: 18px; line-height: 1; }
 .app-shell .scenario-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 
-.app-shell #scenario-edit { margin-block: 8px; }
-.app-shell #scenario-edit-fields { min-width: 0; border: 0; padding: 0; }
-.app-shell #scenario-edit-fields > legend { font-size: 11px; color: var(--ui-muted); }
-.app-shell #scenario-edit-actions { padding: 0; list-style: none; }
-.app-shell .interaction-action { border: 1px solid var(--ui-nested-border); border-radius: 6px; padding: 8px; margin: 8px 0; }
-.app-shell .interaction-action label { display: grid; gap: 3px; margin-block: 5px; }
-.app-shell .interaction-action select, .app-shell .interaction-action input:not([type=checkbox]), .app-shell .interaction-action textarea { width: 100%; min-width: 0; }
-.app-shell .interaction-action-tools { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.app-shell .interaction-action-error { color: var(--ui-interaction-error); font-size: 12px; }
-.app-shell :is(#scenario-edit-conflict,#scenarios-error,#scenario-command-error):not(:empty) { color: var(--ui-interaction-error); }
-
-.app-shell .interaction-action label[hidden] { display: none !important; }
+.app-shell #scenario-edit { margin:4px 0 8px; padding:8px; border:1px solid var(--ui-border); border-radius:var(--ui-radius); min-width:0; }
+.app-shell #scenario-edit-fields { min-width:0; border:0; padding:0; }
+.app-shell #scenario-edit .interaction-event-field { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:8px; margin:0 0 7px; }
+.app-shell #scenario-edit-actions { padding:0; list-style:none; margin:2px 0 4px; }
+.app-shell .interaction-actions-heading { font-size:11px; color:var(--ui-muted); }
+.app-shell .interaction-action { border-top:1px solid var(--ui-border); padding:6px 0; margin:0; }
+.app-shell .interaction-action label { display:grid; gap:3px; margin-block:5px; }
+.app-shell .interaction-action select, .app-shell .interaction-action input:not([type=checkbox]), .app-shell .interaction-action textarea { width:100%; min-width:0; }
+.app-shell .interaction-action-tools { display:flex; gap:4px; align-items:center; }
+.app-shell .interaction-action-tools select { flex:1; min-width:0; }
+.app-shell .interaction-action-number { flex:none; font-size:11px; color:var(--ui-muted); }
+.app-shell .interaction-target { display:grid; gap:3px; margin-top:5px; font-size:11px; }
+.app-shell #scenario-edit .interaction-target-trigger { display:flex; justify-content:space-between; align-items:center; gap:4px; width:100%; text-align:start; margin:0; }
+.app-shell .interaction-target-trigger span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.app-shell .interaction-target-trigger svg { flex:none; }
+.interaction-target-positioner { z-index:200; }
+.interaction-target-popup { width:max(220px,var(--anchor-width)); max-width:calc(100vw - 16px); padding:6px; border:1px solid var(--ui-border); border-radius:6px; background:var(--ui-surface); box-shadow:0 8px 24px #0003; font-size:12px; color:var(--ui-text); }
+.interaction-target-popup input { width:100%; margin-bottom:5px; }
+.interaction-target-popup [role=listbox] { max-height: min(240px,var(--available-height)); overflow:auto; }
+.interaction-target-option { padding:6px; cursor:pointer; overflow-wrap:anywhere; border-radius:4px; }
+.interaction-target-option[data-highlighted], .interaction-target-option:hover { background:var(--ui-selected); }
+.app-shell .interaction-action-error { color:var(--ui-interaction-error); font-size:12px; margin:4px 0 0; }
+.app-shell .interaction-action-note { color:var(--ui-muted); font-size:11px; margin:4px 0 0; }
+.app-shell :is(#scenario-edit-conflict,#scenarios-error,#scenario-command-error):not(:empty) { color:var(--ui-interaction-error); }
+.app-shell #scenario-edit :is(#scenario-edit-conflict,#scenario-edit-validation):empty { display:none; }
+.app-shell .interaction-action label[hidden] { display:none !important; }
+.app-shell .interaction-form-buttons { display:flex; justify-content:flex-end; gap:5px; margin-top:5px; }
+.app-shell #scenario-edit .interaction-form-buttons button { margin:0; }
+.app-shell #scenario-edit-submit { background:var(--ui-accent); color:white; }
+.app-shell #scenario-create { margin:6px 0; }
+.behavior-variables-dialog { width:min(440px,calc(100vw - 32px)); max-height:85vh; overflow:auto; background:var(--ui-surface); color:var(--ui-text); border:1px solid var(--ui-border); border-radius:8px; padding:12px; }
+.behavior-variables-heading { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; }
+.behavior-variables-heading h3 { margin:0; font-size:16px; }
+.app-shell .behavior-variables-trigger { justify-content:space-between; text-align:left; font-size:12px; }
 
 /* Padding is an inspector-only arrangement of the ordinary property controls. */
 .app-shell .padding-editor { min-width: 0; padding: 8px 0; border-top: 1px solid var(--ui-border); }

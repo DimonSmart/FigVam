@@ -61,6 +61,11 @@ async function layer(page, name) {
 }
 const form = page => page.locator('#scenario-edit');
 const actions = page => page.locator('#scenario-edit-actions > li');
+async function removeInteraction(page){
+  await card(page).getByRole('button',{name:/^Операции с взаимодействием/}).click();
+  await page.getByRole('menuitem',{name:'Удалить взаимодействие',exact:true}).click();
+}
+const waitValid = page => expect(form(page)).toHaveAttribute('data-valid','true');
 const save = page => page.getByRole('button', { name: 'Сохранить взаимодействие', exact: true });
 const card = page => page.locator('#scenarios-list .scenario-entry');
 const refresh = page => page.getByRole('button', { name: 'Обновить страницы' }).click();
@@ -81,13 +86,15 @@ async function addAction(page, label) {
 async function pick(page, index, name, search) {
   const row = actions(page).nth(index);
   const select = row.getByLabel(name, { exact: true });
-  await row.getByLabel('Поиск: ' + name, { exact: true }).fill(search);
-  const option = select.getByRole('option', { name: new RegExp(search.replace(/[.*+?^$\{\}()|[\]\\]/g, '\\$&')) });
+  await select.click();
+  const searchBox=page.getByLabel('Поиск: '+name,{exact:true});
+  await searchBox.fill(search);
+  const option=page.getByRole('option').filter({hasText:search});
   await expect(option).toHaveCount(1);
-  await select.selectOption({ label: await option.textContent() });
+  await option.click();
 }
 async function persist(page, command = 'create') {
-  await expect(save(page)).toBeEnabled();
+  await waitValid(page);
   const response = page.waitForResponse(r => r.url().endsWith('/commands/' + command + '-scenario'));
   await save(page).click();
   const result = await response;
@@ -96,11 +103,11 @@ async function persist(page, command = 'create') {
   await expect(form(page)).toBeHidden();
 }
 async function resetDraft(page) {
-  await create(page); await type(page, 0, 'Сбросить Preview'); await expect(save(page)).toBeEnabled();
+  await create(page); await type(page, 0, 'Сбросить Preview'); await waitValid(page);
 }
 async function edit(page, name = 'Source') {
   await layer(page, name);
-  await card(page).first().getByRole('button', { name: /^Изменить сценарий/ }).click();
+  await card(page).first().getByRole('button', { name: /^Изменить взаимодействие/ }).click();
   await expect(form(page)).toBeVisible();
 }
 
@@ -118,7 +125,8 @@ test('creates named interaction with multiple actions, overview, marker, and del
   await pick(page, 1, 'Целевой элемент', 'Target');
   await persist(page);
   await expect(card(page)).toHaveCount(1);
-  await expect(card(page)).toContainText('Destination');
+  await expect(card(page)).toContainText('2 действия');
+  await expect(card(page).locator('.scenario-row-trigger')).toHaveAttribute('title',/Destination/);
   await expect(card(page)).not.toContainText(guids);
   await expect(page.getByRole('treeitem', { name: /Source, Button/ }).locator('.layer-interaction')).toHaveCount(1);
   const stored = (await f.catalog()).items;
@@ -128,11 +136,11 @@ test('creates named interaction with multiple actions, overview, marker, and del
   await screen(page, 'Start'); await expect(card(page)).toHaveCount(1);
   await card(page).getByRole('button', { name: 'Source · По нажатию' }).click();
   await expect(page.getByRole('treeitem', { name: /Source, Button/ })).toHaveAttribute('aria-selected', 'true');
-  await card(page).getByRole('button', { name: /^Удалить сценарий/ }).click();
+  await removeInteraction(page);
   const dialog=page.getByRole('alertdialog'); await expect(dialog).toContainText('Source'); await expect(dialog).not.toContainText(guids);
   await dialog.getByRole('button',{name:'Отмена',exact:true}).click();
   expect((await f.catalog()).items).toHaveLength(1);
-  await card(page).getByRole('button', { name: /^Удалить сценарий/ }).click();
+  await removeInteraction(page);
   await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.locator('#scenario-command-status')).toContainText('подтверждено');
   await expect(card(page)).toHaveCount(0);
@@ -176,12 +184,14 @@ test('identical screen paths are distinguished without GUIDs', async ({ page, re
   const f = await setup(request, { duplicate: true }); await open(page, f); await create(page);
   await type(page, 0, 'Перейти на экран');
   const picker = actions(page).first().getByLabel('Целевой экран', { exact: true });
-  const options = picker.getByRole('option', { name: /Destination/ });
+  await picker.click();
+  const options = page.getByRole('option', { name: /Destination/ });
   await expect(options).toHaveCount(2);
   const labels = await options.allTextContents();
   expect(new Set(labels).size).toBe(2); expect(labels.join(' ')).not.toMatch(guids);
-  await picker.selectOption({ label: labels[1] }); await persist(page);
+  await options.nth(1).click(); await persist(page);
   expect((await f.catalog()).items[0].actions).toEqual([{ type: 'navigate', screenId: f.screens[2] }]);
+  await expect(card(page)).toContainText(labels[1]);
 });
 
 test('overlay context and navigation variant context stay distinct; null and empty values survive reopening', async ({ page, request }) => {
@@ -191,7 +201,9 @@ test('overlay context and navigation variant context stay distinct; null and emp
   await addAction(page, 'Переключить вариант'); await pick(page, 1, 'Вариант', 'Loading');
   await addAction(page, 'Открыть оверлей'); await pick(page, 2, 'Целевой экран', 'Overlay');
   await addAction(page, 'Установить значение'); await pick(page, 3, 'Целевой элемент', 'Overlay field');
-  await expect(actions(page).nth(3).getByRole('option', { name: /Target/ })).toHaveCount(0);
+  await actions(page).nth(3).getByLabel('Целевой элемент',{exact:true}).click();
+  await expect(page.getByRole('option',{name:/Target/})).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await addAction(page, 'Закрыть оверлей');
   await addAction(page, 'Установить значение'); await pick(page, 5, 'Целевой элемент', 'Target');
   await actions(page).nth(5).getByLabel('Значение null', { exact: true }).uncheck();
@@ -212,7 +224,7 @@ test('overlay context and navigation variant context stay distinct; null and emp
   await expect(actions(page)).toHaveCount(9);
   await expect(actions(page).nth(3).getByLabel('Значение null')).toBeChecked();
   await expect(actions(page).nth(5).getByLabel('Значение null')).not.toBeChecked();
-  await expect(save(page)).toBeEnabled();
+  await waitValid(page);
   await persist(page, 'update');
   expect((await f.catalog()).items[0].actions).toEqual(expected);
 });
@@ -227,19 +239,22 @@ test('unknown navigation screen allows eligible targets with context and preserv
   await expect(actions(page).nth(1)).toContainText('состоянием Preview');
   await persist(page);
   await expect(card(page)).not.toContainText('example-only');
-  await expect(card(page)).toContainText('Значение задано');
+  await expect(card(page).locator('.scenario-row-trigger')).toHaveAttribute('title',/Значение задано/);
 });
 
 test('reordering an invalidated target preserves the target and prevents save', async ({ page, request }) => {
   const f = await setup(request); const original = await f.add(f.source, [{ type: 'navigate', screenId: f.screens[1] }, { type: 'setDemoValue', nodeId: f.target, value: null }]);
-  await open(page, f); await edit(page); await expect(save(page)).toBeEnabled();
-  const up = page.getByRole('button', { name: 'Поднять действие 2' });
-  await up.focus(); await up.press('Enter');
+  await open(page, f); await edit(page); await waitValid(page);
+  await page.getByRole('button',{name:'Операции с действием 2',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Поднять действие',exact:true}).click();
+  await expect(actions(page).first().locator('.interaction-action-error')).toHaveCount(0);
+  await save(page).click();
   await expect(actions(page).first()).toContainText('Цель недоступна');
-  await expect(actions(page).first().getByLabel('Целевой элемент', { exact: true })).toHaveValue(f.target);
-  await expect(save(page)).toBeDisabled();
-  await page.getByRole('button', { name: 'Опустить действие 1' }).press('Enter');
-  await expect(save(page)).toBeEnabled();
+  await expect(actions(page).first().getByLabel('Целевой элемент', { exact: true })).toContainText('Недоступное значение');
+  await expect(form(page)).toHaveAttribute('data-valid','false');
+  await page.getByRole('button',{name:'Операции с действием 1',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Опустить действие',exact:true}).click();
+  await waitValid(page);
   await page.getByRole('button', { name: 'Отмена', exact: true }).click();
   expect((await f.catalog()).items).toEqual([original]);
 });
@@ -275,7 +290,7 @@ test('reopening a cancelled draft rebuilds event choices for the same and anothe
     const event = page.getByLabel('Событие', { exact: true });
     await expect(event.getByRole('option', { name: 'По нажатию', exact: true })).toHaveCount(1);
     await type(page, 0, 'Сбросить Preview');
-    await expect(save(page)).toBeEnabled();
+    await waitValid(page);
     await page.getByRole('button', { name: 'Отмена', exact: true }).click();
     await expect(form(page)).toBeHidden();
   }
@@ -296,7 +311,7 @@ test('remote changes preserve dirty draft until explicit reload', async ({ page,
   const f = await setup(request); const original = await f.add();
   await open(page, f); await edit(page);
   await type(page, 0, 'Перейти на экран'); await pick(page, 0, 'Целевой экран', 'Destination');
-  await expect(save(page)).toBeEnabled();
+  await waitValid(page);
   const revision = (await f.catalog()).revision;
   await f.command('update-scenario', { expectedRevision: revision, scenario: { ...original, actions: [{ type: 'closeOverlay' }] } });
   await refresh(page);
@@ -305,7 +320,7 @@ test('remote changes preserve dirty draft until explicit reload', async ({ page,
   await expect(save(page)).toBeDisabled();
   await page.getByRole('button', { name: 'Загрузить актуальное взаимодействие' }).click();
   await expect(actions(page).first().getByLabel('Тип действия 1')).toHaveValue('closeOverlay');
-  await expect(save(page)).toBeEnabled();
+  await waitValid(page);
   await page.getByRole('button', { name: 'Отмена', exact: true }).click();
 });
 
@@ -320,7 +335,7 @@ test('Viewer can navigate from overview but not edit', async ({ page, request })
   await card(page).getByRole('button', { name: 'Source · По нажатию' }).click();
   await expect(page.locator('#scenarios-title')).toContainText('Source');
   await expect(page.locator('#scenario-create')).toBeHidden();
-  await expect(card(page).getByRole('button', { name: /^Изменить сценарий|^Удалить сценарий/ })).toHaveCount(0);
+  await expect(card(page).getByRole('button', { name: /^Изменить взаимодействие|^Операции с взаимодействием/ })).toHaveCount(0);
 });
 
 for (const kind of ['create', 'update', 'delete']) test('unknown ' + kind + ' result retries the identical payload', async ({ page, request }) => {
@@ -332,8 +347,8 @@ for (const kind of ['create', 'update', 'delete']) test('unknown ' + kind + ' re
     else await route.continue();
   });
   if (kind === 'create') { await resetDraft(page); await save(page).click(); }
-  if (kind === 'update') { await edit(page); await type(page, 0, 'Закрыть оверлей'); await expect(save(page)).toBeEnabled(); await save(page).click(); }
-  if (kind === 'delete') { await layer(page, 'Source'); await card(page).getByRole('button', { name: /^Удалить сценарий/ }).click(); await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click(); }
+  if (kind === 'update') { await edit(page); await type(page, 0, 'Закрыть оверлей'); await waitValid(page); await save(page).click(); }
+  if (kind === 'delete') { await layer(page, 'Source'); await removeInteraction(page); await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click(); }
   await expect(page.locator('#scenario-command-error')).toContainText('неизвестен');
   await page.locator('#scenario-command-retry').click();
   await expect(page.locator('#scenario-command-status')).toContainText('подтверждено');
@@ -356,7 +371,7 @@ test('catalog error is not an empty state and can be retried', async ({ page, re
   await page.route('**/scenarios?*', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await open(page, f);
   await expect(page.locator('#scenarios-status')).toContainText('Не удалось');
-  await page.getByRole('button', { name: 'Повторить загрузку сценариев' }).click();
+  await page.getByRole('button', { name: 'Повторить загрузку взаимодействий' }).click();
   await expect(card(page)).toHaveCount(1);
 });
 
@@ -375,7 +390,7 @@ test('late screen response is not shown in new screen', async ({ page, request }
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await screen(page, 'Start'); await held; await show(page, 'prototype');
   await screen(page, 'Destination');
-  await expect(page.locator('#scenarios-status')).toContainText('нет');
+  await expect(page.locator('#scenarios-status')).toContainText(/нет/i);
   release(); await expect(card(page)).toHaveCount(0);
 });
 
@@ -389,8 +404,10 @@ test('potential action types are available before choosing a target; server rest
   await create(page); await type(page, 0, 'Перейти на экран');
   await expect(actions(page).first().getByRole('option', { name: 'Сбросить Preview' })).toHaveCount(0);
   await pick(page, 0, 'Целевой экран', 'Destination');
+  await expect(actions(page).first().locator('.interaction-action-error')).toHaveCount(0);
+  await save(page).click();
   await expect(actions(page).first()).toContainText('Параметры не поддерживаются');
-  await expect(save(page)).toBeDisabled();
+  await expect(form(page)).toHaveAttribute('data-valid','false');
 });
 
 test('undo and redo update the scenario and layer marker together', async ({ page, request }) => {
@@ -417,7 +434,7 @@ test('failed object catalog read cannot be mistaken for an empty scenario list',
   await expect(page.locator('#scenarios-status')).toContainText('Не удалось');
   await expect(page.getByRole('treeitem', { name: /Source, Button/ }).locator('.layer-interaction')).toHaveCount(1);
   await page.unroute('**/datasets?*');
-  await page.getByRole('button', { name: 'Повторить загрузку сценариев' }).click();
+  await page.getByRole('button', { name: 'Повторить загрузку взаимодействий' }).click();
   await expect(card(page)).toHaveCount(1);
 });
 
@@ -447,8 +464,9 @@ test('actions can be edited using keyboard controls and cannot exceed the action
   await open(page, f); await edit(page);
   await expect(actions(page)).toHaveCount(32);
   await expect(page.getByRole('button', { name: 'Добавить действие', exact: true })).toBeDisabled();
-  const remove = page.getByRole('button', { name: 'Удалить действие 32', exact: true });
+  const remove = page.getByRole('button', { name: 'Операции с действием 32', exact: true });
   await remove.focus(); await remove.press('Enter');
+  await page.getByRole('menuitem',{name:'Удалить действие',exact:true}).press('Enter');
   await expect(actions(page)).toHaveCount(31);
   const add = page.getByRole('button', { name: 'Добавить действие', exact: true });
   await add.focus(); await add.press('Enter');
@@ -469,8 +487,8 @@ test('overview groups by element, collapses independently and uses theme tokens'
   const source = groups.filter({ has: page.locator('.scenario-group-name', { hasText: 'Source' }) });
   await expect(source.locator('.scenario-group-count')).toHaveText('2');
   await expect(source.locator('.scenario-entry')).toHaveCount(2);
-  await expect(source.locator('.scenario-target-name')).toHaveText('Destination');
-  await expect(source.locator('.scenario-action-order')).toHaveText(['1.', '2.']);
+  await expect(source.locator('.scenario-row-caption').first()).toContainText('Destination');
+  await expect(source.locator('.scenario-row-caption').last()).toContainText('2 действия');
   await expect(page.locator('#scenarios-pagination')).toBeHidden();
   await source.locator('summary').focus();
   await source.locator('summary').press('Enter');
@@ -485,7 +503,7 @@ test('overview groups by element, collapses independently and uses theme tokens'
   await source.getByRole('button', { name: 'Source · По нажатию' }).first().click();
   await expect(page.locator('#scenarios-title')).toHaveText('Source');
   await expect(card(page)).toHaveCount(2);
-  await expect(card(page).first().getByRole('button', { name: /^Изменить сценарий/ })).toBeVisible();
+  await expect(card(page).first().getByRole('button', { name: /^Изменить взаимодействие/ })).toBeVisible();
 });
 
 test('overview paginates whole groups and preserves collapsed state across pages', async ({ page, request }) => {
@@ -505,11 +523,11 @@ test('overview paginates whole groups and preserves collapsed state across pages
   await expect(groups.first().locator('.scenario-entry')).toHaveCount(2);
   await groups.first().locator('summary').click();
   await expect(groups.first().locator('.scenario-group-items')).toBeHidden();
-  await page.getByRole('button', { name: 'Следующие сценарии' }).click();
+  await page.getByRole('button', { name: 'Следующие взаимодействия' }).click();
   await expect(page.locator('#scenarios-number')).toHaveText('21–21 из 21');
   await expect(groups).toHaveCount(1);
   await expect(groups.first().locator('.scenario-group-name')).toHaveText('Extra 18');
-  await page.getByRole('button', { name: 'Предыдущие сценарии' }).click();
+  await page.getByRole('button', { name: 'Предыдущие взаимодействия' }).click();
   await expect(groups.first().locator('.scenario-group-items')).toBeHidden();
 });
 
@@ -518,7 +536,7 @@ test('authors typed variables, property bindings and conditional actions without
   const f=await setup(request);
   await open(page,f);
   const behavior=page.getByRole('region',{name:'Prototype behavior',exact:true});
-  await behavior.getByText('Variables (0)',{exact:true}).click();
+  await behavior.getByText('Переменные документа (0)',{exact:true}).click();
   await behavior.getByRole('button',{name:'Add variable',exact:true}).click();
   await behavior.getByLabel('Variable name',{exact:true}).fill('canContinue');
   await behavior.getByLabel('Variable type',{exact:true}).selectOption('0');
@@ -526,7 +544,7 @@ test('authors typed variables, property bindings and conditional actions without
   const created=page.waitForResponse(r=>r.url().endsWith('/commands/create-variable')&&r.request().method()==='POST');
   await behavior.getByRole('button',{name:'Save variable',exact:true}).click();
   expect((await created).ok()).toBe(true);
-  await expect(behavior.getByText('Variables (1)',{exact:true})).toBeVisible();
+  await expect(behavior.getByText('Переменные документа (1)',{exact:true})).toBeVisible();
   const vars=await request.get(f.base+'/behavior/variables',{headers});
   expect(vars.ok()).toBe(true);
   const variable=(await vars.json()).items[0];
@@ -534,7 +552,7 @@ test('authors typed variables, property bindings and conditional actions without
   expect(variable.initialValue.boolean).toBe(false);
 
   await layer(page,'Second');
-  await behavior.getByText('Property bindings',{exact:true}).click();
+  await behavior.getByText('Привязки свойств',{exact:true}).click();
   const enabled=behavior.locator('.behavior-variable-row').filter({has:page.getByText('enabled',{exact:true})});
   await enabled.getByRole('button',{name:'Bind',exact:true}).click();
   await behavior.getByLabel('Expression source',{exact:true}).selectOption('variable');
@@ -542,7 +560,7 @@ test('authors typed variables, property bindings and conditional actions without
   const bound=page.waitForResponse(r=>r.url().endsWith('/commands/set-property-binding')&&r.request().method()==='POST');
   await behavior.getByRole('button',{name:'Save binding',exact:true}).click();
   expect((await bound).ok()).toBe(true);
-  await expect(behavior.getByText('Variables (1)',{exact:true})).toBeVisible();
+  await expect(behavior.getByText('Переменные документа (1)',{exact:true})).toBeVisible();
   const stored=await request.get(f.base+'/behavior/bindings/'+f.second,{headers});
   expect(stored.ok()).toBe(true);
   expect((await stored.json()).bindings.enabled).toMatchObject({type:'variable',variableId:variable.id});
@@ -559,8 +577,10 @@ test('authors typed variables, property bindings and conditional actions without
   await row.getByLabel('Target variable',{exact:true}).last().selectOption(variable.id);
   // A structurally complete but mistyped nested expression cannot be saved.
   await row.getByLabel('Value type',{exact:true}).selectOption('1');
+  await expect(page.locator('#scenario-edit')).not.toContainText('BEHAVIOR_TYPE');
+  await save(page).click();
   await expect(page.locator('#scenario-edit')).toContainText('BEHAVIOR_TYPE');
-  await expect(save(page)).toBeDisabled();
+  await expect(form(page)).toHaveAttribute('data-valid','false');
   await row.getByLabel('Value type',{exact:true}).selectOption('0');
   await row.getByLabel('Boolean value',{exact:true}).selectOption('true');
   await persist(page);
@@ -587,4 +607,43 @@ test('authors typed variables, property bindings and conditional actions without
     expect(snapshot.preview.session.variableValues[variable.id].boolean).toBe(expected);
   }
   expect((await (await request.get(f.base+'/behavior/variables',{headers})).json()).revision).toBe(current);
+});
+
+test('compact interaction rows expand in place and incomplete edits only show errors on Save',async({page,request},testInfo)=>{
+  const f=await setup(request);
+  await f.add(f.source,[{type:'navigate',screenId:f.screens[1]}]);
+  await f.add(f.source,[{type:'resetPreview'},{type:'closeOverlay'}]);
+  await open(page,f); await layer(page,'Source');
+  await expect(card(page)).toHaveCount(2);
+  const first=card(page).first().locator('.scenario-row-trigger');
+  await expect(first).toHaveAttribute('aria-expanded','false');
+  await expect(first).toContainText('Destination');
+  await expect(card(page).last()).toContainText('2 действия');
+  const collapsedHeight=await card(page).first().evaluate(el=>el.getBoundingClientRect().height);
+  expect(collapsedHeight).toBeLessThan(48);
+  await page.screenshot({path:testInfo.outputPath('interactions-collapsed.png')});
+  await first.click();
+  await expect(card(page).first().locator('#scenario-edit')).toBeVisible();
+  await expect(first).toHaveAttribute('aria-expanded','true');
+  await waitValid(page);
+  await page.screenshot({path:testInfo.outputPath('interactions-expanded.png')});
+  await first.click();
+  await expect(form(page)).toBeHidden();
+  await page.getByRole('button',{name:'Добавить взаимодействие',exact:true}).click();
+  await page.getByRole('button',{name:'Операции с действием 1',exact:true}).click();
+  await page.getByRole('menuitem',{name:'Удалить действие',exact:true}).click();
+  await expect(page.locator('#scenario-edit-validation')).toHaveText('');
+  await save(page).click();
+  await expect(page.locator('#scenario-edit-validation')).toHaveText('Добавьте хотя бы одно действие.');
+  await addAction(page,'Перейти на экран');
+  await expect(actions(page).first().locator('.interaction-action-error')).toHaveCount(0);
+  await expect(page.locator('#scenario-edit-validation')).toHaveText('');
+  await expect(save(page)).toBeEnabled();
+  await save(page).click();
+  await expect(actions(page).first()).toContainText('Заполните параметры действия');
+  expect((await f.catalog()).items).toHaveLength(2);
+  await pick(page,0,'Целевой экран','Destination');
+  await expect(actions(page).first().locator('.interaction-action-error')).toHaveCount(0);
+  await persist(page);
+  await expect(card(page)).toHaveCount(3);
 });

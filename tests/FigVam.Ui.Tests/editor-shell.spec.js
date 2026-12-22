@@ -415,7 +415,7 @@ test('application theme is global, follows the system only in System mode and pe
   await expect(page.locator('#token-workspace')).toHaveCSS('background-color', dark);
   await page.locator('#document-mode-editor').click();
   await expectChrome('dark', dark);
-  await page.getByRole('tab', { name: 'Prototype', exact: true }).click();
+  await page.getByRole('tab', { name: 'Взаимодействия', exact: true }).click();
   await expect(page.locator('#shell-prototype')).toHaveCSS('color-scheme', 'dark');
   await page.getByRole('tab', { name: 'Дизайн', exact: true }).click();
   await selectTheme('Light');

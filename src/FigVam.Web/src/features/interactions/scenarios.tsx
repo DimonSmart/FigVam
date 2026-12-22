@@ -4,7 +4,8 @@ import { describeExpression } from './behavior-expression-editor';
 import { toApiScenario, readScenario } from './scenario-codec';
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { useLayoutEffect,useRef,type ComponentType } from 'react';
-import { ChevronLeft,ChevronRight } from 'lucide-react';
+import { ChevronLeft,ChevronRight,ChevronDown,Ellipsis } from 'lucide-react';
+import { Menu } from '@base-ui/react/menu';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
 import type { ApiClient } from '../../api/api-client';
@@ -26,43 +27,37 @@ import { createInteractionEditor, createInteractionModel, eventLabels, actionLab
 
 interface ScenarioListProps {
   items:(ScenarioDraft|[string,ScenarioDraft[]])[];c:EditorContext;catalog:Catalog|null;
-  collapsedGroups:ReadonlySet<string>;blocked:boolean;
+  collapsedGroups:ReadonlySet<string>;blocked:boolean;activeId:string|null;Form:ComponentType;close():void;
   name(kind:Exclude<keyof Catalog,'readDatasetFixture'>,id:string|null|undefined):string;sourceName(id:string):string;description(scenario:ScenarioDraft):string;actionText(action:ActionDraft):string;
   selectSource(id:string):void;edit(scenario:ScenarioDraft,opener:HTMLElement):void;remove(scenario:ScenarioDraft):void;toggle(id:string,open:boolean):void;
 }
-function ScenarioList({items,c,catalog,collapsedGroups,blocked,name,sourceName,description,actionText,selectSource,edit,remove,toggle}:ScenarioListProps){
-  function renderAction(action:ActionDraft,index:number,total:number) {
-    const screen = action.type === 'navigate' ? catalog?.screens.find(s => s.id === action.screenId) : undefined;
-    const prefix = screen ? screen.pageName + ' / ' : '';
-    return <li key={index} className="scenario-action" title={action.type === 'navigate' ? actionText(action) : undefined}>
-      {total > 1 && <span className="scenario-action-order">{index + 1}.</span>}
-      {action.type === 'navigate' ? <>
-        <span className="scenario-action-arrow" aria-hidden="true">→</span>
-        <span className="scenario-sr-only">{actionLabels.navigate}: </span>
-        <span className="scenario-target">
-          <span className="scenario-target-name">{screen && screen.label.startsWith(prefix) ? screen.label.slice(prefix.length) : name('screens',action.screenId)}</span>
-          {screen && <span className="scenario-target-page">{screen.pageName}</span>}
-        </span>
-      </> : <span>{actionText(action)}</span>}
-    </li>;
-  }
-
+function ScenarioList({items,c,catalog,collapsedGroups,blocked,activeId,Form,close,sourceName,description,actionText,selectSource,edit,remove,toggle}:ScenarioListProps){
   function renderScenario(scenario:ScenarioDraft,c:EditorContext) {
     const event = (scenario.interactionPointId?'Interaction Point · ':'')+(eventLabels[scenario.event??-1] ?? 'Неизвестное событие');
     const source = !c.node && catalog?.nodes.find(n => n.id === scenario.nodeId && n.screenId === c.screen);
+    const expanded=activeId===scenario.id;
+    const count=scenario.actions.length;
+    const action=scenario.actions[0];
+    const target=count===1&&action?.type==='navigate'?catalog?.screens.find(screen=>screen.id===action.screenId):undefined;
+    const targetName=target&&(catalog?.screens.filter(screen=>screen.name===target.name).length===1?target.name??target.label:target.label);
+    const summary=count===1?(targetName??actionText(action!)):count+' '+(count%10===1&&count%100!==11?'действие':count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?'действия':'действий');
+    const details=event+' → '+scenario.actions.map(actionText).join('; ');
+    const caption=<span className="scenario-row-caption"><strong>{event}</strong><span aria-hidden="true"> → </span>{summary}</span>;
     return <li key={scenario.id} className="scenario-entry" data-scenario-id={scenario.id}>
-      <div className="scenario-event">{source ?
-        <Button className="scenario-source-select" aria-label={description(scenario)} title={'Выбрать элемент: ' + sourceName(source.id)}
-          onClick={() => selectSource(source.id)}>{event}</Button> : <span>{event}</span>}</div>
-      <ol className="scenario-actions" aria-label="Действия по порядку">
-        {scenario.actions.map((action,index)=>renderAction(action,index,scenario.actions.length))}
-      </ol>
-      {c.editable && c.node && <div className="scenario-entry-controls">
-        <Button aria-label={'Изменить сценарий ' + description(scenario)} disabled={blocked}
-          onClick={event=>edit(scenario,event.currentTarget)}>Изменить</Button>
-        <Button aria-label={'Удалить сценарий ' + description(scenario)} disabled={blocked}
-          onClick={()=>remove(scenario)}>Удалить</Button>
-      </div>}
+      <div className="scenario-row">
+        {source?<Button className="scenario-row-trigger" aria-label={description(scenario)} title={details} onClick={()=>selectSource(source.id)}>{caption}</Button>:
+          c.editable&&c.node?<Button className="scenario-row-trigger" aria-label={'Изменить взаимодействие '+description(scenario)+' → '+summary} title={details}
+            aria-expanded={expanded} aria-controls={expanded?'scenario-edit':undefined} disabled={blocked&&!expanded}
+            onClick={e=>expanded?close():edit(scenario,e.currentTarget)}>{caption}<ChevronDown size={14} aria-hidden="true"/></Button>:
+          <span className="scenario-row-readonly" title={details}>{caption}</span>}
+        {c.editable&&c.node&&<Menu.Root modal={false}>
+          <Menu.Trigger className="scenario-row-menu" aria-label={'Операции с взаимодействием '+description(scenario)} disabled={blocked}><Ellipsis size={15} aria-hidden="true"/></Menu.Trigger>
+          <Menu.Portal><Menu.Positioner align="end" sideOffset={4} className="file-command-positioner"><Menu.Popup className="file-command-menu">
+            <Menu.Item onClick={()=>remove(scenario)}>Удалить взаимодействие</Menu.Item>
+          </Menu.Popup></Menu.Positioner></Menu.Portal>
+        </Menu.Root>}
+      </div>
+      {expanded&&<Form/>}
     </li>;
   }
 
@@ -82,7 +77,7 @@ function ScenarioList({items,c,catalog,collapsedGroups,blocked,name,sourceName,d
 
   return <>{items.map(item=>Array.isArray(item)?renderGroup(item[0],item[1],c):renderScenario(item,c))}</>;
 }
-interface PanelProps {title:string;context:string;count:number|null;status:string;error:string;createHidden:boolean;blocked:boolean;commandStatus:string;commandError:string;retryHidden:boolean;retryTitle:string;pagination:boolean;pageNumber:string;previousDisabled:boolean;nextDisabled:boolean;List:ComponentType;Form:ComponentType;Dialog:ComponentType;Behavior:ComponentType;load():void;create(opener:HTMLElement):void;retry():void;previous():void;next():void}
+interface PanelProps {title:string;context:string;count:number|null;status:string;error:string;createHidden:boolean;blocked:boolean;commandStatus:string;commandError:string;retryHidden:boolean;retryTitle:string;pagination:boolean;pageNumber:string;previousDisabled:boolean;nextDisabled:boolean;List:ComponentType;Form:ComponentType;formInList:boolean;Dialog:ComponentType;Behavior:ComponentType;load():void;create(opener:HTMLElement):void;retry():void;previous():void;next():void}
 function ScenarioPanel(p:PanelProps){return (              <section aria-labelledby="scenarios-title">
                 <div className="scenarios-heading">
                   <h2 id="scenarios-title">{p.title}</h2>
@@ -91,18 +86,18 @@ function ScenarioPanel(p:PanelProps){return (              <section aria-labelle
                 <p id="scenarios-context">{p.context}</p>
                 <p id="scenarios-status" role="status" aria-live="polite">{p.status}</p>
                 <p id="scenarios-error" role="alert">{p.error}</p>
-                <Button id="scenarios-retry" type="button" hidden={!p.error} onClick={p.load}>{"Повторить загрузку сценариев"}</Button>
-                <Button id="scenario-create" type="button" hidden={p.createHidden} disabled={p.blocked} onClick={event=>p.create(event.currentTarget)}>{"Добавить взаимодействие"}</Button>
+                <Button id="scenarios-retry" type="button" hidden={!p.error} onClick={p.load}>{"Повторить загрузку взаимодействий"}</Button>
                 <p id="scenario-command-status" role="status" aria-live="polite">{p.commandStatus}</p>
                 <p id="scenario-command-error" role="alert">{p.commandError}</p>
                 <Button id="scenario-command-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{p.retryTitle}</Button>
                 <ul id="scenarios-list" aria-label="Взаимодействия"><p.List/></ul>
-                <p.Form/>
+                {!p.formInList&&<p.Form/>}
+                <Button id="scenario-create" type="button" hidden={p.createHidden} disabled={p.blocked} onClick={event=>p.create(event.currentTarget)}>{"Добавить взаимодействие"}</Button>
                 <p.Behavior/>
                 <div id="scenarios-pagination" role="group" aria-label="Страницы взаимодействий" hidden={!p.pagination}>
-                  <Button id="scenarios-previous" type="button" aria-label="Предыдущие сценарии" title="Предыдущая страница" disabled={p.previousDisabled} onClick={p.previous}><ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
+                  <Button id="scenarios-previous" type="button" aria-label="Предыдущие взаимодействия" title="Предыдущая страница" disabled={p.previousDisabled} onClick={p.previous}><ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
                   <span id="scenarios-number" aria-live="polite">{p.pageNumber}</span>
-                  <Button id="scenarios-next" type="button" aria-label="Следующие сценарии" title="Следующая страница" disabled={p.nextDisabled} onClick={p.next}><ChevronRight size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
+                  <Button id="scenarios-next" type="button" aria-label="Следующие взаимодействия" title="Следующая страница" disabled={p.nextDisabled} onClick={p.next}><ChevronRight size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
                 </div>
                 <p.Dialog/>
               </section>);}
@@ -180,11 +175,11 @@ export function createScenarios({
   function render() {
     const c = context(), op = currentOperation(), selected = workspace.layerSelection;
     const base:PanelProps={title:selected?sourceName(selected.id):'Взаимодействия',context:selected?selected.kind:c.screen?'Экран '+(catalog?.screens.find(s=>s.id===c.screen)?.name||''):'',
-      count:null,status:loadState==='loading'?'Загрузка сценариев…':loadState==='error'?'Не удалось загрузить сценарии.':'Выберите экран.',
+      count:null,status:loadState==='loading'?'Загрузка взаимодействий…':loadState==='error'?'Не удалось загрузить взаимодействия.':'Выберите экран.',
       error:loadState==='error'?'Не удалось загрузить взаимодействия. Повторите запрос.':'',createHidden:!c.editable||!c.node||loadState!=='ready'||!!editor.draft,blocked:opPending(),
       commandStatus:op?.state==='pending'?'Сохранение изменений…':notice,commandError:op?.state==='sync'?'Команда подтверждена. Повторите обновление.':op?.state==='uncertain'?'Результат команды неизвестен. Повторите ту же команду.':errorNotice,
-      retryHidden:!c.editable||!retryable(op),retryTitle:op?.kind==='delete'?'Повторить удаление сценария':'Повторить сохранение взаимодействия',
-      pagination:false,pageNumber:'',previousDisabled:true,nextDisabled:true,List:models.list.Component,Form:models.actions.form.Component,Dialog:models.dialog.Component,Behavior:models.behavior.Component,
+      retryHidden:!c.editable||!retryable(op),retryTitle:op?.kind==='delete'?'Повторить удаление взаимодействия':'Повторить сохранение взаимодействия',
+      pagination:false,pageNumber:'',previousDisabled:true,nextDisabled:true,List:models.list.Component,Form:models.actions.form.Component,formInList:false,Dialog:models.dialog.Component,Behavior:models.behavior.Component,
       load:()=>{void load();},create:createDraft,retry:retryCommand,previous:()=>{offset=Math.max(0,offset-pageSize);render();},next:()=>{offset+=pageSize;render();}};
     publishDialog();
     if(catalog&&c.doc&&c.screen&&c.revision!==null&&prototypeVisible()&&loadState==='ready')
@@ -203,9 +198,11 @@ export function createScenarios({
     const rows = c.node ? visible : [...groups.entries()];
     if (offset >= rows.length) offset = Math.max(0, Math.floor((rows.length - 1) / pageSize) * pageSize);
     const items = rows.slice(offset, offset + pageSize);
-    models.panel.publish({...base,count:visible.length,status:visible.length?'':c.node?(c.editable?'Нет взаимодействий. Добавьте взаимодействие, чтобы определить поведение элемента.':'Нет взаимодействий.'):'Сценариев для выбранного экрана нет.',
-      pagination:rows.length>pageSize,pageNumber:rows.length>pageSize?(offset+1)+'–'+(offset+items.length)+' из '+rows.length:'',previousDisabled:offset===0,nextDisabled:offset+items.length>=rows.length});
-    models.list.publish({items,c,catalog,collapsedGroups:new Set(collapsedGroups),blocked:opPending()||!!editor.draft,name,sourceName,description,actionText,selectSource,
+    const activeId=editor.draft&&!editor.draft.creating?editor.draft.scenario.id:null;
+    const formInList=!!activeId&&!!c.node&&items.some(item=>!Array.isArray(item)&&item.id===activeId);
+    models.panel.publish({...base,formInList,count:visible.length,status:visible.length||editor.draft?'':c.node?'Нет взаимодействий.':'Нет взаимодействий на выбранном экране.',
+      pagination:rows.length>pageSize,pageNumber:rows.length>pageSize?(offset+1)+'–'+(offset+items.length)+' из '+rows.length:'',previousDisabled:offset===0||!!editor.draft,nextDisabled:offset+items.length>=rows.length||!!editor.draft});
+    models.list.publish({items,c,catalog,collapsedGroups:new Set(collapsedGroups),blocked:opPending()||!!editor.draft,activeId:formInList?activeId:null,Form:models.actions.form.Component,close:()=>{if(!opPending()&&requestLeave(()=>render()))render();},name,sourceName,description,actionText,selectSource,
       edit:(scenario,opener)=>{editor.open(scenario,opener);render();},
       remove:async scenario=>{if(await requestConfirmation('Удалить взаимодействие «'+description(scenario)+'»?',{action:'Удалить'})&&sameScreen(c))begin('delete',scenario,c.revision);},
       toggle:(id,open)=>{if(open)collapsedGroups.delete(id);else collapsedGroups.add(id);}});
@@ -328,7 +325,7 @@ export function createScenarios({
     const op:Operation = { kind, body, mutation, state: 'ready', token: c.token, doc: c.doc, screen: c.screen };
     operations.set(k, op); notice = errorNotice = ''; send(op);
   }
-  const commandMessages = { create: 'Создание сценария подтверждено.', update: 'Изменение сценария подтверждено.', delete: 'Удаление сценария подтверждено.' };
+  const commandMessages = { create: 'Создание взаимодействия подтверждено.', update: 'Изменение взаимодействия подтверждено.', delete: 'Удаление взаимодействия подтверждено.' };
   const sanitize = (value:unknown) => String(value ?? '').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, 'объект');
   async function send(op:Operation) {
     const c = context(), k = operationKey(op);

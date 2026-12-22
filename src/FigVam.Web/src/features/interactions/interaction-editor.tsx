@@ -3,7 +3,9 @@ export { actionLabels, eventLabels, type ActionKind, type ActionDraft, type Scen
 import type { ComponentType } from 'react';
 import { flushSync } from 'react-dom';
 import { createViewModel } from '../../app/view-model';
-import { ArrowUp, ArrowDown } from 'lucide-react';
+import { ChevronDown, Ellipsis } from 'lucide-react';
+import { Menu } from '@base-ui/react/menu';
+import { Combobox } from '@base-ui/react/combobox';
 import { Button } from '../../ui/Button';
 import { Checkbox, TextInput } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
@@ -37,20 +39,34 @@ function ChoiceOptions({items,value,placeholder='Выберите значени
 function pickerLabel(type:ActionKind|''){
   switch(type){case 'navigate':case 'openOverlay':return 'Целевой экран';case 'showVariant':return 'Вариант';case 'selectDataset':return 'Датасет';case 'resetControlValue':case 'setDemoValue':return 'Целевой элемент';default:return null;}
 }
-interface RowState {types:Choice[];options:Choice[];error:string;search:string;valueDraft:string}
+function TargetPicker({label,items,value,onChange}:{label:string;items:Choice[];value:string;onChange(value:string):void}){
+  const selected=items.find(item=>item.id===value)??(value?{id:value,label:'Недоступное значение'}:null);
+  return <Combobox.Root items={items} value={selected} itemToStringLabel={item=>item.label} itemToStringValue={item=>item.id}
+    isItemEqualToValue={(a,b)=>a.id===b.id} onValueChange={item=>onChange(item?.id??'')}>
+    <Combobox.Trigger type="button" aria-label={label} className="interaction-target-trigger" title={selected?.label}>
+      <span>{selected?.label??'Выберите значение'}</span><ChevronDown size={13} aria-hidden="true"/>
+    </Combobox.Trigger>
+    <Combobox.Portal><Combobox.Positioner side="bottom" align="start" sideOffset={4} collisionPadding={8} className="interaction-target-positioner">
+      <Combobox.Popup className="interaction-target-popup">
+        <Combobox.Input aria-label={'Поиск: '+label} placeholder="Поиск по имени" autoComplete="off"/>
+        <Combobox.Empty>Ничего не найдено</Combobox.Empty>
+        <Combobox.List>{(item:Choice)=><Combobox.Item key={item.id} value={item} className="interaction-target-option">{item.label}</Combobox.Item>}</Combobox.List>
+      </Combobox.Popup>
+    </Combobox.Positioner></Combobox.Portal>
+  </Combobox.Root>;
+}
+interface RowState {types:Choice[];options:Choice[];error:string;informational?:boolean;valueDraft:string}
 interface InteractionRowsProps {
-  actions:ActionDraft[];rows:RowState[];catalog:Catalog|null;sourceScreenId:string;eventNode?:string;
+  actions:ActionDraft[];rows:RowState[];catalog:Catalog|null;sourceScreenId:string;eventNode?:string;showErrors:boolean;
   replaceAction(index:number,action:ActionDraft):void;
   moveAction(index:number,direction:number):void;removeAction(index:number):void;changeType(index:number,type:string):void;
-  setAction<K extends keyof ActionDraft>(index:number,key:K,value:ActionDraft[K]):void;search(index:number,value:string):void;setValue(index:number,value:string):void;
+  setAction<K extends keyof ActionDraft>(index:number,key:K,value:ActionDraft[K]):void;setValue(index:number,value:string):void;
 }
-function InteractionRows({actions,rows,catalog,sourceScreenId,eventNode,replaceAction,moveAction,removeAction,changeType,setAction,search,setValue}:InteractionRowsProps){
+function InteractionRows({actions,rows,catalog,sourceScreenId,eventNode,showErrors,replaceAction,moveAction,removeAction,changeType,setAction,setValue}:InteractionRowsProps){
   return <>{actions.map((action,index)=>{
       const row=rows[index];if(!row)return null;
       const label=pickerLabel(action.type);
       const value=parameter(action)??'';
-      const q=row.search.toLocaleLowerCase().trim();
-      const options=row.options.filter(o=>!q||o.label.toLocaleLowerCase().includes(q)||o.id===value);
       const move=(direction:number)=>moveAction(index,direction);
       const set=<K extends keyof ActionDraft>(key:K,next:ActionDraft[K])=>setAction(index,key,next);
       const pick=(next:string)=>{
@@ -63,23 +79,23 @@ function InteractionRows({actions,rows,catalog,sourceScreenId,eventNode,replaceA
       };
       const secret=catalog?.nodes.find(n=>n.id===action.nodeId)?.properties?.inputType?.value==='Password';
       return <li className="interaction-action" key={index}>
-        <div className="interaction-action-tools"><strong>Действие {index+1}</strong>
-          <Button aria-label={'Поднять действие '+(index+1)} disabled={index===0} onClick={()=>move(-1)}><ArrowUp size={14}/></Button>
-          <Button aria-label={'Опустить действие '+(index+1)} disabled={index===actions.length-1} onClick={()=>move(1)}><ArrowDown size={14}/></Button>
-          <Button aria-label={'Удалить действие '+(index+1)} onClick={()=>removeAction(index)}>Удалить</Button>
+        <div className="interaction-action-tools">
+          <span className="interaction-action-number" aria-hidden="true">{index+1}.</span>
+          <select aria-label={'Тип действия '+(index+1)} data-action-type={index} value={action.type}
+            onChange={event=>changeType(index,event.currentTarget.value)}>
+            <ChoiceOptions items={row.types} value={action.type} placeholder="Выберите действие"/>
+          </select>
+          <Menu.Root modal={false}>
+            <Menu.Trigger className="interaction-action-menu" aria-label={'Операции с действием '+(index+1)}><Ellipsis size={15} aria-hidden="true"/></Menu.Trigger>
+            <Menu.Portal><Menu.Positioner align="end" sideOffset={4} className="file-command-positioner"><Menu.Popup className="file-command-menu">
+              <Menu.Item disabled={index===0} onClick={()=>move(-1)}>Поднять действие</Menu.Item>
+              <Menu.Item disabled={index===actions.length-1} onClick={()=>move(1)}>Опустить действие</Menu.Item>
+              <Menu.Item onClick={()=>removeAction(index)}>Удалить действие</Menu.Item>
+            </Menu.Popup></Menu.Positioner></Menu.Portal>
+          </Menu.Root>
         </div>
-        <label>Тип действия {index+1}<select aria-label={'Тип действия '+(index+1)} data-action-type={index} value={action.type}
-          onChange={event=>changeType(index,event.currentTarget.value)}>
-          <ChoiceOptions items={row.types} value={action.type} placeholder="Выберите действие"/>
-        </select></label>
         <div>
-          {label&&<>
-            <label>Поиск: {label}<TextInput type="search" placeholder="Поиск по имени" aria-label={'Поиск: '+label} value={row.search}
-              onChange={event=>search(index,event.currentTarget.value)}/></label>
-            <label>{label}<select aria-label={label} value={value} onChange={event=>pick(event.currentTarget.value)}>
-              <ChoiceOptions items={options} value={value}/>
-            </select></label>
-          </>}
+          {label&&<div className="interaction-target"><span>{label}</span><TargetPicker label={label} items={row.options} value={value} onChange={pick}/></div>}
           {['setVariable','resetVariable','if','collectionAction'].includes(action.type)&&<BehaviorActionEditor action={action} onChange={next=>replaceAction(index,next)} catalog={catalog} sourceScreenId={sourceScreenId} eventNode={eventNode}/>}
           {action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={next=>set('configuration',next)} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} colorTokens={catalog?.colorTokens??[]} />}
           {action.type==='setDemoValue'&&<>
@@ -93,36 +109,39 @@ function InteractionRows({actions,rows,catalog,sourceScreenId,eventNode,replaceA
                 onChange={event=>{setValue(index,event.currentTarget.value);}}/>}</label></>}
           </>}
         </div>
-        <p className="interaction-action-error" role="status">{row.error}</p>
+        {row.error&&(showErrors||row.informational)&&<p className={row.informational?"interaction-action-note":"interaction-action-error"} role="status">{row.error}</p>}
       </li>;
     })}</>;
 
 }
-interface FormProps {visible:boolean;title:string;source:string;conflict:string;canReload:boolean;disabled:boolean;event:string;events:Choice[];Rows:ComponentType;addDisabled:boolean;status:string;recheckHidden:boolean;canSave:boolean;cancelDisabled:boolean;reload():void;changeEvent(value:string):void;add():void;recheck():void;save():void;cancel():void}
-function InteractionForm(p:FormProps){return (                <form id="scenario-edit" aria-labelledby="scenario-edit-title" hidden={!p.visible} onSubmit={event=>{event.preventDefault();p.save();}}>
-                  <h3 id="scenario-edit-title" tabIndex={-1}>{p.title}</h3>
-                  <p id="scenario-edit-source">{p.source}</p>
+interface FormProps {visible:boolean;title:string;source:string;conflict:string;canReload:boolean;disabled:boolean;event:string;events:Choice[];Rows:ComponentType;addDisabled:boolean;status:string;recheckHidden:boolean;canSave:boolean;valid:boolean;cancelDisabled:boolean;reload():void;changeEvent(value:string):void;add():void;recheck():void;save():void;cancel():void}
+function InteractionForm(p:FormProps){return (                <form id="scenario-edit" aria-labelledby="scenario-edit-title" hidden={!p.visible} data-valid={p.valid} onSubmit={event=>{event.preventDefault();p.save();}}>
+                  <h3 id="scenario-edit-title" className="scenario-sr-only" tabIndex={-1}>{p.title}</h3>
+                  <p id="scenario-edit-source" className="scenario-sr-only">{p.source}</p>
                   <p id="scenario-edit-conflict" role="alert">{p.conflict}</p>
                   <Button id="scenario-edit-reload" type="button" hidden={!p.conflict} disabled={!p.canReload} onClick={p.reload}>{"Загрузить актуальное взаимодействие"}</Button>
                   <fieldset id="scenario-edit-fields" disabled={p.disabled}>
-                    <legend>{"Настройка события и действий"}</legend>
-                    <label>
-                      {"Событие "}
+                    <legend className="scenario-sr-only">{"Настройка события и действий"}</legend>
+                    <label className="interaction-event-field">
+                      <span>Событие</span>
                       <select id="scenario-edit-event" aria-label="Событие" value={p.event} onChange={event=>p.changeEvent(event.currentTarget.value)}><ChoiceOptions items={p.events} value={p.event} placeholder="Выберите событие"/></select>
                     </label>
+                    <span className="interaction-actions-heading">Действия</span>
                     <ol id="scenario-edit-actions" aria-label="Порядок действий"><p.Rows/></ol>
                     <Button id="scenario-edit-add" type="button" disabled={p.addDisabled} onClick={p.add}>{"Добавить действие"}</Button>
                   </fieldset>
                   <p id="scenario-edit-validation" role="status" aria-live="polite">{p.status}</p>
                   <Button id="scenario-edit-recheck" type="button" hidden={p.recheckHidden} onClick={p.recheck}>{"Повторить проверку"}</Button>
-                  <Button id="scenario-edit-submit" type="submit" disabled={!p.canSave}>{"Сохранить взаимодействие"}</Button>
-                  <Button id="scenario-edit-cancel" type="button" disabled={p.cancelDisabled} onClick={p.cancel}>{"Отмена"}</Button>
+                  <div className="interaction-form-buttons">
+                    <Button id="scenario-edit-cancel" type="button" disabled={p.cancelDisabled} onClick={p.cancel}>{"Отмена"}</Button>
+                    <Button id="scenario-edit-submit" type="submit" aria-label="Сохранить взаимодействие" disabled={!p.canSave}>{"Сохранить"}</Button>
+                  </div>
                 </form>);}
 export function createInteractionModel(){return {...createViewModel(InteractionRows),form:createViewModel(InteractionForm)};}
 
 export function createInteractionEditor({ model, element, request, current, catalog, sourceName, submit, pending, onClose, reload, canReload }:EditorOptions) {
   let draft:Draft|null=null, rows:RowState[]=[], controller:AbortController|null=null, generation=0, validationTimer:ReturnType<typeof setTimeout>|undefined;
-  let status='',recheckHidden=true,events:Choice[]=[],points:Point[]=[];
+  let status='',recheckHidden=true,events:Choice[]=[],points:Point[]=[],submitAttempted=false;
   const sameContext = (d:Draft) => draft === d && current().doc === d.doc && current().screen === d.screen && current().token === d.token;
   const active = (d:Draft) => sameContext(d) && current().revision === d.revision && current().editable && !d.conflict;
   const dirty = () => !!draft && JSON.stringify(draft.scenario) !== draft.original;
@@ -132,15 +151,15 @@ export function createInteractionEditor({ model, element, request, current, cata
   function refreshControls(){
     model.form.publish({visible:!!draft,title:draft?.creating?'Новое взаимодействие':'Редактирование взаимодействия',source:draft?'Элемент: '+sourceName(draft.scenario.nodeId):'',
       conflict:draft?.conflict?contextError:'',canReload:canReload(),disabled:!!draft&&(!active(draft)||pending()),event:draft?.scenario.interactionPointId?'point:'+draft.scenario.interactionPointId:draft?.scenario.event==null?'':String(draft.scenario.event),events,
-      Rows:model.Component,addDisabled:!!draft&&draft.scenario.actions.length>=32,status,recheckHidden,canSave:canSave(),cancelDisabled:pending(),
-      reload,changeEvent,add:addAction,recheck:()=>{void validate();},save,cancel:()=>close(true)});
+      Rows:model.Component,addDisabled:!!draft&&draft.scenario.actions.length>=32,status:submitAttempted||!recheckHidden?status:"",recheckHidden,canSave:!!draft&&active(draft)&&!pending(),valid:canSave(),cancelDisabled:pending(),
+      reload,changeEvent,add:addAction,recheck:()=>{void validate();},save:attemptSave,cancel:()=>close(true)});
   }
 
   function close(restoreFocus = false) {
     const old = draft;
     controller?.abort(); clearTimeout(validationTimer); generation++;
     draft = null; rows = [];
-    status='';events=[];recheckHidden=true;refreshControls();
+    status='';events=[];recheckHidden=true;submitAttempted=false;refreshControls();
     model.clear();
     onClose();
     if (restoreFocus && old) {
@@ -156,7 +175,7 @@ export function createInteractionEditor({ model, element, request, current, cata
     const model = clone(scenario);
     if (creating && !model.actions.length) model.actions.push(emptyAction(''));
     draft = { ...ctx, scenario: model, creating, opener, original: JSON.stringify(model), conflict: false, valid: false, capabilityCache: new Map() };
-    events=[];points=[];status='';recheckHidden=true;
+    events=[];points=[];status='';recheckHidden=true;submitAttempted=false;
     renderRows();
     requestAnimationFrame(()=>document.getElementById('scenario-edit-title')?.focus());
     validate();
@@ -164,7 +183,7 @@ export function createInteractionEditor({ model, element, request, current, cata
 
   function changed(immediate = false) {
     if (!draft) return;
-    draft.valid = false; generation++; controller?.abort();
+    draft.valid = false; submitAttempted=false; generation++; controller?.abort();renderRows(undefined,false);
     clearTimeout(validationTimer); status='Проверка взаимодействия…';refreshControls();
     if (immediate) validate();
     else validationTimer = setTimeout(validate, 180);
@@ -173,15 +192,14 @@ export function createInteractionEditor({ model, element, request, current, cata
   function renderRows(focusIndex?:number,reset=true) {
     if(!draft)return;
     const actions=draft.scenario.actions;
-    if(reset)rows=actions.map(action=>({types:[],options:[],error:'',search:'',valueDraft:action.value??''}));
+    if(reset)rows=actions.map(action=>({types:[],options:[],error:'',valueDraft:action.value??''}));
     const props:InteractionRowsProps={
-      actions:actions.map(action=>({...action})),rows:rows.map(row=>({...row})),catalog:catalog(),sourceScreenId:draft.scenario.screenId,eventNode:draft.scenario.event===1||draft.scenario.event===4?(points.find(p=>p.id===draft?.scenario.interactionPointId)?.nodeId??draft.scenario.nodeId):undefined,
+      actions:actions.map(action=>({...action})),rows:rows.map(row=>({...row})),catalog:catalog(),sourceScreenId:draft.scenario.screenId,showErrors:submitAttempted,eventNode:draft.scenario.event===1||draft.scenario.event===4?(points.find(p=>p.id===draft?.scenario.interactionPointId)?.nodeId??draft.scenario.nodeId):undefined,
       replaceAction:(index,action)=>{actions[index]=action;renderRows(undefined,false);changed();},
       moveAction:(index,direction)=>{const destination=index+direction,from=actions[index],dest=actions[destination];if(!dest||!from)return;actions[index]=dest;actions[destination]=from;renderRows(destination);changed(true);},
       removeAction:index=>{actions.splice(index,1);renderRows(Math.min(index,actions.length-1));changed(true);},
       changeType:(index,type)=>{actions[index]=emptyAction(type);renderRows(index);changed(true);},
       setAction:(index,key,value)=>{const action=actions[index];if(action){action[key]=value;renderRows(undefined,false);changed();}},
-      search:(index,value)=>{const row=rows[index];if(row){row.search=value;renderRows(undefined,false);}},
       setValue:(index,value)=>{const row=rows[index],action=actions[index];if(row&&action){row.valueDraft=value;action.value=value;renderRows(undefined,false);changed();}}
     };
     if(focusIndex!==undefined)flushSync(()=>model.publish(props));else model.publish(props);
@@ -259,7 +277,8 @@ export function createInteractionEditor({ model, element, request, current, cata
       points=ctx.interactionPoints;
       renderRows(undefined,false);
       events=[...ctx.events.map(v=>({id:String(v),label:eventLabels[v]??'Неизвестное событие'})),...points.map(p=>({id:'point:'+p.id,label:p.name+' · '+(eventLabels[p.event]??'')}))];refreshControls();
-      let valid = d.scenario.event!==null && (d.scenario.interactionPointId?points.some(p=>p.id===d.scenario.interactionPointId&&p.event===d.scenario.event):ctx.events.includes(d.scenario.event)) && d.scenario.actions.length > 0;
+      const eventValid = d.scenario.event!==null && (d.scenario.interactionPointId?points.some(p=>p.id===d.scenario.interactionPointId&&p.event===d.scenario.event):ctx.events.includes(d.scenario.event));
+      let valid=eventValid && d.scenario.actions.length>0;
       let prefixValid = true;
       for (let i = 0; i < d.scenario.actions.length; i++) {
         const action=d.scenario.actions[i],controls=rows[i];if(!action||!controls)throw new Error('Missing action control');
@@ -270,7 +289,7 @@ export function createInteractionEditor({ model, element, request, current, cata
         controls.types=ctx.potentialActions.filter(isActionKind).map(t=>({id:t,label:actionLabels[t]}));
         const options = prefixValid ? choices(action, ctx, objects) : [];
         controls.options=options;
-        controls.error='';
+        controls.error='';controls.informational=false;
         renderRows(undefined,false);
         let error = '';
         if (!prefixValid) error = 'Сначала исправьте предыдущее действие.';
@@ -288,8 +307,8 @@ export function createInteractionEditor({ model, element, request, current, cata
           if (!live()) return;
           if (!checked.actions.includes(action.type)) error = 'Параметры не поддерживаются профилем.';
         }
-        if (!error && !ctx.navigationScreenId && action.type === 'showVariant') controls.error = 'Экран определяется состоянием Preview.';
-        else if (!error && !ctx.demoScreenId && action.type === 'setDemoValue') controls.error = 'Активный экран определяется состоянием Preview.';
+        if (!error && !ctx.navigationScreenId && action.type === 'showVariant') {controls.error = 'Экран определяется состоянием Preview.';controls.informational=true;}
+        else if (!error && !ctx.demoScreenId && action.type === 'setDemoValue') {controls.error = 'Активный экран определяется состоянием Preview.';controls.informational=true;}
         else controls.error = error;
         renderRows(undefined,false);
         if (error) { valid = false; prefixValid = false; }
@@ -314,7 +333,7 @@ export function createInteractionEditor({ model, element, request, current, cata
         if(behaviorError)valid=false;
       }
       d.valid = valid && d.scenario.actions.length <= 32;
-      status=d.valid?'':behaviorError||'Заполните событие и исправьте отмеченные действия.';
+      status=d.valid?'':behaviorError||(!eventValid?'Выберите событие.':d.scenario.actions.length===0?'Добавьте хотя бы одно действие.':'Исправьте отмеченные действия.');
     } catch (error) {
       if (!live()) return;
       status='Не удалось проверить взаимодействие.';recheckHidden=false;
@@ -323,6 +342,17 @@ export function createInteractionEditor({ model, element, request, current, cata
 
   function changeEvent(value:string){if(!draft)return;const point=value.startsWith('point:')?points.find(p=>p.id===value.slice(6)):undefined;draft.scenario.interactionPointId=point?.id??null;draft.scenario.event=point?.event??(value===''?null:Number(value));renderRows(undefined,false);changed(true);}
   function addAction(){if(!draft||draft.scenario.actions.length>=32)return;draft.scenario.actions.push(emptyAction(''));renderRows(draft.scenario.actions.length-1);changed(true);}
+  async function attemptSave() {
+    const d=draft;
+    if(!d||!active(d)||pending())return;
+    submitAttempted=true;
+    renderRows(undefined,false);
+    if(save())return;
+    clearTimeout(validationTimer);
+    const validation=validate(), version=generation;
+    await validation;
+    if(draft===d&&generation===version&&submitAttempted)save();
+  }
   function save() {
     if (!draft||!canSave()) return false;
     submit(draft, clone(draft.scenario));

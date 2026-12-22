@@ -99,17 +99,18 @@ async function scenario(page, layerName, eventLabel, targetName, selectOnCanvas 
   await page.getByRole('button', { name: 'Добавить взаимодействие', exact: true }).click();
   await page.getByLabel('Событие', { exact: true }).selectOption({ label: eventLabel });
   await page.getByLabel('Тип действия 1', { exact: true }).selectOption({ label: 'Перейти на экран' });
-  await page.getByLabel('Поиск: Целевой экран', { exact: true }).fill(targetName);
   const picker = page.getByLabel('Целевой экран', { exact: true });
-  const option = picker.getByRole('option', { name: new RegExp('/ ' + targetName + '$') });
+  await picker.click();
+  await page.getByLabel('Поиск: Целевой экран', { exact: true }).fill(targetName);
+  const option = page.getByRole('option', { name: new RegExp('/ ' + targetName + '$') });
   await expect(option).toHaveCount(1);
-  await picker.selectOption({ label: await option.textContent() });
+  await option.click();
   const posted = page.waitForResponse(response => response.url().endsWith('/commands/create-scenario'));
-  await expect(page.locator('#scenario-edit-submit')).toBeEnabled();
+  await expect(page.locator('#scenario-edit')).toHaveAttribute('data-valid','true');
   await page.getByRole('button', { name: 'Сохранить взаимодействие', exact: true }).click();
   const response = await posted;
   expect(response.ok(), await response.text()).toBeTruthy();
-  await expect(page.locator('#scenario-command-status')).toHaveText('Создание сценария подтверждено.');
+  await expect(page.locator('#scenario-command-status')).toHaveText('Создание взаимодействия подтверждено.');
   await expect(page.locator('#scenarios-list')).toContainText(targetName);
 }
 
