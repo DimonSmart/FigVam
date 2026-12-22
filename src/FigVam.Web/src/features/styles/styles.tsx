@@ -1,9 +1,12 @@
 import { useState } from 'react';
-import { resolveStyleSample, expandStyleFields, textStyleCss, palette, styleType, literalOf, type StyleType, type DesignStyle, type ValueDraft, type FieldDraft, createStyleDraft, rebaseStyleDraft, sameStyleDraft, type StyleDraft, type StyleSample } from './style-values';
+import { resolveStyleSample, expandStyleFields, textStyleCss, palette, styleType, literalOf, type StyleType, type DesignStyle, type FieldDraft, createStyleDraft, rebaseStyleDraft, sameStyleDraft, type StyleDraft, type StyleSample } from './style-values';
 import type { ComponentType } from 'react';
 import { TypographyEditor } from './typography-editor';
+import { BorderStyleEditor } from './border-style-editor';
+import type { StylePropertyEditorProps } from './style-source-picker';
+import { borderAppearance, type BorderValues } from '../../ui/border-editor';
 import { Button } from '../../ui/Button';
-import { Checkbox, TextInput } from '../../ui/Inputs';
+import { TextInput } from '../../ui/Inputs';
 import { createViewModel } from '../../app/view-model';
 import { inlineRenameEvents } from '../../ui/inline-rename';
 import { ResourceUsages } from '../../ui/ResourceUsages';
@@ -12,44 +15,16 @@ import { createDocumentCommand, type DocumentCommandOperation } from '../../api/
 import { toApiNodeProperties } from '../../api/command-value-contracts';
 import { requiredRecord, array, text, errorMessage } from '../../api/decode';
 import { nodeProperty } from '../../canvas/render-model';
-import type { DesignToken, NodePropertyValue, TokenType, TokenCategory, Theme } from '../../core/tokens/token-model';
+import type { DesignToken, NodePropertyValue, Theme } from '../../core/tokens/token-model';
 
 interface Usage {label?:string;kind:string;property?:string;theme?:string|number|null;indirect?:boolean;ownerId:string;chain?:string[]}
 interface Context {documentId:string|null;documentRole:string|null;revision:number|null;generation:number;navigationEpoch:number}
 interface Options {models:ReturnType<typeof createStyleModels>;selectLayer(id:string):void;request:ApiClient;getContext():Context;getTokens():DesignToken[];startRequest():{signal:AbortSignal;current:number};readPages(signal:AbortSignal, revision?:number):Promise<unknown>}
 function style(value:unknown):DesignStyle{const s=requiredRecord(value);return{id:text(s.id),name:text(s.name),type:typeof s.type==='number'?s.type:text(s.type),fields:expandStyleFields(Object.fromEntries(Object.entries(requiredRecord(s.fields)).map(([name,v])=>[name,nodeProperty(v)]))),basedOnStyleId:s.basedOnStyleId==null?null:text(s.basedOnStyleId)};}
 function usage(value:unknown):Usage{const v=requiredRecord(value);return{kind:text(v.kind),ownerId:text(v.ownerId),label:v.label==null?undefined:text(v.label),property:v.property==null?undefined:text(v.property),theme:v.theme==null?null:typeof v.theme==='number'?v.theme:text(v.theme),indirect:v.indirect===true,chain:array(v.chain??[],text)};}
-import { normalizedTokenType, normalizedTokenCategory } from '../../core/tokens/token-resolution';
-
-interface StyleFieldProps {type:StyleType;sample:StyleSample;parentName:string;change(field:string,source:'inherit'|'literal'|'alias',value?:string):void;rows:FieldDraft[];tokens:DesignToken[];invalid:Readonly<Record<string,string>>;updateDraft(part:ValueDraft,key:'mode'|'direct'|'alias',value:string):void;setActive(field:string,active:boolean):void}
+interface StyleFieldProps extends StylePropertyEditorProps {type:StyleType;scope:string}
 function StyleFields(props:StyleFieldProps){
-  const {rows,tokens,invalid,updateDraft,setActive}=props;
-  if(props.type==='TextStyle')return <TypographyEditor {...props}/>;
-  function tokenOptions(type:TokenType|null,category:TokenCategory|null,value:string){
-    const options=type?tokens.filter(token=>normalizedTokenType(token.type)===type&&normalizedTokenCategory(token.category)===category):[];
-    return <><option value="">Выберите токен</option>
-      {options.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-      {value&&!options.some(item=>item.id===value)&&<option value={value} disabled>Недоступная ссылка</option>}</>;
-  }
-  return <>{rows.map(row=>{
-      const hidden=!row.active||row.mode==='alias',options=palette[row.field];
-      return <div className="style-field-row" key={row.field}>
-        <label className="ui-checkbox-row"><span>Задать {row.label}{row.fallback}</span><Checkbox aria-label={row.label+': переопределить'} checked={row.active}
-          onChange={event=>setActive(row.field,event.currentTarget.checked)}/></label>
-        <select aria-label={row.label+': источник'} hidden={!row.active} value={row.mode} onChange={event=>updateDraft(row,'mode',event.currentTarget.value)}>
-          <option value="literal">Прямое</option>{row.tokenType&&<option value="alias">Токен</option>}
-        </select>
-        {options?
-          <select aria-label={row.label} hidden={hidden} value={row.direct} onChange={event=>updateDraft(row,'direct',event.currentTarget.value)}>
-            {options.map(value=><option key={value}>{value}</option>)}
-          </select>:<TextInput aria-label={row.label+': значение'} aria-invalid={!!invalid[row.field]||undefined} hidden={hidden} value={row.direct}
-            onChange={event=>updateDraft(row,'direct',event.currentTarget.value)}/>}
-        <select aria-label={row.label+': ссылка на токен'} aria-invalid={!!invalid[row.field]||undefined} hidden={!row.active||row.mode!=='alias'} value={row.alias}
-          onChange={event=>updateDraft(row,'alias',event.currentTarget.value)}>{tokenOptions(row.tokenType,row.category,row.alias)}</select>
-        {invalid[row.field]&&<p className="token-invalid">{invalid[row.field]}</p>}
-      </div>;
-    })}</>;
-
+  return props.type==='TextStyle'?<TypographyEditor {...props}/>:<BorderStyleEditor {...props}/>;
 }
 interface StylePanelProps {
   items:DesignStyle[]; selectedId:string|null; name:string; type:StyleType; parentId:string; writable:boolean; busy:boolean;
@@ -102,14 +77,11 @@ function StylePanel(p:StylePanelProps) {
     <div id="styles-preview" aria-label="Предпросмотр оформления">
       {(['Light','Dark'] as const).map(theme=>{
         const sample=p.preview[theme],errors=Object.values(sample).flatMap(f=>f.error?[f.error]:[]);
-        const get=(name:string)=>sample[name]?.value;
-        const scalar=(name:string)=>{const v=get(name);return v&&'value' in v?v.value:undefined;};
-        const color=(name:string)=>{const v=get(name);return v?.type==='color'?'rgba('+v.red+','+v.green+','+v.blue+','+v.alpha/255+')':undefined;};
-        const num=(key:string)=>{const v=scalar(key);return typeof v==='number'?v:undefined;};
+        const border:BorderValues=Object.fromEntries(Object.entries(sample).map(([field,result])=>[field,result.value]));
         return <div key={theme} className={'style-preview-card '+theme.toLowerCase()} data-theme={theme}>
           <small>{theme==='Light'?'Светлая тема':'Тёмная тема'}</small>
           {p.type==='TextStyle'?<div className="style-text-sample" style={textStyleCss(sample)}>Утренний кофе</div>:
-            <div className="style-border-sample" style={{borderColor:color('borderColor'),borderWidth:num('borderWidth')??1,borderStyle:scalar('borderPattern')==='Dashed'?'dashed':scalar('borderPattern')==='Dotted'?'dotted':'solid',borderRadius:num('cornerRadius'),borderTopLeftRadius:num('radiusTopLeft'),borderTopRightRadius:num('radiusTopRight'),borderBottomLeftRadius:num('radiusBottomLeft'),borderBottomRightRadius:num('radiusBottomRight')}}>Образец</div>}
+            <div className="style-border-sample" style={borderAppearance(border)}>Образец</div>}
           {!!errors.length&&<p role="alert">{errors.join('; ')}</p>}
         </div>;
       })}
@@ -256,13 +228,7 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
   const tokens = () => getTokens() ?? [];
   let rows:FieldDraft[]=[];
 
-  function updateDraft(part:ValueDraft, key:'mode'|'direct'|'alias', value:string) {
-    if(key==='mode')part.mode=value==='alias'?'alias':'literal';else part[key]=value;
-    if(!chosen()){renderFields();publishPanel();return;}
-    const row=rows.find(item=>item===part);
-    if(row)capture(row.field,()=>rowValue(row),key==='direct'&&!palette[row.field]?500:0);
-  }
-  function changeTypography(field:string,source:'inherit'|'literal'|'alias',value?:string){
+  function changeStyleProperty(field:string,source:'inherit'|'literal'|'alias',value?:string){
     const row=rows.find(item=>item.field===field);if(!row)return;
     row.active=source!=='inherit';
     if(source==='literal'){row.mode='literal';row.direct=value??row.direct;}
@@ -280,9 +246,8 @@ export function createStyles({ models, selectLayer, request, getContext, getToke
     const styles=new Map(items.map(item=>[item.id,item]));styles.set(draft.id,draft);
     return resolveStyleSample(draft,styles,new Map(tokens().map(token=>[token.id,token])),theme);
   }
-  function renderFields(){models.fields.publish({type:draftType,sample:draftPreview('Light'),parentName:items.find(item=>item.id===draftParent)?.name??'',change:changeTypography,
-    rows,tokens:tokens(),invalid:currentInvalid(),updateDraft,
-    setActive:(field,active)=>{const row=rows.find(item=>item.field===field);if(row){row.active=active;renderFields();publishPanel();capture(field,()=>rowValue(row),0);}}});}
+  function renderFields(){models.fields.publish({type:draftType,scope:selectedId??'new',sample:draftPreview('Light'),parentName:items.find(item=>item.id===draftParent)?.name??'',change:changeStyleProperty,
+    rows,tokens:tokens(),invalid:currentInvalid()});}
   let baseline=createStyleDraft(null);
   const drafts=new Map<string,{base:StyleDraft;local:StyleDraft}>();
   const draftKey=()=> (getContext().documentId??'')+':'+(selectedId??'new');

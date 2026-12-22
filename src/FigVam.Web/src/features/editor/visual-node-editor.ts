@@ -1,4 +1,6 @@
 import { isTypographyField } from '../../core/tokens/token-model';
+import { borderNumber, isBorderProperty } from '../../ui/border-editor';
+import { resolveStyleSample, type DesignStyle } from '../styles/style-values';
 import { anchor, automaticParent, positioned, planConstraintChange, type ConstraintField } from '../../canvas/parent-constraints';
 import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
@@ -23,7 +25,7 @@ import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/proper
 
 interface Context {usageTarget?:import('../components/catalog').Usage|null;authoringRoot?:string|null;authoringVariant?:string|null;documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
 interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
-interface Model extends PropertyModel {authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
+interface Model extends PropertyModel {styles?:ReadonlyMap<string,DesignStyle>;authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
 interface CommandSelection {intent:number;nodeIds:readonly string[]}
 interface Options {openDataset?(id:string):void;openPlayground?:ComponentInspectorProps['openPlayground'];findComponentUsages?(id:string,mode?:import('../components/catalog').UsageMode):void;createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string,sample?:number):void}
 interface Draft {linkedSize?:boolean;values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
@@ -300,6 +302,18 @@ export function createVisualNodeEditor({
 
   function renderFields(view:ReturnType<typeof createPropertyFieldModels>['inspector'],definitions:PropertyDefinitions|undefined,values:NodeProperties|null|undefined,state:Draft|undefined,prefix:string,existing=new Map<string,Field>()):Map<string,Field>{
     const fields=new Map<string,Field>(),entries:FieldPresentation[]=[];
+    // Read inherited border values for display without persisting an override.
+    const borderStyle=prefix==='visual-property'&&values?.borderStyle?.type==='style'?model?.styles?.get(values.borderStyle.styleId):undefined;
+    const inheritedBorder=borderStyle&&model?.styles?resolveStyleSample(borderStyle,model.styles,model.tokens,context.theme):{};
+    const variantFields=context.variantId?model?.overridden?.get(node?.id??''):undefined;
+    function inheritedValue(name:string):NodePropertyValue|undefined{
+      const variantStyleWins=variantFields?.has('borderStyle')&&!variantFields.has(name);
+      if(!isBorderProperty(name)||values?.[name]!==undefined&&!variantStyleWins)return undefined;
+      const resolved=inheritedBorder[name]?.value;
+      const number=borderNumber(resolved);
+      return number!==undefined?{type:'number',value:number}:propertyValue(resolved??undefined);
+    }
+
     for(const [name,definition] of Object.entries(definitions??{})){
       if(name==='rotationOrigin'||!model||!definition||!definition.type)continue;
       const controlDefinition:ControlDefinition={...definition,type:definition.type};
@@ -309,11 +323,12 @@ export function createVisualNodeEditor({
       const canClearBorderStyle=prefix==='visual-property'&&name==='borderStyle'&&definition.type==='StyleReference'&&
         !definition.required&&!context.variantId&&!context.authoringRoot;
       const signature=JSON.stringify([definition,choices,Boolean(state),context.theme,canClearBorderStyle]);
-      const valueSignature=JSON.stringify(values?.[name]??definition.defaultValue);
+      const inherited=inheritedValue(name),initial=inherited??values?.[name];
+      const valueSignature=JSON.stringify(initial??definition.defaultValue);
       const previous=existing.get(name);
       let field:Field;
       if(!previous||previous.signature!==signature){
-        const spec=createNodeValueSpec(name,controlDefinition,model,values?.[name],prefix);
+        const spec=createNodeValueSpec(name,controlDefinition,model,initial,prefix);
         if(prefix==='visual-property'&&definition.type==='StyleReference'&&spec.kind==='scalar')spec.manageStyle=true;
         if(canClearBorderStyle&&spec.kind==='scalar'&&spec.choices?.length)spec.placeholder='Без стиля';
         field={...createValueField(spec,prefix+'-'+name,{onEdit:update,validateInitial:values?.[name]?.type==='token'}),signature,valueSignature};
@@ -388,7 +403,7 @@ export function createVisualNodeEditor({
       }else{
         field=previous;
         if(field.valueSignature!==valueSignature){
-          field.setBaseline(createNodeValueSpec(name,controlDefinition,model,values?.[name],prefix).initial);
+          field.setBaseline(createNodeValueSpec(name,controlDefinition,model,initial,prefix).initial);
           field.valueSignature=valueSignature;
         }
       }
@@ -507,7 +522,7 @@ export function createVisualNodeEditor({
         editBatch(Array.from({length:2-children.length},(_,i):NodeEdit=>({action:'add',nodeId:crypto.randomUUID(),parentId:parent.id,kind:'Frame',name:'Panel '+(children.length+i+1)})),current.revision);
       }
     }:undefined;
-    view.publish({entries,inspector:prefix==='visual-property',splitActions,splitChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Split',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'&&!constraintActions?.absolute,gridActions,constraintActions});
+    view.publish({entries,inspector:prefix==='visual-property',borderScope:prefix==='visual-property'?JSON.stringify([node?.id,context.variantId,context.authoringVariant]):undefined,splitActions,splitChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Split',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'&&!constraintActions?.absolute,gridActions,constraintActions});
     return fields;
   }
 

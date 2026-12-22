@@ -1,6 +1,11 @@
 import { useSyncExternalStore, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { parseTracks, type GridAxis, type TrackChange } from '../canvas/grid-edit';
 import { Button } from './Button';
+import { RotateCcw } from 'lucide-react';
+import { BorderEditor, borderProperties, borderCorners, borderNumber, borderRadius, isBorderProperty, type BorderProperty, type BorderValues } from './border-editor';
+import { rawArray } from './property-control-contract';
+import type { RawValue } from './property-control-contract';
+import type { ResolvableValue } from '../core/tokens/token-model';
 import { toggleAnchorEdge, type Anchor, type ConstraintField } from '../canvas/parent-constraints';
 import { FieldValue } from './property-value-editor';
 import { isGeometryField, propertyLabel, type ValueField } from './property-value';
@@ -15,7 +20,7 @@ export interface FieldPresentation {
   shadow?:{active:boolean;toggle?:()=>void};
   gradient?:{active:boolean;toggle?:()=>void};
 }
-function PropertyRow({entry,displayLabel}:{entry:FieldPresentation;displayLabel?:string}){
+function PropertyRow({entry,displayLabel,placeholder,compact=false}:{entry:FieldPresentation;displayLabel?:string;placeholder?:string;compact?:boolean}){
   const {field,name}=entry,state=useSyncExternalStore(field.store.subscribe,field.store.getSnapshot);
   const feedbackId=field.id+'-validation';
   const row=<div className={'node-property'+(field.spec.kind==='reference'?' node-property--token':'')+(isGeometryField(name,field.spec)?' node-property--geometry':'')}
@@ -24,13 +29,13 @@ function PropertyRow({entry,displayLabel}:{entry:FieldPresentation;displayLabel?
       hidden={entry.shadow?!entry.shadow.active:entry.gradient?!entry.gradient.active:undefined}
       onBlur={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))entry.onLeave?.();}}
       onKeyDown={entry.onKey}>
-    <FieldValue field={field} displayLabel={displayLabel} describedBy={feedbackId}/>
+    <FieldValue field={field} displayLabel={displayLabel} describedBy={feedbackId} placeholder={placeholder}/>
     {entry.componentParameter&&<small className="component-parameter-indicator">Параметр: {entry.componentParameter}</small>}
     {entry.componentVariantOnly&&<small>Только Base</small>}
     <p className="node-property-error" id={feedbackId} aria-live="polite">{state.validation.error??''}</p>
-    {entry.resetStyle&&<Button className="style-override-reset" aria-label={'Сбросить к стилю: '+propertyLabel(name)} disabled={state.actionsDisabled} onClick={entry.resetStyle}>Сбросить к стилю</Button>}
-    {entry.resetLocal&&<Button className="style-override-reset" aria-label={'Сбросить свойство: '+propertyLabel(name)} disabled={state.actionsDisabled} onClick={entry.resetLocal}>Сбросить</Button>}
-    {entry.resetVariant&&<Button className="variant-override-reset" disabled={state.actionsDisabled} onClick={entry.resetVariant}>Reset Override</Button>}
+    {entry.resetStyle&&<Button className="style-override-reset" aria-label={'Сбросить к стилю: '+propertyLabel(name)} disabled={state.actionsDisabled} onClick={entry.resetStyle} title="Сбросить к стилю">{compact?<RotateCcw size={12}/>:'Сбросить к стилю'}</Button>}
+    {entry.resetLocal&&<Button className="style-override-reset" aria-label={'Сбросить свойство: '+propertyLabel(name)} disabled={state.actionsDisabled} onClick={entry.resetLocal} title="Сбросить">{compact?<RotateCcw size={12}/>:'Сбросить'}</Button>}
+    {entry.resetVariant&&<Button className="variant-override-reset" disabled={state.actionsDisabled} onClick={entry.resetVariant} aria-label="Reset Override" title="Reset Override">{compact?<RotateCcw size={12}/>:'Reset Override'}</Button>}
   </div>;
   if(entry.gradient)return <section className="gradient-effects"><strong>Заливка</strong>{row}<Button type="button" hidden={!entry.gradient.toggle} disabled={state.actionsDisabled} onClick={entry.gradient.toggle}>{entry.gradient.active?'Удалить градиент':'Добавить градиент'}</Button></section>;
   return entry.shadow?<section className="shadow-effects"><strong>Effects</strong>{row}<Button className="shadow-action" hidden={!entry.shadow.toggle} disabled={state.actionsDisabled} onClick={entry.shadow.toggle}>{entry.shadow.active?'Remove drop shadow':'Add drop shadow'}</Button></section>:row;
@@ -53,6 +58,40 @@ export function PaddingEditor({fields}:{fields:ReadonlyMap<string,FieldPresentat
       </div>
     </div>
   </section>;
+}
+function resolveBorderField(field:ValueField,raw:RawValue):ResolvableValue|null{
+  const spec=field.spec;
+  if(spec.kind==='reference'){
+    const [mode,literal,id]=rawArray(raw);
+    if(mode==='token'){
+      const resolution=spec.resolve(String(id??''));
+      return resolution.error?null:resolution.value;
+    }
+    const value=spec.direct.validate(literal??null);
+    return value.error?null:value.value??null;
+  }
+  const value=spec.validate(raw);
+  return value.error?null:value.value??null;
+}
+function InspectorBorder({fields}:{fields:ReadonlyMap<string,FieldPresentation>}){
+  const entries=borderProperties.flatMap(name=>{const entry=fields.get(name);return entry?[entry]:[];});
+  // Subscribe to exactly the existing field stores: the diagram follows live
+  // drafts, token changes and Undo without creating a second editing state.
+  useSyncExternalStore(listener=>{
+    const unsub=entries.map(e=>e.field.store.subscribe(listener));
+    return ()=>unsub.forEach(fn=>fn());
+  },()=>JSON.stringify(entries.map(e=>[e.name,e.field.store.getSnapshot()])));
+  const values:BorderValues=Object.fromEntries(entries.map(({name,field})=>[name,
+    resolveBorderField(field,field.read())??resolveBorderField(field,field.readBaseline())]));
+  const labels:Partial<Record<BorderProperty,string>>={borderColor:'Цвет',borderWidth:'Толщина',borderPattern:'Линия',cornerRadius:'Радиус'};
+  return <BorderEditor values={values} supported={entries.map(e=>e.name).filter(isBorderProperty)}
+    hasIndividual={borderCorners.some(([name])=>borderNumber(values[name])!==undefined)}
+    renderField={name=>{
+      const entry=fields.get(name);if(!entry)return null;
+      const corner=borderCorners.some(([field])=>field===name);
+      return <PropertyRow entry={entry} displayLabel={labels[name]} compact
+        placeholder={corner?String(borderRadius(values,name as typeof borderCorners[number][0])):undefined}/>;
+    }}/>;
 }
 function GapRow({entry,flow}:{entry:FieldPresentation;flow?:FieldPresentation}){
   const mode=useSyncExternalStore(flow?.field.store.subscribe??(()=>()=>{}),flow?.field.store.getSnapshot??(()=>null));
@@ -205,7 +244,7 @@ function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPrese
     </>}
   </section>;
 }
-export function PropertyFields({entries,inspector,gridChild=false,splitChild=false,gridActions,constraintActions,splitActions}:{entries:FieldPresentation[];inspector:boolean;gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions;splitActions?:SplitEditorActions}){
+export function PropertyFields({entries,inspector,borderScope,gridChild=false,splitChild=false,gridActions,constraintActions,splitActions}:{entries:FieldPresentation[];inspector:boolean;borderScope?:string;gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions;splitActions?:SplitEditorActions}){
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
   const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>();
   const primary:ReactNode[]=[],layout:ReactNode[]=[],appearance:ReactNode[]=[],advanced:ReactNode[]=[];
@@ -239,6 +278,9 @@ export function PropertyFields({entries,inspector,gridChild=false,splitChild=fal
   }
   const hasPadding=paddingProperties.every(name=>fields.has(name));
   const firstPadding=hasPadding?entries.find(entry=>paddingProperties.some(name=>name===entry.name))?.name:null;
+  const hasBorder=fields.has('borderColor')&&fields.has('borderWidth')&&fields.has('cornerRadius');
+  const firstBorder=hasBorder?entries.find(entry=>isBorderProperty(entry.name))?.name:null;
+  if(hasBorder)borderProperties.forEach(name=>grouped.add(name));
   if(hasPadding){paddingProperties.forEach(name=>grouped.add(name));if(fields.has('gap'))grouped.add('gap');}
   const flow=fields.get('layout'),wrap=fields.get('layoutWrap'),lineGap=fields.get('lineGap');
   if(flow&&wrap&&lineGap){grouped.add(flow.name);grouped.add(wrap.name);grouped.add(lineGap.name);
@@ -255,6 +297,7 @@ export function PropertyFields({entries,inspector,gridChild=false,splitChild=fal
   }
   for(const entry of entries){
     if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions} splitActions={splitActions}/>);
+    if(entry.name===firstBorder)appearance.push(<InspectorBorder key={'border:'+borderScope} fields={fields}/>);
     if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap} flow={flow}/>);}
     if(!grouped.has(entry.name)){
       const section=layoutFields.has(entry.name)?layout:appearance;

@@ -11,6 +11,10 @@ async function open(page) {
   await expect(page.getByRole('heading', { name: 'Стили оформления' })).toBeVisible();
 }
 
+async function explicitStyleProperty(page,label){
+  await page.getByRole('button',{name:label+': источник',exact:true}).click();
+  await page.getByRole('button',{name:'Явное значение',exact:true}).click();
+}
 test('independent typography and inherited text styles require explicit creation', async ({ page, request }) => {
   await open(page);
   const id = page.url().split('/').pop();
@@ -74,9 +78,9 @@ test('border style editor supports partial fields and rejects invalid color with
   const headers = { Authorization: `Bearer ${bearer}` };
   await page.locator('#styles-type').selectOption('BorderStyle');
   await page.locator('#styles-name').fill('border.primary');
-  await page.locator('input[aria-label="Радиус углов: переопределить"]').check();
+  await explicitStyleProperty(page,'Радиус углов');
   await page.locator('input[aria-label="Радиус углов: значение"]').fill('8');
-  await page.locator('input[aria-label="Цвет рамки: переопределить"]').check();
+  await explicitStyleProperty(page,'Цвет рамки');
   await page.locator('input[aria-label="Цвет рамки: значение"]').fill('bad');
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(page.locator('#styles-error')).toContainText('#RRGGBB');
@@ -124,7 +128,7 @@ test('border style choices stay current while the same frame is selected', async
   await page.locator('#styles-type').selectOption('BorderStyle');
   const name = page.locator('#styles-name');
   await name.fill('border.original');
-  await page.getByLabel('Толщина рамки: переопределить').check();
+  await explicitStyleProperty(page,'Толщина рамки');
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(page.locator('#styles-list')).toContainText('border.original');
   await expect(dropdown).toContainText('border.original');
@@ -159,7 +163,7 @@ test('choosing no border style removes only the frame reference and can be undon
   await show(page, 'styles');
   await page.locator('#styles-type').selectOption('BorderStyle');
   await page.locator('#styles-name').fill('border.detachable');
-  await page.getByLabel('Толщина рамки: переопределить').check();
+  await explicitStyleProperty(page,'Толщина рамки');
   await page.getByLabel('Толщина рамки: значение').fill('4');
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(dropdown).toContainText('border.detachable');
@@ -263,7 +267,7 @@ test('existing styles apply valid changes automatically and reject invalid inter
   const headers = { Authorization: `Bearer ${bearer}` };
   await page.locator('#styles-type').selectOption('BorderStyle');
   await page.locator('#styles-name').fill('border.auto');
-  await page.getByLabel('Радиус углов: переопределить').check();
+  await explicitStyleProperty(page,'Радиус углов');
   await page.getByLabel('Радиус углов: значение').fill('8');
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(page.locator('#styles-total')).toContainText('1');
@@ -280,7 +284,8 @@ test('existing styles apply valid changes automatically and reject invalid inter
   await page.locator('#styles-name').press('Enter');
   await expect.poll(async () => (await read()).name).toBe('border.renamed');
   await expect(page.locator('#styles-status')).toHaveText('Стиль сохранён.');
-  await page.getByLabel('Радиус углов: переопределить').uncheck();
+  await page.getByRole('button',{name:'Радиус углов: источник',exact:true}).click();
+  await page.getByRole('button',{name:'По умолчанию',exact:true}).click();
   await expect.poll(async () => (await read()).fields.cornerRadius).toBeUndefined();
 });
 
@@ -290,8 +295,8 @@ test('automatic style edits queue newer input during an acknowledgement without 
   const headers = { Authorization: `Bearer ${bearer}` };
   await page.locator('#styles-type').selectOption('BorderStyle');
   await page.locator('#styles-name').fill('border.queue');
-  await page.getByLabel('Радиус углов: переопределить').check();
-  await page.getByLabel('Толщина рамки: переопределить').check();
+  await explicitStyleProperty(page,'Радиус углов');
+  await explicitStyleProperty(page,'Толщина рамки');
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(page.locator('#styles-save')).toBeHidden();
   await expect(page.locator('#styles-status')).toHaveText('Стиль сохранён.');
@@ -323,7 +328,7 @@ test('a conflicting automatic style edit does not overwrite a collaborator on bl
   const headers = { Authorization: `Bearer ${bearer}` };
   await page.locator('#styles-type').selectOption('BorderStyle');
   await page.locator('#styles-name').fill('border.conflict');
-  await page.getByLabel('Радиус углов: переопределить').check();
+  await explicitStyleProperty(page,'Радиус углов');
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(page.locator('#styles-status')).toHaveText('Стиль сохранён.');
   const read = async () => (await (await request.get(`/api/v1/documents/${id}/styles`, { headers })).json());
@@ -358,7 +363,7 @@ test('a later edit back to the original value survives an in-flight save and sty
   const id=page.url().split('/').pop(), headers={Authorization:`Bearer ${bearer}`};
   await page.locator('#styles-type').selectOption('BorderStyle');
   await page.locator('#styles-name').fill('border.original');
-  await page.getByLabel('Радиус углов: переопределить').check();
+  await explicitStyleProperty(page,'Радиус углов');
   await page.getByLabel('Радиус углов: значение').fill('8');
   await page.locator('#styles-save').click();
   await expect(page.locator('#styles-status')).toHaveText('Стиль сохранён.');
@@ -430,4 +435,100 @@ test('legacy composite style is editable by independent property without losing 
   await expect(surface).toHaveCSS('font-size','24px');
   await expect(surface).toHaveCSS('font-weight','700');
   await expect(surface).toHaveCSS('text-decoration-line','underline');
+});
+
+test('visual border control edits independent corners, preserves presence and works in inspector', async ({page,request},testInfo)=>{
+  const {base,headers,screenId,nodeId,dropdown}=await openFrameInspector(page,request);
+  const surface=page.locator(`[data-visual-node="${nodeId}"] > .visual-surface`);
+  const read=async path=>(await (await request.get(base+path,{headers})).json());
+  const properties=async()=> (await read('/nodes?screenId='+screenId+'&fields=properties')).items.find(n=>n.id===nodeId).properties;
+  await show(page,'tokens');
+  await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click();
+  await page.getByLabel('Имя токена',{exact:true}).fill('corner.large');
+  await page.locator('#new-token-type').selectOption('Dimension');
+  await page.locator('#new-token-category').selectOption('Radius');
+  await page.getByLabel('Light',{exact:true}).fill('24'); await page.getByLabel('Dark',{exact:true}).fill('28');
+  await page.getByRole('button',{name:'Создать токен'}).click();
+  await expect(page.locator('#token-detail-title')).toHaveText('corner.large');
+  const tokenId=(await read('/tokens')).items.find(t=>t.name==='corner.large').id;
+  await show(page,'styles');
+  await page.locator('#styles-type').selectOption('BorderStyle');
+  await page.locator('#styles-name').fill('Граница карточки');
+  await page.getByLabel('Радиус углов: значение',{exact:true}).fill('8');
+  await page.getByLabel('Цвет рамки: значение',{exact:true}).fill('#83A7FFFF');
+  await page.getByLabel('Толщина рамки: значение',{exact:true}).fill('2');
+  const border=page.locator('#styles-fields .border-editor');
+  const toggle=border.getByRole('button',{name:'Отдельные радиусы углов'});
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await toggle.click();
+  await expect(border.getByLabel('Верхний левый угол: значение',{exact:true})).toHaveValue('8');
+  await border.getByRole('button',{name:'Верхний правый угол: источник',exact:true}).click();
+  await page.getByRole('button',{name:/corner.large/}).click();
+  await border.getByLabel('Нижний левый угол: значение',{exact:true}).fill('12');
+  await border.getByLabel('Нижний правый угол: значение',{exact:true}).fill('0');
+  await border.getByRole('button',{name:'Перейти к полю: Нижний левый угол',exact:true}).click();
+  await expect(border.getByLabel('Нижний левый угол: значение',{exact:true})).toBeFocused();
+  await expect(border.locator('.border-mini-corner--bl')).toHaveAttribute('data-active','true');
+  await expect(border.locator('.border-mini-shape')).toHaveCSS('border-top-right-radius','24px');
+  await expect(border.locator('.border-mini-shape')).toHaveCSS('border-bottom-right-radius','0px');
+  await expect(page.locator('#styles-preview [data-theme=Dark] .style-border-sample')).toHaveCSS('border-top-right-radius','28px');
+  await page.locator('#styles-save').click();
+  await expect(page.locator('#styles-status')).toHaveText('Стиль сохранён.');
+  const saved=(await read('/styles')).items[0];
+  expect(saved.fields.radiusTopLeft).toBeUndefined();
+  expect(saved.fields.radiusTopRight).toEqual({type:'token',tokenId});
+  expect(saved.fields.radiusBottomRight).toEqual({type:'number',value:0});
+  const rev=(await read('/styles')).revision;
+  await toggle.click(); await toggle.click();
+  expect((await read('/styles')).revision).toBe(rev);
+  await page.screenshot({path:testInfo.outputPath('border-style.png')});
+
+  await show(page,'design');
+  await dropdown.selectOption({label:'Граница карточки'});
+  await expect.poll(async()=> (await properties()).borderStyle).toEqual({type:'style',styleId:saved.id});
+  const inspector=page.locator('#visual-inspector .border-editor');
+  await expect(inspector.getByRole('button',{name:'Отдельные радиусы углов'})).toHaveAttribute('aria-expanded','true');
+  await expect(inspector.locator('#visual-property-radiusTopRight')).toHaveValue('24');
+  await expect(inspector.locator('.border-mini-shape')).toHaveCSS('border-top-right-radius','24px');
+  await expect(surface).toHaveCSS('border-top-right-radius','24px');
+  const initial=await properties();
+  expect(initial.radiusTopRight).toBeUndefined();
+  await inspector.locator('#visual-property-radiusTopRight').fill('6');
+  await inspector.locator('#visual-property-radiusTopRight').press('Enter');
+  await expect.poll(async()=> (await properties()).radiusTopRight).toEqual({type:'number',value:6});
+  await expect(surface).toHaveCSS('border-top-right-radius','6px');
+  await inspector.getByRole('button',{name:'Сбросить к стилю: Верхний правый радиус'}).click();
+  await expect.poll(async()=> (await properties()).radiusTopRight).toBeUndefined();
+  await expect(surface).toHaveCSS('border-top-right-radius','24px');
+  await expect(inspector.locator('.border-mini-shape')).toHaveCSS('border-top-right-radius','24px');
+  await page.screenshot({path:testInfo.outputPath('border-inspector.png')});
+});
+
+test('border inspector reflects the variant style instead of a masked base radius', async ({page,request})=>{
+  const {randomUUID}=require('node:crypto');
+  const {base,headers,screenId,nodeId}=await openFrameInspector(page,request);
+  const read=async path=>(await (await request.get(base+path,{headers})).json());
+  const post=async(command,data)=>{
+    const response=await request.post(base+'/commands/'+command,{headers,data:{commandId:randomUUID(),...data}});
+    expect(response.ok(),await response.text()).toBeTruthy();return response.json();
+  };
+  const styleId=randomUUID(),variantId=randomUUID(),num=value=>({type:'number',value});
+  await post('set-node-properties',{nodeId,properties:{cornerRadius:num(8),radiusTopRight:num(15),borderWidth:num(2)}});
+  await post('upsert-style',{expectedRevision:(await read('/styles')).revision,style:{id:styleId,name:'Variant border',type:1,fields:{radiusTopRight:num(24)}}});
+  await post('add-screen-variant',{screenId,variantId,name:'Alternate'});
+  await post('set-screen-variant-override',{screenId,variantId,nodeId,property:'borderStyle',value:{type:'style',styleId}});
+  await page.reload();
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await page.locator('#screens button.screen-select').first().click();
+  await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
+  const surface=page.locator(`[data-visual-node="${nodeId}"] > .visual-surface`);
+  const inspector=page.locator('#visual-inspector .border-editor');
+  await expect(surface).toHaveCSS('border-top-right-radius','15px');
+  await expect(inspector.locator('#visual-property-radiusTopRight')).toHaveValue('15');
+  await page.locator('#screen-variants-trigger').click();
+  await page.locator('#screen-variants-list [data-variant-id="'+variantId+'"]').click();
+  await expect(surface).toHaveCSS('border-top-right-radius','24px');
+  await expect(inspector.locator('#visual-property-radiusTopRight')).toHaveValue('24');
+  await expect(inspector.locator('.border-mini-shape')).toHaveCSS('border-top-right-radius','24px');
 });

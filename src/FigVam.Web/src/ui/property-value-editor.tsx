@@ -12,7 +12,7 @@ import type { ValueSpec, ValueField, EditKind, ReferenceSpec, ScalarSpec, ColorS
 import { shadowDimensions, weightPresets } from './property-value';
 import { tokenValueText } from '../core/tokens/token-resolution';
 
-interface EditorProps {spec:ValueSpec;raw:RawValue;baseline?:RawValue;scope?:object;disabled:boolean;ids:readonly string[];invalid?:number;describedBy?:string;displayLabel?:string;bare?:boolean;onEdit(raw:RawValue,kind:EditKind):void}
+interface EditorProps {spec:ValueSpec;raw:RawValue;baseline?:RawValue;scope?:object;disabled:boolean;ids:readonly string[];invalid?:number;describedBy?:string;displayLabel?:string;placeholder?:string;bare?:boolean;onEdit(raw:RawValue,kind:EditKind):void}
 function propsFor(p:EditorProps,index=0){
   return {id:p.ids[index],disabled:p.disabled,'aria-invalid':p.invalid===index?true:undefined,'aria-describedby':p.describedBy};
 }
@@ -36,7 +36,7 @@ function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
     {value&&!spec.choices?.some(([id])=>id===value)&&<option value={value} disabled>{'Недоступен · '+value}</option>}
   </select>;
   else if(spec.type==='checkbox')control=<Checkbox {...common} aria-label={ariaLabel} checked={raw===true} onChange={e=>onEdit(e.currentTarget.checked,'discrete')}/>;
-  else if(spec.type==='number')control=<NumberInput {...common} aria-label={ariaLabel} required step="any" min={spec.minimum} max={spec.maximum} value={value}
+  else if(spec.type==='number')control=<NumberInput {...common} aria-label={ariaLabel} required step="any" min={spec.minimum} max={spec.maximum} value={value} placeholder={p.placeholder}
     onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>{const input=e.currentTarget;onEdit(spec.round&&Number.isFinite(input.valueAsNumber)&&input.validity.valid?String(Number(input.valueAsNumber.toFixed(2))):input.value,'commit');}}/>;
   else if(spec.type==='textarea')control=<textarea {...common} aria-label={ariaLabel} maxLength={spec.maxLength} value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>;
   else {
@@ -166,8 +166,8 @@ function ValueEditor(p:EditorProps){
     }
   }
 }
-export function FieldValue({field,displayLabel,describedBy}:{field:ValueField;displayLabel?:string;describedBy?:string}){
+export function FieldValue({field,displayLabel,describedBy,placeholder}:{field:ValueField;displayLabel?:string;describedBy?:string;placeholder?:string}){
   const state=useSyncExternalStore(field.store.subscribe,field.store.getSnapshot);
   return <ValueEditor spec={field.spec} raw={state.raw} baseline={state.baseline} scope={field} disabled={state.disabled} ids={Array.from({length:field.spec.count},(_,i)=>field.inputId(i))}
-    invalid={state.validation.error?state.validation.index:undefined} displayLabel={displayLabel} describedBy={describedBy} onEdit={field.edit}/>;
+    invalid={state.validation.error?state.validation.index:undefined} displayLabel={displayLabel} describedBy={describedBy} placeholder={placeholder} onEdit={field.edit}/>;
 }

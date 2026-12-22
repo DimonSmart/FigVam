@@ -1,69 +1,13 @@
-import { useState } from 'react';
-import { Popover } from '@base-ui/react/popover';
-import { Bold, Italic, Underline, Strikethrough, Link2, ChevronDown, AlignVerticalSpaceAround, ArrowLeftRight } from 'lucide-react';
+import { Bold, Italic, Underline, Strikethrough, AlignVerticalSpaceAround, ArrowLeftRight } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Inputs';
 import { ColorPicker } from '../../ui/ColorPicker';
 import { FontFamilyInput } from '../assets/font-family-input';
-import { normalizedTokenType, normalizedTokenCategory } from '../../core/tokens/token-resolution';
-import { isTypographyField, type DesignToken } from '../../core/tokens/token-model';
-import { displayStyleValue, resolveStyleField, type FieldDraft, type StyleSample } from './style-values';
+import { displayStyleValue, type FieldDraft } from './style-values';
 
-type Source = 'inherit' | 'literal' | 'alias';
-export interface TypographyEditorProps {
-  rows: FieldDraft[];
-  tokens: DesignToken[];
-  sample: StyleSample;
-  parentName: string;
-  invalid: Readonly<Record<string,string>>;
-  change(field:string,source:Source,value?:string):void;
-}
+import { StyleSourcePicker, type StylePropertyEditorProps } from './style-source-picker';
 
-/** One source picker for every text property, including the formatting buttons. */
-function SourcePicker({row,tokens,sample,parentName,change}:TypographyEditorProps&{row:FieldDraft}){
-  const [open,setOpen]=useState(false),[search,setSearch]=useState('');
-  const source:Source=!row.active?'inherit':row.mode;
-  const effective=displayStyleValue(row.field,sample);
-  const linked=source==='alias'||source==='inherit'&&!!parentName;
-  const token=tokens.find(t=>t.id===row.alias);
-  const sourceName=source==='alias'?('Токен: '+(token?.name??'Недоступный')):source==='inherit'?(parentName?'Наследуется: '+parentName:'По умолчанию'):'Явное значение';
-  const matching=open&&row.tokenType?tokens.filter(t=>
-    normalizedTokenType(t.type)===row.tokenType&&normalizedTokenCategory(t.category)===row.category||
-    isTypographyField(row.field)&&normalizedTokenType(t.type)==='Typography'): [];
-  const tokenMap=new Map(tokens.map(t=>[t.id,t]));
-  const choose=(mode:Source,value?:string)=>{change(row.field,mode,value);setOpen(false);};
-  return <Popover.Root open={open} onOpenChange={next=>{setOpen(next);if(next)setSearch('');}}>
-    <Popover.Trigger type="button" className={'typography-source'+(linked?' is-linked':'')}
-      title={row.label+': '+sourceName+' · '+(effective||'системный')}
-      aria-label={row.label+': источник'} aria-pressed={linked} data-source={source}>
-      <Link2 size={13} aria-hidden="true"/><ChevronDown size={10} aria-hidden="true"/>
-    </Popover.Trigger>
-    <Popover.Portal><Popover.Positioner positionMethod="fixed" side="bottom" align="end" sideOffset={4} collisionPadding={8}>
-      <Popover.Popup className="typography-source-popup" aria-label={row.label+': источник значения'}>
-        <Button className="typography-source-option" aria-pressed={source==='literal'} onClick={()=>choose('literal',effective)}>Явное значение</Button>
-        <Button className="typography-source-option" aria-pressed={source==='inherit'} onClick={()=>choose('inherit')}>
-          <Link2 size={14}/><span>{parentName?'Наследовать':'По умолчанию'}</span>
-          {source==='inherit'&&<small>{effective||'системный'}</small>}
-        </Button>
-        {row.field==='fontWeight'&&<div className="typography-weight-options">
-          {[[400,'Normal'],[500,'Medium'],[600,'Semibold'],[700,'Bold']].map(([value,label])=><Button key={value}
-            aria-pressed={source==='literal'&&effective===String(value)} onClick={()=>choose('literal',String(value))}>{label}</Button>)}
-          <label>Вес<TextInput aria-label="Числовой вес шрифта" defaultValue={effective}
-            onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();e.stopPropagation();const value=Number(e.currentTarget.value);if(Number.isInteger(value)&&value>=1&&value<=1000)choose('literal',String(value));}}}/></label>
-        </div>}
-        {row.tokenType&&<><div className="typography-source-heading">Токены</div>
-          <TextInput value={search} type="search" aria-label="Поиск токена" placeholder="Поиск токена" onChange={e=>setSearch(e.currentTarget.value)}/>
-          <div className="typography-source-choices">{matching.filter(t=>t.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())).map(t=>{
-            const result=resolveStyleField(row.field,{type:'token',tokenId:t.id},tokenMap,'Light');
-            return <Button key={t.id} className="typography-source-option" aria-pressed={source==='alias'&&row.alias===t.id}
-              disabled={!!result.error} onClick={()=>choose('alias',t.id)}><Link2 size={14}/><span>{t.name}</span>
-              <small>{result.error??displayStyleValue(row.field,{[row.field]:result})}</small></Button>;
-          })}{!matching.length&&<small>Нет совместимых токенов</small>}</div>
-        </>}
-      </Popover.Popup>
-    </Popover.Positioner></Popover.Portal>
-  </Popover.Root>;
-}
+export type TypographyEditorProps=StylePropertyEditorProps;
 
 const toggles = [
   {field:'fontWeight',Icon:Bold,enabled:(v:string)=>Number(v)>=600,values:['400','700']},
@@ -77,7 +21,7 @@ const toggles = [
 export function TypographyEditor(props:TypographyEditorProps){
   const {rows,sample,change,invalid}=props;
   const byField=(field:string)=>rows.find(row=>row.field===field)!;
-  const source=(row:FieldDraft)=><SourcePicker {...props} row={row}/>;
+  const source=(row:FieldDraft)=><StyleSourcePicker {...props} row={row}/>;
   function field(field:string,unit?:string,Icon?:typeof ArrowLeftRight){
     const row=byField(field),direct=row.active&&row.mode==='literal',alias=row.active&&row.mode==='alias';
     const value=direct?row.direct:displayStyleValue(field,sample);
