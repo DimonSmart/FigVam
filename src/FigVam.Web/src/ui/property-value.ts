@@ -1,6 +1,6 @@
 import catalog from 'virtual:figvam-lucide';
 import type { ColorChannels, DesignToken, GradientStop, LinearGradientValue, NodePropertyValue, Resolution, ResolvableValue, ShadowValue, Theme, TokenMap } from '../core/tokens/token-model';
-import { compatibleToken, resolvePropertyToken, resolveTokenValue, tokenColorHex, tokenValueText } from '../core/tokens/token-resolution';
+import { compatibleToken, resolvePropertyToken, resolveTokenValue, tokenColorHex } from '../core/tokens/token-resolution';
 import { createPanelStore } from '../app/panel-store';
 import type { ControlDefinition, PropertyModel, RawValue, TokenControlOptions } from './property-control-contract';
 import { rawArray, rawText } from './property-control-contract';

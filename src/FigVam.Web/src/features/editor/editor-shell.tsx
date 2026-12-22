@@ -2,7 +2,7 @@ import { GuidedWorkspace, type GuidedActions } from '../guided/guided-workspace'
 import { ComponentPropertyPickerContext,type ComponentPropertyPicker } from './component-property-picker';
 import { ComponentInspectorContext } from '../components/component-inspector-context';
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps, type CSSProperties } from 'react';
-import { Crosshair, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, MousePointer2, SlidersHorizontal, Play, type LucideIcon } from 'lucide-react';
+import { Crosshair, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, MousePointer2, SlidersHorizontal, Play, type LucideIcon } from 'lucide-react';
 import { StyleNavigationContext } from '../styles/style-navigation';
 import { FontLibrary } from '../assets/font-library';
 import { ImageLibrary, type ImageLibraryContext } from '../assets/image-library';

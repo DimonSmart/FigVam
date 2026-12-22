@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { resolveStyleSample, expandStyleFields, textStyleCss, palette, styleType, literalOf, type StyleType, type DesignStyle, type FieldDraft, createStyleDraft, rebaseStyleDraft, sameStyleDraft, type StyleDraft, type StyleSample } from './style-values';
+import { resolveStyleSample, expandStyleFields, textStyleCss, styleType, literalOf, type StyleType, type DesignStyle, type FieldDraft, createStyleDraft, rebaseStyleDraft, sameStyleDraft, type StyleDraft, type StyleSample } from './style-values';
 import type { ComponentType } from 'react';
 import { TypographyEditor } from './typography-editor';
 import { BorderStyleEditor } from './border-style-editor';

@@ -11,14 +11,6 @@ export function validNumeric(value:number,p:Pick<NumericPart,'minimum'|'maximum'
   const q=(value-p.minimum)/p.step;
   return Number.isFinite(value)&&value>=p.minimum&&value<=p.maximum&&p.step>0&&Math.abs(q-Math.round(q))<=1e-9*Math.max(1,Math.abs(q));
 }
-export function nextNumeric(value:number,p:NumericPart,direction:1|-1):number|null{
-  let q=(value-p.minimum)/p.step;
-  if(Math.abs(q-Math.round(q))<=1e-9*Math.max(1,Math.abs(q)))q=Math.round(q);
-  let next=p.minimum+(direction>0?Math.floor(q)+1:Math.ceil(q)-1)*p.step;
-  if(next>p.maximum&&next-p.maximum<=1e-12*p.step)next=p.maximum;
-  if(next<p.minimum&&p.minimum-next<=1e-12*p.step)next=p.minimum;
-  return validNumeric(next,p)&&(direction>0?next>value:next<value)?next:null;
-}
 export function bindNumericPart(node:HTMLElement,interaction:NumericInteraction|undefined){
   if(!interaction){bindings.delete(node);return;}
   bindings.set(node,interaction);

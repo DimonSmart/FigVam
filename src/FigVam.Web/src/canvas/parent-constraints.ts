@@ -10,7 +10,6 @@ export function toggleAnchorEdge(mode:Anchor,edge:'Start'|'End'):Anchor {
   const end=(mode==='End'||mode==='Stretch')!==(edge==='End');
   return start&&end?'Stretch':start?'Start':end?'End':'Center';
 }
-export const constraintFields:readonly ConstraintField[]=['positionMode','horizontalConstraint','verticalConstraint'];
 const number=(value:number)=>({type:'number' as const,value});
 const option=(value:string)=>({type:'enum' as const,value});
 

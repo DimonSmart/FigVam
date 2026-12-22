@@ -1,4 +1,4 @@
-import type { DesignToken, PropertyDefinition, ResolvableValue, Resolution, Theme, TokenMap } from '../core/tokens/token-model';
+import type { DesignToken, PropertyDefinition, Resolution, Theme, TokenMap } from '../core/tokens/token-model';
 
 export type RawValue = string | number | boolean | null | RawValue[];
 export interface PropertyModel {

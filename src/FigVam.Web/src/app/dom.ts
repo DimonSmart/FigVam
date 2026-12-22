@@ -1,9 +1,5 @@
 /** The existing shell is mounted before editor services are created. Validate
  * legacy element lookups at that boundary instead of asserting DOM types. */
-export function required<T>(value: T | null | undefined): T {
-  if (value == null) throw new Error('Required editor element missing');
-  return value;
-}
 type InputId = 'document-name' | 'rename-document-name' | 'import-file' | 'screen-width' | 'screen-height';
 type FormId = 'create-form' | 'import-form' | 'screen-create' | 'document-rename' | 'token-create';
 type ButtonId = 'delete-document' | 'delete-retry' | 'next' | 'previous' | 'retry' | 'disconnect' | 'page-refresh' | 'page-create' | 'refresh';

@@ -117,7 +117,7 @@ describe('frontend architecture', () => {
     expect(source.filter(({ast})=>countCalls(ast,new Set(['confirm']))>0).map(({path})=>path)).toEqual([]);
   });
   it('prevents direct portal implementations and legacy panel adapters', () => {
-    expect(source.filter(({path, ast}) => (countCalls(ast, new Set(['createPortal'])) > 0 || ast.statements.some(statement =>
+    expect(source.filter(({ast}) => (countCalls(ast, new Set(['createPortal'])) > 0 || ast.statements.some(statement =>
         ts.isImportDeclaration(statement) && ts.isStringLiteral(statement.moduleSpecifier) &&
         statement.moduleSpecifier.text === 'react-dom' &&
         statement.importClause?.namedBindings && ts.isNamedImports(statement.importClause.namedBindings) &&

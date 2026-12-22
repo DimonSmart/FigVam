@@ -76,7 +76,7 @@ function demoNumber(value: DemoValue, fallback = 0) {
   if (typeof value === 'string' && value.trim() && Number.isFinite(Number(value))) return Number(value);
   return fallback;
 }
-function demoString(value: DemoValue, fallback = '') { return typeof value === 'string' ? value : value == null ? '' : String(value); }
+function demoString(value: DemoValue) { return typeof value === 'string' ? value : value == null ? '' : String(value); }
 function triggerChange(options: RenderOptions, kind: CanvasKind, id: string) {
   if (kind.previewEvents.includes(1)) options.trigger?.(id, 1);
 }
@@ -678,14 +678,14 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         select.append(empty);
       }
       for (const item of list) { const option=document.createElement('option');option.value=item.id;option.textContent=item.label;select.append(option); }
-      const fallback=string(value('value')), current=demoString(demo(options,id,fallback),fallback);
+      const fallback=string(value('value')), current=demoString(demo(options,id,fallback));
       select.value=list.some(item=>item.id===current)||current===''?current:'';
       select.setAttribute('aria-label',node.name||string(value('placeholder'))||'Select');
       if(options.preview) select.addEventListener('change',()=>{options.setDemo?.(id,select.value||null);triggerChange(options,kind,id);});
       surface=select;
     } else if (node.kind === 'ComboBox') {
       const input=document.createElement('input');input.type='text';input.placeholder=string(value('placeholder'));
-      const list=choices(value('options')),fallback=string(value('value')),current=demoString(demo(options,id,fallback),fallback);
+      const list=choices(value('options')),fallback=string(value('value')),current=demoString(demo(options,id,fallback));
       const selected=list.find(item=>item.id===current);input.value=selected?.label??current;
       const datalist=document.createElement('datalist');datalist.id='figvam-options-'+id;
       for(const item of list){const option=document.createElement('option');option.value=item.label;option.dataset.optionId=item.id;datalist.append(option);}
@@ -726,11 +726,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       progress.setAttribute('role','progressbar');progress.setAttribute('aria-valuemin',String(min));progress.setAttribute('aria-valuemax',String(max));
       if(value('indeterminate')!==true)progress.setAttribute('aria-valuenow',String(current));surface=progress;
     } else if (node.kind === 'DatePicker' || node.kind === 'TimePicker') {
-      const input=document.createElement('input');input.type=node.kind==='DatePicker'?'date':'time';const fallback=string(value('value'));input.value=demoString(demo(options,id,fallback),fallback);
+      const input=document.createElement('input');input.type=node.kind==='DatePicker'?'date':'time';const fallback=string(value('value'));input.value=demoString(demo(options,id,fallback));
       input.setAttribute('aria-label',node.name||node.kind);if(options.preview)input.addEventListener('change',()=>{options.setDemo?.(id,input.value||null);triggerChange(options,kind,id);});else input.readOnly=true;surface=input;
     } else if (node.kind === 'ColorPicker') {
       const picker=document.createElement('div');picker.dataset.compositeControl='color';picker.setAttribute('role','group');picker.setAttribute('aria-label',node.name||'Color picker');
-      const fallback=string(value('value'))||'#000000FF',current=demoString(demo(options,id,fallback),fallback);let colorValue=/^#[0-9a-f]{8}$/i.test(current)?current.toUpperCase():fallback.toUpperCase();
+      const fallback=string(value('value'))||'#000000FF',current=demoString(demo(options,id,fallback));let colorValue=/^#[0-9a-f]{8}$/i.test(current)?current.toUpperCase():fallback.toUpperCase();
       const rgb=document.createElement('input');rgb.type='color';rgb.value=colorValue.slice(0,7);rgb.setAttribute('aria-label','RGB');
       const alpha=document.createElement('input');alpha.type='range';alpha.min='0';alpha.max='255';alpha.step='1';alpha.value=String(parseInt(colorValue.slice(7,9),16));alpha.setAttribute('aria-label','Alpha');
       const commit=()=>{colorValue=rgb.value.toUpperCase()+Number(alpha.value).toString(16).padStart(2,'0').toUpperCase();options.setDemo?.(id,colorValue);};
@@ -754,7 +754,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       input.placeholder = string(value('placeholder'));
       const fallback = node.textInputPart?.value??string(value('value'));
       const owner=node.textInputPart?.controlId??id;
-      input.value = options.getEditorDemo?.(owner,fallback,node.textInputPart?.isPassword??false)??demoString(demo(options, owner, fallback), fallback);
+      input.value = options.getEditorDemo?.(owner,fallback,node.textInputPart?.isPassword??false)??demoString(demo(options, owner, fallback));
       const maxLength = kind.properties.value?.maxLength;
       if (finite(maxLength) && Number.isInteger(maxLength)) input.maxLength = maxLength;
       input.setAttribute('aria-label', node.name || input.placeholder || 'Поле ввода');

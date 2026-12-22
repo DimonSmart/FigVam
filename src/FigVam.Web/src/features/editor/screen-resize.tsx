@@ -50,13 +50,12 @@ interface ResizeWorkspace { isEditorVisible(): boolean;
 }
 interface ResizeOptions {
   model:ReturnType<typeof createScreenResizeModel>;
-  element(id: string): HTMLElement;
   request(path: string, options: RequestInit): Promise<unknown>;
   refreshPages(revision?: number): Promise<unknown>;
   workspace: ResizeWorkspace;
 }
 export function createScreenResizeModel(){return createViewModel(ResizeView);}
-export function createScreenResize({ model, element, request, refreshPages, workspace }: ResizeOptions) {
+export function createScreenResize({ model, request, refreshPages, workspace }: ResizeOptions) {
   const resizeOperations = new Map<string, Operation>();
   let resizeDraftScreen: string | null = null, resizeError: string | null = null, resizeTimer: ReturnType<typeof setTimeout> | undefined;
   const dirtyAxes = new Set<Axis>();

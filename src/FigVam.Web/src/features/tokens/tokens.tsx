@@ -5,10 +5,9 @@ import { createDocumentCommand, type DocumentCommandOperation } from '../../api/
 import { toApiTokenExpression } from '../../api/command-value-contracts';
 import type { ApiClient } from '../../api/api-client';
 import { ApiError } from '../../api/api-client';
-import { requiredRecord, record, array, text, errorMessage, aborted } from '../../api/decode';
+import { requiredRecord, record, array, text, errorMessage } from '../../api/decode';
 import { token as readToken } from '../../canvas/render-model';
-import type { DesignToken, TokenType, TokenCategory, Theme, TokenValue, TokenExpression, TypographyFieldsValue, TypographyField, ResolvableValue } from '../../core/tokens/token-model';
-import { tokenTypes, tokenCategories } from '../../core/tokens/token-model';
+import type { DesignToken, TokenType, TokenCategory, Theme, TokenValue, TokenExpression, TypographyFieldsValue, ResolvableValue } from '../../core/tokens/token-model';
 import {findResourceFolder,selectResource,type FolderEdit} from '../../core/resource-folders';
 import {readResourceFolders} from '../../api/resource-folders';
 import { createShadowSpec,shadowPreset,createReferenceSpec,createValueField,type ValueSpec,type ValueField,type EditKind,type CompositeSpec,type ReferenceSpec } from '../../ui/property-value';
@@ -44,7 +43,7 @@ interface Snapshot extends UsageSnapshot {items:DesignToken[];folders:string[]}
 interface ThemeSave {tokenId:string;theme:Theme;index:number;value:TokenExpression;documentId:string|null}
 function usage(value:unknown):Usage{const v=requiredRecord(value);return{kind:text(v.kind),ownerId:text(v.ownerId),label:v.label==null?undefined:text(v.label),property:v.property==null?null:text(v.property),theme:v.theme==null?null:typeof v.theme==='number'?v.theme:text(v.theme),indirect:v.indirect===true,chain:array(v.chain??[],text)};}
 import { splitTokenBundle } from '../../core/tokens/token-exchange';
-import { tokenSegments, buildTokenGroups, shortTokenName, tokenNameError, tokenNameDiagnostics, filteredTokens, tokensInGroup, matchesTokenSearch, qualifyTokenName } from '../../core/tokens/token-groups';
+import { tokenSegments, buildTokenGroups, tokenNameError, tokenNameDiagnostics, filteredTokens, tokensInGroup, matchesTokenSearch, qualifyTokenName } from '../../core/tokens/token-groups';
 import { normalizedTokenType, normalizedTokenCategory, resolveTokenValue, tokenValueText } from '../../core/tokens/token-resolution';
 
 export function createTokens({ models, selectLayer, showEditor, request, getContext, startRequest, readPages }:Options) {
@@ -157,7 +156,6 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
       document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (error) { if (active()) setError(errorMessage(error)); }
   }
-  const nameOf = (id:string) => tokenItems.find(t => t.id === id)?.name ?? 'Удалённый токен';
   // The shared control owns the literal/reference interaction; this adapter only
   // translates its values to the token command's literal/alias expression.
   const tokenIndex = () => new Map(tokenItems.map(token => [token.id, token]));

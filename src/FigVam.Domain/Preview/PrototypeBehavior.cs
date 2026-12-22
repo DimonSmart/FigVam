@@ -183,7 +183,6 @@ public sealed record BehaviorGroupReference([property: JsonRequired] GroupStateF
     };
 }
 
-public sealed record PrototypePropertyBinding(Guid NodeId, string Property, BehaviorExpression Expression);
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record SetVariable([property: JsonRequired] Guid VariableId, [property: JsonRequired] BehaviorExpression Expression) : PreviewAction;

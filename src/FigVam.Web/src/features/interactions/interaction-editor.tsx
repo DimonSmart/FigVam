@@ -1,4 +1,4 @@
-import { actionLabels, eventLabels, noValue, id, clone, isActionKind, actionComplete, emptyAction, parameter, type ActionKind, type ActionDraft, type ScenarioDraft } from './interaction-model';
+import { actionLabels, eventLabels, noValue, clone, isActionKind, actionComplete, emptyAction, parameter, type ActionKind, type ActionDraft, type ScenarioDraft } from './interaction-model';
 export { actionLabels, eventLabels, type ActionKind, type ActionDraft, type ScenarioDraft } from './interaction-model';
 import type { ComponentType } from 'react';
 import { flushSync } from 'react-dom';

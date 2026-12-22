@@ -17,7 +17,7 @@ import { PreviewSessionController, type ConfirmedPreviewSession, type ControlInt
 import type { components } from '../api/schema.generated';
 import type { DesignToken, NodePropertyValue, ResolvableValue, Theme } from '../core/tokens/token-model';
 import type { PreviewChromeSink as PreviewChrome, RenderFeedbackSink as RenderFeedback, PlaygroundChromeState } from './chrome-contracts';
-import type { CanvasNode, CanvasKind, LayoutBox, NodeProperties } from './canvas-model';
+import type { CanvasNode, CanvasKind, NodeProperties } from './canvas-model';
 type Schema=components['schemas'];
 type PreviewAction={type:'setDemoValue';nodeId:string}|{type:'resetPreview'}|{type:'other'};
 interface Scenario {nodeId:string;event:number;actions:PreviewAction[]}

@@ -53,7 +53,7 @@ const guideWrite = createCommandRetrySlot<null>();
 const componentCreation = createCommandRetrySlot<string>();
 const sessionState = createSessionLifecycle();
 const auth = createAuthContext();
-const { setToken, startRequest } = sessionState;
+const { setToken } = sessionState;
 // Synchronization reads must not supersede unrelated foreground work.
 const startSynchronization = () => ({signal:sessionState.navigationSignal,current:sessionState.navigationEpoch});
 const catalog = createDocumentCatalog();
@@ -157,7 +157,7 @@ const diagnostics: ReturnType<typeof createScreenDiagnostics> = createScreenDiag
   getContext: () => ({ documentId: workspace.documentId, screen: selectionState.selectedScreen, revision: revisions.revision, token: sessionState.token, navigationEpoch: sessionState.navigationEpoch, isEditorVisible: isEditorVisible() })
 });
 const screenResize: ReturnType<typeof createScreenResize> = createScreenResize({ model: views.screenResize,
-  element, request, refreshPages: synchronizeWorkspace,
+  request, refreshPages: synchronizeWorkspace,
   workspace: {
     isEditorVisible,
     get documentId() { return workspace.documentId; }, get documentRole() { return getDocumentRole(); },

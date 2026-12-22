@@ -109,7 +109,7 @@ export function createVisualNodeEditor({
     clearTimeout(applyTimer);
     const current = getContext();
     if (!current.documentId || !canEdit(current.documentRole)) return;
-    const ready = [...automatic.entries()].filter(([state, entry]) =>
+    const ready = [...automatic.entries()].filter(([, entry]) =>
       entry.fields.size && Number.isFinite(entry.due) && !entry.rejected && entry.target.token === current.token &&
       entry.target.documentId === current.documentId &&
       ![...operations.values()].some(op => op.documentId === entry.target.documentId));
