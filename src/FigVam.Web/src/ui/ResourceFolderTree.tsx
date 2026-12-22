@@ -112,5 +112,5 @@ export function ResourceFolderTree(p:ResourceFolderTreeProps){
       {expanded&&<div role="group" className="token-group-children">{editing?.mode==='create'&&sameFolder(editing.parts,node.segments)&&editor()}{[...node.children.values()].sort((a,b)=>(a.segments.at(-1)??'').localeCompare(b.segments.at(-1)??'')).map(draw)}</div>}
     </div>;
   }
-  return <div className="resource-folder-tree"><div className="resource-folder-heading"><strong>Папки</strong>{!p.readOnly&&<Button aria-label="Создать папку" onClick={()=>begin('create',p.group)}><Plus size={16}/></Button>}</div><div ref={root} role="tree" aria-label="Папки ресурсов">{draw(p.tree)}</div>{error&&<p role="alert">{error}</p>}</div>;
+  return <div className="resource-folder-tree"><div className="resource-folder-heading"><strong>Папки</strong>{!p.readOnly&&<Button aria-label="Создать папку" onClick={()=>begin('create',p.group)}><Plus size={16}/>Папка</Button>}</div><div ref={root} role="tree" aria-label="Папки ресурсов">{draw(p.tree)}</div>{error&&<p role="alert">{error}</p>}</div>;
 }

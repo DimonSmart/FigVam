@@ -12,7 +12,7 @@ async function open(page) {
   await expect(page.getByRole('heading', { name: 'Дизайн-токены' })).toHaveCount(0);
 }
 test('creates, renames, updates and follows direct usages', async ({ page, request }) => {
-  await open(page); await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Space');
+  await open(page); await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Space');
   await page.getByLabel('Тип токена').selectOption('Spacing');
   await page.getByLabel('Light', { exact: true }).fill('8'); await page.getByLabel('Dark', { exact: true }).fill('12');
   await page.getByRole('button', { name: 'Создать токен' }).click(); await expect(page.locator('#token-light')).toHaveValue('8'); await expect(page.locator('#token-dark')).toHaveValue('12');
@@ -31,7 +31,7 @@ test('creates, renames, updates and follows direct usages', async ({ page, reque
   await expect(page.locator('#tokens-list')).toContainText('Alias'); await expect(page.locator('#token-usages')).toContainText('Alias');
 });
 test('validates input and displays authorization errors', async ({ page }) => {
-  await open(page); await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Color');
+  await open(page); await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Color');
   await page.getByLabel('Light', { exact: true }).fill('bad'); await page.getByLabel('Dark', { exact: true }).fill('#000000');
   await page.getByRole('button', { name: 'Создать токен' }).click(); await expect(page.locator('#tokens-error')).toContainText('#RRGGBB');
   await page.getByLabel('Light', { exact: true }).fill('#ffffff');
@@ -51,7 +51,7 @@ test('viewer inspects tokens without mutation controls', async ({ page }) => {
 });
 
 test('creates and updates color values including alpha', async ({ page }) => {
-  await open(page); await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Ink');
+  await open(page); await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Ink');
   await page.getByLabel('Light', { exact: true }).fill('#123456'); await page.getByLabel('Dark', { exact: true }).fill('#ABCDEF80');
   await page.getByRole('button', { name: 'Создать токен' }).click();
   await expect(page.locator('#token-light')).toHaveValue('#123456FF'); await expect(page.locator('#token-dark')).toHaveValue('#ABCDEF80');
@@ -61,7 +61,7 @@ test('creates and updates color values including alpha', async ({ page }) => {
 
 test('creates categorized font-size tokens and multi-level theme aliases with the current profile', async ({ page }) => {
   await open(page);
-  await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Body Size');
+  await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Body Size');
   await page.locator('#new-token-type').selectOption('Dimension');
   await page.locator('#new-token-category').selectOption('FontSize');
   await page.getByLabel('Light', { exact: true }).fill('16');
@@ -69,7 +69,7 @@ test('creates categorized font-size tokens and multi-level theme aliases with th
   await page.getByRole('button', { name: 'Создать токен' }).click();
   await expect(page.locator('#token-detail-title')).toHaveText('Body Size');
   await expect(page.locator('#token-light')).toHaveValue('16'); await expect(page.locator('#token-dark')).toHaveValue('18');
-  await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Semantic Size');
+  await page.locator('#new-token-open').click(); await page.getByLabel('Имя токена', { exact: true }).fill('Semantic Size');
   await page.locator('#new-token-type').selectOption('Dimension');
   await page.locator('#new-token-category').selectOption('FontSize');
   for (const theme of ['Light','Dark']) {
@@ -103,7 +103,7 @@ test('creates categorized font-size tokens and multi-level theme aliases with th
 test('group tree, global search, type filter, conflicts and deletion', async ({ page }) => {
   await open(page);
   async function add(name, type, value) {
-    await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click();
+    await page.locator('#new-token-open').click();
     await page.locator('#new-token-name').fill(name);
     await page.locator('#new-token-type').selectOption(type);
     await page.getByLabel('Light', { exact: true }).fill(value);
@@ -123,14 +123,14 @@ test('group tree, global search, type filter, conflicts and deletion', async ({ 
   await expect(table.getByRole('button', {name:'Button',exact:true})).toBeVisible();
   await expect(table.getByRole('button', {name:'Border',exact:true})).toBeVisible();
   await expect(table).not.toContainText('Spacing.Small');
-  await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click();
+  await page.locator('#new-token-open').click();
   await expect(page.locator('#new-token-name')).toHaveValue('Accent.');
   await page.locator('#new-token-name').fill('Hover');
   await page.getByLabel('Light', { exact: true }).fill('#001122');
   await page.getByLabel('Dark', { exact: true }).fill('#223344');
   await page.getByRole('button', {name:'Создать токен'}).click();
   await expect(page.locator('#token-detail-title')).toHaveText('Accent.Hover');
-  await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click();
+  await page.locator('#new-token-open').click();
   await page.locator('#new-token-name').fill('Accent.Button.More');
   await page.getByLabel('Light', {exact:true}).fill('#000000');
   await page.getByLabel('Dark', {exact:true}).fill('#000000');
@@ -139,8 +139,8 @@ test('group tree, global search, type filter, conflicts and deletion', async ({ 
   await page.locator('#new-token-cancel').click();
   await page.locator('#token-search').fill('small');
   await expect(table).toContainText('Spacing.Small');
-  await page.locator('#token-menu-open').click();
-  const menu = page.locator('#token-menu');
+  await page.locator('#token-type-open').click();
+  const menu = page.locator('#token-type-menu');
   await menu.getByRole('checkbox', {name:'Все типы',exact:true}).uncheck();
   await menu.getByRole('checkbox', {name:'Color',exact:true}).check();
   await expect(table).toContainText('Нет токенов');
@@ -252,7 +252,7 @@ test('hundreds of persisted tokens stay navigable without a domain format change
 
 test('commits both theme drafts without losing the second edit during a save', async ({ page }) => {
   await open(page);
-  await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click();
+  await page.locator('#new-token-open').click();
   await page.locator('#new-token-name').fill('Independent');
   await page.locator('#new-token-type').selectOption('Spacing');
   await page.getByLabel('Light', { exact: true }).fill('8');
@@ -290,11 +290,12 @@ test('type menu filters tree and table together, retains navigation, and reveals
   await add('Mixed.Nested.Ink',0,{type:'color',red:0,green:0,blue:0,alpha:255});
   await add('Mixed.Radius',3,{type:'geometry',radius:8});
   await add('Other.Space',1,{type:'spacing',value:12});
-  const tree = page.locator('#token-groups'), table = page.locator('#tokens-list'), trigger = page.locator('#token-menu-open'), menu = page.locator('#token-menu');
+  const tree = page.locator('#token-groups'), table = page.locator('#tokens-list'), trigger = page.locator('#token-type-open'), menu = page.locator('#token-type-menu');
   await expect(table.locator('tr')).toHaveCount(3);
-  await expect(page.locator('.token-workspace-toolbar')).toHaveCount(0);
-  await expect(page.locator('.token-tree-toolbar > input')).toHaveCount(1);
-  await expect(page.locator('.token-tree-toolbar > button')).toHaveCount(1);
+  await expect(page.locator('.token-workspace-toolbar')).toBeVisible();
+  await expect(page.locator('#new-token-open')).toBeVisible();
+  await expect(page.locator('.token-workspace-toolbar #token-search')).toBeVisible();
+  await expect(tree.getByRole('button',{name:'Создать папку'})).toBeVisible();
   await tree.getByRole('button',{name:'Свернуть Mixed',exact:true}).click();
   await tree.getByRole('button',{name:'Other',exact:true}).click();
   await table.getByRole('button',{name:'Space',exact:true}).click();
@@ -330,7 +331,7 @@ test('type menu filters tree and table together, retains navigation, and reveals
   await expect(table.locator('tr')).toHaveCount(1);
   await tree.getByRole('button',{name:'Mixed',exact:true}).click();
   await expect(page.locator('#token-search')).toHaveValue('Radius');
-  await trigger.click(); await menu.locator('#new-token-open').click();
+  await page.locator('#new-token-open').click();
   await page.locator('#new-token-name').fill('New.Ink');
   await page.locator('#new-token-type').selectOption('Color');
   await page.getByLabel('Light',{exact:true}).fill('#123456');
@@ -447,7 +448,7 @@ test('combined export never downloads a partial bundle when one theme fails', as
 
 test('filtering away a selected token does not discard queued edits', async ({page, request}) => {
   await open(page);
-  await page.locator('#token-menu-open').click(); await page.locator('#new-token-open').click();
+  await page.locator('#new-token-open').click();
   await page.locator('#new-token-name').fill('Queued');
   await page.locator('#new-token-type').selectOption('Spacing');
   await page.getByLabel('Light',{exact:true}).fill('8'); await page.getByLabel('Dark',{exact:true}).fill('12');

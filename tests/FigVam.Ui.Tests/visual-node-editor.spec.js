@@ -1176,7 +1176,6 @@ test('shadow token can be created, edited, bound, resolved by theme, persisted a
   await page.goto('/documents/' + documentId);
   await login(page);
   await show(page, 'tokens');
-  await page.locator('#token-menu-open').click();
   await page.locator('#new-token-open').click();
   await page.locator('#new-token-name').fill('Elevation');
   await page.locator('#new-token-type').selectOption('Shadow');

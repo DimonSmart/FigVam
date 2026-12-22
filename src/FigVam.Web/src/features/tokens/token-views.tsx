@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
-import { Ellipsis, CornerDownRight, Pencil } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
+import { Ellipsis, Link2, Pencil, ChevronDown, Plus } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { createViewModel } from '../../app/view-model';
+import {LibraryPopover} from '../../ui/LibraryPopover';
 import { Button } from '../../ui/Button';
 import { Checkbox, TextInput } from '../../ui/Inputs';
 import { inlineRenameEvents } from '../../ui/inline-rename';
@@ -34,17 +35,17 @@ function TokenTable({tokenItems,displayed,group,search,selectedToken,usagesReady
         if(resolved.error)problems.push(currentTheme+': '+resolved.error);
         const color=type==='Color'&&!resolved.error&&resolved.value?.type==='color'?resolved.value:undefined;
         const value=resolved.error??tokenValueText(resolved.value);
+        const swatch=color&&<span className="token-color-swatch" style={{backgroundColor:'rgba('+[color.red,color.green,color.blue,color.alpha/255].join(',')+')'}}/>;
         return <td key={currentTheme}>
-          {color&&<span className="token-color-swatch" style={{backgroundColor:'rgba('+[color.red,color.green,color.blue,color.alpha/255].join(',')+')'}}/>}
           {alias?<><Button className="token-alias-link" aria-label={'↳ '+nameOf(expression.tokenId)} title={value} disabled={!index.has(expression.tokenId)} onClick={()=>{
             selectAlias(expression.tokenId);
-          }}><CornerDownRight size={12} aria-hidden="true"/>{nameOf(expression.tokenId)}</Button>{' · '+value}</>:value}
+          }}><Link2 size={12} aria-hidden="true"/>{nameOf(expression.tokenId)}</Button><span className="token-resolved-value">{swatch}{value}</span></>:<>{swatch}{value}</>}
         </td>;
       });
       return <tr key={item.id} data-selected={String(selectedIds.has(item.id))} draggable={!readOnly} onDragStart={event=>{const ids=selectedIds.has(item.id)?[...selectedIds]:[item.id];startResourceDrag(event,{scope,kind:'tokens',ids},ids.length===1?item.name:ids.length+' токенов');}} onDragEnd={endResourceDrag} onClick={event=>{if(!(event.target as HTMLElement).closest('button,input,select,textarea,a'))selectToken(item.id,event.shiftKey,event.ctrlKey||event.metaKey);}}>
         <td><Button title={item.name} aria-pressed={selectedIds.has(item.id)} onClick={event=>selectToken(item.id,event.shiftKey,event.ctrlKey||event.metaKey)}>{shortTokenName(item.name,search.trim()?[]:group)}</Button></td>
         <td>{category?type+'.'+category:type}</td>{cells}
-        <td>{sources[0]===sources[1]?(sources[0]??''):'mixed'}</td>
+        <td>{sources[0]===sources[1]?(sources[0]==='alias'?'Ссылка':sources[0]==='mixed'?'Смешанный':'Значение'):'Смешанный'}</td>
         <td>{item.id===selectedToken&&usagesReady?String(usageCount):'—'}</td>
         <td className={problems.length?'token-invalid':undefined} title={problems.join('\n')}>{problems.length?'Ошибка':'—'}</td>
       </tr>;
@@ -54,39 +55,29 @@ function TokenTable({tokenItems,displayed,group,search,selectedToken,usagesReady
 }
 interface TokenMenuProps {
   editable:boolean; selectedTypes:ReadonlySet<TokenType>;toggleAll():void;toggleType(type:TokenType,checked:boolean):void;
-  create():void;importTokens():void;exportTokens(theme?:Theme):void;
+  importTokens():void;exportTokens(theme?:Theme):void;
 }
-function TokenMenu({editable,selectedTypes,toggleAll,toggleType,create,importTokens,exportTokens}:TokenMenuProps){
-  const menu=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),all=useRef<HTMLInputElement>(null);
+function TokenMenu({editable,selectedTypes,toggleAll,toggleType,importTokens,exportTokens}:TokenMenuProps){
+  const all=useRef<HTMLInputElement>(null);
   const allSelected=selectedTypes.size===types.length;
   useLayoutEffect(()=>{if(all.current)all.current.indeterminate=selectedTypes.size>0&&!allSelected;},[selectedTypes,allSelected]);
-  function position(){
-    const popover=menu.current,button=trigger.current;
-    if(!popover?.matches(':popover-open')||!button)return;
-    const rect=button.getBoundingClientRect(),margin=8;
-    popover.style.left=Math.max(margin,Math.min(rect.right-popover.offsetWidth,window.innerWidth-popover.offsetWidth-margin))+'px';
-    const below=window.innerHeight-rect.bottom-margin,above=rect.top-margin;
-    const openAbove=below<popover.scrollHeight&&above>below;
-    popover.style.maxHeight=Math.max(0,openAbove?above:below)+'px';
-    popover.style.top=(openAbove?rect.top-popover.offsetHeight:rect.bottom)+'px';
-  }
-  useEffect(()=>{window.addEventListener('resize',position);return()=>window.removeEventListener('resize',position);},[]);
-  function run(action:()=>void){if(menu.current?.matches(':popover-open'))menu.current.hidePopover();trigger.current?.focus();action();}
   return <>
-    <button ref={trigger} id="token-menu-open" type="button" className="token-menu-button" data-filtered={String(!allSelected)}
-      aria-label={allSelected?'Управление токенами':'Управление токенами (активен фильтр)'} popoverTarget="token-menu"><Ellipsis size={16} aria-hidden="true"/></button>
-    <div ref={menu} className="token-menu" id="token-menu" popover="auto" role="group" aria-label="Управление токенами" onToggle={position}>
-      <Button id="new-token-open" hidden={!editable} onClick={()=>run(create)}>+ Новый токен…</Button><hr/>
-      <Button id="token-import-open" hidden={!editable} onClick={()=>run(importTokens)}>Импорт токенов…</Button>
-      <Button id="token-export" disabled={!editable} onClick={()=>run(()=>exportTokens())}>Экспорт токенов…</Button>
-      <Button id="token-export-light" disabled={!editable} onClick={()=>run(()=>exportTokens('Light'))}>Экспорт Light</Button>
-      <Button id="token-export-dark" disabled={!editable} onClick={()=>run(()=>exportTokens('Dark'))}>Экспорт Dark</Button><hr/>
-      <div id="token-type-filter" className="token-type-filter" role="group" aria-label="Отображаемые типы">
-        <div className="token-filter-heading" aria-hidden="true">Отображаемые типы</div>
+    <LibraryPopover id="token-type-menu" triggerId="token-type-open" label="Отображаемые типы" filtered={!allSelected}
+      trigger={<>{allSelected?'Все типы':`Типы: ${selectedTypes.size}/${types.length}`}<ChevronDown size={14}/></>}>
+      {()=> <div id="token-type-filter" className="token-type-filter" role="group" aria-label="Отображаемые типы">
         <label><Checkbox ref={all} value="" checked={allSelected} onChange={toggleAll}/>Все типы</label>
         {types.map(type=><label key={type}><Checkbox value={type} checked={selectedTypes.has(type)} onChange={event=>toggleType(type,event.currentTarget.checked)}/>{type}</label>)}
-      </div>
-    </div>
+      </div>}
+    </LibraryPopover>
+    <span className="library-toolbar-spacer"/>
+    <LibraryPopover id="token-menu" triggerId="token-menu-open" label="Управление токенами" trigger={<Ellipsis size={16}/>}>
+      {close=><>
+        <Button id="token-import-open" hidden={!editable} onClick={()=>{close();importTokens();}}>Импорт токенов…</Button>
+        <Button id="token-export" disabled={!editable} onClick={()=>{close();exportTokens();}}>Экспорт токенов…</Button>
+        <Button id="token-export-light" disabled={!editable} onClick={()=>{close();exportTokens('Light');}}>Экспорт Light</Button>
+        <Button id="token-export-dark" disabled={!editable} onClick={()=>{close();exportTokens('Dark');}}>Экспорт Dark</Button>
+      </>}
+    </LibraryPopover>
   </>;
 }
 
@@ -102,7 +93,7 @@ interface TokenPanelProps {
   Menu:ComponentType;Groups:ComponentType;Table:ComponentType;CreateFields:ComponentType;DetailFields:ComponentType;Usage:ComponentType;
   changeSearch(value:string):void;changeImport(key:keyof ImportValues,value:string):void;setImportMode(mode:'combined'|'pair'):void;loadImportFile(key:ImportKey,file:File|null):void;
   submitImport():void;closeImport():void;changeNewName(value:string):void;changeType(type:string):void;changeCategory(category:string):void;create():void;cancelCreate():void;
-  beginRename():void;cancelRename():void;changeRenameName(name:string):void;rename():void;remove():void;
+  beginCreate():void;beginRename():void;cancelRename():void;changeRenameName(name:string):void;rename():void;remove():void;
 }
 function TokenPanel(p:TokenPanelProps){
   const createName=useRef<HTMLInputElement>(null),renameName=useRef<HTMLInputElement>(null);
@@ -142,12 +133,13 @@ function TokenPanel(p:TokenPanelProps){
         <Button type="submit">{"Импортировать токены"}</Button>
         <Button type="button" onClick={p.closeImport}>{"Отмена"}</Button>
       </form>
+      <div className="library-toolbar token-workspace-toolbar">
+        <Button id="new-token-open" className="primary-action" hidden={!p.editable} disabled={p.busy} onClick={p.beginCreate}><Plus size={16}/>Токен</Button>
+        <TextInput id="token-search" value={p.search} onChange={event=>p.changeSearch(event.currentTarget.value)} type="search" placeholder="Поиск токенов" aria-label="Поиск токенов"/>
+        <p.Menu/>
+      </div>
       <div className="token-workspace-grid">
         <div className="token-sidebar">
-          <div className="token-tree-toolbar">
-            <TextInput id="token-search" value={p.search} onChange={event=>p.changeSearch(event.currentTarget.value)} type="search" placeholder="Поиск токенов" aria-label="Поиск токенов"/>
-            <p.Menu/>
-          </div>
           <nav id="token-groups" className="token-groups" aria-label="Папки токенов"><p.Groups/></nav>
         </div>
         <div className="token-table-area">
@@ -159,7 +151,7 @@ function TokenPanel(p:TokenPanelProps){
                 <th scope="col">{"Light"}</th>
                 <th scope="col">{"Dark"}</th>
                 <th scope="col">{"Источник"}</th>
-                <th scope="col">{"Usages"}</th>
+                <th scope="col">{"Использ."}</th>
                 <th scope="col">{"Статус"}</th>
               </tr>
             </thead>

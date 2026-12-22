@@ -76,7 +76,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
       setImportMode:mode=>{importMode=mode;publishPanel();},loadImportFile:(key,file)=>{void loadImportFile(key,file);},
       submitImport,closeImport:()=>{importOpen=false;publishPanel();},changeNewName:value=>{newName=value;publishPanel();},
       changeType:type=>{newType=type;updateCategoryOptions();},changeCategory:category=>{newCategory=category;updateCreateMode();publishPanel();},
-      create:createToken,cancelCreate:()=>{creating=false;publishPanel();},beginRename,cancelRename:endRename,changeRenameName:name=>{renameName=name;publishPanel();},rename:()=>{void renameToken();},remove:deleteToken});
+      create:createToken,cancelCreate:()=>{creating=false;publishPanel();},beginCreate,beginRename,cancelRename:endRename,changeRenameName:name=>{renameName=name;publishPanel();},rename:()=>{void renameToken();},remove:deleteToken});
   }
   function setError(value:string){error=value;publishPanel();}
   function resetImport(){importMode='combined';importValues=emptyImport();importReset++;importOpen=false;}
@@ -94,7 +94,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     endRename();updateCategoryOptions();publishPanel();
   }
   function syncTypeFilter(writable=editable()){
-    models.menu.publish({editable:writable,selectedTypes:new Set(selectedTypes),create:beginCreate,importTokens:toggleImport,exportTokens:theme=>void exportTokens(theme),
+    models.menu.publish({editable:writable,selectedTypes:new Set(selectedTypes),importTokens:toggleImport,exportTokens:theme=>void exportTokens(theme),
       toggleAll:()=>{selectedTypes=selectedTypes.size===types.length?new Set():new Set(types);syncTypeFilter();renderTokens(false);},
       toggleType:(type,checked)=>{if(checked)selectedTypes.add(type);else selectedTypes.delete(type);syncTypeFilter();renderTokens(false);}});
   }
