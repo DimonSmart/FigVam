@@ -775,7 +775,7 @@ test('Effects is optional, edits one typed shadow, resets variants and removes w
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.locator('#preview-viewport [data-visual-node="' + frameId + '"]'))
     .toHaveCSS('box-shadow', /-4px 12px 48px -3px/);
-  await page.getByRole('button', { name: 'Вернуться в Design' }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await show(page, 'design');
   await effects.getByRole('button', { name: 'Reset Override' }).click();
   await expect(field('Blur')).toHaveValue('24');
@@ -1215,7 +1215,7 @@ test('shadow token can be created, edited, bound, resolved by theme, persisted a
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await page.locator('#preview-theme button[data-theme=Dark]').click();
   await expect(page.locator('#preview-viewport [data-visual-node="' + frameId + '"]')).toHaveCSS('box-shadow', /0px 4px 32px 0px/);
-  await page.getByRole('button', { name: 'Вернуться в Design' }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await show(page, 'design');
   await effects.getByRole('button', { name: 'Изменить привязку токена' }).click();
   await effects.getByRole('button', { name: 'Отвязать токен' }).click();

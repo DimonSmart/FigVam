@@ -324,7 +324,8 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   await secondInput.fill('second draft');await secondInput.press('Tab');
   await expect(firstInput).toHaveValue('first draft');
   await expect(secondInput).toHaveValue('second draft');
-  await page.locator('#preview-state-inspector > summary').click();
+  await page.locator('#preview-more').click();
+  await page.getByRole('menuitem',{name:'Инспектор состояния',exact:true}).click();
   const inspector=page.locator('#preview-collection-inspector');
   await inspector.locator('summary').click();
   await inspector.getByRole('button',{name:'Advanced Form List',exact:false}).count().then(async count=>{
@@ -339,7 +340,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   await expect(inspector.getByRole('button',{name:'s:c',exact:true})).toBeVisible();
   await inspector.getByRole('button',{name:'Previous data page'}).click();
   await expect(firstInput).toHaveValue('first draft');
-  await page.locator('#preview-state-inspector > summary').click();
+  await page.getByRole('button',{name:'Закрыть инспектор состояния'}).click();
   await root.screenshot({path:testInfo.outputPath('collections-gallery.png')});
   // Author-controlled browser events, not inspector operations.
   async function showScreen(id){

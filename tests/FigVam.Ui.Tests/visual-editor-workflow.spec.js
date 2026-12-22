@@ -151,7 +151,7 @@ test('creates, previews, saves and reopens a visual design after a server restar
   await expect(textbox).toHaveValue('Изменение в Preview');
   await page.keyboard.press('Tab');
   await expect(preview.getByRole('button', { name: submitLabel })).toBeFocused();
-  await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   expect(await read('document.json')).toEqual(beforePreview);
 
   const versionName = 'Готовая заявка';
@@ -182,7 +182,7 @@ test('creates, previews, saves and reopens a visual design after a server restar
     expect(snapshot).toMatchObject({ revision: savedRevision, document, savedVersion: { id: versionId, name: versionName } });
     await reopened.getByRole('button', { name: 'Preview', exact: true }).click();
     await expect(reopened.locator(previewRoot).getByRole('textbox')).toHaveValue(initialInput);
-    await reopened.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
+    await reopened.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
 
     await reopened.getByRole('button', { name: 'Отменить действие', exact: true }).click();
     await expectVisuals(reopenedDesign, ids, 24);

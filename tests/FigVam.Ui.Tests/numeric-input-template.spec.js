@@ -121,7 +121,7 @@ test('NumericInput uses a user-defined component and independent role interactio
   await field.press('ArrowDown');
   await expect(field).toHaveValue('0');
   await expect(decrement).toHaveAttribute('aria-disabled','true');
-  await page.getByRole('button',{name:'Сбросить Preview',exact:true}).click();
+  await page.getByRole('button',{name:'Сбросить',exact:true}).click();
   await expect(field).toHaveValue('1');
   expect((await read('nodes/'+owner+'?fields=controlTemplate')).revision).toBe(pinned);
 });

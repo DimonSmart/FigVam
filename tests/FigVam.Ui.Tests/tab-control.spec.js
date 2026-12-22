@@ -121,7 +121,7 @@ test('TabControl renders custom headers and switches without document mutations'
   await expect(input).toHaveValue('kept across tabs');
   await c.click();
   await expect(c).toHaveAttribute('aria-selected','true');
-  await page.getByRole('button',{name:'Сбросить Preview',exact:true}).click();
+  await page.getByRole('button',{name:'Сбросить',exact:true}).click();
   await expect(a).toHaveAttribute('aria-selected','true');
   await expect(input).toHaveValue('');
   const saved=await read('nodes/'+controlId+'?fields=tabControl');

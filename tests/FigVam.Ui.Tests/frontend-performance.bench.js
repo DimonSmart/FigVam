@@ -124,7 +124,7 @@ test('compare browser editor on a deterministic document', async ({ page, reques
   await expect(page.locator('#preview-viewport [data-visual-node]')).toHaveCount(size+1);
   await expect(page.locator('#preview-render-status')).toHaveText('');
   await page.screenshot({path:path.join(output,'preview-dark-'+info.repeatEachIndex+'.png'),animations:'disabled'});
-  await page.getByRole('button',{name:'Вернуться в Design'}).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   // Capture chrome states only after their model-driven surfaces are visible.
   const capture=async name=>{if(name!=='catalog')await expect(page.locator('#status')).toHaveText('',{timeout:10000});await page.evaluate(async()=>{await document.fonts.ready;await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));});await page.screenshot({path:path.join(output,name+'-'+info.repeatEachIndex+'.png'),animations:'disabled'});};
   for(const menu of ['share','mcp','file']){
@@ -159,7 +159,7 @@ test('compare browser editor on a deterministic document', async ({ page, reques
     for(let i=0;i<3;i++){
       await page.getByRole('button',{name:'Preview',exact:true}).click();
       await expect(page.locator('#preview-viewport [data-visual-node]')).toHaveCount(size+1);
-      await page.getByRole('button',{name:'Вернуться в Design'}).click();
+      await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
       await page.locator('#editor-design a[href="/"]').click();
       await expect(page.locator('#documents-view')).toBeVisible();
       const link=page.locator('a[href="/documents/'+documentId+'"]');
@@ -191,7 +191,7 @@ test('compare browser editor on a deterministic document', async ({ page, reques
   for(let cycle=1;cycle<=20;cycle++){
     await page.getByRole('button',{name:'Preview',exact:true}).click();
     await expect(page.locator('#preview-viewport [data-visual-node]')).toHaveCount(size+1);
-    await page.getByRole('button',{name:'Вернуться в Design'}).click();
+    await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
     await page.locator('#editor-design a[href="/"]').click();
     const link=page.locator('a[href="/documents/'+documentId+'"]');
     await expect(link).toBeVisible();await link.click();

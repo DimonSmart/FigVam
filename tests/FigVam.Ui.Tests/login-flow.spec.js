@@ -303,12 +303,12 @@ test('designs two linked login screens and previews invalid password through UI'
     await verifyLoginVisual(page, errorRoot, 'Login Error Preview');
 
   await demo.step('Проверяем кнопку Login', 'Возвращаемся на первый экран. Нажатие Login открывает тот же экран ошибки.');
-  await page.getByRole('button', { name: 'Назад по сценарию' }).click();
+  await page.getByRole('button',{name:'Назад',exact:true}).click();
   await expect(loginRoot).toBeVisible();
   await loginRoot.getByRole('button', { name: 'Login', exact: true }).click();
   await expect(errorRoot).toBeVisible();
   await expect(errorRoot).toContainText('Invalid password');
-  await page.getByRole('button', { name: 'Вернуться в Design' }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
 
   await demo.step('Сохраняем два экрана', 'Один login-flow: два экрана и два демонстрационных перехода.');
   const finished = await read();
@@ -347,10 +347,10 @@ test('designs two linked login screens and previews invalid password through UI'
     await reopened.getByRole('button', { name: 'Preview', exact: true }).click();
     await restored.getByRole('button', { name: 'Login', exact: true }).click();
     await expect(restoredError).toContainText('Invalid password');
-    await reopened.getByRole('button', { name: 'Назад по сценарию' }).click();
+    await reopened.getByRole('button',{name:'Назад',exact:true}).click();
     await restored.locator('[data-visual-node="' + password + '"] input').press('Enter');
     await expect(restoredError).toContainText('Invalid password');
-    await reopened.getByRole('button', { name: 'Вернуться в Design' }).click();
+    await reopened.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   } finally {
     await reopened.close();
   }

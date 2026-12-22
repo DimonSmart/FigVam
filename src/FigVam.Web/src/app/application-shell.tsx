@@ -1,7 +1,8 @@
 import { GuidedBanner } from '../features/guided/guided-banner';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, PanelRight } from 'lucide-react';
+import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, PanelRight, Ellipsis, X } from 'lucide-react';
 import { Dialog } from '@base-ui/react/dialog';
+import { Menu } from '@base-ui/react/menu';
 import { ImagePickerContext } from '../features/assets/image-picker';
 import { Button } from '../ui/Button';
 import { ConfirmationDialog } from '../ui/ConfirmationDialog';
@@ -173,10 +174,8 @@ function CollectionInspector({shell,preview}:{shell:EditorShellController;previe
   </details>;
 }
 
-function PreviewStateInspector({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}){
-  return <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>{if(event.target===event.currentTarget)shell.inspectPreview(event.currentTarget.open);}}>
-    <summary>{preview.playground?'Состояние и журнал':'Preview State Inspector'}</summary>
-    <div className="preview-inspector-body">
+function PreviewStateInspector({shell,preview,close}:{shell:EditorShellController;preview:PreviewChromeState;close?:()=>void}){
+  const body=<div className="preview-inspector-body">
       {preview.behavior?.length?<table><thead><tr><th>Variable</th><th>Initial</th><th>Current</th></tr></thead><tbody>
         {preview.behavior.map(v=><tr key={v.id}><td>{v.name}</td><td>{v.initial}</td><td className={v.changed?'behavior-changed':undefined}>{v.current}</td></tr>)}
       </tbody></table>:<p>No prototype variables</p>}
@@ -206,7 +205,14 @@ function PreviewStateInspector({shell,preview}:{shell:EditorShellController;prev
       </section>}
       {preview.lastAction&&<small>Last event: {preview.lastAction}</small>}
       {preview.behaviorError&&<p role="alert">{preview.behaviorError}</p>}
-    </div>
+    </div>;
+  if(close)return <aside id="preview-state-inspector" className="preview-behavior-inspector preview-inspector-panel" aria-label="Инспектор состояния"
+    onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!(event.target instanceof Element&&event.target.closest('dialog[open]'))){event.preventDefault();event.stopPropagation();close();}}}>
+    <header className="preview-inspector-heading"><strong>Инспектор состояния</strong><Button aria-label="Закрыть инспектор состояния" title="Закрыть" onClick={close}><X size={15} aria-hidden="true"/></Button></header>
+    {body}
+  </aside>;
+  return <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>{if(event.target===event.currentTarget)shell.inspectPreview(event.currentTarget.open);}}>
+    <summary>Состояние и журнал</summary>{body}
   </details>;
 }
 
@@ -214,6 +220,20 @@ function PreviewStateInspector({shell,preview}:{shell:EditorShellController;prev
 function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}){
   const playground=preview.playground;
   const [settings,setSettings]=useState(false),[panelOpen,setPanelOpen]=useState(false);
+  const [inspectorOpen,setInspectorOpen]=useState(false);
+  const ordinaryPreview=preview.active&&!playground&&!preview.guided;
+  useEffect(()=>{if(!ordinaryPreview)setInspectorOpen(false);},[ordinaryPreview]);
+  function closeInspector(){
+    shell.inspectCollections(false);
+    shell.inspectPreview(false);
+    setInspectorOpen(false);
+    document.getElementById('preview-more')?.focus();
+  }
+  function toggleInspector(){
+    if(inspectorOpen){closeInspector();return;}
+    setInspectorOpen(true);
+    shell.inspectPreview(true);
+  }
   const settingsButton=useRef<HTMLButtonElement>(null),panelButton=useRef<HTMLButtonElement>(null);
   useEffect(()=>{
     setSettings(false);
@@ -246,26 +266,43 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
   const guided=preview.guided;
   return <section id="editor-preview" className={guided?'guided-preview-mode':playground?'playground-mode':preview.presentationMode==='responsive'?'responsive-mode':undefined}
     aria-labelledby={guided?undefined:'preview-title'} aria-label={guided?'Показ сценария':undefined} hidden={!preview.active}>
-    {!guided&&<header className={'document-panel'+(playground?' playground-header':'')}>
-      {playground&&<Button id="close-preview" aria-label="Вернуться в редактор" onClick={shell.closePreview}><ArrowLeft size={17} aria-hidden="true"/><span>Редактор</span></Button>}
-      <h1 id="preview-title" aria-label={playground?'Component Playground · '+playground.definition.name:undefined}
-        title={playground?.definition.name}>{playground?'Playground / '+playground.definition.name:'Preview'}</h1>
-      {playground?<Button id="playground-panel-toggle" ref={panelButton} aria-expanded={panelOpen} aria-controls="playground-settings"
-        onClick={()=>panelOpen?hidePanel():setPanelOpen(true)}><PanelRight size={17} aria-hidden="true"/>Параметры</Button>:<>
-        <Button id="close-preview" onClick={shell.closePreview}>Вернуться в Design</Button>
-        <Button id="preview-back" disabled={!preview.canGoBack} onClick={shell.previewBack}>Назад по сценарию</Button>
-        <Button id="preview-reset" onClick={shell.resetPreview}>Сбросить Preview</Button>
-        <select id="preview-presentation-mode" aria-label="Режим Preview"
-          value={preview.presentationMode??'fit'} onChange={event=>shell.changePreviewMode?.(event.currentTarget.value as PreviewPresentationMode)}>
-          <option value="fit">Fit to window</option><option value="actual">Actual size (100%)</option><option value="responsive">Responsive</option>
-        </select>
-        {preview.presentationMode==='responsive'&&<ResponsiveWidthSelect shell={shell} preview={preview}/>}
-        <div className="preview-theme-control"><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-preview"/></div>
+    {!guided&&(playground?<header className="document-panel playground-header">
+      <Button id="close-preview" aria-label="Вернуться в редактор" onClick={shell.closePreview}><ArrowLeft size={17} aria-hidden="true"/><span>Редактор</span></Button>
+      <h1 id="preview-title" aria-label={'Component Playground · '+playground.definition.name} title={playground.definition.name}>Playground / {playground.definition.name}</h1>
+      <Button id="playground-panel-toggle" ref={panelButton} aria-expanded={panelOpen} aria-controls="playground-settings"
+        onClick={()=>panelOpen?hidePanel():setPanelOpen(true)}><PanelRight size={17} aria-hidden="true"/>Параметры</Button>
+    </header>:<header className="document-panel preview-header">
+      <div className="preview-header-start">
+        <Button id="close-preview" aria-label="Вернуться в редактор" title="Вернуться в редактор" onClick={shell.closePreview}><ArrowLeft size={16} aria-hidden="true"/>Редактор</Button>
+        <h1 id="preview-title">Preview</h1>
+      </div>
+      <div className="preview-header-controls">
+        <Button id="preview-back" disabled={!preview.canGoBack} title="Назад по истории переходов" onClick={shell.previewBack}><ArrowLeft size={16} aria-hidden="true"/>Назад</Button>
+        <Button id="preview-reset" title="Сбросить состояние Preview" onClick={shell.resetPreview}><RefreshCw size={16} aria-hidden="true"/>Сбросить</Button>
+        <div className="preview-presentation-controls">
+          <select id="preview-presentation-mode" aria-label="Режим Preview"
+            value={preview.presentationMode??'fit'} onChange={event=>shell.changePreviewMode?.(event.currentTarget.value as PreviewPresentationMode)}>
+            <option value="fit">По размеру окна</option><option value="actual">100%</option><option value="responsive">Адаптивный</option>
+          </select>
+          {preview.presentationMode==='responsive'&&<ResponsiveWidthSelect shell={shell} preview={preview}/>}
+        </div>
+      </div>
+      <div className="preview-header-end">
         <div className="preview-theme-control"><span id="preview-theme-label">Тема документа</span>
           <ThemeSwitch id="preview-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/>
         </div>
-      </>}
-    </header>}
+        <Menu.Root modal={false}>
+          <Menu.Trigger id="preview-more" className="preview-more-button" aria-label="Дополнительные действия Preview" title="Дополнительные действия"><Ellipsis size={17} aria-hidden="true"/></Menu.Trigger>
+          <Menu.Portal><Menu.Positioner align="end" sideOffset={4} className="file-command-positioner">
+            <Menu.Popup className="file-command-menu">
+              <Menu.Item aria-label={inspectorOpen?'Скрыть инспектор состояния':'Инспектор состояния'} onClick={toggleInspector}>
+                <PanelRight size={15} aria-hidden="true"/><span>{inspectorOpen?'Скрыть инспектор состояния':'Инспектор состояния'}<small className="preview-menu-description">Переменные, привязки и журнал</small></span>
+              </Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner></Menu.Portal>
+        </Menu.Root>
+      </div>
+    </header>)}
     {playground&&<PlaygroundQuickControls state={playground} theme={preview.theme} configure={patch=>shell.configurePlayground?.(patch)}
       changeTheme={shell.changePreviewTheme} reset={shell.resetPreview}
       goBack={preview.canGoBack?shell.previewBack:undefined}/>}
@@ -318,7 +355,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
             inspectTarget={id=>shell.selectPlaygroundRuntimeTarget?.(id)} highlightSlot={id=>shell.selectPlaygroundSlot?.(id)} loadChoices={kind=>shell.loadPlaygroundChoices?.(kind)}
             setRuntime={(id,value)=>shell.setPlaygroundVariable?.(id,value)} loadFixture={id=>shell.loadPlaygroundFixture?.(id)??Promise.reject(new Error('Dataset недоступен.'))}/>
         </div>
-      </aside>:!preview.guided&&<PreviewStateInspector shell={shell} preview={preview}/>}
+      </aside>:ordinaryPreview&&inspectorOpen&&<PreviewStateInspector shell={shell} preview={preview} close={closeInspector}/>}
     </div>
     {guided&&<GuidedBanner view={guided} next={shell.guided.next} close={shell.closePreview}/>}
   </section>;

@@ -204,10 +204,10 @@ test('MCP builds the login prototype, both editors see changes and restart inval
       await secret.press('Enter');
       await expect(error).toContainText('Invalid password');
       if (visual) await verifyLoginVisual(editor, error, 'MCP Login Error Preview');
-      await editor.getByRole('button', { name: 'Назад по сценарию' }).click();
+      await editor.getByRole('button',{name:'Назад',exact:true}).click();
       await login.getByRole('button', { name: 'Login', exact: true }).click();
       await expect(error).toContainText('Invalid password');
-      await editor.getByRole('button', { name: 'Вернуться в Design' }).click();
+      await editor.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
     }
     await preview(page, true);
     await page.close();
@@ -551,7 +551,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
   const lightPng = await call.raw('render_screen', { screenId: login, theme: 'Light' });
   await compareNativePreview(page, lightPng.content.find(block => block.type === 'image'));
   await inspect(error, 'Dark', 'explicit-dark-in-light-preview', changedButton.revision, [16, 32, 48], true, [220, 38, 38]);
-  await page.getByRole('button', { name: 'Вернуться в Design' }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await call('set_token_value', { tokenId: primary, theme: 'Dark', value: '#2563EB' });
   await call('set_token_value', { tokenId: bg, theme: 'Dark', value: '#15243A' });
   await call('save_version', { name: 'P2 Login Prototype' });

@@ -221,7 +221,7 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect.poll(() => toggle.evaluate(element => getComputedStyle(element).getPropertyValue('--figvam-active-color').trim()))
     .toBe('rgba(96, 165, 250, 1)');
 
-  await page.getByRole('button', { name: 'Сбросить Preview', exact: true }).click();
+  await page.getByRole('button',{name:'Сбросить',exact:true}).click();
   await expect(checkbox).toHaveAttribute('aria-checked', 'false');
   await expect(radioA).toHaveAttribute('aria-checked', 'true');
   await expect(radioB).toHaveAttribute('aria-checked', 'false');
@@ -235,7 +235,7 @@ test('interactive controls share Design rendering and native Preview behavior', 
   await expect(time).toHaveValue('17:30');
   await expect(colorTrigger).toHaveText('#33669980');
 
-  await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await show(page, 'layers');
   await show(page, 'palette');
   const kind = page.getByLabel('Вид элемента');

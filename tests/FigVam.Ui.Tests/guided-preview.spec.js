@@ -48,7 +48,7 @@ async function editAtOtherScreen(page,f){
   await expect(page.locator('#open-preview')).toBeEnabled();
   await page.locator('#open-preview').click();
   await expect(page.locator('#preview-viewport')).toContainText('Заказ оформлен');
-  await page.getByRole('button',{name:'Вернуться в Design'}).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await page.getByRole('button',{name:'Сценарии',exact:true}).click();
 }
 async function saveFixture(request,f,definition){

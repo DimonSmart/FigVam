@@ -62,7 +62,7 @@ test('Composite Button has one functional surface in Design and Preview', async 
   await page.mouse.up();
   const target=page.locator('#preview-viewport [data-preview-screen="'+destination+'"]');
   await expect(target).toBeVisible();
-  await page.getByRole('button',{name:'Сбросить Preview',exact:true}).click();
+  await page.getByRole('button',{name:'Сбросить',exact:true}).click();
   await expect(active).toBeVisible();
   await active.focus();
   await page.keyboard.down('Space');

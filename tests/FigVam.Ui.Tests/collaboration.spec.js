@@ -66,7 +66,7 @@ test('Preview preserves its session on independent changes and closes it on a co
   const targetView = page.locator(`#preview-viewport [data-preview-screen="${target}"]`);
   const field = targetView.locator(`[data-visual-node="${input}"] input`);
   const splitter = targetView.locator(`[data-splitter="${split}"]`);
-  const back = page.getByRole('button', { name: 'Назад по сценарию' });
+  const back = page.getByRole('button',{name:'Назад',exact:true});
   async function navigate() {
     await sourceView.locator(`[data-visual-node="${button}"] button`).click();
     await expect(targetView).toBeVisible();
@@ -114,7 +114,7 @@ test('Preview preserves its session on independent changes and closes it on a co
   await expect(field).toHaveValue('');
   await expect(splitter).toHaveAttribute('aria-valuenow', previousSplit);
 
-  await page.getByRole('button', { name: 'Вернуться в Design' }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await expect(targetView).toHaveCount(0);
   await expectClosed(next.sessionId);
 });

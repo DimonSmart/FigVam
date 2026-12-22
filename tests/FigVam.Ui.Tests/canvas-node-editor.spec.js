@@ -469,7 +469,7 @@ test('group shortcuts require active editor focus and preserve selection across 
   await page.locator('#open-preview').click();
   await expect(page.locator('#preview-viewport')).toBeVisible();
   await page.keyboard.press('Control+d');
-  await page.getByRole('button',{name:'Вернуться в Design'}).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   expect(writes).toHaveLength(0);
   await page.locator('#viewport').focus();
   await page.keyboard.press('Control+d');
@@ -564,7 +564,7 @@ test('scroll containers expose overflow in Design and keep nested native scrolli
   expect(attemptedScrollTop).toBeGreaterThan(0);
   await expect(bottom).toHaveJSProperty('scrollTop', 0);
   await expect(preview.locator(visual(right) + ' > .visual-surface')).not.toHaveAttribute('inert', '');
-  await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   expect(await document()).toEqual(before);
   expect(await layout()).toEqual(original);
   await page.getByRole('button', {name:'Preview', exact:true}).click();
@@ -602,7 +602,7 @@ test('repeater rows extend the scroll range without materializing document nodes
   await page.mouse.wheel(0,500);
   await expect.poll(()=>host.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThan(1);
   await expect.poll(()=>host.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
-  await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   expect(await layout()).toEqual(before);
   const response=await request.get(base+'/document.json',{headers});
   expect(response.ok()).toBeTruthy();
@@ -625,7 +625,7 @@ test('negative computed child coordinates can be reached without changing the in
   await page.mouse.wheel(-500,-500);
   await expect(host).toHaveJSProperty('scrollLeft',0);
   await expect(host).toHaveJSProperty('scrollTop',0);
-  await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   expect(await layout()).toEqual(before);
 });
 
@@ -890,7 +890,7 @@ test('nested splitters resize atomically in Design and independently in Preview'
   await page.mouse.up();
   await expect(preview.locator(visual(top))).toHaveCSS('height',(originalHeight-20)+'px');
   expect(await layout()).toEqual(saved);
-  await page.getByRole('button',{name:'Вернуться в Design',exact:true}).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   await expect(preview.locator(visual(left))).toHaveCSS('width','237px');
   await expect(preview.locator(visual(top))).toHaveCSS('height',originalHeight+'px');

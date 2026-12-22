@@ -155,10 +155,14 @@ test('the inspector and Design/Preview share themed spacing without changing the
   const savedToken = { type: 'token', tokenId: aliasId };
   const before = await read('document.json');
   expect(before.document.nodes.find(node => node.id === stack).properties.gap).toEqual(savedToken);
-  const designThemes = page.getByRole('group', { name: 'Тема документа', exact: true });
-  const designDark = designThemes.getByRole('button', { name: 'Тёмная тема' });
-  const designLight = designThemes.getByRole('button', { name: 'Светлая тема' });
-  await expect(designLight).toHaveAttribute('aria-pressed', 'true');
+  async function checkDesignTheme(theme,change=false) {
+    await show(page,'canvas-view');
+    const control=page.locator('#design-theme').locator('[data-theme="'+theme+'"]');
+    if(change) await control.click();
+    await expect(control).toHaveAttribute('aria-pressed','true');
+    await page.keyboard.press('Escape');
+  }
+  await checkDesignTheme('Light');
   const appTheme = page.locator('.settings-menu').getByLabel('Тема приложения');
   const appMenu = page.locator('.settings-menu > summary');
   async function setAppTheme(theme) {
@@ -175,17 +179,16 @@ test('the inspector and Design/Preview share themed spacing without changing the
   const lightDocumentColors = await designColors();
   await setAppTheme('Dark');
   expect(await designColors()).toEqual(lightDocumentColors);
-  await expect(designLight).toHaveAttribute('aria-pressed', 'true');
+  await checkDesignTheme('Light');
   await expect(design.locator(visual(input))).toHaveCSS('top', '39px');
-  await designDark.click();
-  await expect(designDark).toHaveAttribute('aria-pressed', 'true');
+  await checkDesignTheme('Dark',true);
   await expect(design.locator(visual(input))).toHaveCSS('top', '53px');
   await expect(gap.locator('.token-value-resolved')).toContainText('28 px · Dark');
   await expectLayout(page, '#screen-boundary', await read(`${layoutPath}?theme=Dark`));
   const darkDocumentColors = await designColors();
   await setAppTheme('Light');
   expect(await designColors()).toEqual(darkDocumentColors);
-  await expect(designDark).toHaveAttribute('aria-pressed', 'true');
+  await checkDesignTheme('Dark');
   await setAppTheme('Dark');
   expect(await designColors()).toEqual(darkDocumentColors);
   expect(await read('document.json')).toEqual(before);
@@ -197,18 +200,22 @@ test('the inspector and Design/Preview share themed spacing without changing the
   expect(darkPreviewLayout.boxes.map(box => box.objectId)).toEqual(
     (await read(`${layoutPath}?theme=Dark`)).boxes.filter(box => box.objectId !== hidden).map(box => box.objectId));
   await expectLayout(page, preview, darkPreviewLayout);
-  const previewAppTheme = page.locator('#editor-preview').getByLabel('Тема приложения');
+  await expect(page.locator('#editor-preview').getByLabel('Тема приложения')).toHaveCount(0);
+  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
   const previewInput = page.locator(preview).locator(visual(input) + ' > .visual-surface');
   const previewColors = () => previewInput.evaluate(element => {
     const style = getComputedStyle(element);
     return [style.color, style.backgroundColor, style.borderColor, style.colorScheme];
   });
   const previewDarkDocumentColors = await previewColors();
-  await previewAppTheme.getByRole('button',{name:'Светлая тема'}).click();
-  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
-  expect(await previewColors()).toEqual(previewDarkDocumentColors);
-  await previewAppTheme.getByRole('button',{name:'Тёмная тема'}).click();
-  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  async function reopenWithAppTheme(theme,expectedTop){
+    await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
+    await setAppTheme(theme);
+    await page.getByRole('button',{name:'Preview',exact:true}).click();
+    await expect(page.locator(preview).locator(visual(input))).toHaveCSS('top',expectedTop);
+    await expect(page.locator('html')).toHaveCSS('color-scheme',theme.toLowerCase());
+  }
+  await reopenWithAppTheme('Light','53px');
   expect(await previewColors()).toEqual(previewDarkDocumentColors);
   const themes = page.getByRole('group', { name: 'Тема документа', exact: true });
   const light = themes.getByRole('button', { name: 'Светлая тема', exact: true });
@@ -218,11 +225,8 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await light.click();
   await expect(page.locator(preview).locator(visual(input))).toHaveCSS('top', '39px');
   const previewLightDocumentColors = await previewColors();
-  await previewAppTheme.getByRole('button',{name:'Светлая тема'}).click();
-  await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
-  expect(await previewColors()).toEqual(previewLightDocumentColors);
-  await previewAppTheme.getByRole('button',{name:'Тёмная тема'}).click();
-  await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark');
+  await expect(page.locator('html')).toHaveCSS('color-scheme','light');
+  await reopenWithAppTheme('Dark','39px');
   expect(await previewColors()).toEqual(previewLightDocumentColors);
   await dark.click();
   await expect(dark).toHaveAttribute('aria-pressed', 'true');
@@ -236,8 +240,8 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await expect(page.locator(preview).locator(visual(input))).toHaveCSS('top', '39px');
   expect(await read('document.json')).toEqual(before);
 
-  await page.getByRole('button', { name: 'Вернуться в Design', exact: true }).click();
-  await expect(designLight).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
+  await checkDesignTheme('Light');
   await expect(design.locator(visual(input))).toHaveCSS('top', '39px');
   await expect(gap.locator('.token-value-resolved')).toContainText('14 px · Light');
   await show(page, 'version');
@@ -361,9 +365,9 @@ test('Design and Preview use the server bounds, clipping, typed styling and loca
   await page.setViewportSize({ width: 1400, height: 900 });
   await preview.getByRole('button', { name: 'Дальше' }).click();
   await expect(preview).toContainText('Другой экран');
-  await page.getByRole('button', { name: 'Назад по сценарию' }).click();
+  await page.getByRole('button',{name:'Назад',exact:true}).click();
   await expect(preview.locator(visual(button))).toBeVisible();
-  await page.getByRole('button', { name: 'Вернуться в Design' }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await expect(design.locator(visual(input))).toHaveAttribute('data-selected', 'true');
   await expect(design.locator(`${visual(frame)} > .visual-surface`)).toHaveCSS('background-color', 'rgb(18, 60, 72)');
   await page.locator(`#screens .screen-select[data-screen-id="${model.other}"]`).click();
@@ -521,7 +525,7 @@ test('ancestor Overflow.Clip clips child shadow while Visible lets it paint outs
   await assertPixels(page, root, 'Parent Clip and child shadow', [
     [145, 94, [255, 0, 0, 255]], [155, 94, [255, 255, 255, 255]]
   ]);
-  await page.getByRole('button', { name: 'Вернуться в Design' }).click();
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await command('set-node-property', { nodeId: parent, property: 'overflow', value: option('Visible') });
   await expect(page.locator('#screen-boundary ' + visual(parent) + ' > .visual-children')).toHaveCSS('overflow', 'visible');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();

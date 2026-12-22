@@ -78,7 +78,7 @@ test('Basic Controls Gallery uses real templates in both themes and Form Showcas
   await expect(slider).toHaveAttribute('aria-valuenow','95');
   await expect(check).toHaveAttribute('aria-checked','true');
   await preview.screenshot({path:testInfo.outputPath('basic-controls-dark.png')});
-  await page.getByRole('button',{name:'Сбросить Preview',exact:true}).click();
+  await page.getByRole('button',{name:'Сбросить',exact:true}).click();
   await expect(check).toHaveAttribute('aria-checked','false');
   await expect(slider).toHaveAttribute('aria-valuenow','25');
   await expect(preview.getByRole('progressbar',{name:'Completion',exact:true})).toHaveAttribute('aria-valuenow','25');
