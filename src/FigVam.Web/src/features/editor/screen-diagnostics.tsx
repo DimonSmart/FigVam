@@ -1,3 +1,7 @@
+import { useState, useSyncExternalStore } from 'react';
+import { Popover } from '@base-ui/react/popover';
+import { AlertCircle, CheckCircle2 } from 'lucide-react';
+import type { RenderFeedback } from '../../app/preview-chrome';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
@@ -7,7 +11,7 @@ import type { ApiClient } from '../../api/api-client';
 type Diagnostic = components['schemas']['StructureDiagnostic'];
 export type Item = Pick<Diagnostic, 'code' | 'path' | 'message'> & Partial<Omit<Diagnostic, 'code' | 'path' | 'message'>>;
 interface Context { isEditorVisible: boolean; documentId: string | null; screen: string | null; revision: number | null; token: string | null; navigationEpoch: number }
-interface State { status: string; error: string; items: Item[]; offset: number; total: number; retry: boolean }
+interface State { status: string; error: string; items: Item[]; total: number; retry: boolean }
 function record(value: unknown): value is Record<string, unknown> { return typeof value === 'object' && value !== null; }
 function item(value: unknown): value is Item {
   return record(value) && typeof value.code === 'string' && typeof value.path === 'string' && typeof value.message === 'string' &&
@@ -50,57 +54,74 @@ export function diagnosticReason(entry: Item): string {
   return Object.hasOwn(reasons, entry.code) ? reasons[entry.code]! : 'Обнаружена проблема. Причина указана в технических подробностях.';
 }
 
-function Diagnostics({state, previous, next, reload, openLayer, openDataset}: {
-  state: State; previous(): void; next(): void; reload(): void; openLayer(id: string): void; openDataset(id: string): void;
+function Diagnostics({state, feedback, reload, openLayer, openDataset}: {
+  state: State; feedback: RenderFeedback; reload(): void; openLayer(id: string): void; openDataset(id: string): void;
 }) {
-  return <>
-    <h2 id="diagnostics-title">Диагностика экрана</h2>
-    <StatusMessage id="diagnostics-status">{state.status}</StatusMessage>
-    <InlineError id="diagnostics-error">{state.error}</InlineError>
-    <Button id="diagnostics-retry" hidden={!state.retry} onClick={reload}>Повторить загрузку диагностики</Button>
-    <ul id="diagnostics-list" aria-label="Диагностика выбранного экрана">{state.items.map((entry, i) => <li key={i}>
-      <strong>{diagnosticReason(entry)}</strong>
-      {entry.nodeName && <div>Слой: {entry.nodeName}</div>}
-      {entry.datasetName && !(entry.code === 'DATA_MISSING_VALUE' && entry.dataPath) && <div>Датасет: {entry.datasetName}</div>}
-      {entry.dataPath && entry.code !== 'DATA_MISSING_VALUE' && <div>Путь данных: {entry.dataPath}</div>}
-      {entry.itemKey && <div>Запись: {entry.itemKey}</div>}
-      {(entry.bindingProperty || entry.property) && <div>Свойство: {entry.bindingProperty || (entry.property === 'repeater' ? 'Items / Repeater' : entry.property)}</div>}
-      {(entry.nodeId || entry.datasetId) && <div className="diagnostic-actions">
-        {entry.nodeId && <Button onClick={() => openLayer(entry.nodeId!)}>Перейти к слою</Button>}
-        {entry.datasetId && <Button onClick={() => openDataset(entry.datasetId!)}>Открыть датасет</Button>}
-      </div>}
-      <details><summary>Технические подробности</summary>
-        <div>{[entry.code, entry.path, entry.message, entry.referenceId ? 'ID ссылки: ' + entry.referenceId : null, entry.property ? 'Свойство: ' + entry.property : null].filter(Boolean).join(' — ')}</div>
-      </details>
-    </li>)}</ul>
-    <div role="group" aria-label="Страницы диагностики">
-      <Button id="diagnostics-previous" disabled={state.offset === 0 || state.items.length === 0} onClick={previous}>Предыдущие диагностики</Button>{' '}
-      <span id="diagnostics-number">{state.total ? (state.offset + 1) + '–' + (state.offset + state.items.length) + ' из ' + state.total : ''}</span>{' '}
-      <Button id="diagnostics-next" disabled={state.offset + state.items.length >= state.total || !state.items.length} onClick={next}>Следующие диагностики</Button>
-    </div>
-  </>;
+  const [open,setOpen]=useState(false);
+  const render=useSyncExternalStore(feedback.subscribe,feedback.getSnapshot);
+  // Layout reports may also be returned as structured screen diagnostics.
+  // Keep the actionable entry and preserve genuinely separate renderer failures.
+  const duplicates=new Set(state.items.map(entry=>
+    `${entry.nodeName || entry.nodeId} · ${entry.property}: ${entry.message} (${entry.code})`));
+  const other=render.diagnostics.filter(message=>!duplicates.has(message));
+  const count=state.total+other.length;
+  const ready=!state.retry&&(state.status==='Диагностик для выбранного экрана нет.'||state.status==='Диагностика выбранного экрана.');
+  const label=state.retry?'Проверка недоступна':count?'Ошибки экрана: '+count:ready?'Ошибок нет':'Проверка…';
+  const go=(action:(id:string)=>void,id:string)=>{setOpen(false);action(id);};
+  return <div className="screen-diagnostic-indicator">
+    <Popover.Root open={open} onOpenChange={setOpen}>
+      <Popover.Trigger id="diagnostics-trigger" type="button" className={count||state.retry?'diagnostic-has-errors':ready?'diagnostic-ok':''}
+        aria-label={label} title={label}>
+        {count||state.retry?<AlertCircle size={16} aria-hidden="true"/>:ready?<CheckCircle2 size={16} aria-hidden="true"/>:null}
+        {count||state.retry||!ready?label:<span className="visually-hidden">{label}</span>}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner positionMethod="fixed" side="bottom" align="end" sideOffset={6} collisionPadding={8} className="diagnostic-positioner">
+          <Popover.Popup className="diagnostic-popup" aria-label="Ошибки экрана">
+            <h2>Ошибки экрана</h2>
+            <StatusMessage id="diagnostics-status">{ready&&other.length&&!state.total?'Проблемы отображения экрана.':state.status}</StatusMessage>
+            <InlineError id="diagnostics-error">{state.error}</InlineError>
+            {state.retry&&<Button id="diagnostics-retry" onClick={reload}>Повторить загрузку диагностики</Button>}
+            <ul id="diagnostics-list" aria-label="Диагностика выбранного экрана">{state.items.map((entry,i)=><li key={i}>
+              {entry.nodeId?<Button className="diagnostic-link" aria-label="Перейти к слою" onClick={()=>go(openLayer,entry.nodeId!)}>{diagnosticReason(entry)}</Button>
+                :entry.datasetId?<Button className="diagnostic-link" aria-label="Открыть датасет" onClick={()=>go(openDataset,entry.datasetId!)}>{diagnosticReason(entry)}</Button>
+                :<strong>{diagnosticReason(entry)}</strong>}
+              {entry.nodeName&&<div>Слой: {entry.nodeName}</div>}
+              {entry.datasetName&&!(entry.code==='DATA_MISSING_VALUE'&&entry.dataPath)&&<div>Датасет: {entry.datasetName}</div>}
+              {entry.dataPath&&entry.code!=='DATA_MISSING_VALUE'&&<div>Путь данных: {entry.dataPath}</div>}
+              {entry.itemKey&&<div>Запись: {entry.itemKey}</div>}
+              {(entry.bindingProperty||entry.property)&&<div>Свойство: {entry.bindingProperty||(entry.property==='repeater'?'Items / Repeater':entry.property)}</div>}
+              {entry.nodeId&&entry.datasetId&&<Button className="diagnostic-dataset-link" onClick={()=>go(openDataset,entry.datasetId!)}>Открыть датасет</Button>}
+              <details><summary>Технические подробности</summary>
+                <div>{[entry.code,entry.path,entry.message,entry.referenceId?'ID ссылки: '+entry.referenceId:null,entry.property?'Свойство: '+entry.property:null].filter(Boolean).join(' — ')}</div>
+              </details>
+            </li>)}</ul>
+            {other.length>0&&<><h3>Отображение экрана</h3><ul id="design-render-diagnostics" aria-label="Диагностика отображения">{other.map(message=><li key={message}>{message}</li>)}</ul></>}
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>
+  </div>;
 }
 export function createScreenDiagnosticsModel(){return createViewModel(Diagnostics);}
-export function createScreenDiagnostics({model, request, getContext, pageSize, openLayer, openDataset}: {
-  model:ReturnType<typeof createScreenDiagnosticsModel>; request: ApiClient; getContext(): Context; pageSize: number;
+export function createScreenDiagnostics({model, request, getContext, pageSize, feedback, openLayer, openDataset}: {
+  model:ReturnType<typeof createScreenDiagnosticsModel>; request: ApiClient; getContext(): Context; pageSize: number; feedback: RenderFeedback;
   openLayer(id: string, current: () => boolean): void; openDataset(id: string, current: () => boolean): void;
 }) {
-  let controller: AbortController | null = null, generation = 0, offset = 0, total = 0, key: string | null = null;
-  const initial = (): State => ({ status: 'Выберите экран.', error: '', items: [], offset: 0, total: 0, retry: false });
-  let state = initial();
+  let controller: AbortController | null = null, generation = 0, key: string | null = null;
+  const initial = (): State => ({ status: 'Выберите экран.', error: '', items: [], total: 0, retry: false });
   function render(next: State, current = () => false) {
-    state = next;
-    model.publish({state,openLayer:id=>{if(current())openLayer(id,current);},openDataset:id=>{if(current())openDataset(id,current);},previous:()=>{offset=Math.max(0,offset-pageSize);void load();},
-      next:()=>{if(offset+pageSize<total){offset+=pageSize;void load();}},reload:()=>void load()});
+    model.publish({state:next,feedback,openLayer:id=>{if(current())openLayer(id,current);},
+      openDataset:id=>{if(current())openDataset(id,current);},reload:()=>void load()});
   }
   function reset() {
-    controller?.abort(); controller = null; generation++; offset = total = 0; key = null; render(initial());
+    controller?.abort(); controller = null; generation++; key = null; render(initial());
   }
   async function load() {
     controller?.abort();
     const operation = new AbortController(), current = ++generation;
     controller = operation;
-    const { documentId: doc, screen, revision, token, navigationEpoch } = getContext(), atOffset = offset;
+    const { documentId: doc, screen, revision, token, navigationEpoch } = getContext();
     if (!doc || !screen || !Number.isSafeInteger(revision)) { reset(); return; }
     key = doc + ':' + screen + ':' + revision;
     const valid = () => {
@@ -110,16 +131,24 @@ export function createScreenDiagnostics({model, request, getContext, pageSize, o
     };
     render({...initial(), status: 'Загрузка диагностики…'});
     try {
-      const query = new URLSearchParams({ screenId: screen, revision: String(revision), offset: String(atOffset), limit: String(pageSize) });
-      const result = await request('/api/v1/documents/' + encodeURIComponent(doc) + '/diagnostics?' + query, {}, operation.signal);
-      if (!valid()) return;
-      if (!record(result) || typeof result.documentId !== 'string' || result.documentId.toLowerCase() !== doc.toLowerCase() ||
-        typeof result.screenId !== 'string' || result.screenId.toLowerCase() !== screen.toLowerCase() ||
-        result.revision !== revision || result.offset !== atOffset || result.limit !== pageSize ||
-        typeof result.total !== 'number' || !Number.isInteger(result.total) || result.total < 0 || !Array.isArray(result.items) || !result.items.every(item))
-        throw new TypeError('Некорректный ответ');
-      total = result.total;
-      render({ ...initial(), status: total ? 'Диагностика выбранного экрана.' : 'Диагностик для выбранного экрана нет.', items: result.items, total, offset: atOffset }, valid);
+      const items:Item[]=[];
+      let total:number|undefined;
+      do {
+        const atOffset=items.length;
+        const query = new URLSearchParams({ screenId: screen, revision: String(revision), offset: String(atOffset), limit: String(pageSize) });
+        const result = await request('/api/v1/documents/' + encodeURIComponent(doc) + '/diagnostics?' + query, {}, operation.signal);
+        if (!valid()) return;
+        if (!record(result) || typeof result.documentId !== 'string' || result.documentId.toLowerCase() !== doc.toLowerCase() ||
+          typeof result.screenId !== 'string' || result.screenId.toLowerCase() !== screen.toLowerCase() ||
+          result.revision !== revision || result.offset !== atOffset || result.limit !== pageSize ||
+          typeof result.total !== 'number' || !Number.isSafeInteger(result.total) || result.total < 0 ||
+          (total!==undefined&&total!==result.total) || !Array.isArray(result.items) || !result.items.every(item) ||
+          result.items.length>pageSize || atOffset+result.items.length>result.total || (!result.items.length&&atOffset<result.total))
+          throw new TypeError('Некорректный ответ');
+        total=result.total;
+        items.push(...result.items);
+      } while(items.length<total);
+      render({ ...initial(), status: total ? 'Диагностика выбранного экрана.' : 'Диагностик для выбранного экрана нет.', items, total }, valid);
     } catch (error) {
       if (!valid() || (error instanceof Error && error.name === 'AbortError')) return;
       render({...initial(), status: 'Не удалось загрузить диагностику.', retry: true,

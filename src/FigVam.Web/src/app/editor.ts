@@ -130,7 +130,7 @@ const documentCreation = createDocumentCreation({
 });
 
 const diagnostics: ReturnType<typeof createScreenDiagnostics> = createScreenDiagnostics({ model: views.diagnostics,
-  request, pageSize,
+  request, pageSize, feedback:previewChrome.design,
   openLayer: (id, current) => {
     const select = () => {
       if (!current()) return;

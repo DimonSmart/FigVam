@@ -24,6 +24,14 @@ async function show(page, panel) {
   if (await page.locator('#library-workspace').isVisible()) {
     await page.locator('#document-mode-editor').click();
   }
+  const diagnostics=page.locator('#diagnostics-trigger');
+  if(panel==='diagnostics'){
+    await expect(diagnostics).toBeVisible();
+    if(await diagnostics.getAttribute('aria-expanded')!=='true')await diagnostics.click();
+    await expect(page.getByRole('dialog',{name:'Ошибки экрана'})).toBeVisible();
+    return;
+  }
+  if(await diagnostics.count()&&await diagnostics.getAttribute('aria-expanded')==='true')await page.keyboard.press('Escape');
   const variants = page.locator('#screen-variants-trigger');
   if (panel === 'variants') {
     if (await variants.getAttribute('aria-expanded')!=='true') await variants.click();
@@ -33,7 +41,7 @@ async function show(page, panel) {
   if (await variants.count() && await variants.getAttribute('aria-expanded')==='true') await page.keyboard.press('Escape');
   const tabs = {
     layers: 'tab-layers', components: 'tab-components',
-    design: 'tab-design', prototype: 'tab-prototype', diagnostics: 'tab-diagnostics'
+    design: 'tab-design', prototype: 'tab-prototype'
   };
   if (panel === 'file' || panel === 'export' || panel === 'rename') {
     const trigger=page.locator('#file-menu-trigger');

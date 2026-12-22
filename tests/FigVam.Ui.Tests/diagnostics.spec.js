@@ -22,7 +22,7 @@ function response(route, items, total = items.length) {
   return route.fulfill({ json: { documentId: url.pathname.split('/')[4], screenId: q.get('screenId'), revision: Number(q.get('revision')), offset: Number(q.get('offset')), limit: Number(q.get('limit')), items, total } });
 }
 
-test('reads selected screen and revision, paginates, retries and renders fields as text', async ({ page, request }) => {
+test('reads selected screen and revision, shows all issues without paging controls, retries and renders fields as text', async ({ page, request }) => {
   const { id, screens, headers } = await setup(request), calls = [];
   let fail = true;
   await page.route('**/diagnostics?*', route => {
@@ -39,15 +39,19 @@ test('reads selected screen and revision, paginates, retries and renders fields 
   await expect(page.locator('#diagnostics-error')).toContainText('Нет доступа');
   expect(calls[0].searchParams.get('screenId')).toBe(screens[0]);
   await page.getByRole('button', { name: 'Повторить загрузку диагностики' }).click();
-  await expect(page.locator('#diagnostics-number')).toHaveText('1–20 из 21');
+  await expect(page.locator('#diagnostics-trigger')).toHaveAccessibleName('Ошибки экрана: 21');
+  await expect(page.locator('#diagnostics-list > li')).toHaveCount(21);
+  await page.locator('#diagnostics-list li').first().getByText('Технические подробности').click();
   await expect(page.locator('#diagnostics-list').locator('li').first()).toContainText('CODE-0 — /nodes/<img> — Message — ID ссылки: ref — Свойство: color');
   await expect(page.locator('#diagnostics-list img')).toHaveCount(0);
   expect(calls.at(-1).searchParams.get('screenId')).toBe(screens[0]);
   expect(calls.at(-1).searchParams.get('revision')).toBe('3');
-  await page.getByRole('button', { name: 'Следующие диагностики' }).click();
-  await expect(page.locator('#diagnostics-number')).toHaveText('21–21 из 21');
-  await page.getByRole('button', { name: 'Предыдущие диагностики' }).click();
-  await expect(page.locator('#diagnostics-number')).toHaveText('1–20 из 21');
+  expect(calls.map(url=>url.searchParams.get('offset'))).toContain('20');
+  await expect(page.getByRole('button',{name:'Следующие диагностики'})).toHaveCount(0);
+  await expect(page.getByRole('tab',{name:'Проверка',exact:true})).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog',{name:'Ошибки экрана'})).toHaveCount(0);
+  await expect(page.locator('#diagnostics-trigger')).toBeFocused();
   const changed = await request.post(`/api/v1/documents/${id}/commands/add-page`, { headers, data: { commandId: randomUUID(), pageId: randomUUID() } });
   expect(changed.ok()).toBeTruthy();
   await page.getByRole('button', { name: 'Обновить страницы' }).click();
@@ -65,13 +69,15 @@ test('ignores delayed responses after screen change and logout', async ({ page, 
     return response(route, []);
   });
   await open(page, id);
-  await page.locator('#screens button.screen-select').first().click(); await held;
+  await page.locator('#screens button.screen-select').first().click(); await held; await show(page,'diagnostics');
   await expect(page.locator('#diagnostics-status')).toContainText('Загрузка');
   await page.locator('#screens button.screen-select').nth(1).click();
+  await expect(page.locator('#diagnostics-trigger')).toHaveAccessibleName('Ошибок нет');
+  await show(page,'diagnostics');
   await expect(page.locator('#diagnostics-status')).toHaveText('Диагностик для выбранного экрана нет.');
   release(); await expect(page.locator('#diagnostics-list')).not.toContainText('STALE');
   await show(page, 'account'); await page.locator('#editor-signout').click();
-  await expect(page.locator('#diagnostics-list')).toBeEmpty();
+  await expect(page.locator('#diagnostics-list > li')).toHaveCount(0);
 });
 
 test('Viewer can read diagnostics without sending mutations', async ({ page, request }) => {
@@ -82,10 +88,11 @@ test('Viewer can read diagnostics without sending mutations', async ({ page, req
     await route.fulfill({ response: result, json: body });
   });
   await page.route('**/diagnostics?*', route => { methods.push(route.request().method()); return response(route, [{ code: 'VIEW', path: '/nodes/a', message: 'Readable' }]); });
-  await open(page, id); await page.locator('#screens button.screen-select').first().click();
+  await open(page, id); await page.locator('#screens button.screen-select').first().click(); await show(page,'diagnostics');
   await expect(page.locator('#diagnostics-list')).toContainText('VIEW');
   expect(methods).toEqual(['GET']);
-  await expect(page.locator('#screen-resize')).toBeHidden();
+  await expect(page.locator('#resize-width')).toHaveAttribute('readonly','');
+  await expect(page.locator('#resize-height')).toHaveAttribute('readonly','');
 });
 
 test('discards an outstanding response after logout', async ({ page, request }) => {
@@ -95,10 +102,10 @@ test('discards an outstanding response after logout', async ({ page, request }) 
     entered(); await gate;
     await response(route, [{ code: 'AFTER-LOGOUT', path: '/', message: 'stale' }]).catch(() => {});
   });
-  await open(page, id); await page.locator('#screens button.screen-select').first().click(); await held;
+  await open(page, id); await page.locator('#screens button.screen-select').first().click(); await show(page,'diagnostics'); await held; await show(page,'diagnostics');
   await show(page, 'account'); await page.locator('#editor-signout').click(); release();
-  await expect(page.locator('#diagnostics-list')).toBeEmpty();
-  await expect(page.locator('#diagnostics-status')).toHaveText('Выберите экран.');
+  await expect(page.locator('#diagnostics-list > li')).toHaveCount(0);
+  await expect(page.locator('#diagnostics-trigger')).toHaveCount(0);
 });
 
 test('discards an outstanding response after navigating to documents', async ({ page, request }) => {
@@ -108,9 +115,9 @@ test('discards an outstanding response after navigating to documents', async ({ 
     entered(); await gate;
     await response(route, [{ code: 'AFTER-NAVIGATION', path: '/', message: 'stale' }]).catch(() => {});
   });
-  await open(page, id); await page.locator('#screens button.screen-select').first().click(); await held;
+  await open(page, id); await page.locator('#screens button.screen-select').first().click(); await show(page,'diagnostics'); await held; await show(page,'diagnostics');
   await page.getByRole('link', { name: '← Документы' }).click(); release();
-  await expect(page.locator('#diagnostics-list')).toBeEmpty();
+  await expect(page.locator('#diagnostics-list > li')).toHaveCount(0);
   await expect(page.locator('#editor-view')).toBeHidden();
 });
 
@@ -122,7 +129,7 @@ test('rejects a malformed response and retries successfully', async ({ page, req
     malformed = false;
     return route.fulfill({ json: { items: [], total: 0 } });
   });
-  await open(page, id); await page.locator('#screens button.screen-select').first().click();
+  await open(page, id); await page.locator('#screens button.screen-select').first().click(); await show(page,'diagnostics');
   await expect(page.locator('#diagnostics-error')).toHaveText('Не удалось получить корректный ответ сервера.');
   await page.getByRole('button', { name: 'Повторить загрузку диагностики' }).click();
   await expect(page.locator('#diagnostics-list')).toContainText('RECOVERED');
@@ -139,16 +146,17 @@ test('discards an outstanding response after revision changes', async ({ page, r
     }
     return response(route, [{ code: 'CURRENT-REVISION', path: '/', message: 'current' }]);
   });
-  await open(page, id); await page.locator('#screens button.screen-select').first().click(); await held;
+  await open(page, id); await page.locator('#screens button.screen-select').first().click(); await show(page,'diagnostics'); await held; await show(page,'diagnostics');
   const changed = await request.post(`/api/v1/documents/${id}/commands/add-page`, { headers, data: { commandId: randomUUID(), pageId: randomUUID() } });
   expect(changed.ok()).toBeTruthy();
   await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  await show(page,'diagnostics');
   await expect(page.locator('#diagnostics-list')).toContainText('CURRENT-REVISION');
   release();
   await expect(page.locator('#diagnostics-list')).not.toContainText('STALE-REVISION');
 });
 
-test('explains a real missing repeater path and navigates to its layer and dataset without mutations', async ({ page, request }) => {
+test('explains a real missing repeater path and navigates to its layer and dataset without mutations', async ({ page, request }, testInfo) => {
   const { id, screens, headers } = await setup(request);
   const datasetId = randomUUID(), parentId = randomUUID(), nodeId = randomUUID(), templateNodeId = randomUUID(), emptyViewNodeId = randomUUID();
   const command = async (name, data) => {
@@ -169,9 +177,14 @@ test('explains a real missing repeater path and navigates to its layer and datas
   await expect(page.locator('#diagnostics-status')).toHaveText('Диагностик для выбранного экрана нет.');
   revision = await command('replace-dataset-fixture', { datasetId, expectedRevision: revision, fixtureJson: '{}' });
   await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  await expect(page.locator('#diagnostics-trigger')).toHaveAccessibleName('Ошибки экрана: 1');
+  await show(page,'diagnostics');
   const entry = page.locator('#diagnostics-list > li').filter({ hasText: 'Audit repeater' });
   await expect(entry.getByText('Путь «$.rows» отсутствует в датасете «Audit diagnostics fixture».', { exact: true })).toBeVisible();
   await expect(entry.getByText('Слой: Audit repeater', { exact: true })).toBeVisible();
+  await expect(page.locator('#diagnostics-list > li')).toHaveCount(1);
+  await expect(page.locator('#design-render-diagnostics')).toHaveCount(0);
+  await page.screenshot({path:testInfo.outputPath('screen-issues.png')});
   const technical = entry.locator('details > div');
   await expect(technical).toBeHidden();
   await entry.getByText('Технические подробности').click();
@@ -192,14 +205,19 @@ test('explains a real missing repeater path and navigates to its layer and datas
   await page.locator('#document-mode-editor').click();
   await show(page, 'diagnostics');
   await page.locator('#screens button.screen-select').nth(1).click();
+  await expect(page.locator('#diagnostics-trigger')).toHaveAccessibleName('Ошибок нет');
+  await show(page,'diagnostics');
   await expect(page.locator('#diagnostics-status')).toHaveText('Диагностик для выбранного экрана нет.');
-  await expect(page.locator('#diagnostics-list')).toBeEmpty();
+  await expect(page.locator('#diagnostics-list > li')).toHaveCount(0);
   await page.locator('#screens button.screen-select').first().click();
+  await show(page,'diagnostics');
   await expect(entry).toBeVisible();
   await command('replace-dataset-fixture', { datasetId, expectedRevision: revision, fixtureJson: fixture });
   await page.getByRole('button', { name: 'Обновить страницы' }).click();
+  await expect(page.locator('#diagnostics-trigger')).toHaveAccessibleName('Ошибок нет');
+  await show(page,'diagnostics');
   await expect(page.locator('#diagnostics-status')).toHaveText('Диагностик для выбранного экрана нет.');
-  await expect(page.locator('#diagnostics-list')).toBeEmpty();
+  await expect(page.locator('#diagnostics-list > li')).toHaveCount(0);
 });
 
 test('explains duplicate repeater keys without changing the saved collection', async ({ page, request }) => {

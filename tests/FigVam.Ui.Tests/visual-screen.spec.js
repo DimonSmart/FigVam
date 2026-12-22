@@ -418,7 +418,10 @@ test('paginates both snapshots, discards a delayed screen, and reports a failed 
   expect(offsets.nodes.some(offset => offset > 0)).toBe(true);
   expect(offsets.layout.some(offset => offset > 0)).toBe(true);
   await expect(canvas.locator(visual(additionalNodes.at(-1)))).toBeAttached();
+  await expect(page.locator('#diagnostics-trigger')).toHaveAccessibleName(/Ошибки экрана:/);
+  await page.locator('#diagnostics-trigger').click();
   await expect(page.locator('#design-render-diagnostics')).toContainText('Не удалось загрузить изображение');
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const liveText = page.locator(`#preview-viewport ${visual(label)}`);
   await expect(liveText).toHaveText(plainText);
