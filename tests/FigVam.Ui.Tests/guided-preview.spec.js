@@ -375,3 +375,28 @@ test('automatic playback waits before input unless the script already supplies a
   await expect(input).toHaveValue(inputStep.value,{timeout:3000});
   await expect(guide).toContainText('Сценарий завершён');
 });
+
+test('Markdown source fills the available editor height without hiding the actions',async({page,request})=>{
+  const f=await seed(request);
+  await saveFixture(request,f,f.scenario);
+  await page.setViewportSize({width:1440,height:950});
+  await editAtOtherScreen(page,f);
+  await openGuide(page,f.scenario.name);
+  await page.getByRole('button',{name:'Markdown',exact:true}).click();
+  const source=page.getByRole('textbox',{name:'Markdown сценария'});
+  await expect(source).toBeVisible();
+  const original=await source.inputValue();
+  const height=async()=>await source.evaluate(el=>el.clientHeight);
+  await expect.poll(height).toBeGreaterThan(500);
+  await expect(page.getByRole('button',{name:'Сохранить сценарий'})).toBeInViewport();
+  await page.setViewportSize({width:1280,height:720});
+  await expect.poll(height).toBeGreaterThan(300);
+  await expect.poll(height).toBeLessThan(570);
+  await expect(page.getByRole('button',{name:'Сохранить сценарий'})).toBeInViewport();
+  await page.getByText('Синтаксис Markdown',{exact:true}).click();
+  await expect(source).toHaveValue(original);
+  await expect.poll(height).toBeGreaterThan(170);
+  await page.getByRole('button',{name:'Визуально',exact:true}).click();
+  await expect(page.getByRole('table',{name:'Шаги сценария'})).toBeVisible();
+  expect(await source.count()).toBe(0);
+});

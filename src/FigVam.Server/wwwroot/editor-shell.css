@@ -1807,7 +1807,11 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .guided-form select { min-width:0; max-width:100%; }
 .guided-step-editor { min-width:0; display:grid; gap:8px; border:1px solid var(--ui-border); border-radius:6px; }
 .guided-authoring-fields { display:grid; gap:12px; min-width:0; border:0; padding:0; margin:0; }
-.guided-markdown-source { width:100%; min-height:15em; resize:vertical; font-family:monospace; }
+/* Let the source fill the viewport, reserving room for the editor controls.
+   On small windows and with expanded help the workspace can scroll. */
+.guided-workspace:has(.guided-markdown-source) { flex:1 1 0; }
+.app-shell .guided-markdown-source { box-sizing:border-box; width:100%; min-height:15em;
+  height:max(15em,calc(100dvh - 24rem)); resize:vertical; font-family:monospace; }
 .guided-target-map { position:relative; width:min(100%,36rem); overflow:hidden; background:var(--ui-surface); border:1px solid var(--ui-border); }
 .guided-target-map button { position:absolute; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:0 2px; color:inherit; border:1px solid var(--ui-border); background:transparent; font-size:11px; }
 .guided-target-map button:is([aria-pressed=true],:hover,:focus-visible) { z-index:1; background:var(--ui-selected); border-color:currentColor; }
