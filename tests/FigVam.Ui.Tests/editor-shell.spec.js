@@ -512,7 +512,10 @@ test('canvas tools dock without covering the viewport and can be dragged back to
   const viewport = page.locator('#viewport');
   const surface = page.locator('.toolbar-docking-surface');
   const menu = toolbar.getByRole('button', { name: 'Положение панели инструментов' });
-  await expect(toolbar).toHaveAttribute('data-placement', 'floating');
+  await expect(toolbar).toHaveAttribute('data-placement', 'top');
+  await menu.click();
+  await page.getByRole('menuitem',{name:'Плавающая',exact:true}).click();
+  await expect(toolbar).toHaveAttribute('data-placement','floating');
   const original = await viewport.boundingBox();
   for (const [edge, label] of [['top','Сверху'], ['bottom','Снизу'], ['left','Слева'], ['right','Справа']]) {
     await menu.click();
@@ -547,7 +550,7 @@ test('drawing tools dock independently and preserve the addition options', async
   const canvas = page.locator('[data-toolbar-id="canvas-controls"]');
   const viewport = page.locator('#viewport');
   await expect(drawing).toHaveAttribute('data-placement', 'top');
-  await expect(canvas).toHaveAttribute('data-placement', 'floating');
+  await expect(canvas).toHaveAttribute('data-placement', 'top');
   await expect(drawing.getByText('Инструменты', { exact: true })).toHaveCount(0);
   await expect(drawing.getByRole('button', { name: 'Выбор и перемещение' })).toHaveAttribute('title', 'Выбор и перемещение');
   await expect(canvas.getByRole('combobox', { name: 'Шаг сетки' })).toHaveCount(0);
@@ -589,11 +592,12 @@ test('horizontal toolbars share a row, wrap on resize and return to one row', as
   const viewport = page.locator('#viewport');
   const surface = page.locator('.toolbar-docking-surface');
   const original = await viewport.boundingBox();
+  const defaultX=(await canvas.boundingBox()).x;
   const grip = canvas.getByRole('button', { name: 'Переместить панель инструментов' });
   const from = await grip.boundingBox(), bounds = await surface.boundingBox();
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
   await page.mouse.down();
-  await page.mouse.move(bounds.x + bounds.width * .75, bounds.y + 12, { steps: 15 });
+  await page.mouse.move(bounds.x + bounds.width * .55, bounds.y + 12, { steps: 15 });
   await page.mouse.up();
   await expect(canvas).toHaveAttribute('data-placement', 'top');
   const sameRow = async () => {
@@ -603,6 +607,9 @@ test('horizontal toolbars share a row, wrap on resize and return to one row', as
       Math.max(d.y + d.height, c.y + c.height) <= v.y + 1;
   };
   await expect.poll(sameRow).toBe(true);
+  await expect.poll(async()=> (await canvas.boundingBox()).x).toBeLessThan(defaultX-50);
+  const anchor=await page.evaluate(()=>JSON.parse(localStorage.getItem('figvam.toolbar.canvas-controls.v1')).position);
+  expect(anchor).toBeGreaterThan(0);expect(anchor).toBeLessThan(1);
   await expect.poll(async () => Math.abs((await viewport.boundingBox()).height - original.height)).toBeLessThanOrEqual(10);
   await page.setViewportSize({ width: 1150, height: 900 });
   await expect.poll(async () => {
@@ -617,6 +624,7 @@ test('horizontal toolbars share a row, wrap on resize and return to one row', as
   await expect(page.locator('#editor-view')).toBeVisible();
   await expect(drawing).toHaveAttribute('data-placement', 'top');
   await expect(canvas).toHaveAttribute('data-placement', 'top');
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('figvam.toolbar.canvas-controls.v1')).position)).toBe(anchor);
   await expect.poll(sameRow).toBe(true);
   for (const toolbar of [drawing, canvas]) {
     await toolbar.getByRole('button', { name: 'Положение панели инструментов' }).click();
@@ -670,7 +678,7 @@ test('canvas zoom stays compact at 1100px and View groups settings behind one la
   const toolbar=page.locator('[data-toolbar-id="canvas-controls"]');
   const view=toolbar.getByRole('button',{name:'Вид',exact:true});
   await expect(view).toBeVisible();
-  await expect(toolbar.getByText('Масштаб',{exact:true})).toBeVisible();
+  await expect(toolbar.getByText('Масштаб',{exact:true})).toHaveCount(0);
   await expect(toolbar.getByRole('button',{name:'Вместить экран'})).toBeVisible();
   await expect.poll(()=>toolbar.evaluate(el=>el.scrollWidth<=el.clientWidth && el.scrollHeight<=el.clientHeight)).toBe(true);
   await expect(page.getByRole('combobox',{name:'Шаг сетки'})).toBeHidden();
@@ -684,14 +692,14 @@ test('canvas zoom stays compact at 1100px and View groups settings behind one la
   const step=popup.getByRole('combobox',{name:'Шаг сетки'});
   await step.selectOption('25');
   await expect(step).toHaveValue('25');
-  const grid=popup.getByRole('button',{name:'Показать сетку',exact:true});
+  await page.keyboard.press('Escape');
+  await expect(popup).toBeHidden();
+  await expect(view).toBeFocused();
+  const grid=toolbar.getByRole('button',{name:'Показать сетку',exact:true});
   const shown=await grid.getAttribute('aria-pressed');
   await grid.click();
   await expect(grid).toHaveAttribute('aria-pressed', shown==='true'?'false':'true');
   await page.screenshot({path:testInfo.outputPath('canvas-view-1100.png')});
-  await page.keyboard.press('Escape');
-  await expect(popup).toBeHidden();
-  await expect(view).toBeFocused();
 });
 
 test('document tabs stay put and side panels resize, collapse and restore locally', async ({page},testInfo)=>{
@@ -780,4 +788,55 @@ test('document tabs stay put and side panels resize, collapse and restore locall
   await page.setViewportSize({width:1440,height:940});
   await expect.poll(()=>width(left)).toBe(leftInitial+90);
   await expect.poll(()=>width(right)).toBe(rightInitial+54);
+});
+
+test('compact workspace command bars keep document tools and screen status out of navigation',async({page},testInfo)=>{
+  await page.setViewportSize({width:1640,height:940});
+  await openEditor(page);
+  const header=page.locator('.app-toolbar'), drawing=page.locator('[data-toolbar-id="drawing-tools"]'),
+    canvas=page.locator('[data-toolbar-id="canvas-controls"]'), status=page.locator('.workspace-status-bar');
+  await expect(header.locator('#undo,#redo,#open-preview')).toHaveCount(0);
+  await expect(drawing.locator('#undo,#redo')).toHaveCount(2);
+  await expect(canvas.locator('#open-preview')).toBeVisible();
+  await expect(drawing.locator('.palette-add')).toHaveAccessibleName('Добавить элемент');
+  await expect(canvas.locator('#actual-size')).toHaveText('100%');
+  for(const id of ['#grid-visible','#snap-grid','#snap-objects'])await expect(canvas.locator(id)).toBeVisible();
+  await expect(status).toContainText('Экран не выбран');
+  await page.getByRole('button',{name:'Создать страницу',exact:true}).click();
+  await show(page,'screen');
+  await page.locator('#screen-create').getByRole('button',{name:'Создать экран',exact:true}).click();
+  await expect(page.locator('#screen-boundary')).toBeVisible();
+  await expect(page.locator('.properties-sidebar #screen-variants-trigger')).toBeVisible();
+  await expect(status.locator('#diagnostics-trigger')).toHaveAccessibleName('Ошибок нет');
+  await expect(status).toContainText('Базовый');
+  await page.locator('#screen-variants-trigger').click();
+  await page.getByLabel('Имя нового варианта').fill('Alternate');
+  await page.getByRole('button',{name:'Создать пустой вариант'}).click();
+  await expect(status).toContainText('Alternate');
+  await page.locator('#screen-variants-list [data-variant-id=""]').click();
+  await expect(status).toContainText('Базовый');
+  await page.getByRole('button',{name:'Добавить контейнер'}).click();
+  await expect(page.locator('#layers [aria-selected=true]')).toHaveCount(1);
+  await expect(status.locator('#screen-variants-trigger')).toBeVisible();
+  await expect(page.locator('.properties-sidebar #screen-variants-trigger')).toHaveCount(0);
+  await status.locator('#screen-variants-trigger').click();
+  await expect(page.locator('#screen-variant-create')).toBeHidden();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.screen-context-bar')).toHaveCount(0);
+  await expect.poll(async()=>Math.max((await drawing.boundingBox()).height,(await canvas.boundingBox()).height)).toBeLessThanOrEqual(36);
+  await expect.poll(async()=>Math.abs((await drawing.boundingBox()).y-(await canvas.boundingBox()).y)).toBeLessThanOrEqual(1);
+  await expect.poll(async()=>(await status.boundingBox()).height).toBe(24);
+  await page.screenshot({path:testInfo.outputPath('compact-toolbar-status.png')});
+  for(const name of ['Библиотека','Датасеты','Сценарии']){
+    await page.getByRole('tab',{name,exact:true}).click();
+    await expect(page.locator('.workspace-command-bar #undo')).toBeVisible();
+    await expect(page.locator('.workspace-command-bar #redo')).toBeVisible();
+    await expect(page.locator('.workspace-command-bar #open-preview')).toBeVisible();
+    await expect(page.locator('#undo')).toHaveCount(1);
+    await expect(page.locator('#open-preview')).toHaveCount(1);
+    await expect(status).toHaveCount(0);
+  }
+  await page.getByRole('tab',{name:'Редактор',exact:true}).click();
+  await expect(drawing.locator('#undo')).toBeVisible();
+  await expect(status).toBeVisible();
 });

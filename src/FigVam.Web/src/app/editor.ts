@@ -737,7 +737,8 @@ function componentEditorContext():LibraryEditorContext {
 }
 function renderCanvas(nodeEdit = false) {
   canvasViewport.render();
-  documentShell.patch({ structureLoading: selectionState.loading, hasPage: Boolean(selectionState.selectedPage), hasScreen: Boolean(selectionState.selectedScreen), selectedPageEmpty: !selectionState.loading && Boolean(selectionState.selectedPage) && selectionState.screens.length===0 });
+  const activeScreen=selectionState.activeScreen;
+  documentShell.patch({ structureLoading: selectionState.loading, hasPage: Boolean(selectionState.selectedPage), hasScreen: Boolean(selectionState.selectedScreen), screenName: activeScreen?(activeScreen.name??'Экран '+(selectionState.screens.indexOf(activeScreen)+1)):'', selectedPageEmpty: !selectionState.loading && Boolean(selectionState.selectedPage) && selectionState.screens.length===0 });
   visualScreens.refresh(nodeEdit);
   visualNodeEditor.refresh();
 }

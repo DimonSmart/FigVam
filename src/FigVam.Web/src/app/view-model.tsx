@@ -9,5 +9,5 @@ export function createViewModel<P extends object>(View: ComponentType<P>) {
     const props = useSyncExternalStore(store.subscribe, store.getSnapshot);
     return props ? <View {...props}/> : null;
   }
-  return { Component: memo(Component), publish: store.publish, clear: () => store.publish(null) };
+  return { Component: memo(Component), subscribe: store.subscribe, getSnapshot: store.getSnapshot, publish: store.publish, clear: () => store.publish(null) };
 }

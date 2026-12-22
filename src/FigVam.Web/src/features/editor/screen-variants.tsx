@@ -2,7 +2,7 @@ import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
 import { createViewModel } from '../../app/view-model';
-import { useState } from 'react';
+import { createContext, useContext, useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { ChevronDown } from 'lucide-react';
 import { Button } from '../../ui/Button';
@@ -16,17 +16,21 @@ interface Workspace {isEditorVisible(): boolean; documentId:string|null;document
 interface Options {model:ReturnType<typeof createScreenVariantsModel>;request:ApiClient;refreshPages(revision?: number): Promise<unknown>;onSelectionChanged?():void;onStructureAvailabilityChanged?():void;pageSize:number;workspace:Workspace}
 interface Operation {body:VariantCommand;mutation:DocumentCommandOperation;selectionEpoch:number;state:'ready'|'pending'|'uncertain'|'sync'}
 interface State {items:Variant[];status:string;error:string;retry:boolean;offset:number;total:number;formKey:number;hasBase:boolean}
+export const ScreenVariantManagementContext=createContext(true);
 const initial=():State=>({items:[],status:'Выберите экран.',error:'',retry:false,offset:0,total:0,formKey:0,hasBase:false});
 function View({state,selected,selectedName,editable,enabled,op,pageSize,select,create,retry,retryCommand,move}:{state:State;selected:string|null;selectedName:string;editable:boolean;enabled:boolean;op:Operation|undefined;pageSize:number;select(id:string|null):void;create(name:string):void;retry():void;retryCommand():void;move(delta:number):void}){
   const [open,setOpen]=useState(false);
+  const management=useContext(ScreenVariantManagementContext);
+  const manage=management&&editable;
+  const displayed=selected?selectedName||'Сохранённый':'Базовый';
   const choose=(id:string|null)=>{select(id);setOpen(false);};
-  return <div className="screen-variant-bar">
+  return <div className={'screen-variant-bar'+(management?'':' compact-variant')}>
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger id="screen-variants-trigger" type="button">
-        Вариант экрана: {selected ? selectedName || 'Сохранённый' : 'Базовый'} <ChevronDown size={14} aria-hidden="true"/>
+      <Popover.Trigger id="screen-variants-trigger" type="button" aria-label={'Вариант экрана: '+displayed} data-variant-active={!!selected}>
+        {management?'Вариант: ':''}{displayed} <ChevronDown size={management?14:11} aria-hidden="true"/>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner align="start" sideOffset={6} className="screen-variants-positioner">
+        <Popover.Positioner align={management?'start':'end'} side={management?'bottom':'top'} sideOffset={6} className="screen-variants-positioner">
           <Popover.Popup className="screen-variants-popup" aria-labelledby="screen-variants-title">
     <h2 id="screen-variants-title">Варианты экрана</h2>
     <StatusMessage id="screen-variants-status">{state.status}</StatusMessage><InlineError id="screen-variants-error">{state.error}</InlineError>
@@ -36,9 +40,9 @@ function View({state,selected,selectedName,editable,enabled,op,pageSize,select,c
       {state.items.map(item=><li key={item.id}><Button data-variant-id={item.id} aria-pressed={selected===item.id} onClick={()=>choose(item.id)}>{item.name}</Button></li>)}
     </ul>
     <Pagination prefix="screen-variants" label="Навигация по вариантам экрана" previousLabel="Предыдущие варианты" nextLabel="Следующие варианты" offset={enabled?state.offset:0} total={enabled?state.total:0} pageSize={pageSize} previous={()=>move(-1)} next={()=>move(1)}/>
-    <form id="screen-variant-create" hidden={!editable} key={state.formKey} onSubmit={e=>{e.preventDefault();const field=e.currentTarget.elements.namedItem('name');if(field instanceof HTMLInputElement)create(field.value);}}>
+    <form id="screen-variant-create" hidden={!manage} key={state.formKey} onSubmit={e=>{e.preventDefault();const field=e.currentTarget.elements.namedItem('name');if(field instanceof HTMLInputElement)create(field.value);}}>
       <label htmlFor="screen-variant-name">Имя нового варианта</label><TextInput id="screen-variant-name" name="name" maxLength={256} required readOnly={!!op}/><Button type="submit" disabled={!!op}>Создать пустой вариант</Button>
-    </form><Button id="screen-variant-command-retry" hidden={!editable||!(op?.state==='uncertain'||op?.state==='sync')} onClick={retryCommand}>Повторить создание варианта</Button>
+    </form><Button id="screen-variant-command-retry" hidden={!manage||!(op?.state==='uncertain'||op?.state==='sync')} onClick={retryCommand}>Повторить создание варианта</Button>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

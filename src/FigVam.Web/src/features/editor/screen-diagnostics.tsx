@@ -73,10 +73,10 @@ function Diagnostics({state, feedback, reload, openLayer, openDataset}: {
       <Popover.Trigger id="diagnostics-trigger" type="button" className={count||state.retry?'diagnostic-has-errors':ready?'diagnostic-ok':''}
         aria-label={label} title={label}>
         {count||state.retry?<AlertCircle size={16} aria-hidden="true"/>:ready?<CheckCircle2 size={16} aria-hidden="true"/>:null}
-        {count||state.retry||!ready?label:<span className="visually-hidden">{label}</span>}
+        {label}
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Positioner positionMethod="fixed" side="bottom" align="end" sideOffset={6} collisionPadding={8} className="diagnostic-positioner">
+        <Popover.Positioner positionMethod="fixed" side="top" align="start" sideOffset={6} collisionPadding={8} className="diagnostic-positioner">
           <Popover.Popup className="diagnostic-popup" aria-label="Ошибки экрана">
             <h2>Ошибки экрана</h2>
             <StatusMessage id="diagnostics-status">{ready&&other.length&&!state.total?'Проблемы отображения экрана.':state.status}</StatusMessage>

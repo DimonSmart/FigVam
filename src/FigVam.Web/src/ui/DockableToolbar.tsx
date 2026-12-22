@@ -4,7 +4,7 @@ import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, useDr
 import { Menu } from '@base-ui/react/menu';
 import { Grip, ChevronDown, Check } from 'lucide-react';
 import { dockEdges, isDockEdge, defaultToolbarPlacement, parseToolbarPlacement,
-  floatingOffset, floatingPlacement, dockingGrid, type DockEdge, type ToolbarPlacement } from './toolbar-placement';
+  floatingOffset, floatingPlacement, dockedPlacement, dockingGrid, type DockEdge, type ToolbarPlacement } from './toolbar-placement';
 
 const edgeNames: Record<DockEdge, string> = { top: 'Сверху', bottom: 'Снизу', left: 'Слева', right: 'Справа' };
 function DockTarget({ edge, active }: { edge: DockEdge; active: boolean }) {
@@ -38,7 +38,7 @@ function DockableToolbar({ id, label, placement, defaultPlacement, offset, gridP
         <Menu.Portal>
           <Menu.Positioner className="file-command-positioner" sideOffset={6} align="start">
             <Menu.Popup className="file-command-menu">
-              {dockEdges.map(edge => <Menu.Item key={edge} onClick={() => onPlace({ mode: 'docked', edge })}>
+              {dockEdges.map(edge => <Menu.Item key={edge} onClick={() => onPlace({ mode: 'docked', edge, position: placement.mode==='docked'&&placement.edge===edge ? placement.position : defaultPlacement.mode==='docked' ? defaultPlacement.position : 0 })}>
                 {position === edge && <Check size={14} aria-hidden="true"/>}{edgeNames[edge]}
               </Menu.Item>)}
               <Menu.Item onClick={() => onPlace(defaultPlacement.mode === 'floating' ? defaultPlacement : { mode: 'floating', x: 0.5, y: 0 })}>
@@ -76,7 +76,8 @@ export function DockingSurface({ toolbars, children }: { toolbars: readonly Tool
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }), useSensor(KeyboardSensor));
   const tools = toolbars.map(tool => ({ ...tool, placement: placements[tool.id] ?? tool.initialPlacement ?? defaultToolbarPlacement }));
   const grid = dockingGrid(tools, sizes.content.width,
-    Object.fromEntries(Object.entries(sizes.panels).map(([id, size]) => [id, size.width])));
+    Object.fromEntries(Object.entries(sizes.panels).map(([id, size]) => [id, size.width])),
+    sizes.content.height, Object.fromEntries(Object.entries(sizes.panels).map(([id,size])=>[id,size.height])));
   const isVertical = (placement: ToolbarPlacement) =>
     placement.mode === 'docked' && (placement.edge === 'left' || placement.edge === 'right');
   const dockThickness = (vertical: boolean): number | undefined => {
@@ -120,15 +121,14 @@ export function DockingSurface({ toolbars, children }: { toolbars: readonly Tool
     setDraggingId(null);
     const id = String(event.active.id);
     if (!tools.some(tool => tool.id === id)) return;
-    if (isDockEdge(event.over?.id)) {
-      place(id, { mode: 'docked', edge: event.over.id });
-      return;
-    }
     const content = contentRef.current, rect = event.active.rect.current.translated;
     if (!content || !rect) return;
     const bounds = content.getBoundingClientRect();
-    place(id, floatingPlacement({ x: rect.left - bounds.left, y: rect.top - bounds.top },
-      sizeOf(content), { width: rect.width, height: rect.height }));
+    const offset={x:rect.left-bounds.left,y:rect.top-bounds.top};
+    const panel={width:rect.width,height:rect.height};
+    place(id,isDockEdge(event.over?.id)
+      ? dockedPlacement(event.over.id,offset,sizeOf(content),panel)
+      : floatingPlacement(offset,sizeOf(content),panel));
   };
   return <DndContext sensors={sensors}
     collisionDetection={args => args.pointerCoordinates ? pointerWithin(args) : rectIntersection(args)}

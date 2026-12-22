@@ -18,7 +18,7 @@ Application chrome only; not the component catalog or design tokens of user docu
 
 Use the existing component before adding an alternative. Native select, checkbox, file and numeric fields remain appropriate where their browser behavior is sufficient; specialized canvas controls are separate. Standard application icons use Lucide React. Shared components inherit the application's semantic CSS tokens and must not reference user document tokens.
 
-The drawing toolbar uses the shared Base UI Button with Lucide glyphs (18px, 1.7 stroke width), explicit accessible names and profile-based availability. Common hover, selection, disabled, surface, border and error colors are defined as application CSS variables; keep document colors and layout geometry independent.
+The drawing toolbar uses the shared Base UI Button with Lucide glyphs (16px, 1.7 stroke width), explicit accessible names and profile-based availability. Common hover, selection, disabled, surface, border and error colors are defined as application CSS variables; keep document colors and layout geometry independent.
 
 ### Property editors
 
@@ -38,7 +38,7 @@ Shared Button, IconButton, Inputs, Feedback, Pagination and ResourceUsages compo
 
 ### DockableToolbar / DockingSurface
 
-`src/ui/DockableToolbar.tsx` provides a stable content host and multiple independently movable toolbars (canvas controls and drawing tools). Supply a list of stable toolbar IDs, accessible names, toolbar React nodes, optional initial placements, and the content. Each docked toolbar occupies its own grid track; floating tools share the content area. The drawing toolbar retains its addition-options popup in the browser top layer. The drag grip uses dnd-kit; placement and reset are also available through a Base UI menu. Four dock edges use CSS Grid; left/right controls use vertical layout. Floating placement is normalized to the available travel inside the host; the browser-local preference is independent of document state. Keep tool actions in the supplied toolbar, not in the docking component. `toolbar-placement.ts` owns the pure placement model and bounds calculations.
+`src/ui/DockableToolbar.tsx` provides a stable content host and multiple independently movable toolbars (canvas controls and drawing tools). Supply a list of stable toolbar IDs, accessible names, toolbar React nodes, optional initial placements, and the content. Horizontal docks share a row when they fit and retain a normalized position along the edge; side docks use independent columns and normalized vertical positions. Floating tools share the content area. The drawing toolbar retains its addition-options popup in the browser top layer. The drag grip uses dnd-kit; placement and reset are also available through a Base UI menu. Four dock edges use CSS Grid; left/right controls use vertical layout. Floating placement is normalized to the available travel inside the host; the browser-local preference is independent of document state. Keep tool actions in the supplied toolbar, not in the docking component. `toolbar-placement.ts` owns the pure placement model and bounds calculations.
 
 ## CSS ownership
 
@@ -47,3 +47,5 @@ Shared Button, IconButton, Inputs, Feedback, Pagination and ResourceUsages compo
 - `editor-canvas-chrome.css`: explicit editor-only decorations on document nodes; no dimensions, typography or layout overrides. Never included in headless capture.
 
 The boundary is the renderer's existing node ownership marker, not a document property, a particular screen ID, or a list of native control tags. Do not solve CSS collisions by changing layout boxes or enlarging selection outlines.
+
+**StatusBar** — `src/ui/StatusBar.tsx` provides a thin fixed 24px row of start, middle and end status content below the editor. Keep document diagnostics, transient hints and active screen/variant context here; keep commands in toolbars.

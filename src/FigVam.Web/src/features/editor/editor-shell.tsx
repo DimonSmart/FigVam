@@ -2,7 +2,7 @@ import { GuidedWorkspace, type GuidedActions } from '../guided/guided-workspace'
 import { ComponentPropertyPickerContext,type ComponentPropertyPicker } from './component-property-picker';
 import { ComponentInspectorContext } from '../components/component-inspector-context';
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps, type CSSProperties } from 'react';
-import { Crosshair, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, MousePointer2, type LucideIcon } from 'lucide-react';
+import { Crosshair, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, MousePointer2, SlidersHorizontal, Play, type LucideIcon } from 'lucide-react';
 import { StyleNavigationContext } from '../styles/style-navigation';
 import { FontLibrary } from '../assets/font-library';
 import { ImageLibrary, type ImageLibraryContext } from '../assets/image-library';
@@ -17,6 +17,8 @@ import { DrawingTools, type DrawingToolKind } from './drawing-tools';
 import { Button } from '../../ui/Button';
 import { useWorkspacePanels } from './workspace-panels';
 import { WorkspaceDivider } from './workspace-divider';
+import { StatusBar } from '../../ui/StatusBar';
+import { ScreenVariantManagementContext } from './screen-variants';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
 import { ApplicationThemeSwitch } from '../../ui/ApplicationTheme';
 import { RenderFeedback } from './render-feedback';
@@ -100,40 +102,46 @@ function TokenWorkspace({active,views}:{active:boolean;views:ApplicationViews}){
     </section>
   );
 }
-function CanvasHint({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <p id="canvas-edit-hint" role="status">{state.hint}</p>;}
+function CanvasHint({shell}:{shell:EditorShellController}){const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);return <p id="canvas-edit-hint" role="status" title={state.hint}>{state.hint}</p>;}
 function CanvasSetting({icon: Icon,label,...props}:ComponentProps<typeof Button>&{icon:LucideIcon;label:string}){
   return <Button className="canvas-setting" title={label} aria-label={label} {...props}><Icon size={15} aria-hidden="true"/>{label}</Button>;
 }
-function CanvasToolbar({shell,theme}:{shell:EditorShellController;theme:Theme}){
+function PreviewAction({shell,unavailable}:{shell:EditorShellController;unavailable?:string}){
+  return <><IconButton id="open-preview" icon={Play} label="Preview" title={unavailable??'Предпросмотр'}
+    disabled={!!unavailable} aria-describedby={unavailable?'preview-unavailable-reason':undefined} onClick={shell.openPreview}/>
+    {unavailable&&<span className="visually-hidden" id="preview-unavailable-reason">{unavailable}</span>}</>;
+}
+function CanvasToolbar({shell,theme,previewUnavailable,active}:{shell:EditorShellController;theme:Theme;previewUnavailable?:string;active:boolean}){
   const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);
   return <div className="viewport-controls" role="group" aria-label="Управление холстом" aria-describedby="canvas-selection">
     <p id="canvas-selection" className="visually-hidden">{state.caption}</p>
     <div className="canvas-zoom-controls" role="group" aria-label="Масштабирование">
-      <span className="canvas-zoom-label" aria-hidden="true">Масштаб</span>
       <div className="canvas-zoom-segments">
         <IconButton id="zoom-out" icon={Minus} label="Уменьшить" disabled={!state.available} onClick={shell.zoomOut}/>
         <output id="zoom-level" aria-label="Масштаб" title={state.caption?'Текущий масштаб · '+state.caption:'Текущий масштаб'}>{state.zoomPercent+'%'}</output>
         <IconButton id="zoom-in" icon={Plus} label="Увеличить" disabled={!state.available} onClick={shell.zoomIn}/>
       </div>
-      <Button id="fit-screen" aria-label="Вместить экран" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}><Scan size={15} aria-hidden="true"/><span>Вместить</span></Button>
-      <Button id="actual-size" title="Исходный масштаб (100%)" disabled={!state.available} onClick={shell.actualSize}>К 100%</Button>
+      <IconButton id="fit-screen" icon={Scan} label="Вместить экран" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}/>
+      <Button id="actual-size" title="Исходный масштаб (100%)" disabled={!state.available} onClick={shell.actualSize}>100%</Button>
+    </div>
+    <div className="canvas-view-toggles" role="group" aria-label="Сетка и привязка">
+      <IconButton id="grid-visible" icon={Grid3X3} label="Показать сетку" aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
+      <IconButton id="snap-objects" icon={Magnet} label="Привязка к объектам" aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>
+      <IconButton id="snap-grid" icon={Grid2X2Check} label="Привязка к сетке" aria-pressed={state.grid.snap} disabled={!state.available} onClick={()=>shell.setGrid({snap:!state.grid.snap})}/>
     </div>
     <Popover.Root>
-      <Popover.Trigger id="canvas-view-trigger" className="canvas-view-trigger" type="button">Вид <ChevronDown size={12} aria-hidden="true"/></Popover.Trigger>
+      <Popover.Trigger id="canvas-view-trigger" className="canvas-view-trigger" type="button" aria-label="Вид" title="Настройки вида холста"><SlidersHorizontal size={16} aria-hidden="true"/></Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner positionMethod="fixed" side="top" align="end" sideOffset={6} collisionPadding={8} className="canvas-view-positioner">
           <Popover.Popup className="canvas-view-popup" aria-label="Настройки вида холста">
             <section aria-labelledby="canvas-grid-heading">
               <h3 id="canvas-grid-heading">Сетка</h3>
-              <CanvasSetting id="grid-visible" icon={Grid3X3} label="Показать сетку" aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
               <label className="canvas-setting">Шаг сетки
                 <select id="grid-step" title="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select>
               </label>
             </section>
             <section role="group" aria-labelledby="canvas-snap-heading">
               <h3 id="canvas-snap-heading">Привязка</h3>
-              <CanvasSetting id="snap-objects" icon={Magnet} label="Привязка к объектам" aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>
-              <CanvasSetting id="snap-grid" icon={Grid2X2Check} label="Привязка к сетке" aria-pressed={state.grid.snap} disabled={!state.available} onClick={()=>shell.setGrid({snap:!state.grid.snap})}/>
               <CanvasSetting id="snap-guides" icon={ArrowLeftToLine} label="Привязка к направляющим" aria-pressed={state.grid.snapGuides!==false} disabled={!state.available} onClick={()=>shell.setGrid({snapGuides:state.grid.snapGuides===false})}/>
             </section>
             <section aria-labelledby="canvas-guides-heading">
@@ -152,6 +160,7 @@ function CanvasToolbar({shell,theme}:{shell:EditorShellController;theme:Theme}){
         </Popover.Positioner>
       </Popover.Portal>
     </Popover.Root>
+    {active&&<PreviewAction shell={shell} unavailable={previewUnavailable}/>}
   </div>;
 }
 export function EditorShell({shell,views}:{shell:EditorShellController;views:ApplicationViews}){
@@ -181,6 +190,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const componentInspector=leftTab==='components'&&inspectorTarget==='component';
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
   const mode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
+  const variant=useSyncExternalStore(views.screenVariants.subscribe,views.screenVariants.getSnapshot);
+  const selectedScreenOnly=useSyncExternalStore(views.screenResize.subscribe,()=>views.screenResize.getSnapshot()?.visible===true);
   const [propertyPicker,setPropertyPicker]=useState<ComponentPropertyPicker|null>(null);
   const pickPropertyLayer=authoring&&mode==='editor'&&!preview.active?propertyPicker:null;
   useEffect(()=>{if(propertyPicker&&!pickPropertyLayer)propertyPicker.cancel();},[propertyPicker,pickPropertyLayer]);
@@ -189,6 +200,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
   const panels=useWorkspacePanels();
   const {left:leftCollapsed,right:rightCollapsed}=panels.collapsed;
+  const variantInInspector=state.hasScreen&&!authoring&&selectedScreenOnly&&!rightCollapsed&&rightTab==='design'&&!componentInspector;
   const setLeftCollapsed=(value:boolean)=>panels.setCollapsed('left',value);
   const setRightCollapsed=(value:boolean)=>panels.setCollapsed('right',value);
   const [split,setSplit]=useState(42);
@@ -350,11 +362,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             onClick={()=>selectMode(id)}>{label}</Button>)}
         </div>
         <div className="app-header-actions">
-          <views.history.toolbar.Component/>
-          <Button id="open-preview" type="button" disabled={!!previewUnavailable} title={previewUnavailable}
-            aria-describedby={previewUnavailable?'preview-unavailable-reason':undefined} onClick={shell.openPreview}>{"Preview"}</Button>
-          {previewUnavailable&&<span className="visually-hidden" id="preview-unavailable-reason">{previewUnavailable}</span>}
-          <span className="header-separator" aria-hidden="true"/>
           <details className="editor-menu share-menu" data-editor-menu="share" open={activeMenu==='share'}>
             <summary className="menu-trigger" onClick={menuClick('share')}><span>Поделиться</span><views.presence.badge.Component/></summary>
             <div className="menu-body">
@@ -505,7 +512,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <WorkspaceDivider side="left" collapsed={leftCollapsed} width={panels.widths.left} min={panels.min.left} max={panels.max.left}
           resize={width=>panels.resize('left',width)} toggle={()=>panels.setCollapsed('left',value=>!value)}/>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
-          {mode==='editor'&&!preview.active&&!authoring&&state.hasScreen&&<div className="screen-context-bar"><views.screenVariants.Component/><views.diagnostics.Component/></div>}
           {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>{authoring.sampleIndex!==undefined?'Collection template / ':'Components / '}{authoring.name}</strong> {authoring.sampleIndex!==undefined?<label>Sample record <input aria-label="Sample record" type="number" min={1} max={1000} value={authoring.sampleIndex+1} onChange={e=>shell.setAuthoringSample?.(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>:<small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small>}</div>}
           {pickPropertyLayer&&<div className="component-property-picker-banner" role="status">
             <Crosshair size={16} aria-hidden="true"/>{pickPropertyLayer.message}
@@ -515,16 +521,17 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <p id="canvas-help" className="visually-hidden">{"Перетащите слой для перемещения или его нижний правый угол для изменения размера. Стрелки перемещают выбранный слой, Shift со стрелками меняет размер, Delete удаляет. Для панорамирования перетащите фон, удерживайте Alt или нажмите среднюю кнопку мыши. Alt со стрелками панорамирует с клавиатуры. Колесо меняет масштаб. Shift при изменении размера сохраняет пропорции. Ctrl или Command временно отключает привязку."}</p>
           <RenderFeedback model={shell.previewChrome.design} mode="design" retry={shell.retryRender} includeDiagnostics={!!authoring}/>
           <DockingSurface toolbars={[
-            {id:'drawing-tools',label:'Панель рисования',initialPlacement:{mode:'docked',edge:'top'},toolbar:<div className="drawing-toolbar">
+            {id:'drawing-tools',label:'Панель рисования',initialPlacement:{mode:'docked',edge:'top',position:0},toolbar:<div className="drawing-toolbar">
             <div className="drawing-tools">
+              {mode==='editor'&&<div className="document-history-tools" role="group" aria-label="История действий"><views.history.toolbar.Component/></div>}
               <DrawingTools available={availableTools} onSelect={()=>document.getElementById('viewport')?.focus()} onAdd={addFromToolbar}/>
               <details className="editor-menu palette-options" ref={paletteMenu} data-editor-menu="palette" open={activeMenu==='palette'} onToggle={positionPalette}>
-                <summary className="menu-trigger" onClick={menuClick('palette')}>{"Параметры добавления"}</summary>
+                <summary className="menu-trigger palette-add" aria-label="Добавить элемент" title="Добавить элемент" onClick={menuClick('palette')}><Plus size={16} aria-hidden="true"/></summary>
                 <div ref={palettePopup} className="drawing-palette-popup" popover="manual" style={palettePosition}><views.propertyFields.palette.Component/></div>
               </details>
             </div>
           </div>},
-            {id:'canvas-controls',label:'Панель управления холстом',toolbar:<CanvasToolbar shell={shell} theme={preview.theme}/>}
+            {id:'canvas-controls',label:'Панель управления холстом',initialPlacement:{mode:'docked',edge:'top',position:1},toolbar:<CanvasToolbar shell={shell} theme={preview.theme} previewUnavailable={previewUnavailable} active={mode==='editor'}/>}
           ]}>
           <div className="canvas-blank" id="canvas-empty" hidden={state.hasScreen || state.structureLoading}>
             <h2>{state.hasPage?"На странице нет экранов":"В документе нет страниц"}</h2>
@@ -541,7 +548,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             <div id="screen-boundary" hidden/><div id="canvas-grid-overlay" hidden><div id="canvas-manual-guides"/><span id="canvas-snap-x" hidden/><span id="canvas-snap-y" hidden/></div>
             <div id="presence-markers" aria-hidden="true"><views.presence.markers.Component/></div>
           </div>
-          <CanvasHint shell={shell}/>
           <views.propertyFields.canvasFeedback.Component/>
           </DockingSurface>
         </section>
@@ -556,6 +562,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <div className="panel-stage" hidden={componentInspector}>
             <div className="inspector-page panel-page" id="shell-design" role="tabpanel" aria-labelledby="tab-design" hidden={rightTab!=="design"}>
               <h2 id="inspector-title">{"Инспектор"}</h2>
+              {variantInInspector&&<views.screenVariants.Component/>}
               <div className="inspector-selection-header">
                 <views.layers.caption.Component/>
                 <views.propertyFields.visualActions.Component/>
@@ -574,6 +581,13 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         {mode==='editor'&&!preview.active&&!documentPanel&&<views.propertyFields.visualActions.MenuComponent/>}
       </div>
       </ComponentPropertyPickerContext.Provider>
+      {mode==='editor'?<StatusBar start={!authoring&&state.hasScreen?<views.diagnostics.Component/>:null}
+        middle={<CanvasHint shell={shell}/>}
+        end={authoring?<span>{authoring.name}</span>:state.hasScreen?
+          <><span className="screen-status-context" title={state.screenName}>{state.screenName||'Экран'} ·</span>
+            {variantInInspector?<strong data-variant-active={!!variant?.selected}>{variant?.selected?variant.selectedName||'Сохранённый вариант':'Базовый'}</strong>:
+              <ScreenVariantManagementContext.Provider value={false}><views.screenVariants.Component/></ScreenVariantManagementContext.Provider>}</>:<span>Экран не выбран</span>}/>
+        :<div className="workspace-command-bar" role="group" aria-label="Действия документа"><views.history.toolbar.Component/><PreviewAction shell={shell} unavailable={previewUnavailable}/></div>}
       <section id="library-workspace" className="document-library" role="tabpanel" aria-labelledby="document-mode-library" hidden={mode!=='library'}>
         <nav className="document-library-nav" aria-label="Разделы библиотеки">
           <h2>Библиотека</h2>

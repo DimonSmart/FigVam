@@ -638,8 +638,8 @@ test('manual guides snap independently, are preferred over grid, and do not snap
   await expect(line).toBeVisible();
   await show(page,'canvas-view');
   const group=page.getByRole('group',{name:'Привязка',exact:true});
-  const objects=group.getByRole('button',{name:'Привязка к объектам',exact:true});
-  const grid=group.getByRole('button',{name:'Привязка к сетке',exact:true});
+  const objects=page.getByRole('button',{name:'Привязка к объектам',exact:true});
+  const grid=page.getByRole('button',{name:'Привязка к сетке',exact:true});
   const guides=group.getByRole('button',{name:'Привязка к направляющим',exact:true});
   const visibility=page.getByRole('button',{name:'Показать направляющие',exact:true});
   await expect(group).toBeVisible();
@@ -651,11 +651,14 @@ test('manual guides snap independently, are preferred over grid, and do not snap
   await expect(objects).toHaveAttribute('aria-pressed','false');
   await expect(grid).toHaveAttribute('aria-pressed','false');
   await expect(visibility).toHaveAttribute('aria-pressed','true');
+  await page.keyboard.press('Escape');
   await objects.click();
+  await show(page,'canvas-view');
   await expect(objects).toHaveAttribute('aria-pressed','true');
   await expect(guides).toHaveAttribute('aria-pressed','true');
   await expect(grid).toHaveAttribute('aria-pressed','false');
   await objects.click();
+  await show(page,'canvas-view');
   await guides.focus();
   await guides.press('Space');
   await expect(guides).toHaveAttribute('aria-pressed','false');

@@ -216,9 +216,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   display:grid; place-items:center; border-color:var(--ui-border); background:transparent; }
 .design-mode { font-weight:650; padding:6px 9px; color:var(--ui-accent);
   background:var(--ui-selected); border-radius:5px; }
-.app-toolbar #open-preview { background:var(--ui-preview-action); color:var(--ui-on-accent); border-color:var(--ui-preview-action); font-weight:650; margin-inline:3px; }
-.app-toolbar #open-preview:hover:not(:disabled) { background:var(--ui-preview-action-hover); }
-.app-toolbar #open-preview:disabled { color:var(--ui-control-disabled-text); background:var(--ui-control-disabled-bg); border-color:var(--ui-border); }
 .app-toolbar .subtle-action { border-color:transparent; color:var(--ui-muted); background:transparent; }
 .app-shell .mobile-signout { display:none; }
 .presence-count { display:inline-grid; place-items:center; min-width:17px; height:18px; padding:0 3px;
@@ -513,7 +510,8 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 }
 .app-shell .drawing-tool:hover:not(:disabled) { border-color: var(--ui-border); background: var(--ui-surface); }
 .app-shell .drawing-tool.selected { border-color: var(--ui-border-hover); background: var(--ui-selected); color: var(--ui-selected-text); }
-.drawing-toolbar .palette-options > summary { padding: 4px 10px; border-color: var(--ui-border); background: var(--ui-surface); }
+.drawing-toolbar .palette-options > summary { display:grid; place-items:center; padding:0; border-color:var(--ui-border); background:var(--ui-surface); }
+.drawing-toolbar .palette-options > summary::after { display:none; }
 .drawing-toolbar .palette-options[open] {
   position: relative; z-index: 20; background: var(--ui-surface); border: 1px solid var(--ui-border);
   border-radius: 7px; padding: 5px;
@@ -554,7 +552,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 }
 .app-shell .viewport-controls button { white-space: nowrap; }
 .canvas-zoom-controls { display: flex; flex: 0 0 auto; align-items: center; gap: 4px; }
-.canvas-zoom-label { padding-inline: 3px; font-size: 12px; color: var(--ui-muted); }
 .canvas-zoom-segments {
   display: flex; align-items: center; flex: 0 0 auto;
   border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
@@ -625,10 +622,8 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .canvas-view-popup :is(button,select):focus-visible,
 .app-shell .viewport-controls .canvas-view-trigger:focus-visible { outline: 2px solid var(--ui-accent); outline-offset: -2px; }
 @media (max-width: 650px) {
-  .app-shell .viewport-controls .canvas-zoom-label { display: none; }
 }
 @media (max-width: 370px) {
-  .app-shell .viewport-controls #fit-screen span { display: none; }
 }
 .app-shell .canvas-blank {
   position: absolute; top: 51%; left: 50%; transform: translate(-50%, -50%);
@@ -702,13 +697,10 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
   .app-shell .mobile-signout { display: block; width: 100%; }
 
   .app-header-actions { gap: 2px; }
-  .app-toolbar #open-preview { font-size: 11px; padding-inline: 6px; }
   .drawing-toolbar { justify-content: flex-start; gap: 2px; padding-inline: 5px; }
   .drawing-toolbar::before { display: none; }
   .drawing-tools { gap: 2px; }
   .app-shell .drawing-tool { width: 32px; }
-  .drawing-toolbar .palette-options > summary { font-size: 0; padding-inline: 5px; }
-  .drawing-toolbar .palette-options > summary::after { font-size: 16px; content: '⋯'; }
   .app-shell .viewport-controls { right: 5px; bottom: 8px; max-width: calc(100% - 10px); gap: 0; }
   .app-shell .viewport-controls button { font-size: 11px; padding: 4px; }
 }
@@ -1545,9 +1537,9 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 }
 .app-shell .dockable-toolbar {
   position: relative; z-index: 7;
-  display: flex; align-items: center; gap: 4px; justify-self: end; align-self: start;
+  display: flex; align-items: center; gap: 2px; justify-self: end; align-self: start;
   max-width: 100%; max-height: 100%; min-width: 0; min-height: 0;
-  padding: 4px; background: var(--ui-surface); color: var(--ui-text);
+  padding: 2px; background: var(--ui-surface); color: var(--ui-text);
   border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
   overflow: auto;
 }
@@ -1558,8 +1550,8 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .app-shell .dockable-toolbar[data-dragging="true"] { z-index: 12; box-shadow: 0 2px 12px var(--ui-shadow-color); }
 .app-shell .dockable-toolbar-handle { display: flex; flex: 0 0 auto; align-items: center; gap: 1px; }
 .app-shell .dockable-toolbar-handle button {
-  display: grid; place-items: center; width: var(--ui-control); height: var(--ui-control);
-  min-height: var(--ui-control); padding: 0; border-color: transparent; background: transparent;
+  display: grid; place-items: center; width: 20px; height: 28px;
+  min-height: 28px; padding: 0; border-color: transparent; background: transparent;
 }
 .app-shell .toolbar-grip { cursor: grab; touch-action: none; }
 .app-shell .toolbar-grip:active { cursor: grabbing; }
@@ -1580,7 +1572,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
   border-inline: 0; border-block: 1px solid var(--ui-border);
   min-width: 0; padding: 3px 4px;
 }
-.app-shell .dockable-toolbar:is([data-placement="left"], [data-placement="right"]) :is(.canvas-zoom-label, #fit-screen span) { display: none; }
 .app-shell .toolbar-dock-target {
   position: absolute; z-index: 10; pointer-events: none; opacity: 0; box-sizing: border-box;
   border: 1px dashed var(--ui-accent); border-radius: var(--ui-radius);
@@ -1609,18 +1600,44 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
   min-height: 0; min-width: 0; flex: 0 1 auto; padding: 0; border: 0; background: transparent;
 }
 .app-shell .dockable-toolbar .drawing-toolbar::before { display: none; }
-.app-shell .dockable-toolbar .drawing-tools { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; }
+.app-shell .dockable-toolbar .drawing-tools { flex: 0 1 auto; min-width: 0; flex-wrap: wrap; gap:2px; }
 .app-shell .dockable-toolbar[data-placement="top"],
 .app-shell .dockable-toolbar[data-placement="bottom"] { width: max-content; max-height: 25vh; }
-.app-shell .dockable-toolbar[data-toolbar-id="drawing-tools"]:is([data-placement="top"],[data-placement="bottom"]) { justify-self: start; }
 .app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .drawing-tools {
   flex-direction: column; flex-wrap: nowrap; align-items: center;
 }
-.app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .palette-options > summary {
-  font-size: 0; padding: 4px 8px;
-}
-.app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) .palette-options > summary::after { content: '⋯'; font-size: 16px; }
 .app-shell .dockable-toolbar .palette-options[open] { padding: 0; border: 0; background: transparent; }
+/* Compact icon-only commands on both independent toolbars and the local command strip. */
+.app-shell .dockable-toolbar .drawing-tool,
+.app-shell .dockable-toolbar .document-history-tools button,
+.app-shell .dockable-toolbar .canvas-view-toggles button,
+.app-shell .dockable-toolbar .canvas-view-trigger,
+.app-shell .dockable-toolbar #open-preview,
+.app-shell .dockable-toolbar .palette-add,
+.app-shell .dockable-toolbar .canvas-zoom-controls #fit-screen {
+  display:grid; place-items:center; width:28px; height:28px; min-height:28px; padding:0;
+}
+.app-shell .dockable-toolbar .palette-add { cursor:pointer; }
+.app-shell .document-history-tools, .app-shell .canvas-view-toggles { display:flex; align-items:center; gap:2px; }
+.app-shell .dockable-toolbar .document-history-tools { border-inline-end:1px solid var(--ui-border); padding-inline-end:3px; }
+.app-shell .dockable-toolbar .canvas-view-toggles { border-inline-start:1px solid var(--ui-border); padding-inline-start:3px; }
+.app-shell .dockable-toolbar .canvas-view-toggles button[aria-pressed=true]:not(:disabled) {
+  background:var(--ui-selected); color:var(--ui-selected-text); border-color:var(--ui-accent);
+}
+.app-shell .dockable-toolbar .viewport-controls, .app-shell .dockable-toolbar .canvas-zoom-controls { gap:3px; }
+.app-shell .dockable-toolbar .canvas-zoom-segments button { width:26px; height:26px; min-height:26px; }
+.app-shell .dockable-toolbar #zoom-level { min-width:44px; padding-inline:3px; }
+.app-shell .dockable-toolbar .canvas-zoom-controls #actual-size { min-width:38px; height:28px; min-height:28px; padding-inline:4px; }
+.app-shell .dockable-toolbar #open-preview:not(:disabled), .app-shell .workspace-command-bar #open-preview:not(:disabled) {
+  background:var(--ui-preview-action); color:var(--ui-on-accent); border-color:var(--ui-preview-action);
+}
+.app-shell .dockable-toolbar #open-preview:hover:not(:disabled), .app-shell .workspace-command-bar #open-preview:hover:not(:disabled) { background:var(--ui-preview-action-hover); }
+.app-shell .dockable-toolbar:is([data-placement="left"],[data-placement="right"]) :is(.document-history-tools,.canvas-view-toggles) {
+  flex-direction:column; border-inline:0; padding:0 0 3px; border-bottom:1px solid var(--ui-border);
+}
+.workspace-command-bar { display:flex; align-items:center; justify-content:flex-end; gap:3px; padding:2px 8px;
+  background:var(--ui-surface); border-bottom:1px solid var(--ui-border); }
+.app-shell .workspace-command-bar button { display:grid; place-items:center; width:28px; height:28px; min-height:28px; padding:0; }
 .app-shell .drawing-palette-popup {
   position: fixed; inset: auto; margin: 0; padding: 0;
   width: min(305px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto;
@@ -1822,10 +1839,22 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 /* Editor-only collection projection chrome; never participates in layout. */
 .design-collection-actions{display:flex;flex-wrap:wrap;gap:4px;margin-block:6px}
 
-/* Screen context: keep the current variant and issues beside each other. */
-.screen-context-bar { display:flex; flex:0 0 auto; align-items:center; justify-content:space-between; gap:4px; min-width:0; flex-wrap:wrap; }
-.screen-diagnostic-indicator { margin:4px 8px; margin-inline-start:auto; }
-#diagnostics-trigger { display:inline-flex; align-items:center; gap:5px; font-size:12px; }
+/* Document status is deliberately separate from movable command tools. */
+.workspace-status-bar { flex:0 0 24px; min-height:24px; min-width:0; display:flex; align-items:center;
+  gap:10px; padding:0 8px; border-top:1px solid var(--ui-border); background:var(--ui-surface); color:var(--ui-muted); font-size:11px; }
+.status-bar-start { display:flex; align-items:center; flex:0 0 auto; }
+.status-bar-middle { min-width:0; flex:1 1 0; overflow:hidden; }
+.status-bar-end { min-width:0; flex:0 1 auto; display:flex; align-items:center; gap:4px; white-space:nowrap; }
+.screen-status-context { overflow:hidden; text-overflow:ellipsis; min-width:0; }
+.status-bar-end [data-variant-active=true] { color:var(--ui-accent); }
+.app-shell .status-bar-end .screen-variant-bar { margin:0; max-width:clamp(70px,28vw,250px); }
+.app-shell .status-bar-end #screen-variants-trigger { min-height:22px; height:22px; padding:0 3px; border:1px solid transparent; background:transparent; font-size:11px; overflow:hidden; text-overflow:ellipsis; }
+.app-shell .workspace-status-bar #canvas-edit-hint { position:static; margin:0; padding:0; border:0; max-width:100%;
+  box-shadow:none; background:transparent; color:var(--ui-muted); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:11px; }
+.screen-diagnostic-indicator { display:flex; align-items:center; }
+.app-shell #diagnostics-trigger { display:inline-flex; align-items:center; gap:4px; font-size:11px; height:22px; min-height:22px;
+  padding:0 3px; border:1px solid transparent; background:transparent; }
+.app-shell #diagnostics-trigger svg { width:13px; height:13px; }
 #diagnostics-trigger.diagnostic-ok { color:var(--ui-success); }
 #diagnostics-trigger.diagnostic-has-errors { color:var(--ui-base-error); }
 .diagnostic-positioner { z-index:80; }
@@ -1883,7 +1912,7 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .library-row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; justify-content:space-between; }
 .library-font-upload { max-width:32rem; }
 .library-font-upload fieldset { display:grid; gap:10px; border:1px solid var(--ui-border); border-radius:var(--ui-radius); }
-.screen-variant-bar { flex:0 0 auto; align-self:start; margin:4px 8px; }
+.screen-variant-bar { flex:0 0 auto; min-width:0; margin:0 0 8px; }
 #screen-variants-trigger { display:flex; align-items:center; gap:6px; }
 .screen-variants-positioner { z-index:60; }
 .screen-variants-popup { box-sizing:border-box; width:min(340px,calc(100vw - 20px)); max-height:min(480px,var(--available-height)); overflow:auto; padding:10px; border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-surface); color:var(--ui-text); box-shadow:0 8px 24px var(--ui-shadow-color); }

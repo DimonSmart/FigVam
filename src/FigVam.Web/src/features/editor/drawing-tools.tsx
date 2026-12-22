@@ -22,12 +22,12 @@ export function DrawingTools({ available, onSelect, onAdd }: {
   return <>
     <Button type="button" className="drawing-tool selected" title="Выбор и перемещение"
       aria-label="Выбор и перемещение" onClick={onSelect}>
-      <MousePointer2 size={18} strokeWidth={1.7} aria-hidden="true"/>
+      <MousePointer2 size={16} strokeWidth={1.7} aria-hidden="true"/>
     </Button>
     {tools.map(([kind, label, Icon]) => <Button key={kind} type="button" className="drawing-tool"
       title={'Добавить: ' + label} aria-label={'Добавить ' + label.toLowerCase()}
       disabled={!available.includes(kind)} onClick={() => onAdd(kind)}>
-      <Icon size={18} strokeWidth={1.7} aria-hidden="true"/>
+      <Icon size={16} strokeWidth={1.7} aria-hidden="true"/>
     </Button>)}
   </>;
 }

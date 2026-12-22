@@ -35,6 +35,7 @@ async function show(page, panel) {
   if(await page.locator('#diagnostics-trigger[aria-expanded=true]').count())await page.keyboard.press('Escape');
   const variants = page.locator('#screen-variants-trigger');
   if (panel === 'variants') {
+    if(!await variants.isVisible())await show(page,'design');
     if (await variants.getAttribute('aria-expanded')!=='true') await variants.click();
     await expect(page.getByRole('dialog',{name:'Варианты экрана'})).toBeVisible();
     return;
