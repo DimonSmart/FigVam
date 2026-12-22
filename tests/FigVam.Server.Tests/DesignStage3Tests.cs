@@ -140,4 +140,37 @@ public sealed class DesignStage3Tests
         }
         finally { Directory.Delete(dir, true); }
     }
+    [Fact]
+    public async Task CssTextStyleExportsIndependentOverridesAndCompositeTokenMembers()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "figvam-style-css-" + Guid.NewGuid());
+        try
+        {
+            var id = Guid.NewGuid(); var actor = new DocumentActor("owner");
+            var profile = new VisualNodeProfile();
+            var journal = new SqliteDocumentJournal(dir, profile);
+            var handler = new DocumentCommandHandler(journal, journal, profile);
+            await journal.CreateAsync(new(id), actor);
+            var size = Size(Guid.NewGuid()); var token = Typography(Guid.NewGuid(), size.Id);
+            Assert.True((await handler.HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), size), actor)).Accepted);
+            Assert.True((await handler.HandleAsync(new AddTokenCommand(id, Guid.NewGuid(), token), actor)).Accepted);
+            var parent = new DesignStyle(Guid.NewGuid(), "base", DesignStyleType.TextStyle,
+                new Dictionary<string, NodePropertyValue> { ["typography"] = new NodeTokenValue(token.Id), ["underline"] = new NodeBooleanValue(true) });
+            var child = new DesignStyle(Guid.NewGuid(), "child", DesignStyleType.TextStyle,
+                new Dictionary<string, NodePropertyValue> { ["fontSize"] = new NodeNumberValue(24), ["fontFamily"] = new NodeTokenValue(token.Id),
+                    ["underline"] = new NodeBooleanValue(false), ["strikethrough"] = new NodeBooleanValue(true) }, parent.Id);
+            Assert.True((await handler.HandleAsync(new UpsertStyleCommand(id, Guid.NewGuid(), parent, 2), actor)).Accepted);
+            Assert.True((await handler.HandleAsync(new UpsertStyleCommand(id, Guid.NewGuid(), child, 3), actor)).Accepted);
+            var export = new DocumentResourceExporter(journal, journal, profile);
+            var result = (await export.ExportCssAsync(id, 4, actor)).Response!;
+            Assert.NotNull(result.Css);
+            var childCss = result.Css.Split(".figvam-style-" + child.Id.ToString("N") + " {")[1].Split('}')[0];
+            Assert.Contains("font-size: 24px;", childCss);
+            Assert.Contains("font-family: var(--figvam-" + token.Id.ToString("N") + "-font-family);", childCss);
+            Assert.Contains("text-decoration-line: line-through;", childCss);
+            Assert.DoesNotContain("text-decoration-line: underline", childCss);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
 }

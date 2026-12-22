@@ -1,12 +1,20 @@
-import { resolveTokenValue, resolveInlineTypography } from '../../core/tokens/token-resolution';
-import type { Theme, TokenMap, ResolvableValue, NodePropertyValue, TokenType, TokenCategory, TokenValue, TypographyFieldsValue, TypographyField } from '../../core/tokens/token-model';
+import { resolveTokenValue, normalizedTokenType } from '../../core/tokens/token-resolution';
+import { typographyFields, isTypographyField } from '../../core/tokens/token-model';
+import type { CSSProperties } from 'react';
+import type { Theme, TokenMap, ResolvableValue, NodePropertyValue, TokenType, TokenCategory } from '../../core/tokens/token-model';
 export type StyleType='TextStyle'|'BorderStyle';
 export interface DesignStyle {id:string;name:string;type:number|string;fields:Record<string,NodePropertyValue>;basedOnStyleId:string|null}
 export const definitions:Record<StyleType,Record<string,[string,TokenType|null,TokenCategory|null]>> = {
   TextStyle: {
-    typography: ['Типографика', 'Typography', null],
+    fontFamily: ['Шрифт', 'FontFamily', null],
+    fontSize: ['Размер шрифта', 'Dimension', 'FontSize'],
+    fontWeight: ['Толщина шрифта', 'FontWeight', null],
+    lineHeight: ['Межстрочный интервал', 'Number', 'LineHeight'],
+    letterSpacing: ['Межбуквенный интервал', 'Dimension', 'LetterSpacing'],
     textColor: ['Цвет текста', 'Color', null],
-    fontStyle: ['Начертание', null, null],
+    fontStyle: ['Курсив', null, null],
+    underline: ['Подчёркнутый', null, null],
+    strikethrough: ['Зачёркнутый', null, null],
     fontFallback: ['Запасной шрифт', null, null]
   },
   BorderStyle: {
@@ -20,13 +28,34 @@ export const definitions:Record<StyleType,Record<string,[string,TokenType|null,T
     borderPattern: ['Тип линии', null, null]
   }
 };
-export const typographyParts:Record<TypographyField,[string,TokenType,TokenCategory|null,string]> = {
-  fontFamily: ['Семейство', 'FontFamily', null, 'Arial'],
-  fontSize: ['Размер', 'Dimension', 'FontSize', '16'],
-  fontWeight: ['Толщина', 'FontWeight', null, '400'],
-  lineHeight: ['Интерлиньяж', 'Number', 'LineHeight', '1.25'],
-  letterSpacing: ['Межбуквенный интервал', 'Dimension', 'LetterSpacing', '0']
+const defaults:Record<string,string> = {
+  fontFamily:'', fontSize:'16', fontWeight:'400', lineHeight:'1.25', letterSpacing:'0',
+  textColor:'#1C2028FF', fontStyle:'Normal', underline:'false', strikethrough:'false', fontFallback:'SansSerif'
 };
+export const defaultTextValue=(field:string)=>defaults[field]??'';
+/** Convert old whole typography overrides into equivalent independent values.
+ * A composite token stays a live reference for each of its members. */
+export function expandStyleFields(fields:Record<string,NodePropertyValue>):Record<string,NodePropertyValue>{
+  const {typography,...individual}=fields;
+  if(individual.fontWeight?.type==='enum')individual.fontWeight={type:'number',value:({Normal:400,Medium:500,Semibold:600,Bold:700} as Record<string,number>)[individual.fontWeight.value]??400};
+  const expanded:Record<string,NodePropertyValue>={};
+  if(typography?.type==='token'){
+    for(const field of typographyFields)expanded[field]=typography;
+  }else if(typography?.type==='typography'){
+    const value=typography.value;
+    for(const field of typographyFields){
+      if(value.type==='typographyFields'){
+        const part=value[field];
+        if(part?.expression==='alias'){expanded[field]={type:'token',tokenId:part.tokenId};continue;}
+        const raw=part?.expression==='literal'&&'value' in part.value?part.value.value:field==='letterSpacing'?0:undefined;
+        if(raw!==undefined)expanded[field]=field==='fontFamily'?{type:'string',value:String(raw)}:{type:'number',value:Number(raw)};
+      }else if(value.type==='typography'){
+        expanded[field]=field==='fontFamily'?{type:'string',value:value.fontFamily}:{type:'number',value:Number(value[field]??0)};
+      }
+    }
+  }
+  return {...expanded,...individual};
+}
 export const palette:Record<string,string[]> = {
   fontStyle: ['Normal', 'Italic'],
   fontFallback: ['SansSerif', 'Serif', 'Monospace'],
@@ -41,6 +70,11 @@ export function literalOf(field:string, text:string):NodePropertyValue {
     const [red=0, green=0, blue=0, alpha=255] = [0, 2, 4, 6].map(i => parseInt(hex.slice(i, i + 2), 16));
     return { type: 'color', red, green, blue, alpha };
   }
+  if(field==='fontFamily'){
+    if(text.length>128||text&&!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]*$/u.test(text))throw new Error('Некорректное имя шрифта.');
+    return {type:'string',value:text};
+  }
+  if(field==='underline'||field==='strikethrough')return {type:'boolean',value:text==='true'};
   const options=palette[field];
   if (options) {
     if (!options.includes(text)) throw new Error('Выберите допустимое значение.');
@@ -48,7 +82,8 @@ export function literalOf(field:string, text:string):NodePropertyValue {
   }
   if (!text.trim() || !Number.isFinite(Number(text))) throw new Error('Введите число.');
   const number = Number(text);
-  if (number < 0 || number > 1000000) throw new Error('Значение вне допустимого диапазона.');
+  const [min,max]=field==='fontSize'?[1,1024]:field==='fontWeight'?[1,1000]:field==='lineHeight'?[.1,10]:field==='letterSpacing'?[-100,100]:[0,1000000];
+  if(number<min||number>max||field==='fontWeight'&&!Number.isInteger(number))throw new Error('Значение вне допустимого диапазона.');
   return { type: 'number', value: number };
 }
 
@@ -60,55 +95,16 @@ export function literalText(_field:string, value:NodePropertyValue|null|undefine
 }
 
 export type ValueDraft={mode:'literal'|'alias';direct:string;alias:string};
-export type TypographyDraft=Record<TypographyField,ValueDraft>;
-export interface FieldDraft extends ValueDraft {field:string;label:string;active:boolean;tokenType:TokenType|null;category:TokenCategory|null;inline:TypographyDraft|null;fallback:string}
-
-export function makeTypographyDraft(existing:TokenValue|null|undefined):TypographyDraft {
-    const make=(field:TypographyField):ValueDraft=>{
-      const fallback=typographyParts[field][3];
-      const part=existing?.type==='typographyFields'?existing[field]:null;
-      const old=existing?.type==='typography'?existing[field]:null;
-      return {mode:part?.expression==='alias'?'alias':'literal',
-        direct:part?.expression==='literal'?String('value' in part.value?part.value.value??fallback:fallback):old==null?fallback:String(old),
-        alias:part?.expression==='alias'?part.tokenId:''};
-    };
-    return {fontFamily:make('fontFamily'),fontSize:make('fontSize'),fontWeight:make('fontWeight'),lineHeight:make('lineHeight'),letterSpacing:make('letterSpacing')};
-  }
-export function typographyValue(draft:TypographyDraft):NodePropertyValue {
-    const value:TypographyFieldsValue={type:'typographyFields'};
-    for(const field of Object.keys(typographyParts) as TypographyField[]){
-      const [,type]=typographyParts[field],part=draft[field];
-      if(part.mode==='alias'){
-        if(!part.alias)throw new Error('Выберите токен для '+field+'.');
-        value[field]={expression:'alias',tokenId:part.alias};
-      }else{
-        const raw=part.direct.trim();
-        let data:TokenValue;
-        if(type==='FontFamily'){
-          if(!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]*$/u.test(raw)||raw.length>128)throw new Error('Некорректное имя шрифта.');
-          data={type:'fontFamily',value:raw};
-        }else{
-          if(!raw||!Number.isFinite(Number(raw)))throw new Error('Недопустимое число для '+field+'.');
-          const number=Number(raw);
-          if(type==='FontWeight'&&(!Number.isInteger(number)||number<1||number>1000))throw new Error('Недопустимая толщина шрифта.');
-          if(field==='letterSpacing'&&Math.abs(number)>100)throw new Error('Межбуквенный интервал должен быть от -100 до 100 px.');
-          data={type:type==='Dimension'?'dimension':type==='FontWeight'?'fontWeight':'number',value:number};
-        }
-        value[field]={expression:'literal',value:data};
-      }
-    }
-    return {type:'typography',value};
-  }
-
+export interface FieldDraft extends ValueDraft {field:string;label:string;active:boolean;tokenType:TokenType|null;category:TokenCategory|null;fallback:string}
 export interface StyleDraft {name:string;type:StyleType;parent:string;rows:FieldDraft[]}
 export function createStyleDraft(style:DesignStyle|null|undefined,type=styleType(style)):StyleDraft{
+  const fields=expandStyleFields(style?.fields??{});
   const rows=Object.entries(definitions[type]).map(([field,[label,tokenType,category]]):FieldDraft=>{
-    const saved=style?.fields?.[field],options=palette[field];
+    const saved=fields[field],options=palette[field];
     const direct=options?(saved?.type==='enum'?saved.value:options[0]??''):
-      saved&&saved.type!=='token'?literalText(field,saved):field.endsWith('Color')?'#000000FF':field==='cornerRadius'?'6':'1';
+      saved&&saved.type!=='token'?literalText(field,saved):type==='TextStyle'?defaultTextValue(field):field.endsWith('Color')?'#000000FF':field==='cornerRadius'?'6':'1';
     return {field,label,tokenType,category,active:saved!=null,mode:saved?.type==='token'?'alias':'literal',
       direct,alias:saved?.type==='token'?saved.tokenId:'',
-      inline:field==='typography'?makeTypographyDraft(saved?.type==='typography'?saved.value:null):null,
       fallback:style?.basedOnStyleId?' (наследуется при отключении)':' (значение по умолчанию)'};
   });
   return {name:style?.name??'',type,parent:style?.basedOnStyleId??'',rows};
@@ -124,25 +120,48 @@ export function rebaseStyleDraft(base:StyleDraft,local:StyleDraft,remote:StyleDr
     const value=(a:ValueDraft,b:ValueDraft,c:ValueDraft):ValueDraft=>({
       mode:mergeValue(a.mode,b.mode,c.mode),direct:mergeValue(a.direct,b.direct,c.direct),alias:mergeValue(a.alias,b.alias,c.alias)
     });
-    const inline=row.inline&&previous.inline&&edited.inline?Object.fromEntries(
-      (Object.keys(typographyParts) as TypographyField[]).map(key=>[key,value(previous.inline![key],edited.inline![key],row.inline![key])])
-    ) as TypographyDraft:row.inline;
-    return {...row,...value(previous,edited,row),active:mergeValue(previous.active,edited.active,row.active),inline};
+    return {...row,...value(previous,edited,row),active:mergeValue(previous.active,edited.active,row.active)};
   });
   return {name:mergeValue(base.name,local.name,remote.name),type:remote.type,parent:mergeValue(base.parent,local.parent,remote.parent),rows};
 }
 
-// Shared inspector presentation resolution; actual document styles continue to be
-// resolved by the server before layout. Preserve errors instead of guessing.
-export function resolveStyleSample(style:DesignStyle|null|undefined,styles:ReadonlyMap<string,DesignStyle>,tokens:TokenMap,theme:Theme,seen=new Set<string>()):Record<string,{value:ResolvableValue|null;error:string|null}>{
+// A field can reference an atomic token or one member of a composite Typography token.
+export function resolveStyleField(field:string,value:NodePropertyValue,tokens:TokenMap,theme:Theme){
+  const token=value.type==='token'?tokens.get(value.tokenId):undefined;
+  if(isTypographyField(field)&&token&&normalizedTokenType(token.type)==='Typography'){
+    const result=resolveTokenValue(value,tokens,theme,'Typography');
+    if(result.value?.type==='typography'&&'fontFamily' in result.value){
+      const member=result.value[field]??0;
+      return {value:field==='fontFamily'?{type:'string' as const,value:String(member)}:{type:'number' as const,value:Number(member)},error:null};
+    }
+    return result;
+  }
+  return resolveTokenValue(value,tokens,theme);
+}
+export type StyleSample=Record<string,{value:ResolvableValue|null;error:string|null}>;
+export function resolveStyleSample(style:DesignStyle|null|undefined,styles:ReadonlyMap<string,DesignStyle>,tokens:TokenMap,theme:Theme,seen=new Set<string>()):StyleSample{
   if(!style)return {};
   if(seen.has(style.id))return {error:{value:null,error:'Цикл наследования'}};
   seen.add(style.id);
   const result=style.basedOnStyleId?resolveStyleSample(styles.get(style.basedOnStyleId),styles,tokens,theme,seen):{};
-  for(const [field,value] of Object.entries(style.fields??{})){
-    result[field]=field==='typography'
-      ? value?.type==='token'?resolveTokenValue(value,tokens,theme,'Typography'):resolveInlineTypography(value?.type==='typography'?value.value:null,tokens,theme)
-      : resolveTokenValue(value,tokens,theme);
-  }
+  for(const [field,value] of Object.entries(expandStyleFields(style.fields??{})))result[field]=resolveStyleField(field,value,tokens,theme);
   return result;
+}
+export function displayStyleValue(field:string,sample:StyleSample):string{
+  const value=sample[field]?.value;
+  if(!value)return defaultTextValue(field);
+  if(value.type==='color')return '#'+[value.red,value.green,value.blue,value.alpha].map(c=>c.toString(16).padStart(2,'0')).join('').toUpperCase();
+  if('value' in value){
+    if(field==='fontWeight'&&typeof value.value==='string')return String(({Normal:400,Medium:500,Semibold:600,Bold:700} as Record<string,number>)[value.value]??400);
+    return String(value.value);
+  }
+  return defaultTextValue(field);
+}
+export function textStyleCss(sample:StyleSample):CSSProperties{
+  const v=(field:string)=>displayStyleValue(field,sample);
+  const fallback=({SansSerif:'sans-serif',Serif:'serif',Monospace:'monospace'} as Record<string,string>)[v('fontFallback')]??'sans-serif';
+  return {fontFamily:v('fontFamily')?'"'+v('fontFamily')+'", '+fallback:fallback,
+    fontSize:Number(v('fontSize')),fontWeight:Number(v('fontWeight')),fontStyle:v('fontStyle')==='Italic'?'italic':'normal',
+    lineHeight:Number(v('lineHeight')),letterSpacing:Number(v('letterSpacing')),color:v('textColor'),
+    textDecorationLine:[v('underline')==='true'?'underline':'',v('strikethrough')==='true'?'line-through':''].filter(Boolean).join(' ')||'none'};
 }

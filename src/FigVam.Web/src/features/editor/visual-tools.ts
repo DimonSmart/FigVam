@@ -1,3 +1,4 @@
+import { isTypographyField } from '../../core/tokens/token-model';
 import { rotatesAroundCenter } from '../../canvas/node-transform';
 import type { NodePropertyValue } from '../../core/tokens/token-model';
 import type { CanvasModel, CanvasNode, Bounds, NodeProperties, PropertyDefinitions } from '../../canvas/canvas-model';
@@ -86,8 +87,8 @@ export function alignment(model:CanvasModel,ids:readonly string[],action:AlignAc
   for(const item of items)push(item,low+(high-low)*fraction-item.b[axis]-item.b[size]*fraction);
   return invalid?[]:edits;
 }
-const appearance=new Set(['backgroundColor','linearGradient','borderWidth','borderColor','borderPattern','borderStyle','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft','opacity','shadow','textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','fontFallback','lineHeight','letterSpacing','textColor','textAlignment','strokeColor','strokeWidth','focusBorderColor','focusBorderWidth','placeholderColor','activeColor','trackColor','hoverBackgroundColor','pressedBackgroundColor','invalidBorderColor','startArrow','endArrow','imageClip','fit']);
-const textStyleFields=new Set(['textColor','fontFamily','fontSize','fontWeight','fontStyle','fontFallback','lineHeight','letterSpacing']);
+const appearance=new Set(['backgroundColor','linearGradient','borderWidth','borderColor','borderPattern','borderStyle','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft','opacity','shadow','textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','underline','strikethrough','fontFallback','lineHeight','letterSpacing','textColor','textAlignment','strokeColor','strokeWidth','focusBorderColor','focusBorderWidth','placeholderColor','activeColor','trackColor','hoverBackgroundColor','pressedBackgroundColor','invalidBorderColor','startArrow','endArrow','imageClip','fit']);
+const textStyleFields=new Set(['textColor','fontFamily','fontSize','fontWeight','fontStyle','underline','strikethrough','fontFallback','lineHeight','letterSpacing']);
 const borderStyleFields=new Set(['borderColor','borderWidth','cornerRadius','borderPattern','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft']);
 export interface AppearanceClipboard {values:NodeProperties;absent:string[];definitions:PropertyDefinitions}
 export function copyAppearance(model:CanvasModel,id:string):AppearanceClipboard {
@@ -95,7 +96,7 @@ export function copyAppearance(model:CanvasModel,id:string):AppearanceClipboard 
   const values:NodeProperties={},absent:string[]=[];
   if(node&&defs)for(const name of appearance){
     const def=defs[name];if(!def)continue;
-    const styled=textStyleFields.has(name)&&(node.properties.textStyle?.type==='style'||(name!=='textColor'&&node.properties.typography?.type==='token'))||borderStyleFields.has(name)&&node.properties.borderStyle?.type==='style';
+    const styled=textStyleFields.has(name)&&(node.properties.textStyle?.type==='style'||(isTypographyField(name)&&node.properties.typography?.type==='token'))||borderStyleFields.has(name)&&node.properties.borderStyle?.type==='style';
     const value=node.properties[name]??(styled?undefined:def.defaultValue);
     if(value)values[name]=value;else absent.push(name);
   }

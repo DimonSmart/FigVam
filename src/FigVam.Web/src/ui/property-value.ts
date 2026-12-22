@@ -30,7 +30,7 @@ const labels:Record<string,string> = {
   mainAlignment: 'Выравнивание вдоль оси', crossAlignment: 'Выравнивание поперёк оси',
   overflow: 'Переполнение', scrollbarVisibility: 'Полосы прокрутки', text: 'Текст', textColor: 'Цвет текста', textAlignment: 'Выравнивание текста',
   fontSize: 'Размер шрифта', fontFamily: 'Семейство шрифта', fontFallback: 'Запасное семейство шрифта',
-  fontWeight: 'Толщина шрифта', fontStyle: 'Начертание', lineHeight: 'Межстрочный интервал',
+  fontWeight: 'Толщина шрифта', fontStyle: 'Начертание', underline: 'Подчёркнутый', strikethrough: 'Зачёркнутый', lineHeight: 'Межстрочный интервал',
   letterSpacing: 'Межбуквенный интервал', wrap: 'Перенос строк',
   enabled: 'Доступность', placeholder: 'Подсказка', value: 'Демонстрационное значение', multiline: 'Многострочный режим',
   placeholderColor: 'Цвет подсказки', focusBorderColor: 'Цвет рамки при фокусе', focusBorderWidth: 'Толщина рамки при фокусе',

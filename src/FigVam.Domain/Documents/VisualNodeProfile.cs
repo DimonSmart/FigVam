@@ -608,6 +608,8 @@ public sealed class VisualNodeProfile : INodeProfile
         ("fontFallback", Options("SansSerif", "Serif", "Monospace")),
         ("fontWeight", Options("Normal", "Medium", "Semibold", "Bold")),
         ("fontStyle", Options("Normal", "Italic")),
+        ("underline", Boolean(false)),
+        ("strikethrough", Boolean(false)),
         ("textColor", Color(color))
     ];
 

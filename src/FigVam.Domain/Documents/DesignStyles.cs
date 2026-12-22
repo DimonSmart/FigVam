@@ -21,7 +21,7 @@ public sealed class DesignStyleException(string code, Guid styleId, string field
 public static class DesignStyleValidator
 {
     private static readonly IReadOnlySet<string> TextFields =
-        new HashSet<string>(["typography", "textColor", "fontStyle", "fontFallback"], StringComparer.Ordinal);
+        new HashSet<string>(["typography", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textColor", "fontStyle", "fontFallback", "underline", "strikethrough"], StringComparer.Ordinal);
     private static readonly IReadOnlySet<string> BorderFields =
         new HashSet<string>(["borderColor", "borderWidth", "cornerRadius", "borderPattern", "radiusTopLeft", "radiusTopRight", "radiusBottomRight", "radiusBottomLeft"], StringComparer.Ordinal);
 
@@ -101,6 +101,9 @@ public static class DesignStyleValidator
 // Resolves references for a theme without ever replacing the source document's IDs or fields.
 public sealed class DesignStyleResolver
 {
+    public static readonly IReadOnlySet<string> TypographyPropertyNames =
+        new HashSet<string>(["fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing"], StringComparer.Ordinal);
+
     private readonly DocumentStructure document;
     private readonly INodeProfile profile;
     private readonly DesignTokenResolver tokens;
@@ -126,18 +129,23 @@ public sealed class DesignStyleResolver
         var result = style.BasedOnStyleId is { } parent
             ? Resolve(parent, theme, visiting).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal)
             : new Dictionary<string, NodePropertyValue>(StringComparer.Ordinal);
+        // Older documents can contain a whole Typography token/value. It supplies
+        // the five fields first; individual overrides always take precedence.
+        if (style.Fields.TryGetValue("typography", out var typography))
+            foreach (var field in Typography(typography, theme, style.Id, "typography"))
+                result[field.Key] = field.Value;
         foreach (var (name, value) in style.Fields)
         {
-            if (name == "typography")
-            {
-                foreach (var field in Typography(value, theme, style.Id, name))
-                    result[field.Key] = field.Value;
-            }
-            else
-            {
-                var kind = style.Type == DesignStyleType.TextStyle ? "Text" : "Frame";
-                result[name] = Scalar(kind, name, value, theme, style.Id);
-            }
+            if (name == "typography") continue;
+            var kind = style.Type == DesignStyleType.TextStyle ? "Text" : "Frame";
+            // A Typography token can be the source of an individual text-style
+            // field. Its matching member is projected, not flattened into a
+            // literal, so both themes and subsequent token edits remain live.
+            result[name] = style.Type == DesignStyleType.TextStyle &&
+                TypographyPropertyNames.Contains(name) && value is NodeTokenValue token &&
+                tokens.Find(token.TokenId)?.Type == TokenType.Typography
+                ? Typography(token, theme, style.Id, name)[name]
+                : Scalar(kind, name, value, theme, style.Id);
         }
         visiting.Remove(id);
         return cache[(id, theme)] = result;
@@ -231,10 +239,11 @@ public sealed class DesignStyleResolver
             foreach (var item in Resolve(style.Id, theme))
                 if (profile.GetProperty(node.Kind, item.Key) is not null)
                 {
-                    var sourceField = item.Key is "fontFamily" or "fontSize" or "fontWeight" or "lineHeight" or "letterSpacing"
-                        ? "typography" : item.Key;
+                    var isTypography = TypographyPropertyNames.Contains(item.Key);
                     var sourceStyle = chain.Select(id => document.Styles.First(candidate => candidate.Id == id))
-                        .FirstOrDefault(candidate => candidate.Fields.ContainsKey(sourceField)) ?? style;
+                        .FirstOrDefault(candidate => candidate.Fields.ContainsKey(item.Key) ||
+                            isTypography && candidate.Fields.ContainsKey("typography")) ?? style;
+                    var sourceField = sourceStyle.Fields.ContainsKey(item.Key) ? item.Key : isTypography ? "typography" : item.Key;
                     var tokenIds = sourceStyle.Fields.TryGetValue(sourceField, out var sourceValue)
                         ? TokensIn(sourceValue).Distinct().ToArray() : [];
                     properties[item.Key] = item.Value;

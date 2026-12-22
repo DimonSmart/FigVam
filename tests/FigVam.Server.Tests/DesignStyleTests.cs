@@ -84,6 +84,44 @@ public sealed class DesignStyleTests
         Assert.Equal(new NodeNumberValue(24), updated["fontSize"]);
     }
 
+    [Fact]
+    public void TextStyleOverridesOnlyNamedFieldsAndKeepsThemedTypographyTokenReferences()
+    {
+        var tokenId = Guid.NewGuid(); var baseId = Guid.NewGuid(); var childId = Guid.NewGuid();
+        var typography = new DesignToken(tokenId, "theme.type", TokenType.Typography,
+            Both(new TypographyValue("Arial", 14, 400, 1.3), new TypographyValue("Verdana", 20, 700, 1.6)));
+        var parent = new DesignStyle(baseId, "base", DesignStyleType.TextStyle,
+            new Dictionary<string, NodePropertyValue>
+            {
+                ["typography"] = new NodeTokenValue(tokenId),
+                ["underline"] = new NodeBooleanValue(true)
+            });
+        var child = new DesignStyle(childId, "child", DesignStyleType.TextStyle,
+            new Dictionary<string, NodePropertyValue>
+            {
+                ["fontSize"] = new NodeNumberValue(18),
+                ["fontWeight"] = new NodeTokenValue(tokenId),
+                ["underline"] = new NodeBooleanValue(false),
+                ["strikethrough"] = new NodeBooleanValue(true)
+            }, baseId);
+        var doc = Document([parent, child], [typography]);
+        Assert.Empty(DesignStyleValidator.Validate(doc, Profile));
+        var resolver = new DesignStyleResolver(doc, Profile);
+        var light = resolver.Resolve(childId, TokenTheme.Light);
+        var dark = resolver.Resolve(childId, TokenTheme.Dark);
+        Assert.Equal(new NodeNumberValue(18), light["fontSize"]);
+        Assert.Equal(new NodeNumberValue(18), dark["fontSize"]);
+        Assert.Equal(new NodeStringValue("Verdana"), dark["fontFamily"]);
+        Assert.Equal(new NodeNumberValue(400), light["fontWeight"]);
+        Assert.Equal(new NodeNumberValue(700), dark["fontWeight"]);
+        Assert.Equal(new NodeBooleanValue(false), light["underline"]);
+        Assert.Equal(new NodeBooleanValue(true), dark["strikethrough"]);
+        var updated = child with { Fields = child.Fields.Where(x => x.Key != "fontSize" && x.Key != "underline").ToDictionary() };
+        var inherited = new DesignStyleResolver(Document([parent, updated], [typography]), Profile).Resolve(childId, TokenTheme.Dark);
+        Assert.Equal(new NodeNumberValue(20), inherited["fontSize"]);
+        Assert.Equal(new NodeBooleanValue(true), inherited["underline"]);
+    }
+
     [Theory]
     [InlineData("Text")]
     [InlineData("Button")]

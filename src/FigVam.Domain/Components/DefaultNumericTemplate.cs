@@ -29,7 +29,7 @@ public static class DefaultNumericTemplate
         var field = Props(("widthMode", E("Fill")), ("heightMode", E("Fill")));
         // Retain legacy NumericInput appearance when no custom component is assigned.
         foreach (var name in new[] { "backgroundColor", "borderColor", "borderWidth", "cornerRadius",
-                     "textColor", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle",
+                     "textColor", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle", "underline", "strikethrough",
                      "letterSpacing", "placeholderColor", "focusBorderColor", "focusBorderWidth", "invalidBorderColor" })
             if (profile.GetProperty("TextInput", name) is not null &&
                 (owner.Properties.GetValueOrDefault(name) ?? profile.GetProperty("NumericInput", name)?.DefaultValue) is { } value)

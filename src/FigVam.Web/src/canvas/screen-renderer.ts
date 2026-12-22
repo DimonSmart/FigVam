@@ -257,6 +257,9 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
     const value = enumStyles[name][string(scalar(property(name)))];
     if (value) style[name === 'textAlignment' ? 'textAlign' : name] = value;
   }
+  const decorations = [scalar(property('underline')) === true ? 'underline' : '',
+    scalar(property('strikethrough')) === true ? 'line-through' : ''].filter(Boolean);
+  if (property('underline') || property('strikethrough')) style.textDecorationLine = decorations.join(' ') || 'none';
   const weight = scalar(resolved('fontWeight'));
   const weightValue = enumStyles.fontWeight[String(weight)] ?? (finite(weight) && Number.isInteger(weight) && weight >= 1 && weight <= 1000 ? String(weight) : null);
   if (weightValue) style.fontWeight = weightValue;

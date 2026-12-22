@@ -11,7 +11,7 @@ async function open(page) {
   await expect(page.getByRole('heading', { name: 'Стили оформления' })).toBeVisible();
 }
 
-test('new composite typography and inherited text styles require explicit creation', async ({ page, request }) => {
+test('independent typography and inherited text styles require explicit creation', async ({ page, request }) => {
   await open(page);
   const id = page.url().split('/').pop();
   const headers = { Authorization: `Bearer ${bearer}` };
@@ -27,10 +27,10 @@ test('new composite typography and inherited text styles require explicit creati
 
   await show(page, 'styles');
   await page.locator('#styles-name').fill('text.base');
-  await page.locator('input[aria-label="Типографика: переопределить"]').check();
-  await page.locator('select[aria-label="Типографика: источник"]').selectOption('alias');
-  await page.locator('select[aria-label="Типографика: ссылка на токен"]').selectOption({ label: 'Heading' });
-  await page.locator('input[aria-label="Цвет текста: переопределить"]').check();
+  await page.getByRole('button',{name:'Размер шрифта: источник',exact:true}).click();
+  await page.getByRole('button',{name:/Heading/}).click();
+  await page.getByLabel('Цвет текста',{exact:true}).fill('#123456FF');
+  await page.getByRole('button',{name:'Подчёркнутый',exact:true}).click();
 
   // Source selection and keyboard input are local drafts until Save.
   await page.locator('#styles-name').focus();
@@ -39,24 +39,33 @@ test('new composite typography and inherited text styles require explicit creati
   expect(uncommitted.total).toBe(0);
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(page.locator('#styles-total')).toContainText('1');
-  await expect(page.locator('#styles-preview')).toContainText('Light:');
+  await expect(page.locator('#styles-preview [data-theme=Light] .style-text-sample')).toHaveCSS('font-size','24px');
+  await expect(page.locator('#styles-preview [data-theme=Dark] .style-text-sample')).toHaveCSS('font-size','28px');
 
   await page.locator('#styles-list').selectOption('');
   await page.locator('#styles-name').fill('text.heading');
   await page.locator('#styles-based-on').selectOption({ label: 'text.base' });
-  await page.locator('input[aria-label="Начертание: переопределить"]').check();
-  await page.locator('select[aria-label="Начертание"]').selectOption('Italic');
+  await page.getByRole('button',{name:'Курсив',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Подчёркнутый',exact:true})).toHaveAttribute('aria-pressed','true');
+  await page.getByRole('button',{name:'Подчёркнутый',exact:true}).click();
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(page.locator('#styles-total')).toContainText('2');
   const persisted = await (await request.get(`/api/v1/documents/${id}/styles`, { headers })).json();
   const base = persisted.items.find(item => item.name === 'text.base');
   const heading = persisted.items.find(item => item.name === 'text.heading');
-  expect(base.fields.typography.type).toBe('token');
+  expect(base.fields.fontSize.type).toBe('token');
+  expect(heading.fields.underline.value).toBe(false);
   expect(heading.basedOnStyleId).toBe(base.id);
   expect(heading.fields.fontStyle.value).toBe('Italic');
 
   await page.locator('#styles-list').selectOption(heading.id);
-  await expect(page.locator('#styles-preview')).toContainText('textColor');
+  await expect(page.locator('#styles-preview [data-theme=Light] .style-text-sample')).toHaveCSS('color','rgb(18, 52, 86)');
+  await expect(page.locator('#styles-preview [data-theme=Light] .style-text-sample')).toHaveCSS('font-style','italic');
+  await expect(page.locator('#styles-preview [data-theme=Light] .style-text-sample')).toHaveCSS('text-decoration-line','none');
+  await page.getByRole('button',{name:'Подчёркнутый: источник',exact:true}).click();
+  await page.getByRole('button',{name:/Наследовать/}).click();
+  await expect(page.locator('#styles-preview [data-theme=Light] .style-text-sample')).toHaveCSS('text-decoration-line','underline');
+  await expect.poll(async()=>{const r=await (await request.get(`/api/v1/documents/${id}/styles`,{headers})).json();return r.items.find(s=>s.id===heading.id).fields.underline;}).toBeUndefined();
 });
 
 test('border style editor supports partial fields and rejects invalid color without saving', async ({ page, request }) => {
@@ -210,17 +219,18 @@ test('DTCG import is visible and imported typography can be applied to a reusabl
   await show(page, 'styles');
 
   await page.locator('#styles-name').fill('text.imported');
-  await page.locator('input[aria-label="Типографика: переопределить"]').check();
-  await page.locator('select[aria-label="Типографика: источник"]').selectOption('alias');
-  await page.locator('select[aria-label="Типографика: ссылка на токен"]').selectOption({ label: 'type.body' });
+  await page.getByRole('button',{name:'Шрифт: источник',exact:true}).click();
+  await page.getByRole('button',{name:/type.body/}).click();
+  await page.getByRole('button',{name:'Размер шрифта: источник',exact:true}).click();
+  await page.getByRole('button',{name:/type.body/}).click();
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(page.locator('#styles-total')).toContainText('1');
-  await expect(page.locator('#styles-preview')).toContainText('Arial');
+  await expect(page.locator('#styles-preview [data-theme=Light] .style-text-sample')).toHaveCSS('font-family','Arial, sans-serif');
 
   const styles = await (await request.get(`/api/v1/documents/${id}/styles`, { headers })).json();
-  expect(styles.items[0].fields.typography.type).toBe('token');
+  expect(styles.items[0].fields.fontSize.type).toBe('token');
   const typography = await (await request.get(`/api/v1/documents/${id}/tokens`, { headers })).json();
-  expect(styles.items[0].fields.typography.tokenId)
+  expect(styles.items[0].fields.fontSize.tokenId)
     .toBe(typography.items.find(t => t.name === 'type.body').id);
 });
 
@@ -238,15 +248,13 @@ test('inline typography preview resolves nested font-size aliases independently 
 
   await show(page, 'styles');
   await page.locator('#styles-name').fill('text.inline');
-  await page.locator('input[aria-label="Типографика: переопределить"]').check();
-  await page.locator('select[aria-label="Размер: источник"]').selectOption('alias');
-  await page.locator('select[aria-label="Размер: токен"]').selectOption({ label: 'Font Size' });
+  await page.getByRole('button',{name:'Размер шрифта: источник',exact:true}).click();
+  await page.getByRole('button',{name:/Font Size/}).click();
   await page.getByRole('button', { name: 'Создать стиль' }).click();
   await expect(page.locator('#styles-total')).toContainText('1');
   const preview = page.locator('#styles-preview');
-  await expect(preview).toContainText('Light: typography = Arial · 18 px');
-  await expect(preview).toContainText('Dark: typography = Arial · 22 px');
-  await expect(preview).not.toContainText('typography = —');
+  await expect(preview.locator('[data-theme=Light] .style-text-sample')).toHaveCSS('font-size','18px');
+  await expect(preview.locator('[data-theme=Dark] .style-text-sample')).toHaveCSS('font-size','22px');
 });
 
 test('existing styles apply valid changes automatically and reject invalid intermediate input', async ({ page, request }) => {
@@ -295,11 +303,12 @@ test('automatic style edits queue newer input during an acknowledgement without 
   });
   const radius = page.getByLabel('Радиус углов: значение');
   const width = page.getByLabel('Толщина рамки: значение');
-  await radius.fill('12'); await radius.press('Enter');
-  await expect.poll(() => count).toBe(1);
-  await radius.fill('16'); await radius.press('Enter');
-  await width.fill('3'); await width.press('Enter');
-  release();
+  try {
+    await radius.fill('12'); await radius.press('Enter');
+    await expect.poll(() => count).toBe(1);
+    await radius.fill('16'); await radius.press('Enter');
+    await width.fill('3'); await width.press('Enter');
+  } finally { release(); }
   const read = async () => (await (await request.get(`/api/v1/documents/${id}/styles`, { headers })).json()).items[0];
   await expect.poll(async () => [(await read()).fields.cornerRadius.value, (await read()).fields.borderWidth.value]).toEqual([16, 3]);
   await expect(page.locator('#styles-status')).toHaveText('Стиль сохранён.');
@@ -372,4 +381,53 @@ test('a later edit back to the original value survives an in-flight save and sty
   await expect(page.locator('#styles-list')).toHaveValue('');
   await page.locator('#styles-list').selectOption({label:'border.original'});
   await expect(radius).toHaveValue('8');
+});
+
+test('legacy composite style is editable by independent property without losing live token references', async ({page,request},testInfo)=>{
+  await open(page);
+  const {randomUUID}=require('node:crypto');
+  const id=page.url().split('/').pop(),base='/api/v1/documents/'+id,headers={Authorization:'Bearer '+bearer};
+  const tokenId=randomUUID(),colorId=randomUUID(),parentId=randomUUID(),childId=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),nodeId=randomUUID();
+  let rev=0;
+  const post=async(command,data)=>{
+    const response=await request.post(base+'/commands/'+command,{headers,data:{commandId:randomUUID(),...data}});
+    expect(response.ok(),await response.text()).toBeTruthy(); const body=await response.json();rev=body.revision;return body;
+  };
+  const themed=(size,weight)=>({expression:'literal',value:{type:'typography',fontFamily:'Arial',fontSize:size,fontWeight:weight,lineHeight:1.4,letterSpacing:0}});
+  await post('add-token',{tokenId,name:'typography.body',type:2,values:{Light:themed(18,400),Dark:themed(20,700)}});
+  const color=(red,green,blue)=>({expression:'literal',value:{type:'color',red,green,blue,alpha:255}});
+  await post('add-token',{tokenId:colorId,name:'text.color',type:0,values:{Light:color(18,24,40),Dark:color(250,250,250)}});
+  await post('upsert-style',{expectedRevision:rev,style:{id:parentId,name:'Основной текст',type:0,fields:{fontSize:{type:'number',value:24},underline:{type:'boolean',value:true},textColor:{type:'token',tokenId:colorId}}}});
+  await post('upsert-style',{expectedRevision:rev,style:{id:childId,name:'Подзаголовок',type:0,basedOnStyleId:parentId,fields:{typography:{type:'token',tokenId},fontWeight:{type:'number',value:700},fontStyle:{type:'enum',value:'Normal'}}}});
+  await post('add-page',{pageId});
+  await post('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+  await post('add-node',{nodeId,parentId:screenId,kind:'Text',properties:{text:{type:'string',value:'Утренний кофе'},textStyle:{type:'style',styleId:childId}}});
+  await page.reload();
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'styles');
+  await page.locator('#styles-list').selectOption(childId);
+  const sample=page.locator('#styles-preview [data-theme=Light] .style-text-sample');
+  await expect(sample).toHaveCSS('font-size','18px');
+  await expect(sample).toHaveCSS('font-weight','700');
+  await expect(sample).toHaveCSS('text-decoration-line','underline');
+  await page.getByRole('button',{name:'Размер шрифта: источник',exact:true}).click();
+  await page.getByRole('button',{name:/Наследовать/}).click();
+  await expect(sample).toHaveCSS('font-size','24px');
+  const saved=async()=>{const r=await (await request.get(base+'/styles',{headers})).json();return r.items.find(s=>s.id===childId);};
+  await expect.poll(async()=> (await saved()).fields.typography).toBeUndefined();
+  expect((await saved()).fields.fontSize).toBeUndefined();
+  expect((await saved()).fields.fontFamily.tokenId).toBe(tokenId);
+  expect((await saved()).fields.lineHeight.tokenId).toBe(tokenId);
+  expect((await saved()).fields.fontWeight.value).toBe(700);
+  await page.getByRole('button',{name:'Шрифт: источник',exact:true}).click();
+  await page.screenshot({path:testInfo.outputPath('typography.png')});
+  await page.keyboard.press('Escape');
+  await page.screenshot({path:testInfo.outputPath('typography-closed.png')});
+  await show(page,'layers');
+  await page.locator('#screens button.screen-select').first().click();
+  const surface=page.locator(`[data-visual-node="${nodeId}"] > .visual-surface`);
+  await expect(surface).toHaveCSS('font-size','24px');
+  await expect(surface).toHaveCSS('font-weight','700');
+  await expect(surface).toHaveCSS('text-decoration-line','underline');
 });

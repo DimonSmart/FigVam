@@ -111,27 +111,34 @@ internal sealed class CssResourceWriter(DocumentStructure document)
         foreach (var style in document.Styles.OrderBy(s => s.Id))
         {
             output.Append(Selector(style.Id)).Append(" {\n");
-            foreach (var (field, value) in StyleFields(style, []).OrderBy(p => p.Key, StringComparer.Ordinal))
+            var fields = StyleFields(style, []);
+            if (fields.Remove("font-fallback", out var fallback))
+                fields["font-family"] = fields.TryGetValue("font-family", out var family) ? family + ", " + fallback : fallback;
+            var hasUnderline = fields.Remove("underline", out var underline);
+            var hasStrike = fields.Remove("strikethrough", out var strike);
+            if (hasUnderline || hasStrike)
             {
-                if (field == "typography")
-                {
-                    foreach (var (name, css) in StyleTypography(value))
-                        output.Append("  ").Append(name).Append(": ").Append(css).Append(";\n");
-                }
-                else if (StyleValue(field, value) is { } css)
-                    output.Append("  ").Append(CssProperty(field)).Append(": ").Append(css).Append(";\n");
+                var decorations = new[] { underline == "true" ? "underline" : null, strike == "true" ? "line-through" : null }
+                    .OfType<string>().ToArray();
+                fields["text-decoration-line"] = decorations.Length == 0 ? "none" : string.Join(" ", decorations);
             }
+            foreach (var (field, css) in fields.OrderBy(p => p.Key, StringComparer.Ordinal))
+                output.Append("  ").Append(field).Append(": ").Append(css).Append(";\n");
             output.Append("}\n");
         }
         return output.ToString();
     }
 
-    private Dictionary<string, NodePropertyValue> StyleFields(DesignStyle style, HashSet<Guid> visiting)
+    private Dictionary<string, string> StyleFields(DesignStyle style, HashSet<Guid> visiting)
     {
         if (!visiting.Add(style.Id)) throw new InvalidOperationException("Validated styles cannot inherit cyclically.");
         var result = style.BasedOnStyleId is { } parent
-            ? StyleFields(styles[parent], visiting) : new Dictionary<string, NodePropertyValue>();
-        foreach (var (name, value) in style.Fields) result[name] = value;
+            ? StyleFields(styles[parent], visiting) : new Dictionary<string, string>();
+        if (style.Fields.TryGetValue("typography", out var typography))
+            foreach (var (name, value) in StyleTypography(typography)) result[name] = value;
+        foreach (var (name, value) in style.Fields)
+            if (name != "typography" && StyleValue(name, value) is { } css)
+                result[CssProperty(name)] = css;
         visiting.Remove(style.Id);
         return result;
     }
@@ -143,17 +150,25 @@ internal sealed class CssResourceWriter(DocumentStructure document)
         "radiusTopLeft" => "border-top-left-radius", "radiusTopRight" => "border-top-right-radius",
         "radiusBottomRight" => "border-bottom-right-radius", "radiusBottomLeft" => "border-bottom-left-radius",
         "borderPattern" => "border-style",
-        "fontFallback" => "font-family", _ => name
+        "fontFallback" => "font-fallback", "fontFamily" => "font-family", "fontSize" => "font-size",
+        "fontWeight" => "font-weight", "lineHeight" => "line-height", "letterSpacing" => "letter-spacing", _ => name
     };
 
-    private static string? StyleValue(string name, NodePropertyValue value)
+    private string? StyleValue(string name, NodePropertyValue value)
     {
-        if (value is NodeTokenValue token) return Var(token.TokenId);
+        if (value is NodeTokenValue token)
+            return tokens.TryGetValue(token.TokenId, out var definition) && definition.Type == TokenType.Typography &&
+                DesignStyleResolver.TypographyPropertyNames.Contains(name)
+                ? "var(" + Key(token.TokenId) + "-" + CssProperty(name) + ")" : Var(token.TokenId);
         return (name, value) switch
         {
             ("textColor" or "borderColor", NodeColorValue c) => CssColor(c.Red, c.Green, c.Blue, c.Alpha),
-            ("borderWidth" or "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft", NodeNumberValue n) => Number(n.Value) + "px",
+            ("fontSize" or "letterSpacing" or "borderWidth" or "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft", NodeNumberValue n) => Number(n.Value) + "px",
             ("borderPattern", NodeEnumValue e) => e.Value switch { "Dashed" => "dashed", "Dotted" => "dotted", _ => "solid" },
+            ("fontFamily", NodeStringValue family) => CssString(family.Value),
+            ("fontWeight" or "lineHeight", NodeNumberValue n) => Number(n.Value),
+            ("fontWeight", NodeEnumValue e) => e.Value switch { "Medium" => "500", "Semibold" => "600", "Bold" => "700", _ => "400" },
+            ("underline" or "strikethrough", NodeBooleanValue b) => b.Value ? "true" : "false",
             ("fontStyle", NodeEnumValue e) => e.Value == "Italic" ? "italic" : "normal",
             ("fontFallback", NodeEnumValue e) => e.Value switch
             {

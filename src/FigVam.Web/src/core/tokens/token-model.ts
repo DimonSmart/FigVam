@@ -14,7 +14,9 @@ export interface TypographyValue {
   lineHeight: number;
   letterSpacing?: number;
 }
-export type TypographyField = 'fontFamily' | 'fontSize' | 'fontWeight' | 'lineHeight' | 'letterSpacing';
+export const typographyFields = ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing'] as const;
+export type TypographyField = typeof typographyFields[number];
+export const isTypographyField=(field:string):field is TypographyField=>typographyFields.includes(field as TypographyField);
 export type TypographyFieldsValue = { type: 'typographyFields' } & Partial<Record<TypographyField, TokenExpression>>;
 export interface ShadowValue {
   type: 'shadow';

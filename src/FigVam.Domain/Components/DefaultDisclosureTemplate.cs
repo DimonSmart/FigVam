@@ -205,7 +205,7 @@ public static class DefaultDisclosureTemplate
             {
                 properties = OwnerAppearance(properties, role.Kind, "backgroundColor", "borderColor", "borderWidth",
                     "cornerRadius", "radiusTopLeft", "radiusTopRight", "radiusBottomLeft", "radiusBottomRight",
-                    "shadow", "linearGradient", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle",
+                    "shadow", "linearGradient", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle", "underline", "strikethrough",
                     "textColor", "hoverBackgroundColor", "pressedBackgroundColor", "focusBorderColor",
                     "focusBorderWidth", "invalidBorderColor", "activeColor", "invalid");
                 if (owner.Kind == "Select")
@@ -227,7 +227,7 @@ public static class DefaultDisclosureTemplate
                         .SetItem("wrap", new NodeBooleanValue(false))
                         .SetItem("fontSize", new NodeNumberValue(14));
                     properties = OwnerAppearance(properties, role.Kind, "textColor", "fontSize", "fontFamily", "fontFallback",
-                        "fontWeight", "fontStyle", "lineHeight", "letterSpacing");
+                        "fontWeight", "fontStyle", "underline", "strikethrough", "lineHeight", "letterSpacing");
                     if (role.Role == "Chevron")
                         properties = properties.SetItem("width", new NodeNumberValue(16))
                             .SetItem("textAlignment", new NodeEnumValue("Center"));
@@ -251,7 +251,7 @@ public static class DefaultDisclosureTemplate
                 properties = OwnerAppearance(properties.SetItem("backgroundColor", paper).SetItem("textColor", ink)
                     .SetItem("borderColor", outline), role.Kind, "backgroundColor", "borderColor", "borderWidth",
                     "cornerRadius", "radiusTopLeft", "radiusTopRight", "radiusBottomLeft", "radiusBottomRight",
-                    "textColor", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle",
+                    "textColor", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle", "underline", "strikethrough",
                     "focusBorderColor", "focusBorderWidth", "invalidBorderColor", "invalid");
             if (role.Kind == "Slider")
             {

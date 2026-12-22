@@ -139,13 +139,15 @@ public sealed class McpNodeSchemaDiscoveryTests
         var legacyBytes = kinds.Sum(k => Bytes(McpNodeSchemaDiscovery.Legacy(k, ControlTemplateContracts.All, compact: true)));
         var summaryBytes = Bytes(Describe(kinds, "summary"));
         var compactBytes = Bytes(Describe(kinds, "compact"));
-        var sizes = $"summary={summaryBytes} compact={compactBytes} legacy={legacyBytes} UTF-8 bytes";
-        // Wave 2 adds full control contracts (roles, context and action payloads).
-        // Keep the original absolute property-discovery budget independently;
-        // the additional metadata has its own measured bounded allowance.
-        Assert.True(Bytes(Describe(kinds, "summary", ["properties"])) <= 9000, sizes);
-        Assert.True(Bytes(Describe(kinds, "compact", ["properties"])) <= 16000, sizes);
-        Assert.True(summaryBytes <= 14000 && summaryBytes <= legacyBytes * .30, sizes);
+        var summaryProperties = Bytes(Describe(kinds, "summary", ["properties"]));
+        var compactProperties = Bytes(Describe(kinds, "compact", ["properties"]));
+        var sizes = $"summary={summaryBytes} (properties={summaryProperties}) compact={compactBytes} (properties={compactProperties}) legacy={legacyBytes} UTF-8 bytes";
+        // Keep separate absolute budgets for property discovery and total metadata.
+        // Allow up to 500 bytes for the two newly discoverable text decorations;
+        // the relative budgets remain unchanged.
+        Assert.True(summaryProperties <= 9500, sizes);
+        Assert.True(compactProperties <= 16500, sizes);
+        Assert.True(summaryBytes <= 14500 && summaryBytes <= legacyBytes * .30, sizes);
         Assert.True(compactBytes <= 20000 && compactBytes <= legacyBytes * .50, sizes);
     }
 

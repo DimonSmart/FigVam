@@ -1,3 +1,4 @@
+import { isTypographyField } from '../../core/tokens/token-model';
 import { anchor, automaticParent, positioned, planConstraintChange, type ConstraintField } from '../../canvas/parent-constraints';
 import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
 import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
@@ -54,7 +55,7 @@ export function createVisualNodeEditor({
 }:Options) {
   let optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   const textStyledFields = new Set(['textColor', 'fontFamily', 'fontSize', 'fontWeight',
-    'lineHeight', 'letterSpacing', 'fontStyle', 'fontFallback']);
+    'lineHeight', 'letterSpacing', 'fontStyle','underline','strikethrough', 'fontFallback']);
   const borderStyledFields = new Set(['borderColor', 'borderWidth', 'cornerRadius', 'borderPattern', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft']);
   const operations=new Map<string,Operation>(),paletteDrafts=new Map<string,Palette>(),inspectorDrafts=new Map<string,Draft>(),canvasDrafts=new Map<string,Draft>();
   let context:Context=getContext(),model:Model|null=null,modelKey:string|null=null,resolvedModelKey:string|null=null,modelScope:string|null=null,loadedKey:string|undefined,loadError='',queued=false;
@@ -423,7 +424,7 @@ export function createVisualNodeEditor({
       if(prefix==='visual-property'){
         const overridden=Boolean(context.variantId&&model?.overridden?.get(node?.id??'')?.has(name));
         entry.variantOverride=overridden;
-        const hasStyle=textStyledFields.has(name)?node?.properties.textStyle?.type==='style'||node?.properties.typography?.type==='token'&&name!=='textColor':
+        const hasStyle=textStyledFields.has(name)?node?.properties.textStyle?.type==='style'||node?.properties.typography?.type==='token'&&isTypographyField(name):
           borderStyledFields.has(name)&&node?.properties.borderStyle?.type==='style';
         const localOverride=!context.variantId&&hasStyle&&node?.properties[name]!==undefined;
         entry.styleOverride=Boolean(localOverride);

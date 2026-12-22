@@ -5,7 +5,7 @@ import type { ComponentVisualData, ComponentVisualLoader, VisualContext } from '
 import { resolveTokenValue, tokenValueText, normalizedTokenCategory } from '../../core/tokens/token-resolution';
 import type { CSSProperties } from 'react';
 import type { ResolvableValue, Theme, TokenMap } from '../../core/tokens/token-model';
-import { resolveStyleSample, styleType, type DesignStyle } from '../styles/style-values';
+import { resolveStyleSample, textStyleCss, styleType, type DesignStyle } from '../styles/style-values';
 import { record } from '../../api/decode';
 import { Button } from '../../ui/Button';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
@@ -138,6 +138,6 @@ function StyleSample({id,styles,tokens,theme}:{id:string;styles:ReadonlyMap<stri
   const scalar=(key:string)=>{const v=get(key);return v&&'value' in v?v.value:undefined;};
   const number=(key:string)=>{const v=scalar(key);return typeof v==='number'?v:undefined;};
   const errors=Object.values(fields).flatMap(f=>f.error?[f.error]:[]);
-  const css:CSSProperties=styleType(style)==='TextStyle'?{...typographyCss(get('typography')),color:rgba(get('textColor')),fontStyle:scalar('fontStyle')==='Italic'?'italic':'normal'}:{display:'inline-block',padding:'4px 8px',borderStyle:scalar('borderPattern')==='Dashed'?'dashed':scalar('borderPattern')==='Dotted'?'dotted':'solid',borderColor:rgba(get('borderColor')),borderWidth:Math.min(number('borderWidth')??1,12),borderRadius:number('cornerRadius'),borderTopLeftRadius:number('radiusTopLeft'),borderTopRightRadius:number('radiusTopRight'),borderBottomRightRadius:number('radiusBottomRight'),borderBottomLeftRadius:number('radiusBottomLeft')};
+  const css:CSSProperties=styleType(style)==='TextStyle'?{...textStyleCss(fields),fontSize:Math.min(Number(textStyleCss(fields).fontSize),32)}:{display:'inline-block',padding:'4px 8px',borderStyle:scalar('borderPattern')==='Dashed'?'dashed':scalar('borderPattern')==='Dotted'?'dotted':'solid',borderColor:rgba(get('borderColor')),borderWidth:Math.min(number('borderWidth')??1,12),borderRadius:number('cornerRadius'),borderTopLeftRadius:number('radiusTopLeft'),borderTopRightRadius:number('radiusTopRight'),borderBottomRightRadius:number('radiusBottomRight'),borderBottomLeftRadius:number('radiusBottomLeft')};
   return <><span style={css}>Aa</span>{errors.length>0&&<small>{errors.join('; ')}</small>}</>;
 }
