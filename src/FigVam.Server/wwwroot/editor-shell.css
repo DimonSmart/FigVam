@@ -2207,3 +2207,7 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .preview-inspector-heading { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 10px; border-bottom:1px solid var(--ui-border); }
 .preview-inspector-heading button { width:28px; min-height:26px; padding:0; }
 @media(max-width:900px) { #editor-preview > .document-panel.preview-header { display:flex; flex-wrap:wrap; justify-content:space-between; } .preview-header-controls { flex-wrap:wrap; } }
+
+/* Interpolate cursor samples, but never animate while adjusting the local viewport. */
+.presence-marker[data-animate=true] { transition:left 80ms linear,top 80ms linear; }
+@media(prefers-reduced-motion:reduce) { .presence-marker[data-animate=true] { transition:none; } }

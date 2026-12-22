@@ -2,7 +2,7 @@ import { GuidedWorkspace, type GuidedActions } from '../guided/guided-workspace'
 import { ComponentPropertyPickerContext,type ComponentPropertyPicker } from './component-property-picker';
 import { ComponentInspectorContext } from '../components/component-inspector-context';
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps } from 'react';
-import { Crosshair, PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, type LucideIcon } from 'lucide-react';
+import { Crosshair, PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, MousePointer2, type LucideIcon } from 'lucide-react';
 import { StyleNavigationContext } from '../styles/style-navigation';
 import { FontLibrary } from '../assets/font-library';
 import { ImageLibrary, type ImageLibraryContext } from '../assets/image-library';
@@ -34,7 +34,7 @@ export type DocumentMode = 'editor' | 'library' | 'datasets' | 'guided';
 interface ShellActions {
   guided:GuidedActions;
   previewChrome:PreviewChrome;
-  canvasChrome:CanvasChrome;zoomIn():void;zoomOut():void;fitCanvas():void;actualSize():void;setGrid(next:Partial<GridSettings>):void;setShowDataPreview?(next:boolean):void;addGuide(axis:GuideAxis):void;
+  canvasChrome:CanvasChrome;zoomIn():void;zoomOut():void;fitCanvas():void;actualSize():void;setGrid(next:Partial<GridSettings>):void;setShowDataPreview?(next:boolean):void;setShowPresenceCursors?(value:boolean):void;addGuide(axis:GuideAxis):void;
   openPreview():void;closePreview():void;openDataset?(id:string):void;configurePlayground?(patch:Partial<import('../../api/schema.generated').components['schemas']['ComponentPlaygroundStart']>):void;restorePlayground?():void;refreshPlaygroundSource?():void;loadPlaygroundChoices?(kind:'components'|'datasets'):void;loadPlaygroundFixture?(datasetId:string):Promise<string>;clearPlaygroundJournal?():void;duplicatePlayground?():void;activateComparison?():void;closeComparison?():void;changePlaygroundEnvironment?(patch:{zoom?:number|'Fit';background?:string}):void;setPlaygroundVariable?(id:string,value:import('../../api/schema.generated').components['schemas']['PrototypeValue'],item?:import('../../api/schema.generated').components['schemas']['PreviewCollectionAddress'],surface?:string):void;setPlaygroundInspectState?(states:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride'][]|null,control?:import('../../api/schema.generated').components['schemas']['ControlPartStateOverride']|null,variant?:string|null):void;selectPlaygroundRuntimeTarget?(id:string):void;selectPlaygroundSlot?(id:string):void;inspectPreview(open:boolean,surface?:string,offset?:number):void;inspectCollections(open:boolean,repeater?:string,item?:string,offset?:number):void;changeCollection(repeater:string,event:'SetCollectionView'|'SelectCollectionItem'|'SelectAllCollectionItems',value:string|null):void;changePreviewTheme(theme:Theme):void;changePreviewMode?(mode:import('../../canvas/preview-presentation').PreviewPresentationMode):void;changeResponsiveWidth?(width:import('../../canvas/preview-presentation').ResponsiveWidth):void;resetPreview():void;previewBack():void;retryRender():void;
   beforePrototypeLeave(resume:()=>void):boolean;
   navigateStyle(id:string):void;
@@ -142,6 +142,7 @@ function CanvasToolbar({shell,theme}:{shell:EditorShellController;theme:Theme}){
             <section aria-labelledby="canvas-display-heading">
               <h3 id="canvas-display-heading">Отображение</h3>
               <CanvasSetting id="show-data-preview" icon={Database} label="Показать данные на холсте" aria-pressed={state.showDataPreview!==false} disabled={!state.available||!!state.authoring} onClick={()=>shell.setShowDataPreview?.(state.showDataPreview===false)}/>
+              <CanvasSetting id="show-presence-cursors" icon={MousePointer2} label="Курсоры участников" aria-pressed={state.showPresenceCursors!==false} onClick={()=>shell.setShowPresenceCursors?.(state.showPresenceCursors===false)}/>
               <div className="canvas-setting canvas-theme-setting">Тема документа <ThemeSwitch id="design-theme" label="Тема документа" theme={theme} onChange={shell.changePreviewTheme}/></div>
             </section>
           </Popover.Popup>

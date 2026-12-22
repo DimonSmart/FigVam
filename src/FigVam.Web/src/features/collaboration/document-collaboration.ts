@@ -10,6 +10,7 @@ interface CollaborationOptions {
   readRevision(signal: AbortSignal, revision: number, changes?: readonly CommittedChange[]): Promise<unknown>;
   onRecovering?(): void;
   onConnected?(): void;
+  onPresence?(event: unknown): void;
   onConnectionStatus(status: string, state: ConnectionState): void;
   onAccessLost(status: number): void;
   readRole(id: string, signal: AbortSignal): Promise<string | null>;
@@ -24,7 +25,7 @@ function isRevision(value: unknown): value is number {
 }
 
 export function createDocumentCollaboration({
-  auth, request, workspace, isEditorVisible, readRevision, onConnectionStatus, onAccessLost, readRole, onRoleChanged, onUnauthorized, onRecovering, onConnected
+  auth, request, workspace, isEditorVisible, readRevision, onConnectionStatus, onAccessLost, readRole, onRoleChanged, onUnauthorized, onRecovering, onConnected, onPresence
 }: CollaborationOptions) {
   let liveController: AbortController | null = null;
   function stop() {
@@ -73,6 +74,7 @@ export function createDocumentCollaboration({
       if (!isRecord(event) || typeof event.code !== 'string') throw new Error('Некорректное событие');
       if (event.code === 'FORBIDDEN') throw new ApiError(403, {});
       if (event.code === 'RECONNECT_REQUIRED') throw new Error('Требуется восстановление');
+      if (event.code === 'PRESENCE') { onPresence?.(event); return; }
       if (event.code !== 'CHANGE') {
         await flushChanges();
         if (event.code === 'HEARTBEAT') await reconcileRole();
@@ -108,7 +110,7 @@ export function createDocumentCollaboration({
         if (!active()) return;
         if ((workspace.revision ?? -1) < recovery.revision) throw new Error('Не удалось восстановить ревизию');
         const response = await fetch(`${base}/events?lastSeenRevision=${workspace.revision}`, {
-          signal, cache: 'no-store', credentials: auth.credentialsMode(), redirect: 'error', headers: auth.authHeaders(workspace.token ?? '')
+          signal, cache: 'no-store', credentials: auth.credentialsMode(), redirect: 'error', headers: {...auth.authHeaders(workspace.token ?? ''), 'X-FigVam-Presence': '1'}
         });
         body = response.body;
         if (!active()) return;

@@ -13013,7 +13013,7 @@ export interface paths {
         };
         /**
          * Subscribe to committed document changes
-         * @description SSE frames: event is the code, data is DocumentSubscriptionMessage JSON. READY opens the requested cursor; CHANGE carries a committed event and its SSE id equals revision; HEARTBEAT does not advance the cursor. FORBIDDEN terminates on revoked read access. On RECONNECT_REQUIRED, EOF or a revision gap call GET reconnect with the last applied revision, apply its events/snapshot and subscribe from the resulting revision. Requires Authorization bearer header; only lastSeenRevision is accepted in query. Last-Event-ID is ignored. Ordered shared-journal polling every 100ms; limits: 5 streams per actor, 128 per process, 5s write deadline, 1h/token-expiry lifetime. No exactly-once network delivery guarantee.
+         * @description SSE frames: event is the code, data is DocumentSubscriptionMessage JSON. READY opens the requested cursor; CHANGE carries a committed event and its SSE id equals revision; HEARTBEAT does not advance the cursor. X-FigVam-Presence: 1 opts in to ephemeral PRESENCE snapshots without SSE id or cursor advancement. FORBIDDEN terminates on revoked read access. On RECONNECT_REQUIRED, EOF or a revision gap call GET reconnect with the last applied revision, apply its events/snapshot and subscribe from the resulting revision. Requires Authorization bearer header; only lastSeenRevision is accepted in query. Last-Event-ID is ignored. Ordered shared-journal polling every 100ms; limits: 5 streams per actor, 128 per process, 5s write deadline, 1h/token-expiry lifetime. No exactly-once network delivery guarantee.
          */
         get: {
             parameters: {
@@ -18726,8 +18726,10 @@ export interface components {
         DocumentSubscriptionMessage: {
             change?: null | components["schemas"]["CommittedDocumentEvent"];
             code: string;
+            participants?: null | components["schemas"]["PresenceParticipant"][];
             /** Format: int64 */
             revision: number | string;
+            selfActorId?: null | string;
         };
         DuplicateScreenRequest: {
             /** Format: uuid */
@@ -19513,6 +19515,7 @@ export interface components {
         PresenceParticipantsResponse: {
             code: string;
             participants: components["schemas"]["PresenceParticipant"][];
+            selfActorId?: null | string;
         };
         PresenceUpdateRequest: {
             color: string;

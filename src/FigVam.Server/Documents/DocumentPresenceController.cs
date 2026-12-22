@@ -30,7 +30,7 @@ public sealed class PresenceUpdateRequest
 }
 
 public sealed record PresenceUpdateResponse(string Code);
-public sealed record PresenceParticipantsResponse(string Code, IReadOnlyList<PresenceParticipant> Participants);
+public sealed record PresenceParticipantsResponse(string Code, IReadOnlyList<PresenceParticipant> Participants, string? SelfActorId = null);
 
 [ApiController, Authorize, Route("api/v1/documents/{documentId}/presence")]
 [Produces("application/json")]
@@ -55,7 +55,7 @@ public sealed class DocumentPresenceController(IDocumentPresence presence) : Con
     public async Task<IActionResult> Read(Guid documentId, CancellationToken cancellationToken)
     {
         var result = await presence.ReadAsync(documentId, User.GetDocumentActor(), cancellationToken);
-        return result.Code == "PRESENCE" ? Ok(new PresenceParticipantsResponse(result.Code, result.Participants!)) : Error(result.Code);
+        return result.Code == "PRESENCE" ? Ok(new PresenceParticipantsResponse(result.Code, result.Participants!, User.GetDocumentActor().Id)) : Error(result.Code);
     }
 
     private ObjectResult Error(string code)

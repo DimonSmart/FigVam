@@ -14,9 +14,9 @@ public sealed class DocumentSubscriptionController(IDocumentReconnectReader read
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Stream committed changes as SSE after lastSeenRevision. On RECONNECT_REQUIRED or EOF use reconnect, then subscribe from the recovered revision.</summary>
-    /// <remarks>Bearer header required. Data is DocumentSubscriptionMessage JSON. Only CHANGE advances the cursor; its SSE id equals revision. READY and HEARTBEAT do not confirm new state. FORBIDDEN terminates after access revocation. No Last-Event-ID or query tokens. Maximum 5 streams per actor and 128 per process, 5 second write deadline, 1 hour lifetime bounded by token expiry. Journal polling interval is 100 ms.</remarks>
+    /// <remarks>Bearer header required. Data is DocumentSubscriptionMessage JSON. Only CHANGE advances the cursor; its SSE id equals revision. READY, HEARTBEAT and optional PRESENCE do not confirm new document state. Opt in with X-FigVam-Presence: 1. FORBIDDEN terminates after access revocation. No Last-Event-ID or query tokens. Maximum 5 streams per actor and 128 per process, 5 second write deadline, 1 hour lifetime bounded by token expiry. Journal polling interval is 100 ms.</remarks>
     [HttpGet, EndpointSummary("Subscribe to committed document changes")]
-    [EndpointDescription("SSE frames: event is the code, data is DocumentSubscriptionMessage JSON. READY opens the requested cursor; CHANGE carries a committed event and its SSE id equals revision; HEARTBEAT does not advance the cursor. FORBIDDEN terminates on revoked read access. On RECONNECT_REQUIRED, EOF or a revision gap call GET reconnect with the last applied revision, apply its events/snapshot and subscribe from the resulting revision. Requires Authorization bearer header; only lastSeenRevision is accepted in query. Last-Event-ID is ignored. Ordered shared-journal polling every 100ms; limits: 5 streams per actor, 128 per process, 5s write deadline, 1h/token-expiry lifetime. No exactly-once network delivery guarantee.")]
+    [EndpointDescription("SSE frames: event is the code, data is DocumentSubscriptionMessage JSON. READY opens the requested cursor; CHANGE carries a committed event and its SSE id equals revision; HEARTBEAT does not advance the cursor. X-FigVam-Presence: 1 opts in to ephemeral PRESENCE snapshots without SSE id or cursor advancement. FORBIDDEN terminates on revoked read access. On RECONNECT_REQUIRED, EOF or a revision gap call GET reconnect with the last applied revision, apply its events/snapshot and subscribe from the resulting revision. Requires Authorization bearer header; only lastSeenRevision is accepted in query. Last-Event-ID is ignored. Ordered shared-journal polling every 100ms; limits: 5 streams per actor, 128 per process, 5s write deadline, 1h/token-expiry lifetime. No exactly-once network delivery guarantee.")]
     [ProducesResponseType<DocumentSubscriptionMessage>(200, "text/event-stream")]
     [ProducesResponseType<ApiError>(400), ProducesResponseType<ApiError>(401), ProducesResponseType<ApiError>(403), ProducesResponseType<ApiError>(429)]
     public async Task<IActionResult> Read(Guid documentId, [FromQuery] long? lastSeenRevision, CancellationToken cancellationToken)
@@ -52,7 +52,8 @@ public sealed class DocumentSubscriptionController(IDocumentReconnectReader read
         }
         try
         {
-            await foreach (var message in subscriptions.ReadAsync(documentId, lastSeenRevision.Value, actor, lifetime.Token))
+            var includePresence = Request.Headers["X-FigVam-Presence"] == "1";
+            await foreach (var message in subscriptions.ReadAsync(documentId, lastSeenRevision.Value, actor, lifetime.Token, includePresence))
                 await Send(message.Code, message, message.Code == "CHANGE" ? message.Revision : null);
         }
         catch (OperationCanceledException) { HttpContext.Abort(); }

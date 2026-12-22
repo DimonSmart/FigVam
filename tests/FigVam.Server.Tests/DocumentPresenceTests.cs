@@ -82,6 +82,37 @@ public sealed class DocumentPresenceTests
     }
 
     [Fact]
+    public async Task SnapshotsChangeOnlyWithPresenceOrExpiryAndRecheckAccess()
+    {
+        var document = Guid.NewGuid(); var actor = new DocumentActor("alice");
+        var other = new DocumentActor("bob");
+        var rights = new Rights(); rights.Allowed.UnionWith([(actor.Id, document), (other.Id, document)]);
+        var clock = new Clock(); var service = new DocumentPresence(rights, clock, TimeSpan.FromSeconds(10));
+        var initial = (await service.ReadIfChangedAsync(document, actor, null))!;
+        Assert.Empty(initial.Result.Participants!);
+        Assert.Null(await service.ReadIfChangedAsync(document, actor, initial.Version));
+        var update = Update("Bob");
+        await service.UpdateAsync(document, other, update);
+        var first = (await service.ReadIfChangedAsync(document, actor, initial.Version))!;
+        Assert.Equal("Bob", Assert.Single(first.Result.Participants!).Name);
+        clock.Now += TimeSpan.FromSeconds(5);
+        await service.UpdateAsync(document, other, update);
+        Assert.Null(await service.ReadIfChangedAsync(document, actor, first.Version));
+        await service.UpdateAsync(document, other, update with { Cursor = new(25, 30) });
+        var moved = (await service.ReadIfChangedAsync(document, actor, first.Version))!;
+        Assert.NotEqual(first.Version, moved.Version);
+        Assert.Equal(new PresenceCursor(25, 30), Assert.Single(moved.Result.Participants!).Cursor);
+        clock.Now += TimeSpan.FromSeconds(10);
+        var expired = (await service.ReadIfChangedAsync(document, actor, moved.Version))!;
+        Assert.Empty(expired.Result.Participants!);
+        rights.Allowed.Remove((actor.Id, document));
+        await service.UpdateAsync(document, other, update);
+        var denied = (await service.ReadIfChangedAsync(document, actor, expired.Version))!;
+        Assert.Equal("FORBIDDEN", denied.Result.Code);
+        Assert.Null(denied.Result.Participants);
+    }
+
+    [Fact]
     public async Task PresenceDoesNotChangeRevisionOrJournal()
     {
         var directory = Path.Combine(Path.GetTempPath(), "figvam-presence-" + Guid.NewGuid());

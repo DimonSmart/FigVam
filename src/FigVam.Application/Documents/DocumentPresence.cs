@@ -6,12 +6,15 @@ public sealed record PresenceUpdate(string Name, string Color, PresenceCursor? C
 public sealed record PresenceParticipant(string ActorId, string Name, string Color, PresenceCursor? Cursor,
     IReadOnlyList<Guid> SelectedIds, Guid? ScreenId);
 public sealed record PresenceResult(string Code, IReadOnlyList<PresenceParticipant>? Participants = null);
+public sealed record PresenceSnapshot(long Version, PresenceResult Result);
 
 public interface IDocumentPresence
 {
     Task<PresenceResult> UpdateAsync(Guid documentId, DocumentActor actor, PresenceUpdate update,
         CancellationToken cancellationToken = default);
     Task<PresenceResult> ReadAsync(Guid documentId, DocumentActor actor,
+        CancellationToken cancellationToken = default);
+    Task<PresenceSnapshot?> ReadIfChangedAsync(Guid documentId, DocumentActor actor, long? knownVersion,
         CancellationToken cancellationToken = default);
 }
 
@@ -22,8 +25,14 @@ public sealed class DocumentPresence : IDocumentPresence
     private readonly TimeProvider timeProvider;
     private readonly TimeSpan timeToLive;
     private readonly Lock sync = new();
-    private readonly Dictionary<Guid, Dictionary<string, Entry>> documents = [];
+    private readonly Dictionary<Guid, DocumentEntries> documents = [];
+    private long sequence;
     private sealed record Entry(PresenceParticipant Participant, DateTimeOffset ExpiresAt);
+    private sealed class DocumentEntries
+    {
+        public Dictionary<string, Entry> Participants { get; } = [];
+        public long Version { get; set; }
+    }
 
     public DocumentPresence(IDocumentAuthorization authorization, TimeProvider timeProvider, TimeSpan timeToLive)
     {
@@ -52,10 +61,16 @@ public sealed class DocumentPresence : IDocumentPresence
         {
             var now = timeProvider.GetUtcNow();
             RemoveExpired(now);
-            if (!documents.TryGetValue(documentId, out var participants))
-                documents.Add(documentId, participants = []);
-            participants[actor.Id] = new(new(actor.Id, update.Name, update.Color, update.Cursor,
-                update.SelectedIds.ToArray(), update.ScreenId), now + timeToLive);
+            if (!documents.TryGetValue(documentId, out var document))
+                documents.Add(documentId, document = new());
+            var participant = new PresenceParticipant(actor.Id, update.Name, update.Color, update.Cursor,
+                update.SelectedIds.ToArray(), update.ScreenId);
+            if (!document.Participants.TryGetValue(actor.Id, out var old) ||
+                old.Participant.Name != participant.Name || old.Participant.Color != participant.Color ||
+                old.Participant.Cursor != participant.Cursor || old.Participant.ScreenId != participant.ScreenId ||
+                !old.Participant.SelectedIds.SequenceEqual(participant.SelectedIds))
+                document.Version = ++sequence;
+            document.Participants[actor.Id] = new(participant, now + timeToLive);
             return new("UPDATED");
         }
     }
@@ -68,12 +83,33 @@ public sealed class DocumentPresence : IDocumentPresence
         lock (sync)
         {
             RemoveExpired(timeProvider.GetUtcNow());
-            var participants = documents.TryGetValue(documentId, out var entries)
-                ? entries.Values.OrderBy(e => e.Participant.ActorId, StringComparer.Ordinal).Take(100)
-                    .Select(e => e.Participant with { SelectedIds = e.Participant.SelectedIds.ToArray() }).ToArray()
-                : [];
-            return new("PRESENCE", participants);
+            return Snapshot(documentId).Result;
         }
+    }
+
+    // The existing journal subscription asks for a snapshot only when its in-memory
+    // presence version changed. Heartbeats extend TTL without generating events.
+    public async Task<PresenceSnapshot?> ReadIfChangedAsync(Guid documentId, DocumentActor actor,
+        long? knownVersion, CancellationToken cancellationToken = default)
+    {
+        PresenceSnapshot snapshot;
+        lock (sync)
+        {
+            RemoveExpired(timeProvider.GetUtcNow());
+            var version = documents.TryGetValue(documentId, out var entries) ? entries.Version : 0;
+            if (version == knownVersion) return null;
+            snapshot = Snapshot(documentId);
+        }
+        var error = await CheckAccessAsync(documentId, actor, cancellationToken);
+        return error is null ? snapshot : new(snapshot.Version, error);
+    }
+
+    private PresenceSnapshot Snapshot(Guid documentId)
+    {
+        var entries = documents.GetValueOrDefault(documentId);
+        var participants = entries?.Participants.Values.OrderBy(e => e.Participant.ActorId, StringComparer.Ordinal).Take(100)
+            .Select(e => e.Participant with { SelectedIds = e.Participant.SelectedIds.ToArray() }).ToArray() ?? [];
+        return new(entries?.Version ?? 0, new("PRESENCE", participants));
     }
 
     private async Task<PresenceResult?> CheckAccessAsync(Guid documentId, DocumentActor actor, CancellationToken cancellationToken)
@@ -86,10 +122,15 @@ public sealed class DocumentPresence : IDocumentPresence
 
     private void RemoveExpired(DateTimeOffset now)
     {
-        foreach (var (documentId, participants) in documents.ToArray())
+        foreach (var (documentId, document) in documents.ToArray())
         {
+            var participants = document.Participants;
             foreach (var (actorId, entry) in participants.ToArray())
-                if (entry.ExpiresAt <= now) participants.Remove(actorId);
+                if (entry.ExpiresAt <= now)
+                {
+                    participants.Remove(actorId);
+                    document.Version = ++sequence;
+                }
             if (participants.Count == 0) documents.Remove(documentId);
         }
     }

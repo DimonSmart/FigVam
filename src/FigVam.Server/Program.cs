@@ -116,7 +116,7 @@ builder.Services.AddRateLimiter(options =>
     // Preview interactions update ephemeral session state, not the document journal.
     // Keep an independent bounded budget for pointer, focus and keyboard activity.
     const int previewPermitLimit = 600;
-    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, (string Identity, bool Authenticated, bool Read, bool Mcp, bool Preview)>(context =>
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, (string Identity, bool Authenticated, bool Read, bool Mcp, bool Preview, bool Presence)>(context =>
     {
         var actor = context.User.FindFirst("sub")?.Value ?? context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value;
         var read = actor is not null && (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method));
@@ -124,11 +124,15 @@ builder.Services.AddRateLimiter(options =>
         var action = context.GetEndpoint()?.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>();
         var preview = actor is not null && !read &&
             action?.ControllerTypeInfo.AsType() == typeof(FigVam.Server.Documents.PreviewSessionsController);
+        // Pointer moves are ephemeral and coalesced by the client: reserve a separate
+        // bounded budget (15 per second averaged over a minute), not the command budget.
+        var presence = actor is not null && HttpMethods.IsPut(context.Request.Method) &&
+            action?.ControllerTypeInfo.AsType() == typeof(FigVam.Server.Documents.DocumentPresenceController);
         return RateLimitPartition.GetFixedWindowLimiter((Identity: identity, Authenticated: actor is not null, Read: read,
-                Mcp: context.Request.Path.StartsWithSegments("/mcp"), Preview: preview),
+                Mcp: context.Request.Path.StartsWithSegments("/mcp"), Preview: preview, Presence: presence),
             key => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = key.Read ? readPermitLimit : key.Mcp && key.Authenticated ? mcpPermitLimit : key.Preview ? previewPermitLimit : 120,
+                PermitLimit = key.Read ? readPermitLimit : key.Mcp && key.Authenticated ? mcpPermitLimit : key.Preview ? previewPermitLimit : key.Presence ? 900 : 120,
                 Window = TimeSpan.FromMinutes(1), QueueLimit = 0
             });
     });

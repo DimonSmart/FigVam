@@ -3,6 +3,14 @@ const { fulfillLayerPage } = require('./layer-fixture');
 const { show } = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
 async function create(request) { const id = randomUUID(); expect((await request.post('/api/v1/documents', { headers: { Authorization: `Bearer ${bearer}` }, data: { documentId: id, name: 'Presence' } })).ok()).toBeTruthy(); return id; }
+// These scripted responses cover the HTTP fallback, not the live SSE transport.
+test.beforeEach(async({page})=>{
+  await page.route('**/events?*',async route=>{
+    const headers={...route.request().headers()};
+    delete headers['x-figvam-presence'];
+    await route.continue({headers});
+  });
+});
 async function open(page, id) { await page.goto(`/documents/${id}`); await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer); await page.getByRole('button', { name: 'Продолжить', exact: true }).click(); await expect(page.locator('#editor-view')).toBeVisible(); }
 test('publishes changes, recovers and removes expired participants', async ({ page, request }) => {
   const id = await create(request), pageId = randomUUID(), screenId = randomUUID();
@@ -106,7 +114,7 @@ test('participant color palette stays anchored in Share and dismisses before the
   const id = await create(request);
   await open(page, id);
   const menu = page.locator('.share-menu');
-  const summary = menu.locator('summary');
+  const summary = menu.locator(':scope > summary');
   const trigger = menu.getByRole('button', { name: 'Ваш цвет', exact: true });
   const popup = page.getByRole('dialog', { name: 'Ваш цвет', exact: true });
   const swatch = trigger.locator('.editor-color-swatch');

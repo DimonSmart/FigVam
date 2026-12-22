@@ -47,6 +47,36 @@ public sealed class DocumentSubscriptionFlowTests
     }
 
     [Fact]
+    public async Task PresenceIsDeliveredWithoutAdvancingTheJournalCursor()
+    {
+        var id = Guid.NewGuid();
+        var reader = new Reader { Result = new("EVENTS", 0, []) };
+        var authorization = new Authorization();
+        var presence = new DocumentPresence(authorization, TimeProvider.System, TimeSpan.FromMinutes(1));
+        var subscriptions = new DocumentSubscriptions(reader, authorization, presence);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        await using var iterator = subscriptions.ReadAsync(id, 0, new("viewer"), cancellation.Token,
+            includePresence: true).GetAsyncEnumerator();
+        Assert.True(await iterator.MoveNextAsync());
+        Assert.Equal("READY", iterator.Current.Code);
+        Assert.True(await iterator.MoveNextAsync());
+        Assert.Equal("PRESENCE", iterator.Current.Code);
+        Assert.Equal("viewer", iterator.Current.SelfActorId);
+        Assert.Empty(iterator.Current.Participants!);
+        var update = new PresenceUpdate("Other", "#123456", new(12, 34), [], Guid.NewGuid());
+        await presence.UpdateAsync(id, new("other"), update);
+        Assert.True(await iterator.MoveNextAsync());
+        Assert.Equal("PRESENCE", iterator.Current.Code);
+        Assert.Equal(0, iterator.Current.Revision);
+        Assert.Null(iterator.Current.Change);
+        Assert.Equal(update.Cursor, Assert.Single(iterator.Current.Participants!).Cursor);
+        reader.Result = new("EVENTS", 1, [new(id, 1, Guid.NewGuid(), "owner", "ADD_PAGE", new PageAdded(Guid.NewGuid()))]);
+        Assert.True(await iterator.MoveNextAsync());
+        Assert.Equal("CHANGE", iterator.Current.Code);
+        Assert.Equal(1, iterator.Current.Revision);
+    }
+
+    [Fact]
     public async Task SlowTransportWriteIsCanceledAndItsPermitReleased()
     {
         var reader = new Reader { Result = new("EVENTS", 0, []) };
