@@ -1,38 +1,38 @@
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
-import { NumberInput } from '../../ui/Inputs';
+import { SizeEditor, SizeNumberField, screenSizePresets } from '../../ui/SizeEditor';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 
-function ResizeView({available, draft, readOnly, pending, retry, error, change, apply, cancel, repeat}: {
-  available: boolean; draft: Record<Axis,string>; readOnly: boolean; pending: boolean;
+function ResizeView({available, visible, draft, readOnly, pending, retry, error, change, apply, cancel, repeat}: {
+  available: boolean; visible:boolean; draft: Record<Axis,string>; readOnly: boolean; pending: boolean;
   retry: boolean; error: string; change(axis: Axis,value: string): void; apply(): void; cancel(): void; repeat(): void;
 }) {
-  return <>
+  const field=(axis:Axis)=><SizeNumberField label={axis==='width'?'Ширина':'Высота'} id={'resize-'+axis}
+    min={0} required readOnly={readOnly} value={draft[axis]}
+    onChange={event=>change(axis,event.currentTarget.value)}
+    onKeyDown={event=>{
+      if(event.nativeEvent.isComposing)return;
+      if(event.key==='Enter'){event.preventDefault();apply();}
+      if(event.key==='Escape'&&!readOnly){cancel();}
+    }}/>;
+  const dimensions=draft.width+'x'+draft.height;
+  const preset=screenSizePresets.some(item=>item.value===dimensions)?dimensions:'custom';
+  return <section aria-labelledby="screen-size-title" hidden={!visible}>
     <h2 id="screen-size-title">Размер экрана</h2>
     <p id="screen-size-empty" hidden={available}>Выберите экран.</p>
     <form id="screen-resize" hidden={!available} noValidate onSubmit={event => {event.preventDefault(); apply();}}
       onBlur={event => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) apply();}}>
-      <div className="screen-size-fields">
-        {(['width','height'] as const).map(axis => {
-          const id = 'resize-' + axis;
-          return <label key={axis} className="screen-size-field" htmlFor={id}>
-            <span>{axis === 'width' ? 'Ширина' : 'Высота'}</span>
-            <NumberInput id={id} min={0} step="any" required readOnly={readOnly} value={draft[axis]}
-              onChange={event => change(axis,event.currentTarget.value)}
-              onKeyDown={event => {
-                if (event.nativeEvent.isComposing) return;
-                if (event.key === 'Enter') {event.preventDefault(); apply();}
-                if (event.key === 'Escape' && !readOnly) {cancel();}
-              }}/>
-          </label>;
-        })}
-      </div>
+      <SizeEditor width={field('width')} height={field('height')} disabled={readOnly}
+        preset={{label:'Стандартный размер выбранного экрана',value:preset,options:[...screenSizePresets,{value:'custom',label:'Другой размер'}],
+          onChange:value=>{if(value==='custom'){document.getElementById('resize-width')?.focus();return;}
+            const [width,height]=value.split('x');if(width&&height){change('width',width);change('height',height);apply();}}}}
+        onSwap={()=>{change('width',draft.height);change('height',draft.width);apply();}}/>
       <Button id="resize-retry" hidden={!retry} onClick={repeat}>Повторить</Button>
     </form>
     <StatusMessage id="screen-size-status">{pending ? 'Сохранение…' : ''}</StatusMessage>
     <InlineError id="screen-size-error">{error}</InlineError>
-  </>;
+  </section>;
 }
 
 import type { components } from '../../api/schema.generated';
@@ -41,7 +41,7 @@ type Axis = 'width' | 'height';
 type ResizeBody = components['schemas']['ResizeScreenRequest'];
 interface Operation { body: ResizeBody; mutation: DocumentCommandOperation; state: 'ready' | 'pending' | 'uncertain' | 'sync' }
 interface ResizeWorkspace { isEditorVisible(): boolean; 
-  documentId: string | null; documentRole: string | null; selectedScreen: string | null;
+  documentId: string | null; documentRole: string | null; selectedScreen: string | null; hasLayerSelection:boolean;
   screensItems: { id: string; dimensions: { width: number; height: number } }[];
   generation: number; token: string | null; navigationEpoch: number; revision: number | null;
 }
@@ -74,7 +74,7 @@ export function createScreenResize({ model, element, request, refreshPages, work
     }
     const canEdit = ['Owner','Editor'].includes(workspace.documentRole ?? '');
     model.publish({
-      available:!!screen,
+      available:!!screen,visible:!!screen&&!workspace.hasLayerSelection,
       draft:{...draft},readOnly:!canEdit||!!operation,pending:operation?.state==='pending',
       retry:operation?.state==='uncertain'||operation?.state==='sync',error:operation?.state==='uncertain'?'Не удалось определить результат сохранения. Повторите.':operation?.state==='sync'?'Размер сохранён, но экран не обновился. Повторите.':resizeError??'',
       change,apply:applyResize,cancel:cancelDraft,repeat

@@ -1,10 +1,11 @@
-import { useState,useEffect } from 'react';
+import { useState,useEffect,type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
 import type { Theme } from '../../core/tokens/token-model';
 import { OpenDatasetButton } from '../datasets/dataset-navigation';
 import { ColorPicker } from '../../ui/ColorPicker';
 import { Button } from '../../ui/Button';
+import { SizeEditor, SizeNumberField } from '../../ui/SizeEditor';
 import { ValueEditor } from '../editor/component-source-editor';
 import { PlaygroundSlotsPanel } from './playground-slots';
 import { ContextField, PlaygroundContextPanel } from './playground-context';
@@ -35,31 +36,17 @@ const viewportPresets=[
 ];
 const viewportKey=(viewport:Settings['viewport'])=>viewport.width+'×'+viewport.height;
 
-export function PlaygroundQuickControls({state,theme,configure,changeTheme,reset,editSize,goBack}:{
+export function PlaygroundQuickControls({state,theme,configure,changeTheme,reset,goBack}:{
   state:PlaygroundChromeState;theme:Theme;configure(patch:Partial<Settings>):void;
-  changeTheme(theme:Theme):void;reset():void;editSize():void;goBack?:()=>void;
+  changeTheme(theme:Theme):void;reset():void;goBack?:()=>void;
 }){
   const c=state.configuration,d=state.definition;
-  const preset=viewportPresets.some(item=>viewportKey(item)===viewportKey(c.viewport));
   return <div className="playground-quick-controls" role="group" aria-label="Быстрые настройки Playground">
     {(!state.templateKind||!!state.diagnostics?.length)&&<label className="playground-quick-field">Вариант
       <select aria-label="Вариант" value={c.variantId??''} onChange={event=>configure({variantId:event.currentTarget.value||null})}>
         <option value="">Базовый</option>{d.variants.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
     </label>}
-    <label className="playground-quick-field">Контейнер
-      <select aria-label="Стандартный размер Playground" value={preset?viewportKey(c.viewport):''}
-        onChange={event=>{
-          const value=event.currentTarget.value;
-          const size=viewportPresets.find(item=>viewportKey(item)===value);
-          if(size)configure({viewport:size});
-          else if(value==='custom')editSize();
-        }}>
-        {!preset&&<option value="">{c.viewport.width} × {c.viewport.height}</option>}
-        {viewportPresets.map(size=><option key={viewportKey(size)} value={viewportKey(size)}>{size.width} × {size.height}</option>)}
-        <option value="custom">Свой размер…</option>
-      </select>
-    </label>
     <div className="playground-quick-field"><span id="preview-theme-label">Тема</span>
       <ThemeSwitch id="preview-theme" label="Тема эксперимента" theme={theme} onChange={changeTheme}/>
     </div>
@@ -70,7 +57,8 @@ export function PlaygroundQuickControls({state,theme,configure,changeTheme,reset
   </div>;
 }
 
-export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices,loadFixture,setRuntime}:{state:PlaygroundChromeState;
+export function PlaygroundConfigurationPanel({state,configure,restore,refreshSource,retry,environment,inspectState,inspectTarget,highlightSlot,loadChoices,loadFixture,setRuntime,advanced,comparison,extra}:{state:PlaygroundChromeState;
+  advanced:boolean;comparison:ReactNode;extra:ReactNode;
   configure(patch:Partial<Settings>):void;restore():void;refreshSource():void;retry():void;environment(patch:{zoom?:number|'Fit';background?:string}):void;inspectState(states:S['ControlPartStateOverride'][]|null,control?:S['ControlPartStateOverride']|null,variant?:string|null):void;inspectTarget(id:string):void;highlightSlot(id:string):void;loadChoices(kind:'components'|'datasets'):void;loadFixture(id:string):Promise<string>;setRuntime(id:string,value:S['PrototypeValue']):void}){
   const c=state.configuration,d=state.definition;
   const [targetId,setTargetId]=useState('');
@@ -116,34 +104,67 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
     const overrides={...c.overrides};if(value)overrides[id]=value;else delete overrides[id];
     configure({overrides});
   };
+  function sizeField(name:string,label:string){
+    const field=state.sizeFields?.find(item=>item.name===name);
+    if(!field)return null;
+    return <ContextField key={field.name} field={field} displayLabel={label} value={c.rootSize?.[field.name]??field.value}
+      save={value=>configure({rootSize:{...c.rootSize,[field.name]:value}})}
+      clear={Object.hasOwn(c.rootSize??{},field.name)?()=>{const fields={...c.rootSize};delete fields[field.name];configure({rootSize:fields});}:undefined}/>;
+  }
   return <div className="playground-configuration">
-    <p>{state.sourceInstance?'Экземпляр компонента':state.sourceTemplate?'Исходный контрол · '+state.sourceTemplate.role:state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
-    <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют состояние взаимодействий.</small>
     {state.sourceChanged&&<section aria-label="Обновление источника"><p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}.</p>{confirmRefresh?<><p>Обновление сбросит тестовые настройки и runtime обеих конфигураций. Вторая конфигурация будет закрыта.</p><Button disabled={state.busy} onClick={()=>{setConfirmRefresh(false);refreshSource();}}>Подтвердить обновление</Button><Button onClick={()=>setConfirmRefresh(false)}>Отмена</Button></>:<Button disabled={state.busy||state.comparison?.busy} onClick={()=>setConfirmRefresh(true)}>Обновить источник</Button>}</section>}
     {state.busy&&<p role="status">Обновление Playground…</p>}
     {state.error&&<><p role="alert">{state.error}</p><Button onClick={retry}>Повторить</Button></>}
+    {!!state.diagnostics?.length&&<section aria-label="Диагностика шаблона" role="status">
+      <strong>Незавершённый шаблон · только визуализация</strong>
+      <p>Показано авторское определение, а не стандартный контрол. Для исправления ролей вернитесь к исходному компоненту.</p>
+      {state.diagnostics.map((diagnostic,i)=><p key={i}>{diagnostic.code}: {diagnostic.message}</p>)}
+    </section>}
+    <fieldset className="playground-public-parameters"><legend className="visually-hidden">Параметры ({d.parameters.length})</legend>
+      {!d.parameters.length&&<p>Публичных параметров нет.</p>}
+      {!!d.parameters.length&&!state.resources&&<p>Загрузка ресурсов…</p>}
+      {state.resources&&d.parameters.map(p=>{
+        const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],saved=!c.ignoreSourceOverrides?(state.sourceInstance?.parameterOverrides[p.id]??state.sourceTemplate?.overrides?.[p.id]):undefined;
+        const contextBinding=state.contextBindings?.[p.id]??state.sourceTemplate?.assignment.contextBindings[p.id];
+        if(contextBinding)return <p key={p.id}>{p.name} · Контекст: {contextBinding} (только чтение)</p>;
+        const value=temporary??saved??(effective?.source==='override'?p.defaultValue:effective?.value??p.defaultValue);
+        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Изменено':saved?'Значение экземпляра':effective?.source==='variant'?'Вариант: '+(d.variants.find(v=>v.id===effective.variantId)?.name??''):'Базовое значение'}
+          resources={state.resources!} bindings={d.bindings?.filter(b=>b.parameterId===p.id).map(b=>b.property)??[]}
+          compact autoApply save={v=>override(p.id,v)} clear={temporary?()=>override(p.id,null):undefined}/>;
+      })}
+      {!!d.parameters.length&&<Button disabled={!Object.keys(c.overrides??{}).length} onClick={()=>configure({overrides:{}})}>Сбросить изменения</Button>}
+    </fieldset>
+    <fieldset className="playground-size-section"><legend>Размер контейнера</legend>
+      <SizeEditor preset={{label:'Стандартный размер Playground',value:viewportPresets.some(item=>viewportKey(item)===viewportKey(c.viewport))?viewportKey(c.viewport):'',
+        options:[...(!viewportPresets.some(item=>viewportKey(item)===viewportKey(c.viewport))?[{value:'',label:c.viewport.width+' × '+c.viewport.height}]:[]),
+          ...viewportPresets.map(size=>({value:viewportKey(size),label:size.width+' × '+size.height})),{value:'custom',label:'Свой размер…'}],
+        onChange:value=>{const size=viewportPresets.find(item=>viewportKey(item)===value);if(size)configure({viewport:size});
+          else if(value==='custom')document.getElementById('playground-viewport-width')?.focus();}}}
+        onSwap={()=>{setWidth(height);setHeight(width);dimensions(height,width);}}
+        width={<SizeNumberField id="playground-viewport-width" label="Ширина" aria-label="Ширина Playground" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/>}
+        height={<SizeNumberField label="Высота" aria-label="Высота Playground" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/>}/>
+    </fieldset>
+    {!!state.sizeFields?.length&&<fieldset className="playground-size-section"><legend>Размер экземпляра</legend>
+      <SizeEditor width={<>{sizeField('widthMode','Режим ширины')}{sizeField('width','Ширина')}</>}
+        height={<>{sizeField('heightMode','Режим высоты')}{sizeField('height','Высота')}</>}/>
+      {!!state.sizeFields.some(field=>/^min|^max/.test(field.name))&&<details className="playground-size-limits"><summary>Ограничения размеров</summary>
+        <SizeEditor width={<>{sizeField('minWidth','Мин. ширина')}{sizeField('maxWidth','Макс. ширина')}</>}
+          height={<>{sizeField('minHeight','Мин. высота')}{sizeField('maxHeight','Макс. высота')}</>}/>
+      </details>}
+      {!!Object.keys(c.rootSize??{}).length&&<Button onClick={()=>configure({rootSize:null})}>Восстановить размер экземпляра</Button>}
+    </fieldset>}
+    <div className="playground-advanced" id="playground-advanced" hidden={!advanced}>
+      {comparison}
+    <p>{state.sourceInstance?'Экземпляр компонента':state.sourceTemplate?'Исходный контрол · '+state.sourceTemplate.role:state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
+    <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют состояние взаимодействий.</small>
+      <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance||state.sourceTemplate?{ignoreSourceOverrides:true}:{})})}>Восстановить базовые параметры</Button>
+      {(state.sourceInstance||state.sourceTemplate)&&<label>Учитывать значения экземпляра<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
     {state.templateKind&&<fieldset><legend>Назначение шаблона</legend>
       {!state.diagnostics?.length&&<small>Обычная проверка использует штатные сопоставления состояний. Ручной вариант доступен в режиме проверки состояний.</small>}
       <label>Назначение шаблона<select disabled={!!state.sourceTemplate} value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
         <option value="">Автоматически (если однозначно)</option>{roles.map(role=><option key={role} value={role}>{role}</option>)}
       </select></label>
     </fieldset>}
-    <fieldset><legend>Размер контейнера</legend>
-      <label>Ширина<input id="playground-viewport-width" aria-label="Ширина Playground" type="number" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/></label>
-      <label>Высота<input aria-label="Высота Playground" type="number" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/></label>
-    </fieldset>
-    {!!state.sizeFields?.length&&<fieldset><legend>Размер экземпляра</legend>
-      <small>Независимо от размера контейнера. Связанные параметры изменяйте через их публичный контракт.</small>
-      {state.sizeFields.map(field=><ContextField key={field.name} field={field} value={c.rootSize?.[field.name]??field.value}
-        save={value=>configure({rootSize:{...c.rootSize,[field.name]:value}})}
-        clear={Object.hasOwn(c.rootSize??{},field.name)?()=>{const fields={...c.rootSize};delete fields[field.name];configure({rootSize:fields});}:undefined}/>)}
-      <Button disabled={!Object.keys(c.rootSize??{}).length} onClick={()=>configure({rootSize:null})}>Восстановить размер экземпляра</Button>
-    </fieldset>}
-    {!!state.diagnostics?.length&&<section aria-label="Диагностика шаблона" role="status">
-      <strong>Незавершённый шаблон · только визуализация</strong>
-      <p>Показано авторское определение, а не стандартный контрол. Для исправления ролей вернитесь к исходному компоненту.</p>
-      {state.diagnostics.map((diagnostic,i)=><p key={i}>{diagnostic.code}: {diagnostic.message}</p>)}
-    </section>}
     <fieldset disabled={state.busy||!!state.diagnostics?.length}><legend>Режим</legend>
       <label>Проверка<select aria-label="Режим Playground" value={state.inspecting?'Inspect State':'Interactive'} onChange={e=>inspectState(e.target.value==='Inspect State'?[]:null)}>
         <option>Interactive</option><option>Inspect State</option>
@@ -176,21 +197,6 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       <label>Масштаб<select aria-label="Масштаб Playground" value={state.zoom??'Fit'} onChange={e=>environment({zoom:e.target.value==='Fit'?'Fit':Number(e.target.value)})}><option>Fit</option>{[25,50,75,100,125,150,200].map(n=><option key={n} value={n}>{n}%</option>)}</select></label>
       <label>Фон<select aria-label="Фон Playground" value={['Default','Light','Dark','Checker'].includes(state.background??'Default')?state.background??'Default':'Custom'} onChange={e=>environment({background:e.target.value==='Custom'?'#e0e0e0':e.target.value})}><option value="Default">Стандартный</option><option value="Light">Светлый</option><option value="Dark">Тёмный</option><option value="Checker">Шахматный</option><option value="Custom">Цвет</option></select></label>
       {state.background?.startsWith('#')&&<div>Цвет фона <ColorPicker label="Цвет фона Playground" value={state.background} onCommit={background=>environment({background})}/></div>}
-    </fieldset>
-    <fieldset><legend>Параметры ({d.parameters.length})</legend>
-      {!state.resources&&<p>Загрузка ресурсов…</p>}
-      {state.resources&&d.parameters.map(p=>{
-        const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],saved=!c.ignoreSourceOverrides?(state.sourceInstance?.parameterOverrides[p.id]??state.sourceTemplate?.overrides?.[p.id]):undefined;
-        const contextBinding=state.contextBindings?.[p.id]??state.sourceTemplate?.assignment.contextBindings[p.id];
-        if(contextBinding)return <p key={p.id}>{p.name} · Контекст: {contextBinding} (только чтение)</p>;
-        const value=temporary??saved??(effective?.source==='override'?p.defaultValue:effective?.value??p.defaultValue);
-        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Playground':saved?'Исходный override':effective?.source==='variant'?'Вариант: '+(d.variants.find(v=>v.id===effective.variantId)?.name??''):'Base'}
-          resources={state.resources!} bindings={d.bindings?.filter(b=>b.parameterId===p.id).map(b=>b.property)??[]}
-          autoApply save={v=>override(p.id,v)} clear={temporary?()=>override(p.id,null):undefined}/>;
-      })}
-      <Button disabled={!Object.keys(c.overrides??{}).length} onClick={()=>configure({overrides:{}})}>Сбросить временные переопределения</Button>
-      <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance||state.sourceTemplate?{ignoreSourceOverrides:true}:{})})}>Base определения</Button>
-      {(state.sourceInstance||state.sourceTemplate)&&<label>Учитывать исходные overrides<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
     </fieldset>
     {state.controlContext&&<PlaygroundContextPanel state={state} configure={configure}/>}
     {(!!state.datasets?.length||state.datasetLoading||state.datasetError)&&<fieldset><legend>Данные</legend><label>Dataset<select aria-label="Dataset Playground" value={c.datasetId??''} onChange={e=>configure({datasetId:e.target.value||null,datasetFixtureJson:null})}>
@@ -245,5 +251,7 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       </>}
     </fieldset>
     <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
+      {extra}
+    </div>
   </div>;
 }

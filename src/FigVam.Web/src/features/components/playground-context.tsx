@@ -6,7 +6,7 @@ type S=components['schemas'];
 type Value=S['NodePropertyValue'];
 type Settings=S['ComponentPlaygroundStart'];
 
-export function ContextField({field,value,save,clear}:{field:S['PlaygroundContextField'];value:Value|null;save(value:Value):void;clear?:()=>void}){
+export function ContextField({field,value,save,clear,displayLabel}:{field:S['PlaygroundContextField'];value:Value|null;save(value:Value):void;clear?:()=>void;displayLabel?:string}){
   const scalar=value&&'value' in value?value.value:null;
   const [draft,setDraft]=useState(String(scalar??''));
   useEffect(()=>{setDraft(String(scalar??''));},[scalar]);
@@ -20,7 +20,7 @@ export function ContextField({field,value,save,clear}:{field:S['PlaygroundContex
   }
   const label=field.name;
   return <div className="node-property">
-    <label>{label}{field.readOnly?<small>{scalar===null?'Недоступно':String(scalar)} · только чтение</small>:
+    <label>{displayLabel??label}{field.readOnly?<small>{scalar===null?'Недоступно':String(scalar)} · только чтение</small>:
       d.type==='Boolean'?<input aria-label={label} type="checkbox" checked={scalar===true} onChange={e=>save({type:'boolean',value:e.target.checked})}/>:
       d.type==='Enum'?<select aria-label={label} value={draft} onChange={e=>change(e.target.value)}>{d.enumValues?.map(v=><option key={v}>{v}</option>)}</select>:
       field.name==='options'||field.name==='swatches'?<textarea aria-label={label} value={draft} maxLength={Number(d.maxLength??4096)} onChange={e=>change(e.target.value)}/>:

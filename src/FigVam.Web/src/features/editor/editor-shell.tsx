@@ -21,7 +21,8 @@ import { RenderFeedback } from './render-feedback';
 import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
 import type { Theme } from '../../core/tokens/token-model';
-import { TextInput, NumberInput } from '../../ui/Inputs';
+import { TextInput } from '../../ui/Inputs';
+import { SizeEditor, SizeNumberField, screenSizePresets } from '../../ui/SizeEditor';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { inlineRenameEvents } from '../../ui/inline-rename';
@@ -432,12 +433,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                     <details className="editor-menu inline-menu screen-options" hidden={!canEdit} ref={screenMenu} onToggle={onScreenMenuToggle} data-editor-menu="screen-create" open={activeMenu==='screen-create'}>
                       <summary className="menu-trigger" onClick={menuClick('screen-create')}>{"+ Экран"}</summary>
                       <div className="screen-options-body" popover="manual" ref={screenMenuBody}>
-                        <select id="screen-preset" aria-label="Типовой размер экрана" onChange={event=>shell.document.setScreenPreset(event.currentTarget.value)} value={state.screenPreset}>
-                          <option value="1440x900">{"Desktop · 1440 × 900"}</option>
-                          <option value="390x844">{"Mobile · 390 × 844"}</option>
-                          <option value="768x1024">{"Tablet · 768 × 1024"}</option>
-                          <option value="custom">{"Другой размер"}</option>
-                        </select>
                         <form id="screen-create" hidden={!canEdit} inert={state.pageBusy} noValidate
                           onReset={event=>{event.preventDefault();setScreenSubmitAttempted(false);shell.document.resetScreenForm();}}
                           onSubmit={event=>{
@@ -449,14 +444,15 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                             }
                             shell.createScreen();
                           }}>
-                          <label htmlFor="screen-width">{"Ширина экрана"}</label>
-                          <NumberInput id="screen-width" min={NEW_SCREEN_MINIMUM_DIMENSION} step="any" required value={state.screenWidth} ref={screenWidth} disabled={!state.hasPage}
-                            aria-invalid={screenSubmitAttempted&&invalidScreenWidth||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
-                            onChange={event=>shell.document.setScreenDimension('screenWidth',event.currentTarget.value)}/>
-                          <label htmlFor="screen-height">{"Высота экрана"}</label>
-                          <NumberInput id="screen-height" min={NEW_SCREEN_MINIMUM_DIMENSION} step="any" required value={state.screenHeight} ref={screenHeight} disabled={!state.hasPage}
-                            aria-invalid={screenSubmitAttempted&&invalidScreenHeight||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
-                            onChange={event=>shell.document.setScreenDimension('screenHeight',event.currentTarget.value)}/>
+                          <SizeEditor disabled={!state.hasPage} preset={{id:'screen-preset',label:'Типовой размер экрана',value:state.screenPreset,
+                            options:[...screenSizePresets,{value:'custom',label:'Другой размер'}],onChange:value=>{shell.document.setScreenPreset(value);if(value==='custom')screenWidth.current?.focus();}}}
+                            onSwap={()=>{shell.document.setScreenDimension('screenWidth',state.screenHeight);shell.document.setScreenDimension('screenHeight',state.screenWidth);}}
+                            width={<SizeNumberField label="Ширина" aria-label="Ширина экрана" id="screen-width" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenWidth} ref={screenWidth} disabled={!state.hasPage}
+                              aria-invalid={screenSubmitAttempted&&invalidScreenWidth||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
+                              onChange={event=>shell.document.setScreenDimension('screenWidth',event.currentTarget.value)}/>}
+                            height={<SizeNumberField label="Высота" aria-label="Высота экрана" id="screen-height" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenHeight} ref={screenHeight} disabled={!state.hasPage}
+                              aria-invalid={screenSubmitAttempted&&invalidScreenHeight||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
+                              onChange={event=>shell.document.setScreenDimension('screenHeight',event.currentTarget.value)}/>}/>
                           {showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>}
                           <Button type="submit" disabled={!state.hasPage}>{"Создать экран"}</Button>
                         </form>
@@ -554,7 +550,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               <StyleNavigationContext.Provider value={openStyleLibrary}><views.propertyFields.inspectorPanel.Component/></StyleNavigationContext.Provider>
               <views.propertyFields.commonProperties.Component/>
               <views.layers.metadata.Component/>
-              {!authoring&&<section aria-labelledby="screen-size-title"><views.screenResize.Component/></section>}
+              {!authoring&&<views.screenResize.Component/>}
             </div>
             <div className="prototype-page panel-page" id="shell-prototype" role="tabpanel" aria-labelledby="tab-prototype" hidden={rightTab!=="prototype"}>
               <views.scenarios.panel.Component/>

@@ -465,7 +465,6 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell #node-delete { color: var(--ui-destructive-text); border-color: var(--ui-border); margin: 8px 0; }
 .app-shell .inspector-page > section { border-top: 1px solid var(--ui-border); padding-top: 9px; margin-top: 12px; }
 /* Screen properties are contextual to the absence of node selection. */
-.app-shell .inspector-page:has(#visual-inspector:not([hidden])) > section:has(#screen-size-title) { display: none; }
 .app-shell #visual-properties-form { display: grid; gap: 10px; }
 .app-shell #visual-properties-form .node-property-error:not(:empty) { color: var(--ui-base-error); }
 .app-shell .design-canvas {
@@ -1119,14 +1118,22 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .navigator-tree-host { display: contents; }
 
 .app-shell #screen-resize:not([hidden]) { display: grid; gap: 8px; }
-.app-shell .screen-size-fields {
-  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end;
-}
-.app-shell .screen-size-field { display: grid; gap: 3px; min-width: 0; }
-.app-shell .screen-size-field > span { color: var(--ui-muted); font-size: 11px; }
-.app-shell .screen-size-field input {
-  width: 100%; min-width: 0; margin: 0; font-variant-numeric: tabular-nums;
-}
+/* One compact size editor, shared between screens and Playground. */
+.size-editor { display:grid; gap:6px; min-width:0; }
+.size-editor-toolbar { display:flex; gap:6px; align-items:center; justify-content:flex-end; min-width:0; }
+.size-editor-toolbar > select { flex:1; min-width:0; width:100%; }
+.size-editor-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; align-items:start; }
+.size-editor-axis { display:grid; gap:5px; min-width:0; }
+.size-editor-field { display:grid; gap:3px; min-width:0; }
+.size-editor-field > span { color:var(--ui-muted); font-size:11px; }
+.size-editor-field input { width:100%; min-width:0; margin:0; font-variant-numeric:tabular-nums; }
+.size-editor-swap { display:inline-flex; align-items:center; justify-content:center; flex:0 0 auto; padding:4px 7px; }
+.size-editor-axis .node-property { min-width:0; margin:0; }
+.size-editor-axis .node-property label { font-size:12px; color:var(--ui-muted); }
+.size-editor-axis .node-property :is(input,select) { width:100%; }
+.size-editor :is(input,select) { font-size:13px; min-height:32px; }
+#playground-settings .size-editor :is(input,select) { font-size:13px; min-height:32px; }
+#playground-settings .size-editor-axis .node-property > button { justify-self:start; min-height:26px; font-size:12px; padding:3px 6px; }
 .app-shell #screen-size-empty { margin: 0; color: var(--ui-muted); }
 .app-shell :is(#screen-size-status,#screen-size-error):empty { display: none; }
 
@@ -1401,9 +1408,28 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 #playground-settings { min-height:0; min-width:0; display:flex; flex-direction:column; background:var(--ui-surface); border-inline-start:1px solid var(--ui-border); }
 .playground-settings-header { display:flex; flex:none; align-items:center; justify-content:space-between; padding:8px 12px; border-bottom:1px solid var(--ui-border); }
 .playground-settings-header h2 { font-size:15px; margin:0; }
-.playground-settings-header button { display:grid; place-items:center; padding:5px; }
+.playground-settings-header { gap:8px; }
+.playground-settings-header h2 { min-width:0; font-size:14px; }
+.playground-settings-header button { display:inline-flex; align-items:center; gap:5px; padding:5px 8px; white-space:nowrap; font-size:12px; }
 .playground-settings-body { overflow:auto; min-width:0; min-height:0; padding:10px 12px 16px; }
-.playground-settings-body > :last-child { margin-block-start:12px; }
+.playground-advanced { padding-block-start:10px; border-block-start:1px solid var(--ui-border); }
+.playground-advanced[hidden] { display:none !important; }
+.playground-mode .playground-configuration .playground-public-parameters { margin-top:0; border:0; padding:7px 0 10px; }
+.playground-mode .playground-configuration .playground-size-section { border:0; border-top:1px solid var(--ui-border); padding:7px 0 10px; margin:8px 0; }
+.playground-mode .playground-configuration :is(.playground-public-parameters,.playground-size-section) legend { padding:0 5px 0 0; }
+.playground-size-limits { font-size:12px; }
+.playground-size-limits[open] .size-editor { margin-block:6px; }
+.playground-public-parameters .node-property { margin:0; }
+.playground-mode .playground-configuration .playground-public-parameters .node-property > label {
+  grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:5px; font-size:13px; font-weight:600;
+}
+.playground-public-parameters .node-property > label > small { color:var(--ui-muted); font-weight:400; font-size:11px; }
+.playground-public-parameters .node-property > label > :is(input:not([type=checkbox]),select,.image-picker) { grid-column:1/-1; width:100%; font-size:13px; font-weight:400; }
+.playground-mode .playground-configuration .playground-public-parameters .node-property > label:has(input[type=checkbox]) { grid-template-columns:minmax(0,1fr) auto auto; }
+.playground-public-parameters .node-property > details { font-size:12px; color:var(--ui-muted); }
+#playground-settings .playground-public-parameters button,
+#playground-settings .playground-size-section > button { justify-self:start; font-size:13px; min-height:28px; padding:4px 8px; }
+
 .playground-comparison-tools { display:flex; gap:8px; flex-wrap:wrap; padding-block-end:10px; border-bottom:1px solid var(--ui-border); }
 .playground-comparison-tools :is(small,p) { flex-basis:100%; margin:0; }
 .playground-mode .playground-configuration { min-width:0; }

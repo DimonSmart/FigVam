@@ -4,6 +4,7 @@ async function show(page, panel) {
   // Wait for async navigation to finish before testing responsive panel visibility.
   await expect(page.locator('#editor-view')).toBeVisible();
   if (panel === 'playground-settings') {
+    if(await page.locator('#playground-settings').isHidden())await page.locator('#playground-panel-toggle').click();
     const trigger=page.locator('#playground-settings-toggle');
     if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
     await expect(page.getByRole('complementary',{name:'Конфигурация Playground'})).toBeVisible();
@@ -31,14 +32,14 @@ async function show(page, panel) {
     await expect(page.getByRole('dialog',{name:'Ошибки экрана'})).toBeVisible();
     return;
   }
-  if(await diagnostics.count()&&await diagnostics.getAttribute('aria-expanded')==='true')await page.keyboard.press('Escape');
+  if(await page.locator('#diagnostics-trigger[aria-expanded=true]').count())await page.keyboard.press('Escape');
   const variants = page.locator('#screen-variants-trigger');
   if (panel === 'variants') {
     if (await variants.getAttribute('aria-expanded')!=='true') await variants.click();
     await expect(page.getByRole('dialog',{name:'Варианты экрана'})).toBeVisible();
     return;
   }
-  if (await variants.count() && await variants.getAttribute('aria-expanded')==='true') await page.keyboard.press('Escape');
+  if (await page.locator('#screen-variants-trigger[aria-expanded=true]').count()) await page.keyboard.press('Escape');
   const tabs = {
     layers: 'tab-layers', components: 'tab-components',
     design: 'tab-design', prototype: 'tab-prototype'

@@ -158,7 +158,7 @@ const screenResize: ReturnType<typeof createScreenResize> = createScreenResize({
   workspace: {
     isEditorVisible,
     get documentId() { return workspace.documentId; }, get documentRole() { return getDocumentRole(); },
-    get selectedScreen() { return selectionState.selectedScreen; }, get screensItems() { return selectionState.screens; },
+    get selectedScreen() { return selectionState.selectedScreen; }, get hasLayerSelection() { return layers.selectedIds.length>0; }, get screensItems() { return selectionState.screens; },
     get generation() { return sessionState.generation; }, get token() { return sessionState.token; },
     get navigationEpoch() { return sessionState.navigationEpoch; }, get revision() { return revisions.revision; }
   }
@@ -420,8 +420,8 @@ const layers: ReturnType<typeof createLayers> = createLayers({
   readCurrentPages: (signal, isCurrent, reveal, revision) => revision === undefined ? readPages(signal, 0, null, isCurrent, reveal) : synchronizeConfirmation(signal, revision, isCurrent, reveal),
   beforeSelectionChange: next => scenarios.requestLeave(next),
   onSelectionIntent: () => { selectionIntent++; editorShell.inspectorTarget.publish('layer'); },
-  onSelectionCleared: () => { scenarios.clearLayerSelection(); visualScreens.syncSelection(); visualNodeEditor.refresh(); components.refreshView(); },
-  onLayerSelected: () => { scenarios.onLayerSelected(); visualScreens.syncSelection(); visualNodeEditor.refresh(); components.refreshView(); }
+  onSelectionCleared: () => { screenResize.render(); scenarios.clearLayerSelection(); visualScreens.syncSelection(); visualNodeEditor.refresh(); components.refreshView(); },
+  onLayerSelected: () => { screenResize.render(); scenarios.onLayerSelected(); visualScreens.syncSelection(); visualNodeEditor.refresh(); components.refreshView(); }
 });
 
 const scenarios: ReturnType<typeof createScenarios> = createScenarios({
