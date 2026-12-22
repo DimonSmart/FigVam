@@ -162,7 +162,8 @@ test('designs two linked login screens and previews invalid password through UI'
   const right = padding.locator('[data-side=right].padding-editor-field');
   await right.getByRole('button', { name: 'Привязать токен' }).click();
   await right.getByRole('dialog').getByRole('button', { name: /spacing.dialog/ }).click();
-  await saveProperties(page, { 'Между элементами': 12 });
+  await expect(right.locator('.token-value-name')).toHaveText('spacing.dialog');
+  await expect(page.locator('#visual-inspector').getByRole('status')).toHaveText('Свойства сохранены.');
   await expect(right.locator('.token-value-name')).toHaveText('spacing.dialog');
   await demo.step('Effects: тень диалога', 'Добавляем Drop shadow штатным Inspector.');
   const dialogShadow = { geometry: { X: 0, Y: 12, Blur: 32, Spread: 0 }, color: '#0F172A', alpha: 41 };
@@ -219,7 +220,7 @@ test('designs two linked login screens and previews invalid password through UI'
   expect(property(frame, 'paddingRight').type).toBe('token');
   expect(property(frame, 'paddingBottom')).toEqual({ type: 'number', value: 16 });
   expect(property(frame, 'paddingLeft')).toEqual({ type: 'number', value: 32 });
-  expect(property(frame, 'gap')).toEqual({ type: 'number', value: 12 });
+  expect(property(frame, 'gap')).toBeUndefined();
   expect(property(frame, 'shadow')).toEqual(dialogEffect);
   expect(property(loginButton, 'shadow')).toEqual(buttonEffect);
   expect(property(username, 'shadow')).toBeUndefined();

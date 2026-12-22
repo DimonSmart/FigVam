@@ -42,13 +42,14 @@ export function borderDisplayValue(field:BorderProperty,values:BorderValues):str
 }
 interface BorderEditorProps {
   values:BorderValues;
+  showHeading?:boolean;
   hasIndividual:boolean;
   supported:readonly BorderProperty[];
   renderField(name:BorderProperty):ReactNode;
 }
 /** Reusable spatial layout. Adapters keep their existing property editors,
  * validation, persistence and token/override semantics. Expanding is UI-only. */
-export function BorderEditor({values,hasIndividual,supported,renderField}:BorderEditorProps){
+export function BorderEditor({values,hasIndividual,supported,renderField,showHeading=true}:BorderEditorProps){
   const [expanded,setExpanded]=useState(hasIndividual);
   useEffect(()=>{if(hasIndividual)setExpanded(true);},[hasIndividual]);
   const [hovered,setHovered]=useState<BorderCorner|null>(null);
@@ -65,7 +66,7 @@ export function BorderEditor({values,hasIndividual,supported,renderField}:Border
   const appearance=borderAppearance(values),width=Number(appearance.borderWidth);
   const invisible=width===0||borderHex(values.borderColor).endsWith('00');
   return <section ref={root} className="border-editor" aria-label="Граница">
-    <strong className="border-editor-heading">Граница</strong>
+    {showHeading&&<strong className="border-editor-heading">Граница</strong>}
     <div className="border-main-row">
       {(['borderColor','borderWidth','borderPattern'] as const).filter(n=>supported.includes(n)).map(name=>
         <div key={name} data-border-field={name} className="border-main-field">{name==='borderPattern'&&<span className="border-pattern-sample" aria-hidden="true" style={{borderTopStyle:borderPattern(values.borderPattern).toLowerCase() as "solid"|"dashed"|"dotted"}}/>}<div className="border-main-value">{renderField(name)}</div></div>)}

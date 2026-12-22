@@ -8,6 +8,7 @@ const entries = {
   'token-groups': 'src/core/tokens/token-groups.ts',
   'token-exchange': 'src/core/tokens/token-exchange.ts',
   'token-resolution': 'src/core/tokens/token-resolution.ts',
+  'inspector-schema': 'src/ui/inspector-schema.ts',
   'property-controls': 'tests/property-controls.browser.tsx',
 };
 const cache = new Map();

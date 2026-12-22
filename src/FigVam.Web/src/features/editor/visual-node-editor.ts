@@ -44,6 +44,7 @@ function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefi
 }
 function definitionValue(value:unknown):unknown{return value&&typeof value==='object'&&'value' in value?value.value:undefined;}
 import { createNodeValueSpec, createValueField, styleReferenceChoices, propertyLabel, shadowPreset, gradientPreset, type ValueField, type EditKind } from '../../ui/property-value';
+import { inspectorGroups, inspectorSections } from '../../ui/inspector-schema';
 import { createPropertyFieldModels, type FieldPresentation } from '../../ui/property-layout';
 
 const canEdit = (role:string|null) => role === 'Owner' || role === 'Editor';
@@ -66,6 +67,7 @@ export function createVisualNodeEditor({
   let loadingFocus:{id:string;key:string|undefined}|null=null;
   const automatic=new Map<Draft,Automatic>();
   let commonFields:CommonField[]=[],commonKey='';
+  let commonInstances:{key:string;restricted:boolean;controller:AbortController}|undefined;
   let groupClipboard:{documentId:string;nodeId:string}|null=null;
   let appearanceClipboard:{documentId:string;properties:AppearanceClipboard}|null=null;
   let applyTimer:ReturnType<typeof setTimeout>|undefined;
@@ -506,7 +508,7 @@ export function createVisualNodeEditor({
     }
     const gridParent=prefix==='visual-property'&&node?model?.nodes.get(node.parentId):undefined;
     const gridParentLayout=gridParent&&(gridParent.properties.layout??model?.kinds.get(gridParent.kind)?.properties.layout?.defaultValue);
-    const selected=prefix==='visual-property'&&state?node:undefined;
+    const selected=prefix==='visual-property'?node:undefined;
     const drawing=getCanvasModel();
     const geometry=selected?drawing?.boxes.get(selected.id):undefined;
     function plan(axis:GridAxis,change:TrackChange){
@@ -550,7 +552,7 @@ export function createVisualNodeEditor({
         editBatch(Array.from({length:2-children.length},(_,i):NodeEdit=>({action:'add',nodeId:crypto.randomUUID(),parentId:parent.id,kind:'Frame',name:'Panel '+(children.length+i+1)})),current.revision);
       }
     }:undefined;
-    view.publish({entries,inspector:prefix==='visual-property',borderScope:prefix==='visual-property'?JSON.stringify([node?.id,context.variantId,context.authoringVariant]):undefined,splitActions,splitChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Split',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'&&!constraintActions?.absolute,gridActions,constraintActions});
+    view.publish({entries,inspector:prefix==='visual-property',kind:node?.kind,hasChildren:!!node&&(node.childCount!==undefined?node.childCount>0:!!model&&[...model.nodes.values()].some(child=>child.parentId===node?.id)),templateSlot:!!context.authoringRoot||gridParent?.kind==='Button'||gridParent?.kind==='TextInput'||!!node?.properties.controlSlot,borderScope:prefix==='visual-property'?JSON.stringify([node?.id,context.variantId,context.authoringVariant]):undefined,splitActions,splitChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Split',gridChild:!!gridParentLayout&&'value' in gridParentLayout&&gridParentLayout.value==='Grid'&&!constraintActions?.absolute,gridActions,constraintActions});
     return fields;
   }
 
@@ -621,9 +623,9 @@ export function createVisualNodeEditor({
       apply:operations=>editBatch(operations,context.revision!),
     }:undefined;
     const componentNode=single&&node?node:context.authoringRoot?model?.nodes.get(context.authoringRoot):undefined;
-    const componentSource:ComponentInspectorProps|undefined=componentNode&&model&&context.documentId&&context.revision!==null&&!context.variantId?{
-      node:componentNode,openDefinition:openTemplate,openPlayground,findUsages:findComponentUsages,authoringRoot:context.authoringRoot,authoringVariant:context.authoringVariant,selectVariant:selectAuthoringVariant,decorate:decorateAuthoring,decorateInstanceSlot,selectLayer:id=>selectCommandResult([id]),nodes:model.nodes,kinds:model.kinds,properties:model.kinds.get(componentNode.kind)?.properties??{},tokens:model.tokens,assets:model.assets,styles:model.styles,theme:context.theme,
-      documentId:context.documentId,revision:context.revision,request,blocked:blocked||inheritedLock(model,componentNode.id),
+    const componentSource:ComponentInspectorProps|undefined=componentNode&&model&&context.documentId&&context.revision!==null?{
+      node:componentNode,instanceOnly:!!context.variantId,openDefinition:openTemplate,openPlayground,findUsages:findComponentUsages,authoringRoot:context.authoringRoot,authoringVariant:context.authoringVariant,selectVariant:selectAuthoringVariant,decorate:decorateAuthoring,decorateInstanceSlot,selectLayer:id=>selectCommandResult([id]),nodes:model.nodes,kinds:model.kinds,properties:model.kinds.get(componentNode.kind)?.properties??{},tokens:model.tokens,assets:model.assets,styles:model.styles,theme:context.theme,
+      documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!context.variantId||inheritedLock(model,componentNode.id),
       apply:operations=>editBatch(operations,context.revision!),
       submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;
         const target=inspector??(context.authoringRoot?draft():undefined);
@@ -849,7 +851,27 @@ export function createVisualNodeEditor({
     const ids=context.selectedIds??[],identity=inspectorControlKey??'';
     const key=[identity,context.revision,context.theme].join(':');
     if(ids.length<2||!inspector){
+      commonInstances?.controller.abort();commonInstances=undefined;
       commonFields=[];commonKey='';models.commonProperties.clear();return;
+    }
+    const checkKey=JSON.stringify([context.documentId,ids.slice().sort()]);
+    if(commonInstances?.key!==checkKey&&context.documentId&&context.revision!==null){
+      commonInstances?.controller.abort();
+      const check={key:checkKey,restricted:true,controller:new AbortController()};
+      commonInstances=check;
+      const doc=context.documentId,revision=context.revision,active=()=>!check.controller.signal.aborted&&commonInstances===check;
+      // The existing inspection endpoint is also the authority for multi-selection.
+      // Keep geometry available while checking; never show anchor internals.
+      void (async()=>{
+        for(let i=0;i<ids.length;i+=8){
+          const statuses=await Promise.all(ids.slice(i,i+8).map(async id=>{
+            try{await request('/api/v1/documents/'+encodeURIComponent(doc)+'/components/instances/'+encodeURIComponent(id)+'?revision='+revision,{},check.controller.signal,active);return true;}
+            catch(error){return !(error instanceof ApiError&&error.code==='NOT_COMPONENT_INSTANCE');}
+          }));
+          if(!active()||statuses.some(Boolean))return;
+        }
+        if(active()){check.restricted=false;commonKey='';updateControls();}
+      })();
     }
     const state=inspector;
     const nodes=ids.flatMap(id=>{const n=model?.nodes.get(id);return n?[n]:[];});
@@ -861,8 +883,14 @@ export function createVisualNodeEditor({
       commonKey=key;commonFields=[];
       const first=nodes[0],data=model;
       if(first&&nodes.length===ids.length){
-        for(const [name,def] of Object.entries(data.kinds.get(first.kind)?.properties??{})){
-          if(name==='rotationOrigin'||!def?.type||!nodes.every(n=>commonPropertyEligible(data,n,name)))continue;
+        const eligible=nodes.map(n=>{
+          const defs=data.kinds.get(n.kind)?.properties??{},parent=data.nodes.get(n.parentId),parentLayout=parent&&(parent.properties.layout??data.kinds.get(parent.kind)?.properties.layout?.defaultValue);
+          const value=(name:string)=>{const v=n.properties[name]??defs[name]?.defaultValue;return v&&'value' in v?v.value:undefined;};
+          return new Set(inspectorGroups({kind:n.kind,hasChildren:!!n.childCount,instance:commonInstances?.restricted,gridChild:parentLayout?.type==='enum'&&parentLayout.value==='Grid'&&value('positionMode')!=='Absolute',splitChild:parentLayout?.type==='enum'&&parentLayout.value==='Split',templateSlot:!!context.authoringRoot||parent?.kind==='Button'||parent?.kind==='TextInput'||!!n.properties.controlSlot,value},new Set(Object.keys(defs))).flatMap(s=>s.groups.flatMap(g=>g.fields)));
+        });
+        for(const name of inspectorSections.flatMap(s=>s.groups.flatMap(g=>g.fields))){
+          const def=data.kinds.get(first.kind)?.properties[name];
+          if(!def?.type||!eligible.every(set=>set.has(name))||!nodes.every(n=>commonPropertyEligible(data,n,name)))continue;
           const signature=(d:typeof def)=>{const {defaultValue,required,...rest}=d;return JSON.stringify(rest);};
           if(!nodes.every(n=>{const other=data.kinds.get(n.kind)?.properties[name];return !!other&&signature(other)===signature(def);}))continue;
           const values=nodes.map(n=>n.properties[name]??data.kinds.get(n.kind)?.properties[name]?.defaultValue);

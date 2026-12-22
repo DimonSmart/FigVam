@@ -1,0 +1,100 @@
+/** The node profile defines valid data. This catalog defines only its presentation.
+ * Every field has one explicit home; no implicit appearance/other fallback. */
+export interface InspectorContext {
+  kind?:string;
+  hasChildren?:boolean;
+  templateSlot?:boolean;
+  instance?:boolean;
+  gridChild?:boolean;
+  splitChild?:boolean;
+  value(name:string):unknown;
+}
+interface InspectorGroup {
+  id:string;
+  fields:readonly string[];
+  when?(context:InspectorContext):boolean;
+  details?:string;
+  instance?:true;
+}
+interface InspectorSection {id:string;title:string;groups:readonly InspectorGroup[]}
+const scroll=(value:unknown)=>typeof value==='string'&&value.startsWith('Scroll');
+const flow=(c:InspectorContext)=>c.value('layout')==='Horizontal'||c.value('layout')==='Vertical';
+const childLayout=(c:InspectorContext)=>c.kind!=='Button'||c.hasChildren===true;
+const corners=(c:InspectorContext)=>c.kind!=='Image'||c.value('imageClip')==='RoundedRectangle';
+export const inspectorSections:readonly InspectorSection[]=[
+  {id:'content',title:'Содержимое',groups:[
+    {id:'content',fields:['text','asset','iconName','options','value','minimum','maximum','step','checked','group','placeholder','inputType','allowEmpty','allowCustom','allowIndeterminate','orientation','minimumDate','maximumDate','minimumTime','maximumTime','minuteStep','weekStartsOn','hourCycle','showAlpha','swatches','fit','altText','imageClip','lineDirection','startArrow','endArrow']},
+    {id:'plainInput',fields:['multiline','validationPattern'],when:c=>c.value('inputType')!=='Password'},
+    {id:'indeterminate',fields:['indeterminate'],when:c=>c.kind!=='Checkbox'||c.value('allowIndeterminate')===true}
+  ]},
+  {id:'geometry',title:'Положение и размер',groups:[
+    {id:'xy',fields:['x','y'],instance:true,when:c=>!c.splitChild},{id:'wh',fields:['width','height'],instance:true,when:c=>!c.splitChild},
+    {id:'widthMode',fields:['widthMode','widthWeight','minWidth','maxWidth'],instance:true},
+    {id:'heightMode',fields:['heightMode','heightWeight','minHeight','maxHeight'],instance:true},
+    {id:'placement',fields:['rotation','aspectRatioLocked','visible','editorLocked'],instance:true},
+    {id:'constraints',fields:['positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'],details:'Привязки к родителю',instance:true,when:c=>!c.splitChild},
+    {id:'gridCell',fields:['gridRow','gridColumn','gridRowSpan','gridColumnSpan'],instance:true,when:c=>c.gridChild===true},
+    {id:'sticky',fields:['transformScale','stickyHorizontal','stickyOffsetX','stickyVertical','stickyOffsetY'],details:'Дополнительное позиционирование',instance:true}
+  ]},
+  {id:'layout',title:'Компоновка',groups:[
+    {id:'flow',fields:['layout','layoutWrap','lineGap','gridColumns','gridRows','gridColumnGap','gridRowGap','gridHorizontalAlignment','gridVerticalAlignment','splitOrientation','splitRatio','splitterThickness','splitterColor','mainAlignment','crossAlignment'],when:childLayout},
+    {id:'padding',fields:['paddingTop','paddingRight','paddingBottom','paddingLeft'],when:childLayout},
+    {id:'gap',fields:['gap'],when:c=>childLayout(c)&&flow(c)},
+    {id:'overflow',fields:['overflow'],when:childLayout},
+    {id:'scrollbar',fields:['scrollbarVisibility'],when:c=>childLayout(c)&&scroll(c.value('overflow'))},
+    {id:'tabHeader',fields:['headerSizeMode','headerSize','headerAlignment','headerCrossAlignment','headerGap','headerPaddingTop','headerPaddingRight','headerPaddingBottom','headerPaddingLeft','headerOverflow','headerBackgroundColor','headerBorderColor','headerBorderWidth','headerScrollbarVisibility'],details:'Заголовки вкладок'},
+    {id:'slot',fields:['controlSlot'],when:c=>c.templateSlot===true}
+  ]},
+  {id:'text',title:'Текст',groups:[
+    {id:'typography',fields:['textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','underline','strikethrough','lineHeight','letterSpacing','textColor','fontFallback']},
+    {id:'textLayout',fields:['textAlignment','wrap','placeholderColor']}
+  ]},
+  {id:'fill',title:'Заливка',groups:[
+    {id:'fill',fields:['backgroundColor','linearGradient','trackColor']}
+  ]},
+  {id:'border',title:'Граница',groups:[
+    {id:'borderStyle',fields:['borderStyle']},
+    {id:'stroke',fields:['strokeColor','strokeWidth']},
+    {id:'border',fields:['borderColor','borderWidth','borderPattern','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'],when:corners}
+  ]},
+  {id:'effects',title:'Эффекты',groups:[
+    {id:'effects',fields:['opacity','shadow']}
+  ]},
+  {id:'states',title:'Состояния',groups:[
+    {id:'state',fields:['enabled','invalid','designState']},
+    {id:'selectedStyle',fields:['activeColor'],details:'Активное состояние'},
+    {id:'hoverStyle',fields:['hoverBackgroundColor'],details:'Наведение'},
+    {id:'pressedStyle',fields:['pressedBackgroundColor'],details:'Нажатие'},
+    {id:'focusStyle',fields:['focusBorderColor','focusBorderWidth'],details:'Фокус'},
+    {id:'invalidStyle',fields:['invalidBorderColor'],details:'Ошибка'}
+  ]}
+];
+// Compatibility field maintained in the portable model, intentionally not editable.
+export const internalInspectorFields=['rotationOrigin'] as const;
+export const instanceInspectorFields=new Set(inspectorSections.flatMap(s=>s.groups.filter(g=>g.instance).flatMap(g=>g.fields)));
+export function inspectorCoverage(names:readonly string[]){
+  const assigned=inspectorSections.flatMap(section=>section.groups.flatMap(group=>group.fields)).concat([...internalInspectorFields]);
+  return {missing:[...new Set(names)].filter(n=>!assigned.includes(n)),duplicate:[...new Set(assigned.filter((name,index)=>assigned.indexOf(name)!==index))]};
+}
+const fieldConditions:Readonly<Record<string,(context:InspectorContext)=>boolean>>={
+  widthWeight:c=>c.value('widthMode')==='Fill'&&!c.splitChild,
+  heightWeight:c=>c.value('heightMode')==='Fill'&&!c.splitChild,
+  aspectRatioLocked:c=>!c.splitChild,
+  stickyOffsetX:c=>c.value('stickyHorizontal')!=='None',
+  stickyOffsetY:c=>c.value('stickyVertical')!=='None',
+  layoutWrap:flow,lineGap:c=>flow(c)&&c.value('layoutWrap')===true,
+  mainAlignment:flow,crossAlignment:flow,
+  ...Object.fromEntries(['gridColumns','gridRows','gridColumnGap','gridRowGap','gridHorizontalAlignment','gridVerticalAlignment'].map(name=>[name,(c:InspectorContext)=>c.value('layout')==='Grid'])),
+  ...Object.fromEntries(['splitOrientation','splitRatio','splitterThickness','splitterColor'].map(name=>[name,(c:InspectorContext)=>c.value('layout')==='Split'])),
+  headerScrollbarVisibility:c=>scroll(c.value('headerOverflow'))
+};
+export function inspectorGroups(context:InspectorContext,available:ReadonlySet<string>){
+  return inspectorSections.flatMap(section=>{
+    const groups=section.groups.flatMap(group=>{
+      if(context.instance&&!group.instance||group.when&&!group.when(context))return [];
+      const fields=group.fields.filter(name=>available.has(name)&&(!fieldConditions[name]||fieldConditions[name](context)));
+      return fields.length?[{...group,fields}]:[];
+    });
+    return groups.length?[{...section,groups}]:[];
+  });
+}

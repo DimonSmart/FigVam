@@ -1,7 +1,7 @@
 const {openImport,closeImport,pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
-const { exposeFrontendModules } = require('./frontend-modules');
+const { exposeFrontendModules, importFrontendModule } = require('./frontend-modules');
 const { randomUUID } = require('node:crypto');
 
 const headers = { Authorization: `Bearer ${bearer}` };
@@ -129,14 +129,22 @@ test('numeric inspector prioritizes value and range and keeps sticky settings in
     expect(position).toBeGreaterThanOrEqual(0);
     expect(position).toBeLessThan(width);
   }
+  await inspector.getByText('Фокус',{exact:true}).click();
   const focusColorId = await inspector.getByRole('textbox', { name: 'Цвет рамки при фокусе', exact: true }).getAttribute('id');
   expect(order.indexOf(focusColorId)).toBeGreaterThan(width);
-  const advanced = inspector.locator('details').filter({ has: page.getByText('Дополнительно', { exact: true }) });
+  const advanced = inspector.locator('details').filter({ has: page.getByText('Дополнительное позиционирование', { exact: true }) });
+  const sticky=advanced.locator('#visual-property-stickyVertical');
+  await expect(sticky).toBeHidden();
+  await advanced.getByText('Дополнительное позиционирование', { exact: true }).click();
+  await expect(sticky).toBeVisible();
   const offset = advanced.getByLabel('Отступ закрепления по вертикали', { exact: true });
-  await expect(offset).toBeHidden();
-  await advanced.getByText('Дополнительно', { exact: true }).click();
+  await expect(offset).toHaveCount(0);
+  await sticky.selectOption('Top');
   await expect(offset).toBeVisible();
   await expect(offset).toHaveValue('0');
+  await sticky.selectOption('None');
+  await expect(offset).toHaveCount(0);
+  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
   await value.fill('12');
   await value.press('Enter');
   await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
@@ -813,7 +821,7 @@ test('padding editor retains individual controls, tokens, drafts, history and va
   const command = (name, data) => post(request, base + '/commands/' + name, {
     commandId: randomUUID(), ...data
   });
-  await command('add-node', { nodeId: frameId, parentId: screenId, kind: 'Frame' });
+  await command('add-node', { nodeId: frameId, parentId: screenId, kind: 'Frame', properties:{layout:{type:'enum',value:'Horizontal'}} });
   const spacing = value => ({ expression: 'literal', value: { type: 'spacing', value } });
   const tokenName = 'spacing.extremely-long-name-for-a-narrow-inspector';
   await command('add-token', { tokenId, name: tokenName, type: 1,
@@ -1315,6 +1323,7 @@ test('parent constraints diagram and selectors stay synchronized', async ({ page
   await login(page);
   await page.locator('#screens button.screen-select').first().click();
   await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
+  await page.locator('#visual-properties summary').filter({hasText:'Привязки к родителю'}).click();
   const constraints = page.locator('#visual-inspector .parent-constraints');
   const horizontal = constraints.getByRole('combobox', { name: 'Горизонталь', exact: true });
   const vertical = constraints.getByRole('combobox', { name: 'Вертикаль', exact: true });
@@ -1446,4 +1455,54 @@ test('typography shows variant style values before masked base properties', asyn
   await expect(size).toHaveValue('24');await expect(bold).toHaveAttribute('aria-pressed','true');
   await expect(panel.getByLabel('Межбуквенный интервал',{exact:true})).toHaveValue('3');
   await expect(page.locator('[data-visual-node="'+nodeId+'"] .visual-surface')).toHaveCSS('font-size','24px');
+});
+
+test('every profile property has one explicit inspector presentation', async ({request})=>{
+  const {base}=await seedText(request);
+  const response=await request.get(base+'/profile',{headers});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  const profile=await response.json();
+  const {inspectorCoverage,inspectorSections,internalInspectorFields}=await importFrontendModule('inspector-schema');
+  const names=[...new Set(profile.kinds.flatMap(kind=>Object.keys(kind.properties)))];
+  expect(inspectorCoverage(names)).toEqual({missing:[],duplicate:[]});
+  expect(inspectorSections.flatMap(s=>s.groups.flatMap(g=>g.fields)).concat(internalInspectorFields).filter(n=>!names.includes(n))).toEqual([]);
+});
+
+test('inspector sections follow a fixed order and reveal only relevant layout controls',async({page,request},testInfo)=>{
+  const {documentId,screenId,nodeId,base}=await seedText(request);
+  const button=randomUUID(),frame=randomUUID();
+  await post(request,base+'/commands/add-node',{commandId:randomUUID(),nodeId:button,parentId:screenId,kind:'Button',properties:{x:number(200),text:{type:'string',value:'Continue'}}});
+  await post(request,base+'/commands/add-node',{commandId:randomUUID(),nodeId:frame,parentId:screenId,kind:'Frame',properties:{x:number(370),width:number(300)}});
+  await page.goto('/documents/'+documentId);await login(page);
+  await page.locator('#screens button.screen-select').first().click();
+  const panel=page.locator('#visual-inspector');
+  const select=async id=>page.locator('[role=treeitem][data-id="'+id+'"]').press('Enter');
+  const sections=()=>panel.locator('[data-inspector-section]').evaluateAll(els=>els.map(e=>e.dataset.inspectorSection));
+  await select(button);
+  await expect.poll(sections).toEqual(['content','geometry','text','fill','border','effects','states']);
+  await expect(panel.locator('.typography-editor')).toBeVisible();
+  await expect(panel.locator('.border-editor')).toBeVisible();
+  await expect(panel.locator('#visual-property-layout')).toHaveCount(0);
+  await expect(panel.getByLabel('Цвет рамки при фокусе',{exact:true})).toBeHidden();
+  await panel.getByText('Фокус',{exact:true}).click();
+  await expect(panel.getByLabel('Цвет рамки при фокусе',{exact:true})).toBeVisible();
+  await panel.getByText('Фокус',{exact:true}).click();
+  await page.setViewportSize({width:1440,height:1550});
+  await panel.screenshot({path:testInfo.outputPath('button-structured-inspector.png')});
+  await page.setViewportSize({width:1440,height:950});
+  await select(nodeId);
+  await expect.poll(sections).toEqual(['content','geometry','text','effects']);
+  await select(frame);
+  await expect.poll(sections).toEqual(['geometry','layout','fill','border','effects']);
+  await expect(panel.getByLabel('Полосы прокрутки',{exact:true})).toHaveCount(0);
+  await expect(panel.getByLabel('Между элементами',{exact:true})).toHaveCount(0);
+  await panel.getByLabel('Переполнение',{exact:true}).selectOption('ScrollVertical');
+  await expect(panel.getByLabel('Полосы прокрутки',{exact:true})).toBeVisible();
+  await panel.getByLabel('Компоновка',{exact:true}).selectOption('Horizontal');
+  await expect(panel.getByLabel('Между элементами',{exact:true})).toBeVisible();
+  await panel.getByLabel('Компоновка',{exact:true}).selectOption('Grid');
+  await expect(panel.getByLabel('Между элементами',{exact:true})).toHaveCount(0);
+  await expect(panel.getByLabel('Столбцы Grid 1 режим',{exact:true})).toBeVisible();
+  await panel.getByLabel('Переполнение',{exact:true}).selectOption('Clip');
+  await expect(panel.getByLabel('Полосы прокрутки',{exact:true})).toHaveCount(0);
 });

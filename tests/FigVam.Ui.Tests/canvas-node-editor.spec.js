@@ -804,6 +804,7 @@ test('absolute and parent constraints preserve bounds and respond to parent resi
   const original=nodeBounds(await layout(),stackChild);
   const layer=page.locator(visual(stackChild));
   await layer.click();
+  await page.locator('#visual-properties summary').filter({hasText:'Привязки к родителю'}).click();
   const absolute=page.getByRole('button',{name:'Absolute',exact:true});
   await absolute.click();
   await expect(absolute).toHaveAttribute('aria-pressed','true');

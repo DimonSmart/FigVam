@@ -1,4 +1,4 @@
-import { useSyncExternalStore, useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useSyncExternalStore, useRef, useContext, type KeyboardEvent, type ReactNode } from 'react';
 import { parseTracks, type GridAxis, type TrackChange } from '../canvas/grid-edit';
 import { Button } from './Button';
 import { RotateCcw, Link2, ChevronDown } from 'lucide-react';
@@ -11,6 +11,8 @@ import type { ResolvableValue } from '../core/tokens/token-model';
 import { toggleAnchorEdge, type Anchor, type ConstraintField } from '../canvas/parent-constraints';
 import { FieldValue } from './property-value-editor';
 import { isGeometryField, propertyLabel, type ValueField } from './property-value';
+import { inspectorGroups, type InspectorContext } from './inspector-schema';
+import { InspectorInstanceContext } from './inspector-context';
 import { createViewModel } from '../app/view-model';
 import { createVisualEditorViews } from '../features/editor/visual-editor-views';
 
@@ -40,8 +42,8 @@ function PropertyRow({entry,displayLabel,placeholder,compact=false,compactValue=
     {entry.resetLocal&&<Button className="style-override-reset" aria-label={'Сбросить свойство: '+propertyLabel(name)} disabled={state.actionsDisabled} onClick={entry.resetLocal} title="Сбросить">{compact?<RotateCcw size={12}/>:'Сбросить'}</Button>}
     {entry.resetVariant&&<Button className="variant-override-reset" disabled={state.actionsDisabled} onClick={entry.resetVariant} aria-label="Reset Override" title="Reset Override">{compact?<RotateCcw size={12}/>:'Reset Override'}</Button>}
   </div>;
-  if(entry.gradient)return <section className="gradient-effects"><strong>Заливка</strong>{row}<Button type="button" hidden={!entry.gradient.toggle} disabled={state.actionsDisabled} onClick={entry.gradient.toggle}>{entry.gradient.active?'Удалить градиент':'Добавить градиент'}</Button></section>;
-  return entry.shadow?<section className="shadow-effects"><strong>Effects</strong>{row}<Button className="shadow-action" hidden={!entry.shadow.toggle} disabled={state.actionsDisabled} onClick={entry.shadow.toggle}>{entry.shadow.active?'Remove drop shadow':'Add drop shadow'}</Button></section>:row;
+  if(entry.gradient)return <section className="gradient-effects">{row}<Button type="button" hidden={!entry.gradient.toggle} disabled={state.actionsDisabled} onClick={entry.gradient.toggle}>{entry.gradient.active?'Удалить градиент':'Добавить градиент'}</Button></section>;
+  return entry.shadow?<section className="shadow-effects">{row}<Button className="shadow-action" hidden={!entry.shadow.toggle} disabled={state.actionsDisabled} onClick={entry.shadow.toggle}>{entry.shadow.active?'Remove drop shadow':'Add drop shadow'}</Button></section>:row;
 }
 export function PaddingEditor({fields}:{fields:ReadonlyMap<string,FieldPresentation>}){
   const root=useRef<HTMLElement>(null);
@@ -105,7 +107,7 @@ function InspectorTypography({fields}:{fields:ReadonlyMap<string,FieldPresentati
   const style=fields.get('textStyle'),legacy=fields.get('typography');
   const labels:Partial<Record<TypographyProperty,string>>={fontFamily:'Шрифт',fontSize:'Размер',lineHeight:'Строки',letterSpacing:'Буквы',textColor:'Цвет текста',fontFallback:'Запасной шрифт'};
   return <TypographyEditor supported={supported} inspector
-    heading={<><strong className="typography-editor-heading">Текст</strong>{style&&<PropertyRow entry={style} compact compactValue/>}</>}
+    heading={style&&<PropertyRow entry={style} compact compactValue/>}
     renderField={(name,unit,Icon)=>{
       const entry=fields.get(name)!;
       return <div className={'inspector-typography-field inspector-typography-field--'+name} title={propertyLabel(name)}>
@@ -128,7 +130,7 @@ function InspectorBorder({fields}:{fields:ReadonlyMap<string,FieldPresentation>}
   const values:BorderValues=Object.fromEntries(entries.map(({name,field})=>[name,
     resolveFieldValue(field,field.read())??resolveFieldValue(field,field.readBaseline())]));
   const labels:Partial<Record<BorderProperty,string>>={borderColor:'Цвет',borderWidth:'Толщина',borderPattern:'Линия',cornerRadius:'Радиус'};
-  return <BorderEditor values={values} supported={entries.map(e=>e.name).filter(isBorderProperty)}
+  return <BorderEditor showHeading={false} values={values} supported={entries.map(e=>e.name).filter(isBorderProperty)}
     hasIndividual={borderCorners.some(([name])=>borderNumber(values[name])!==undefined)}
     renderField={name=>{
       const entry=fields.get(name);if(!entry)return null;
@@ -195,16 +197,6 @@ function GridTrackEditor({entry,axis,actions}:{entry:FieldPresentation;axis:Grid
 }
 const splitFields=['splitOrientation','splitRatio','splitterThickness','splitterColor'] as const;
 const gridFields=['gridColumns','gridRows','gridColumnGap','gridRowGap','gridHorizontalAlignment','gridVerticalAlignment'] as const;
-// The visual profile describes valid properties, not their order in the inspector.
-const primaryFields=[
-  'text','asset','iconName','options','value','minimum','maximum','step','checked',
-  'group','placeholder','inputType','multiline','allowEmpty','allowCustom','allowIndeterminate',
-  'indeterminate','orientation','minimumDate','maximumDate','minimumTime','maximumTime','minuteStep',
-  'weekStartsOn','hourCycle','showAlpha','swatches','fit','altText','lineDirection','startArrow','endArrow',
-  'enabled','validationPattern','invalid','designState'
-] as const;
-const advancedFields=['stickyHorizontal','stickyOffsetX','stickyVertical','stickyOffsetY','controlSlot'] as const;
-const layoutFields=new Set(['layout','mainAlignment','crossAlignment','overflow','scrollbarVisibility','aspectRatioLocked','rotation','transformScale']);
 interface SplitEditorActions {count:number;addPanels():void}
 function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions,splitActions}:{layout:FieldPresentation;wrap:FieldPresentation;lineGap:FieldPresentation;fields:ReadonlyMap<string,FieldPresentation>;gridActions?:GridEditorActions;splitActions?:SplitEditorActions}){
   const flow=useSyncExternalStore(layout.field.store.subscribe,layout.field.store.getSnapshot);
@@ -222,7 +214,7 @@ function WrapLayoutFields({layout,wrap,lineGap,fields,gridActions,splitActions}:
       <small>Добавьте две дочерние панели Frame. Их размеры управляются разделителем.</small>
       {splitActions&&splitActions.count<2&&<Button type="button" disabled={flow.actionsDisabled} onClick={splitActions.addPanels}>Добавить недостающие панели</Button>}
     </section>}
-    {flow.raw!=='Grid'&&flow.raw!=='Split'&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
+    {(flow.raw==='Horizontal'||flow.raw==='Vertical')&&['mainAlignment','crossAlignment'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
   </>;
 }
 interface ConstraintActions {
@@ -288,74 +280,62 @@ function ConstraintEditor({fields,actions}:{fields:ReadonlyMap<string,FieldPrese
     </>}
   </section>;
 }
-export function PropertyFields({entries,inspector,borderScope,gridChild=false,splitChild=false,gridActions,constraintActions,splitActions}:{entries:FieldPresentation[];inspector:boolean;borderScope?:string;gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions;splitActions?:SplitEditorActions}){
+interface PropertyFieldsProps {
+  entries:FieldPresentation[];inspector:boolean;borderScope?:string;kind?:string;hasChildren?:boolean;templateSlot?:boolean;
+  gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions;splitActions?:SplitEditorActions;
+}
+const controllingFields=new Set(['layout','overflow','headerOverflow','headerSizeMode','inputType','allowIndeterminate','imageClip','stickyHorizontal','stickyVertical','designState']);
+export function PropertyFields({entries,inspector,borderScope,kind,hasChildren,templateSlot,gridChild=false,splitChild=false,gridActions,constraintActions,splitActions}:PropertyFieldsProps){
+  const restricted=useContext(InspectorInstanceContext);
+  const controllers=inspector?entries.filter(e=>controllingFields.has(e.name)):[];
+  useSyncExternalStore(listener=>{
+    const unsub=controllers.map(e=>e.field.store.subscribe(listener));return ()=>unsub.forEach(fn=>fn());
+  },()=>JSON.stringify(controllers.map(e=>e.field.read())));
   if(!inspector)return <>{entries.map(entry=><PropertyRow key={entry.name} entry={entry}/>)}</>;
-  const fields=new Map(entries.map(entry=>[entry.name,entry])),grouped=new Set<string>();
-  const primary:ReactNode[]=[],layout:ReactNode[]=[],appearance:ReactNode[]=[],advanced:ReactNode[]=[];
-  for(const name of primaryFields){
-    const entry=fields.get(name);
-    if(entry){grouped.add(name);primary.push(<PropertyRow key={name} entry={entry}/>);}
-  }
-  for(const name of advancedFields){
-    const entry=fields.get(name);
-    if(entry){grouped.add(name);advanced.push(<PropertyRow key={name} entry={entry}/>);}
-  }
-  if((constraintActions||splitChild)&&fields.has('positionMode')){
-    ['positionMode','horizontalConstraint','verticalConstraint','rightOffset','bottomOffset'].forEach(name=>grouped.add(name));
-    if(!splitChild&&constraintActions)layout.push(<ConstraintEditor key="constraints" fields={fields} actions={constraintActions}/>);
-  }
-  if(splitChild)for(const name of ['x','y','width','height','aspectRatioLocked'])grouped.add(name);
-  for(const names of [['x','y'],['width','height']] as const){
-    const geometry=names.map(name=>fields.get(name)).filter((entry):entry is FieldPresentation=>!!entry&&isGeometryField(entry.name,entry.field.spec));
-    if(geometry.length){geometry.forEach(entry=>grouped.add(entry.name));if(splitChild)continue;layout.push(<div key={names[0]} className="node-geometry-row" data-geometry-group={names[0]}>{geometry.map(entry=><PropertyRow key={entry.name} entry={entry} displayLabel={entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='End'?'Right':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='End'?'Bottom':entry.name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='Center'?'Center X':entry.name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='Center'?'Center Y':undefined}/>)}</div>);}
-  }
-  for(const axis of ['width','height'] as const){
-    const mode=fields.get(axis+'Mode');
-    if(!mode)continue;
-    const suffix=axis==='width'?'Width':'Height',weight=fields.get(axis+'Weight'),minimum=fields.get('min'+suffix),maximum=fields.get('max'+suffix);
-    for(const field of [mode,weight,minimum,maximum])if(field)grouped.add(field.name);
-    if(splitChild)layout.push(<details key={mode.name}><summary>{axis==='width'?'Ограничения ширины':'Ограничения высоты'}</summary>
-      {minimum&&<PropertyRow entry={minimum}/>}
-      {maximum&&<PropertyRow entry={maximum}/>}
-    </details>);
-    else layout.push(<SizeModeFields key={mode.name} mode={mode} weight={weight} minimum={minimum} maximum={maximum}/>);
-  }
-  const hasPadding=paddingProperties.every(name=>fields.has(name));
-  const firstPadding=hasPadding?entries.find(entry=>paddingProperties.some(name=>name===entry.name))?.name:null;
-  const firstTypography=entries.find(entry=>typographyProperties.some(name=>name===entry.name))?.name;
-  if(firstTypography)for(const name of [...typographyProperties,'textStyle','typography'])grouped.add(name);
-  const hasBorder=fields.has('borderColor')&&fields.has('borderWidth')&&fields.has('cornerRadius');
-  const firstBorder=hasBorder?entries.find(entry=>isBorderProperty(entry.name))?.name:null;
-  if(hasBorder)borderProperties.forEach(name=>grouped.add(name));
-  if(hasPadding){paddingProperties.forEach(name=>grouped.add(name));if(fields.has('gap'))grouped.add('gap');}
-  const flow=fields.get('layout'),wrap=fields.get('layoutWrap'),lineGap=fields.get('lineGap');
-  if(flow&&wrap&&lineGap){grouped.add(flow.name);grouped.add(wrap.name);grouped.add(lineGap.name);
-    for(const name of [...gridFields,...splitFields,'mainAlignment','crossAlignment'])grouped.add(name);
-  }
-  const gridRow=fields.get('gridRow'),gridColumn=fields.get('gridColumn');
-  if(gridRow&&gridColumn){
-    grouped.add('gridRow');grouped.add('gridColumn');grouped.add('gridRowSpan');grouped.add('gridColumnSpan');
-    if(gridChild)layout.push(<details key="grid-cell" open><summary>Ячейка Grid</summary><small>0 — автоматически. Используется, если родитель имеет компоновку Grid.</small>
-      <PropertyRow entry={gridRow}/><PropertyRow entry={gridColumn}/>
-      {['gridRowSpan','gridColumnSpan'].map(name=>{const entry=fields.get(name);return entry&&<PropertyRow key={name} entry={entry}/>;})}
-      <GridAutoButton entry={gridRow} actions={gridActions}/>
-    </details>);
-  }
-  for(const entry of entries){
-    if(entry.name==='layout'&&flow&&wrap&&lineGap)layout.push(<WrapLayoutFields key="layout" layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions} splitActions={splitActions}/>);
-    if(entry.name===firstTypography)appearance.push(<InspectorTypography key={'typography:'+borderScope} fields={fields}/>);
-    if(entry.name===firstBorder)appearance.push(<InspectorBorder key={'border:'+borderScope} fields={fields}/>);
-    if(entry.name===firstPadding){layout.push(<PaddingEditor key="padding" fields={fields}/>);const gap=fields.get('gap');if(gap)layout.push(<GapRow key="gap" entry={gap} flow={flow}/>);}
-    if(!grouped.has(entry.name)){
-      const section=layoutFields.has(entry.name)?layout:appearance;
-      section.push(<PropertyRow key={entry.name} entry={entry}/>);
+  const fields=new Map(entries.map(entry=>[entry.name,entry]));
+  const context:InspectorContext={kind,hasChildren,templateSlot,instance:restricted,gridChild,splitChild,value:name=>fields.get(name)?.field.read()};
+  const row=(name:string,displayLabel?:string)=>{const entry=fields.get(name);return entry?<PropertyRow key={name} entry={entry} displayLabel={displayLabel}/>:null;};
+  const geometryLabel=(name:string)=>name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='End'?'Right':name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='End'?'Bottom':name==='x'&&constraintActions?.positioned&&constraintActions.horizontal==='Center'?'Center X':name==='y'&&constraintActions?.positioned&&constraintActions.vertical==='Center'?'Center Y':undefined;
+  function groupContent(group:{id:string;fields:readonly string[]}):ReactNode {
+    const names=group.fields;
+    switch(group.id){
+      case 'constraints':return splitChild?null:constraintActions&&fields.has('positionMode')?<ConstraintEditor fields={fields} actions={constraintActions}/>:names.map(name=>row(name));
+      case 'xy':case 'wh':{
+        if(splitChild)return null;
+        return <div className="node-geometry-row" data-geometry-group={names[0]}>{names.map(name=>row(name,geometryLabel(name)))}</div>;
+      }
+      case 'widthMode':case 'heightMode':{
+        const axis=group.id==='widthMode'?'width':'height',suffix=axis==='width'?'Width':'Height';
+        const mode=fields.get(group.id),weight=fields.get(axis+'Weight'),minimum=fields.get('min'+suffix),maximum=fields.get('max'+suffix);
+        if(!mode)return names.map(name=>row(name));
+        return splitChild?<details><summary>{axis==='width'?'Ограничения ширины':'Ограничения высоты'}</summary>{minimum&&<PropertyRow entry={minimum}/>}
+          {maximum&&<PropertyRow entry={maximum}/>}</details>:<SizeModeFields mode={mode} weight={weight} minimum={minimum} maximum={maximum}/>;
+      }
+      case 'placement':return <>{row('rotation')}<div className="inspector-geometry-flags">{!splitChild&&row('aspectRatioLocked','Пропорции')}{row('visible','Видимость')}{row('editorLocked','Блокировка')}</div></>;
+      case 'gridCell':return gridChild&&fields.has('gridRow')?<details open><summary>Ячейка Grid</summary><small>0 — автоматически. Используется, если родитель имеет компоновку Grid.</small>
+        {names.map(name=>row(name))}<GridAutoButton entry={fields.get('gridRow')!} actions={gridActions}/>
+      </details>:null;
+      case 'sticky':return names.map(name=>row(name));
+      case 'typography':return <InspectorTypography fields={fields}/>;
+      case 'borderStyle':return fields.get('borderStyle')?<PropertyRow entry={fields.get('borderStyle')!} compact compactValue/>:null;
+      case 'state':return <>{<div className="inspector-state-flags">{row('enabled')}{row('invalid')}</div>}{row('designState')}</>;
+      case 'border':return fields.has('borderColor')||fields.has('cornerRadius')?<InspectorBorder fields={fields}/>:names.map(name=>row(name));
+      case 'padding':return paddingProperties.every(name=>fields.has(name))?<PaddingEditor fields={fields}/>:names.map(name=>row(name));
+      case 'gap':return fields.has('gap')?<GapRow entry={fields.get('gap')!} flow={fields.get('layout')}/>:null;
+      case 'flow':{
+        const flow=fields.get('layout'),wrap=fields.get('layoutWrap'),lineGap=fields.get('lineGap');
+        return flow&&wrap&&lineGap?<WrapLayoutFields layout={flow} wrap={wrap} lineGap={lineGap} fields={fields} gridActions={gridActions} splitActions={splitActions}/>:names.map(name=>row(name));
+      }
+      default:return names.map(name=>row(name));
     }
   }
-  return <>
-    {primary.length>0&&<><strong>Основное</strong>{primary}</>}
-    {layout.length>0&&<><strong>Компоновка</strong>{layout}</>}
-    {appearance.length>0&&<><strong>Оформление</strong>{appearance}</>}
-    {advanced.length>0&&<details><summary>Дополнительно</summary>{advanced}</details>}
-  </>;
+  const stateGroups:Readonly<Record<string,string>>={selectedStyle:'Selected',hoverStyle:'Hover',pressedStyle:'Pressed',focusStyle:'Focused',invalidStyle:'Invalid'};
+  return <>{inspectorGroups(context,new Set(fields.keys())).map(section=>{
+    const groups=section.groups.flatMap(group=>{
+      const content=groupContent(group);if(content===null)return [];
+      return [group.details?<details key={group.id} className="inspector-group-details" open={stateGroups[group.id]===context.value('designState')&&!!stateGroups[group.id]}><summary>{group.details}</summary><div className="inspector-group-fields">{content}</div></details>:<div key={group.id} className="inspector-group-fields" data-inspector-group={group.id}>{content}</div>];
+    });
+    return groups.length?<section className="inspector-section" key={borderScope+':'+section.id} data-inspector-section={section.id}><h4>{section.title}</h4>{groups}</section>:null;
+  })}</>;
 }
 export function createPropertyFieldModels(){return {...createVisualEditorViews(),required:createViewModel(PropertyFields),optional:createViewModel(PropertyFields),inspector:createViewModel(PropertyFields)};}

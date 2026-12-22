@@ -1,4 +1,6 @@
-import { useEffect,useRef,useState,useSyncExternalStore,type ComponentType } from 'react';
+import { useEffect,useRef,useState,useCallback,useSyncExternalStore,type ComponentType } from 'react';
+import { inspectorSections } from '../../ui/inspector-schema';
+import { InspectorInstanceContext } from '../../ui/inspector-context';
 import { FieldValue } from '../../ui/property-value-editor';
 import type { ValueField } from '../../ui/property-value';
 import { createViewModel } from '../../app/view-model';
@@ -41,21 +43,27 @@ function PaletteView(p:PaletteViewProps){return (              <section id="visu
                 <Button id="visual-palette-retry" type="button" hidden={p.loadRetryHidden} onClick={p.loadRetry}>{"Повторить загрузку палитры"}</Button>
                 <Button id="visual-add-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить добавление"}</Button>
               </section>);}
-function InspectorView(p:InspectorViewProps){return (              <section id="visual-inspector" aria-labelledby="visual-inspector-title" hidden={p.hidden}>
-                <h3 id="visual-inspector-title" className={p.componentSource?.authoringRoot?'visually-hidden':undefined}>{"Свойства элемента"}</h3>
-                {p.componentSource&&<ComponentInspector {...p.componentSource} key={'component:'+(p.componentSource.authoringRoot??p.componentSource.node.id)}/>}
+function InspectorView(p:InspectorViewProps){
+  const [inspection,setInspection]=useState<{key:string;instance:boolean}|null>(null);
+  const onInstanceState=useCallback((key:string,instance:boolean)=>setInspection(previous=>previous?.key===key&&previous.instance===instance?previous:{key,instance}),[]);
+  const componentKey=p.componentSource?JSON.stringify([p.componentSource.documentId,p.componentSource.node.id]):null;
+  const restricted=!!componentKey&&(inspection?.key!==componentKey||inspection.instance);
+  return (              <section id="visual-inspector" aria-labelledby="visual-inspector-title" hidden={p.hidden}>
+                <h3 id="visual-inspector-title" className="visually-hidden">Свойства элемента</h3>
+                {p.componentSource&&<ComponentInspector {...p.componentSource} onInstanceState={onInstanceState} key={'component:'+(p.componentSource.authoringRoot??p.componentSource.node.id)}/>}
                 <form id="visual-properties-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>
-                  <div id="visual-properties"><p.Fields/></div>
-                  {p.repeaterInspector&&<RepeaterInspector {...p.repeaterInspector} key={'repeater:'+p.repeaterInspector.snapshotKey+':'+p.repeaterInspector.node.id}/>}
-                  {p.tabInspector&&<TabInspector {...p.tabInspector} key={'tabs:'+p.tabInspector.nodeId}/>}
-                  {p.controlTemplateInspector&&<ControlTemplateInspector {...p.controlTemplateInspector} key={'control:'+p.controlTemplateInspector.nodeId}/>}
+                  <div id="visual-properties"><InspectorInstanceContext.Provider value={restricted}><p.Fields/></InspectorInstanceContext.Provider></div>
+                  {!restricted&&p.repeaterInspector&&<RepeaterInspector {...p.repeaterInspector} key={'repeater:'+p.repeaterInspector.snapshotKey+':'+p.repeaterInspector.node.id}/>}
+                  {!restricted&&p.tabInspector&&<TabInspector {...p.tabInspector} key={'tabs:'+p.tabInspector.nodeId}/>}
+                  {!restricted&&p.controlTemplateInspector&&<ControlTemplateInspector {...p.controlTemplateInspector} key={'control:'+p.controlTemplateInspector.nodeId}/>}
                 </form>
-                <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>{"Сбросить изменения свойств"}</Button>
+                <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>Сбросить изменения свойств</Button>
                 <p id="visual-inspector-status" role="status">{p.status}</p>
                 <p id="visual-inspector-error" role="alert">{p.error}</p>
                 <Button id="visual-save-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{p.retrySync?'Повторить обновление свойств':'Повторить сохранение свойств'}</Button>
-                <Button id="visual-data-retry" type="button" hidden={p.loadRetryHidden} onClick={p.loadRetry}>{"Повторить загрузку свойств"}</Button>
-              </section>);}
+                <Button id="visual-data-retry" type="button" hidden={p.loadRetryHidden} onClick={p.loadRetry}>Повторить загрузку свойств</Button>
+              </section>);
+}
 function CanvasFeedback(p:Feedback){return <>          <p id="canvas-edit-status" role="status">{p.status}</p>
           <p id="canvas-edit-error" role="alert">{p.error}</p>
           <Button id="canvas-edit-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить неподтверждённую команду"}</Button>
@@ -170,5 +178,8 @@ function CommonProperty({entry,blocked}:{entry:CommonField;blocked:boolean}){
       <><FieldValue field={entry.field}/><p role="alert" className="node-property-error">{state.validation.error??''}</p></>}
   </div>;
 }
-function CommonProperties(p:{keyValue:string;fields:CommonField[];visible:boolean;blocked:boolean}){return <section id="common-properties" hidden={!p.visible}><h3>Общие свойства</h3>{p.fields.map(entry=><CommonProperty key={p.keyValue+':'+entry.name} entry={entry} blocked={p.blocked}/>)}</section>;}
+function CommonProperties(p:{keyValue:string;fields:CommonField[];visible:boolean;blocked:boolean}){return <section id="common-properties" hidden={!p.visible}><h3>Общие свойства</h3>{inspectorSections.map(section=>{
+  const names=new Set(section.groups.flatMap(g=>g.fields)),fields=p.fields.filter(entry=>names.has(entry.name));
+  return fields.length?<section className="inspector-section" key={section.id} data-inspector-section={section.id}><h4>{section.title}</h4>{fields.map(entry=><CommonProperty key={p.keyValue+':'+entry.name} entry={entry} blocked={p.blocked}/>)}</section>:null;
+})}</section>;}
 export function createVisualEditorViews(){return {commonProperties:createViewModel(CommonProperties),visualActions:createSelectionActionsModel(),palette:createViewModel(PaletteView),inspectorPanel:createViewModel(InspectorView),canvasFeedback:createViewModel(CanvasFeedback)};}

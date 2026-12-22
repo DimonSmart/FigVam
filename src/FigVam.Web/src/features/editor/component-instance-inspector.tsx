@@ -17,13 +17,16 @@ type Inspection=S['ComponentInstanceInspection'];
 type Edit=Omit<S['ComponentContractEdit'],'definitionId'|'nodeId'>;
 export interface ComponentInspectorProps extends ComponentSourceProps {
   openDefinition?(rootId:string):void;
+  instanceOnly?:boolean;
+  onInstanceState?(key:string,instance:boolean):void;
 
 }
 type Load={key:string;data:Inspection|null;error:string};
 export function ComponentInspector(p:ComponentInspectorProps){
   const key=JSON.stringify([p.documentId,p.revision,p.node.id]);
   const [load,setLoad]=useState<Load|null>(null),[attempt,retry]=useState(0);
-  const {request,documentId,revision,node}=p;
+  const {request,documentId,revision,node,onInstanceState}=p;
+  const selectionKey=JSON.stringify([documentId,node.id]);
   useEffect(()=>{
     const controller=new AbortController();
     const active=()=>!controller.signal.aborted;
@@ -33,20 +36,21 @@ export function ComponentInspector(p:ComponentInspectorProps){
         const obj=requiredRecord(value),instance=requiredRecord(obj.instance),definition=requiredRecord(obj.component);
         if(obj.documentId!==documentId||obj.revision!==revision||instance.nodeId!==node.id||instance.definitionId!==definition.id)
           throw new TypeError('Некорректный ответ инспекции экземпляра.');
-        setLoad({key,data:obj as unknown as Inspection,error:''});
+        setLoad({key,data:obj as unknown as Inspection,error:''});onInstanceState?.(selectionKey,true);
       }).catch(error=>{
         if(!active())return;
-        setLoad({key,data:null,error:error instanceof ApiError&&error.code==='NOT_COMPONENT_INSTANCE'?'':errorMessage(error)});
+        const ordinary=error instanceof ApiError&&error.code==='NOT_COMPONENT_INSTANCE';
+        setLoad({key,data:null,error:ordinary?'':errorMessage(error)});if(ordinary)onInstanceState?.(selectionKey,false);
       });
     return()=>controller.abort();
-  },[request,documentId,revision,node.id,key,attempt]);
+  },[request,documentId,revision,node.id,key,attempt,onInstanceState,selectionKey]);
   if(p.authoringRoot)return <>
     <ComponentSourceEditor {...p}/>
     {load?.key===key&&load.data&&<InstanceView key={load.data.instance.nodeId} {...p} inspection={load.data}/>}
   </>;
-  if(load?.key!==key)return load?.data===null&&!load.error?<ComponentSourceEditor {...p} blocked/>:<small role="status">Загрузка сведений о компоненте…</small>;
+  if(load?.key!==key)return load?.data===null&&!load.error?(p.instanceOnly?null:<ComponentSourceEditor {...p} blocked/>):<small role="status">Загрузка сведений о компоненте…</small>;
   if(load.error)return <div><small role="alert">{load.error}</small><Button type="button" onClick={()=>retry(v=>v+1)}>Повторить загрузку компонента</Button></div>;
-  if(!load.data)return <ComponentSourceEditor {...p}/>;
+  if(!load.data)return p.instanceOnly?null:<ComponentSourceEditor {...p}/>;
   return <InstanceView key={load.data.instance.nodeId} {...p} inspection={load.data}/>;
 }
 function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
@@ -106,8 +110,11 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
       <Button className="component-source-link" onClick={()=>p.openDefinition?.(component.rootNodeId)}>Перейти к исходному компоненту</Button>
       {p.openPlayground&&<Button onClick={()=>p.openPlayground?.(component.id,instance.variantId,null,instance.nodeId)}>Открыть Playground</Button>}
     </div>
+    {component.variants.length>0&&<label>Вариант <select aria-label="Вариант экземпляра" disabled={p.blocked} value={instance.variantId??''} onChange={e=>save({action:'set-instance-variant',variantId:e.target.value||null})}>
+      <option value="">Base</option>{component.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+    </select></label>}
     <fieldset className="component-instance-properties" disabled={p.blocked}>
-      <legend>Свойства экземпляра</legend>
+      <legend>Параметры компонента</legend>
       {!component.parameters.length&&<p>У компонента нет открытых свойств.</p>}
       {component.parameters.map(parameter=>{
         const local=Object.hasOwn(instance.parameterOverrides,parameter.id),effective=effectiveParameters[parameter.id];
@@ -119,15 +126,13 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
       })}
       {!!Object.keys(instance.parameterOverrides).length&&<Button onClick={()=>save({action:'reset-instance-overrides'})}>Сбросить все переопределения</Button>}
     </fieldset>
-    <details className="component-instance-extra"><summary>Вариант и дополнительные настройки</summary>
+    <details className="component-instance-extra"><summary>Дополнительные настройки</summary>
       <fieldset disabled={p.blocked}>
-      <label>Вариант <select aria-label="Вариант экземпляра" value={instance.variantId??''} onChange={e=>save({action:'set-instance-variant',variantId:e.target.value||null})}>
-        <option value="">Base</option>{component.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
-      </select></label>
+
       {(component.interactionPoints??[]).length>0&&<fieldset><legend>Interaction Points</legend>{component.interactionPoints!.map(point=><div key={point.id}><strong>{point.name}</strong> · {point.event===0?'Click':'Change'}{point.description&&<small> · {point.description}</small>}</div>)}<small>Назначьте реакцию на вкладке взаимодействий.</small></fieldset>}
       <Button onClick={()=>p.findUsages?.(component.id)}>Найти другие использования</Button>
       <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={component.id} instanceId={instance.nodeId} large highlightedIds={highlight?visual?.slotVisualNodes[highlight]:undefined} onData={setVisual}/>
-      <h4>Области содержимого</h4>
+      {component.slots.length>0&&<h4>Области содержимого</h4>}
       {component.slots.map(slot=>{
         const ids=instance.slotContent[slot.id]??[],available=children.filter(n=>!ids.includes(n.id));
         const selected=available.find(n=>n.id===addChild[slot.id])?.id??available[0]?.id??'';

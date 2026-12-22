@@ -198,7 +198,6 @@ test('instance inspector edits all seven typed component parameter values', asyn
     }
   }
   const beforeVariant = await current();
-  await inspector.getByText('Вариант и дополнительные настройки',{exact:true}).click();
   await inspector.getByRole('combobox',{name:'Вариант экземпляра',exact:true}).selectOption(childVariantId);
   await expect.poll(current).toBeGreaterThan(beforeVariant);
   let latest = await current();

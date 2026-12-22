@@ -2044,3 +2044,30 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .app-shell #visual-inspector .typography-editor .token-value-layout.is-inherited .token-value-link { color:var(--ui-accent); background:var(--ui-selected); filter:none; }
 .app-shell #visual-inspector .typography-formatting .typography-inherited-source { flex:none; margin-inline:2px; }
 .app-shell .inspector-weight-popup .token-value-popover--inline { position:static; min-width:0; max-height:220px; box-shadow:none; grid-column:1/-1; }
+
+/* Explicit inspector sections are independent from the order in the portable profile. */
+.app-shell #visual-properties { gap:0; }
+.app-shell #visual-properties .inspector-section { display:grid; gap:7px; padding:10px 0; min-width:0; border-top:1px solid var(--ui-border); }
+.app-shell #visual-properties .inspector-section:first-child { border-top:0; padding-top:0; }
+.app-shell #visual-properties .inspector-section h4 { margin:0; font-size:12px; font-weight:650; color:var(--ui-text); }
+.app-shell #visual-properties .inspector-group-fields { display:grid; gap:6px; min-width:0; }
+.app-shell #visual-properties .inspector-group-details { min-width:0; }
+.app-shell #visual-properties .inspector-group-details summary { font-size:12px; color:var(--ui-muted); cursor:pointer; padding:4px 0; }
+.app-shell #visual-properties .inspector-group-details[open] > .inspector-group-fields { padding:5px 0 2px; }
+.app-shell #visual-properties .inspector-section .typography-editor,
+.app-shell #visual-properties .inspector-section .border-editor { margin:0; padding:0; border-top:0; }
+.app-shell #visual-properties .inspector-section .node-property-error:empty { display:none; }
+.app-shell #visual-properties .inspector-section[data-inspector-section=geometry] .node-property--token:not(.node-property--geometry) .token-value-layout { min-width:0; }
+.app-shell #visual-properties .inspector-geometry-flags { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px; }
+.app-shell #visual-properties .inspector-geometry-flags .ui-checkbox-row { display:flex; flex-direction:column; gap:2px; align-items:center; font-size:11px; }
+.app-shell #visual-properties .inspector-section[data-inspector-section=geometry] { grid-template-columns:repeat(2,minmax(0,1fr)); gap:7px; }
+.app-shell #visual-properties .inspector-section[data-inspector-section=geometry] > * { grid-column:1/-1; }
+.app-shell #visual-properties .inspector-section[data-inspector-section=geometry] > [data-inspector-group=widthMode]:not(:has(details[open])) { grid-column:1; }
+.app-shell #visual-properties .inspector-section[data-inspector-section=geometry] > [data-inspector-group=heightMode]:not(:has(details[open])) { grid-column:2; }
+.app-shell #visual-properties .inspector-section[data-inspector-section=border] .style-property-picker--compact { display:flex; align-items:end; gap:4px; min-width:0; }
+.app-shell #visual-properties .inspector-section[data-inspector-section=border] .style-property-picker--compact label { min-width:0; flex:1; }
+.app-shell #visual-properties-form .inspector-section[data-inspector-section=border] .style-property-picker--compact button { width:28px; min-width:28px; padding:3px; }
+.app-shell #visual-properties .inspector-state-flags { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px; }
+.app-shell #common-properties .inspector-section { display:grid; gap:6px; border-top:1px solid var(--ui-border); padding:10px 0; }
+.app-shell #common-properties .inspector-section h4 { margin:0; font-size:12px; }
+.app-shell #common-properties .node-property-error:empty { display:none; }
