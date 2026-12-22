@@ -1,0 +1,133 @@
+import { guidedExpectationError, readGuidedPause, validGuidedSpeed, guidedNeedsScreen, guidedPresentationOnly, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
+import type { CanvasNode } from './canvas-model';
+import type { PreviewChromeSink } from './chrome-contracts';
+import type { ConfirmedPreviewSession, ControlInteraction } from './preview-session-controller';
+import { requiredRecord, text } from '../api/decode';
+
+interface Options {
+  chrome:Pick<PreviewChromeSink,'patch'>;
+  host:HTMLElement;
+  baseSurface:string;
+  occurrences():readonly {node:CanvasNode;surface:string}[];
+  screenId():string|undefined;
+  confirmed():ConfirmedPreviewSession|null;
+  execute(interaction:ControlInteraction):Promise<void>;
+}
+
+/** Owns the scenario run, timing, highlighting and interpretation of confirmed Preview actions. */
+export function createGuidedPlayback(options:Options) {
+  type GuidedRun={scenario:GuidedScenario;mode:GuidedMode;index:number;busy:boolean;settings:GuidedPresentation;blocked?:string};
+  let guided:GuidedRun|null=null, guidedTimer:ReturnType<typeof setTimeout>|undefined;
+  let renderedGuidedScreen:string|null=null;
+  let highlight:HTMLElement|null=null;
+  function clearGuidedTarget(){
+    highlight?.removeAttribute('data-guided-target');highlight=null;
+  }
+  function stopGuided(){
+    clearTimeout(guidedTimer);guidedTimer=undefined;guided=null;clearGuidedTarget();options.chrome.patch({guided:undefined});
+  }
+  function guidedVisual(nodeId:string){
+    const target=options.occurrences().find(({node,surface})=>surface===options.baseSurface&&node.id===nodeId)?.node;
+    if(!target)return null;
+    const visual=options.host.querySelector<HTMLElement>('.preview-screen[data-preview-instance=""]:not([inert]) [data-visual-node="'+CSS.escape(target.id)+'"]');
+    return visual?.getClientRects().length?{target,visual}:null;
+  }
+  function targetForStep(step:GuidedStep){
+    const found=step.nodeId?guidedVisual(step.nodeId):null;
+    if(!found)return null;
+    const {target,visual}=found;
+    const available=step.action==='note'||(step.action==='click'?target.kind==='Button'&&
+      !!visual.querySelector(':scope > button:not(:disabled)'):target.kind==='TextInput'&&target.textInputPart?.enabled!==false&&
+      !target.textInputPart?.isPassword&&!!visual.querySelector(':scope > :is(input,textarea):not(:disabled):not([readonly]):not([type=password])'));
+    return available?found:null;
+  }
+  let lastGuidedView='';
+  function syncGuided(){
+    const run=guided;if(!run)return;
+    const step=run.scenario.steps[run.index];
+    const currentScreen=options.screenId();
+    const loaded=currentScreen!==undefined&&currentScreen===renderedGuidedScreen;
+    let visual:HTMLElement|null=null;
+    if(step&&loaded&&!run.blocked&&!run.busy){
+      if(guidedNeedsScreen(step)&&currentScreen!==step.screenId)run.blocked='Для этого шага нужен другой экран. Проверьте переход в прототипе.';
+      else{
+        const target=step.nodeId?targetForStep(step):null;
+        const marked=step.highlight?guidedVisual(step.highlight.nodeId):((run.mode==='try'||(run.scenario.implicitHighlights??!run.scenario.markdown)&&step.text)?target:null);
+        if(step.nodeId&&!target||step.highlight&&!marked)run.blocked='Элемент не найден, скрыт или недоступен на этом экране.';
+        else if(run.settings.highlights)visual=marked?.visual??null;
+      }
+    }
+    const confirmed=options.confirmed();
+    if(step?.action==='require'&&loaded&&!run.blocked&&!run.busy&&confirmed){
+      settleGuided(run,step,confirmed);return;
+    }
+    if(highlight!==visual){
+      clearGuidedTarget();highlight=visual;
+      highlight?.scrollIntoView({block:'nearest',inline:'nearest'});
+    }
+    if(highlight&&!highlight.hasAttribute('data-guided-target'))highlight.setAttribute('data-guided-target','');
+    const phase=run.blocked?'blocked':!step?'complete':!loaded?'loading':'step';
+    const current=JSON.stringify([run.scenario.id,run.mode,phase,run.index,run.blocked,run.busy,run.settings]);
+    if(current!==lastGuidedView){
+      lastGuidedView=current;
+      const caption=step?.text?step:run.scenario.steps.slice(0,run.index).reverse().find(previous=>!!previous.text);
+      options.chrome.patch({guided:{name:run.scenario.name,mode:run.mode,index:Math.min(run.index+1,run.scenario.steps.length),
+        total:run.scenario.steps.length,text:caption?.text??'',heading:step?.heading,phase,action:step?.action,
+        message:run.blocked,busy:run.busy}});
+    }
+    if(!step||phase!=='step'||run.mode!=='watch'||run.busy||guidedTimer!==undefined)return;
+    guidedTimer=setTimeout(()=>{
+      guidedTimer=undefined;
+      if(guided===run&&run.scenario.steps[run.index]===step)advanceGuided();
+    },guidedStepDelay(run.scenario.steps,run.index,run.settings));
+  }
+  function advanceGuided(){
+    const run=guided,step=run?.scenario.steps[run.index],result=options.confirmed();
+    if(!run||!step||!result||run.blocked||run.busy||
+      !renderedGuidedScreen||options.screenId()!==renderedGuidedScreen||guidedNeedsScreen(step)&&renderedGuidedScreen!==step.screenId)return;
+    if(guidedPresentationOnly(step.action)||step.action==='require'){settleGuided(run,step,result);return;}
+    if(run.mode==='try')return;
+    if(!step.nodeId||!targetForStep(step)){run.blocked='Элемент больше недоступен.';syncGuided();return;}
+    const interaction:ControlInteraction=step.action==='click'
+      ?{nodeId:step.nodeId,event:'Click',targetSurfaceId:options.baseSurface,hasValue:false}
+      :{nodeId:step.nodeId,event:'Change',targetSurfaceId:options.baseSurface,hasValue:true,value:step.value};
+    run.busy=true;syncGuided();
+    void options.execute(interaction).finally(()=>{
+      if(guided!==run||!run.busy)return;
+      run.busy=false;
+      if(run.scenario.steps[run.index]===step&&!run.blocked)run.blocked='Preview не подтвердил действие.';
+      syncGuided();
+    });
+  }
+  function settleGuided(run:GuidedRun, step:GuidedStep, result:ConfirmedPreviewSession, rejection?:string){
+    if(guided!==run||run.blocked||run.scenario.steps[run.index]!==step)return;
+    clearTimeout(guidedTimer);guidedTimer=undefined;
+    const snapshot=requiredRecord(result.preview.session);
+    const selection=requiredRecord(snapshot.selection);
+    run.busy=false;
+    run.blocked=rejection??guidedExpectationError(step,text(selection.screenId),requiredRecord(snapshot.variableValues??{}));
+    if(!run.blocked){run.index++;clearGuidedTarget();}
+    syncGuided();
+  }
+
+  function begin(scenario:GuidedScenario,mode:GuidedMode,settings:GuidedPresentation){
+    guided={scenario,mode,index:0,busy:false,settings:{speed:validGuidedSpeed(settings.speed)?settings.speed:1,
+      highlights:settings.highlights,pauseMs:readGuidedPause(settings.pauseMs)}};
+    lastGuidedView='';renderedGuidedScreen=null;
+  }
+  function rendered(screenId:string|null){renderedGuidedScreen=screenId;syncGuided();}
+  function fail(message:string){if(guided){guided.blocked=message;syncGuided();}}
+  function capture(interaction:ControlInteraction|undefined,automatic:boolean):((result:ConfirmedPreviewSession)=>void)|null{
+    const run=guided,step=run?.scenario.steps[run.index];
+    if(run&&run.mode!=='try'&&step&&!automatic&&interaction&&['Click','Change','Submit'].includes(interaction.event))return null;
+    const observes=!!(run&&step&&interaction&&renderedGuidedScreen===step.screenId&&matchesGuidedAction(step,interaction));
+    return result=>{
+      if(observes&&run&&step)settleGuided(run,step,result,result.simulation?.simulationStatus==='Rejected'
+        ?result.simulation.diagnostics[0]?.message??'Действие отклонено в Preview.'
+        :!result.simulation||Number(result.simulation.completedEventCount)<1?'Preview не подтвердил действие.':undefined);
+      else if(step&&guidedNeedsScreen(step)&&run===guided&&interaction&&options.screenId()!==step.screenId&&guided)
+        fail('Открыт другой экран. Начните сценарий заново или продолжите без подсказок.');
+    };
+  }
+  return {get active(){return guided!==null;},begin,rendered,fail,capture,sync:syncGuided,advance:advanceGuided,stop:stopGuided};
+}
