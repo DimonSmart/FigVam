@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ChevronDown, ChevronRight, LayoutGrid, List, Search, X, MoreHorizontal } from 'lucide-react';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
-import { createViewModel } from '../../app/view-model';
+import { createPanelStore } from '../../app/panel-store';
+import { ComponentInspectorContext } from './component-inspector-context';
+import { Menu } from '@base-ui/react/menu';
 import { Button } from '../../ui/Button';
 import { page, errorMessage, aborted } from '../../api/decode';
 import type { ApiClient } from '../../api/api-client';
@@ -94,11 +96,13 @@ function CatalogGroup(p:RowProps&{group:Group;mode:ViewMode;collapsed:ReadonlySe
 }
 function View(p: ViewProps) {
   const { state } = p;
+  const focusInspector=useContext(ComponentInspectorContext);
+  const select=(id:string)=>focusInspector(()=>p.select(id));
   const [mode,setMode] = useState<ViewMode>(savedMode);
   const [lifecycle,setLifecycle]=useState<{id:string;mode:LifecycleMode}|null>(null);
   const [packagePanel,setPackagePanel]=useState<{mode:'export'|'import';root?:string}|null>(null);
   useEffect(()=>{setLifecycle(null);setPackagePanel(null);},[p.resetKey]);
-  const openLifecycle=(id:string,mode:LifecycleMode)=>{p.select(id);setLifecycle({id,mode});};
+  const openLifecycle=(id:string,mode:LifecycleMode)=>focusInspector(()=>{p.select(id);setLifecycle({id,mode});});
   const [creating,setCreating]=useState(false),[name,setName]=useState(''),[description,setDescription]=useState(''),[width,setWidth]=useState('240'),[height,setHeight]=useState('160'),[fromSelection,setFromSelection]=useState(false),[saving,setSaving]=useState(false);
   const count=p.editor.selectionCount??0;
   useEffect(()=>{if(p.creationIntent){setCreating(true);setFromSelection(true);}},[p.creationIntent]);
@@ -125,9 +129,21 @@ function View(p: ViewProps) {
     try { localStorage.setItem('figvam.component-library.mode',value); } catch { /* preference is optional */ }
   }
   return <div className="component-library">
-    <h2 id="components-title">Каталог компонентов</h2>
-    <Button type="button" disabled={!p.editor.canCreate||saving} onClick={()=>setCreating(v=>!v)}>Создать компонент</Button>
-    <div className="component-library-controls"><Button type="button" disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'export'})}>Экспорт пакета…</Button><Button type="button" disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'import'})}>Импорт пакета…</Button></div>
+    <h2 id="components-title" className="visually-hidden">Каталог компонентов</h2>
+    <div className="component-catalog-actions">
+      <Button type="button" aria-label="Создать компонент" aria-expanded={creating} disabled={!p.editor.canCreate||saving} onClick={()=>setCreating(v=>!v)}>+ Новый компонент</Button>
+      <Menu.Root modal={false}>
+        <Menu.Trigger id="component-catalog-menu" className="component-catalog-menu-trigger" aria-label="Операции с каталогом компонентов" title="Операции с каталогом компонентов"><MoreHorizontal size={17} aria-hidden="true"/></Menu.Trigger>
+        <Menu.Portal>
+          <Menu.Positioner align="end" sideOffset={4} className="file-command-positioner">
+            <Menu.Popup className="file-command-menu">
+              <Menu.Item disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'import'})}>Импорт пакета…</Menu.Item>
+              <Menu.Item disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'export'})}>Экспорт пакета…</Menu.Item>
+            </Menu.Popup>
+          </Menu.Positioner>
+        </Menu.Portal>
+      </Menu.Root>
+    </div>
     {packagePanel&&p.packageContext&&<ComponentPackagePanel key={p.packageContext.documentId+':'+packagePanel.mode+':'+(packagePanel.root??'')} mode={packagePanel.mode} initialRoot={packagePanel.root} context={p.packageContext} editable={!!p.editor.canCreate} request={p.request} synchronize={p.synchronizePackage} close={()=>setPackagePanel(null)}/>}
     {creating&&<fieldset disabled={saving||!p.editor.canCreate}><legend>Новый компонент</legend>
       <label>Источник <select value={fromSelection?'selection':'empty'} onChange={e=>setFromSelection(e.target.value==='selection')}><option value="empty">Пустой Frame</option><option value="selection" disabled={!count}>Выбранные слои ({count})</option></select></label>
@@ -154,19 +170,31 @@ function View(p: ViewProps) {
     <InlineError id="components-error">{state.error}</InlineError>
     {state.retry && <Button id="components-retry" onClick={p.load}>Повторить загрузку каталога</Button>}
     <div id="components-list" className="component-catalog-scroll" ref={scroll} aria-label="Компоненты документа" aria-busy={state.loading}>
-      <CatalogGroup {...p} openPackage={id=>setPackagePanel({mode:'export',root:id})} openLifecycle={openLifecycle} group={groups} mode={mode} collapsed={collapsed} toggle={path=>setCollapsed(previous=>{const next=new Set(previous);if(next.has(path))next.delete(path);else next.add(path);return next;})}/>
+      <CatalogGroup {...p} select={select} findUsages={id=>focusInspector(()=>p.findUsages(id))} openPackage={id=>setPackagePanel({mode:'export',root:id})} openLifecycle={openLifecycle} group={groups} mode={mode} collapsed={collapsed} toggle={path=>setCollapsed(previous=>{const next=new Set(previous);if(next.has(path))next.delete(path);else next.add(path);return next;})}/>
       {!state.loading && !state.retry && state.items.length===state.total && !state.items.some(i=>matchesFilter(i,state.filter)) &&
         <p className="component-empty">{state.query || state.filter!=='all' ? 'Нет подходящих компонентов.' : 'Создайте первый компонент из слоя в инспекторе.'}</p>}
       <div ref={sentinel} aria-hidden="true"/>
     </div>
     {lifecycle&&state.component?.id===lifecycle.id&&p.visualContext&&<ComponentLifecyclePanel key={lifecycle.id+':'+lifecycle.mode+':'+p.visualContext.revision} source={state.component} mode={lifecycle.mode} context={p.visualContext} request={p.request} editable={p.editor.canEdit} edit={p.editContract} findUsages={()=>{setLifecycle(null);p.findUsages(lifecycle.id);}} close={()=>setLifecycle(null)}/>}
-    {state.selection && <ComponentDetail component={state.component} title={state.detailTitle} error={state.detailError}
-      usages={state.usages} usageStatus={state.usageStatus} usageError={state.usageError} usageVisible={state.usageVisible}
-      usageSummary={state.usageSummary} usageMode={state.usageMode} navigateUsage={p.navigateUsage} goBack={p.goBack} resourceName={p.resourceName}
-      loader={p.loader} visualContext={p.visualContext} editor={p.editor} templateKind={state.items.find(i=>i.id===state.selection)?.templateKind??null} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openPlayground={p.openPlayground} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} changeUsageMode={p.changeUsageMode}/>}
   </div>;
 }
-export function createComponentsModel(){return createViewModel(View);}
+function DefinitionInspector(p:ViewProps){
+  const {state}=p;
+  if(!state.selection)return <p className="component-inspector-empty">Выберите компонент в каталоге.</p>;
+  return <ComponentDetail component={state.component} title={state.detailTitle} error={state.detailError}
+      usages={state.usages} usageStatus={state.usageStatus} usageError={state.usageError} usageVisible={state.usageVisible}
+      usageSummary={state.usageSummary} usageMode={state.usageMode} navigateUsage={p.navigateUsage} goBack={p.goBack} resourceName={p.resourceName}
+      loader={p.loader} visualContext={p.visualContext} editor={p.editor} templateKind={state.items.find(i=>i.id===state.selection)?.templateKind??null} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openPlayground={p.openPlayground} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} changeUsageMode={p.changeUsageMode}/>;
+}
+
+/** The catalog and definition inspector are two views of one immutable model.
+ * There is one selection, one loader, and one mounted detail view. */
+export function createComponentsModel(){
+  const store=createPanelStore<ViewProps|null>(null);
+  function Catalog(){const p=useSyncExternalStore(store.subscribe,store.getSnapshot);return p?<View {...p}/>:null;}
+  function Inspector(){const p=useSyncExternalStore(store.subscribe,store.getSnapshot);return p?<DefinitionInspector {...p}/>:null;}
+  return {Component:memo(Catalog),InspectorComponent:memo(Inspector),publish:store.publish,clear:()=>store.publish(null)};
+}
 export function createComponents({model,request,pageSize,getContext,openSource=()=>{},openPlayground,navigateUsage=()=>{},returnFromUsage,canReturnFromUsage=()=>false,resourceName=()=>undefined,getEditor=()=>({canEdit:false,canInsert:false,selected:null,reason:'Выберите экран'}),insertInstance=()=>false,applyTemplate=()=>false,createComponent=async()=>false,editContract=()=>false,synchronizePackage=async()=>false}:{
   model: ReturnType<typeof createComponentsModel>; request: ApiClient; pageSize: number; getContext(): Context;
   openSource?(id: string): void; openPlayground?(id:string,variant:string|null,templateKind:string|null):void; navigateUsage?(usage:Usage):void;returnFromUsage?():void;canReturnFromUsage?():boolean; resourceName?: ResourceName;

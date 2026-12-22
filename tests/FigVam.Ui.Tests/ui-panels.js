@@ -65,6 +65,7 @@ async function show(page, panel) {
     page: '#pages > li:has(> .page-select[aria-pressed="true"]) > .navigator-context-menu'
   };
   if (tabs[panel]) {
+    if (['design','prototype'].includes(panel) && await page.locator('#component-inspector-title').isVisible()) await page.locator('#tab-layers').click();
     const tab = page.locator('#' + tabs[panel]);
     const sidebar = await tab.evaluate(el => el.closest('aside')?.className || '');
     if (sidebar.includes('layers-sidebar') && await page.locator('.layers-sidebar').isHidden()) {
@@ -73,7 +74,7 @@ async function show(page, panel) {
     if (sidebar.includes('properties-sidebar') && await page.locator('.properties-sidebar').isHidden()) {
       await page.getByRole('button', { name: 'Показать или скрыть инспектор' }).click();
     }
-    if (await tab.getAttribute('aria-selected') !== 'true') await tab.click();
+    if (await tab.getAttribute('aria-selected') !== 'true' || (panel==='components' && !await page.locator('#component-inspector-title').isVisible())) await tab.click();
     await expect(page.locator('#' + (await tab.getAttribute('aria-controls')))).toBeVisible();
     return;
   }

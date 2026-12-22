@@ -10,7 +10,9 @@ import { record } from '../../api/decode';
 import { Button } from '../../ui/Button';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { ComponentUsageList } from './component-usage-list';
-import { displayValue, enumLabel, parameterTypes, variantKinds, type Detail, type ResourceName, type Usage, type UsageMode, type UsageSummary } from './catalog';
+import { displayValue, enumLabel, variantKinds, type Detail, type ResourceName, type Usage, type UsageMode, type UsageSummary } from './catalog';
+
+const parameterTypeLabels=['Текст','Изображение','Да/нет','Число','Токен','Перечисление','Стиль'];
 
 export interface DetailProps {
   component: Detail | null; title: string; error: string;
@@ -63,17 +65,27 @@ function SelectedDetail(p: DetailProps) {
     <InlineError id="component-detail-error">{p.error}</InlineError>
     {p.error && <Button onClick={p.retry}>Повторить загрузку компонента</Button>}
     {c && <>
-      <p className="component-type">{p.templateKind ? 'Шаблон · ' + p.templateKind : 'Компонент'}</p>
-      <p id="component-description">{c.description || 'Описание отсутствует.'}</p>
-      <div className="component-preview-toolbar"><label>Вариант <select value={variant??''} onChange={e=>chooseVariant(e.target.value||null)}><option value="">Base</option>{c.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label><Button aria-pressed={!actual} onClick={()=>setActual(false)}>Fit</Button><Button aria-pressed={actual} onClick={()=>setActual(true)}>100%</Button><Button aria-pressed={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?'Свернуть':'Увеличить'}</Button><small>Тема: {theme==='Dark'?'Dark':'Light'}</small></div>
-      {variantNotice&&<StatusMessage>Выбранный вариант удалён. Показан Base.</StatusMessage>}
-      <ComponentVisual expanded={expanded} loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={variant} actual={actual} large highlightedIds={selectedSlot?visual?.slotVisualNodes[selectedSlot]:undefined} onData={data=>setVisualResult(data?{key:visualStamp,data}:null)}/>
+      {p.templateKind&&<p className="component-type">Шаблон · {p.templateKind}</p>}
+      {c.description&&<p id="component-description">{c.description}</p>}
+      <div className="component-preview-toolbar">
+        <label className="component-variant-choice">Вариант <select value={variant??''} onChange={e=>chooseVariant(e.target.value||null)}><option value="">Base</option>{c.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
+        {variantNotice&&<StatusMessage>Выбранный вариант удалён. Показан Base.</StatusMessage>}
+        <ComponentVisual expanded={expanded} loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} variant={variant} actual={actual} large compactCaption highlightedIds={selectedSlot?visual?.slotVisualNodes[selectedSlot]:undefined} onData={data=>setVisualResult(data?{key:visualStamp,data}:null)}/>
+        <div className="component-preview-controls">
+          <Button aria-pressed={!actual} onClick={()=>setActual(false)}>Вместить</Button>
+          <Button aria-pressed={actual} onClick={()=>setActual(true)}>100%</Button>
+          <Button aria-pressed={expanded} onClick={()=>setExpanded(v=>!v)}>{expanded?'Свернуть':'Увеличить'}</Button>
+        </div>
+      </div>
       <div className="component-detail-actions">
-      {p.openPlayground&&<Button onClick={()=>p.openPlayground?.(c.id,variant,p.templateKind)}>Открыть Playground</Button>}
-      <Button disabled={!p.editor.canInsert} onClick={p.insert}>Вставить экземпляр</Button>
+      <Button className="primary-action" disabled={!p.editor.canInsert} onClick={p.insert}>Вставить экземпляр</Button>
+      <div className="component-secondary-actions">
+        <Button aria-label="Редактировать исходный компонент" title="Редактировать исходный компонент" onClick={()=>p.openSource(c.rootNodeId)}>Редактировать</Button>
+        {p.openPlayground&&<Button aria-label="Открыть Playground" title="Открыть Playground" onClick={()=>p.openPlayground?.(c.id,variant,p.templateKind)}>Playground</Button>}
+      </div>
       {p.templateKind&&<>{targets.length>1&&<label>Назначение <select value={chosen?.id??''} onChange={e=>setTarget(e.target.value)}>{targets.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}<Button disabled={!p.editor.canEdit||!chosen} onClick={()=>{if(chosen)p.apply(chosen);}}>Применить шаблон</Button>{!chosen&&<small>Выберите совместимый контрол и назначение шаблона.</small>}</>}
       {!p.editor.canEdit&&<small>{p.editor.reason}</small>}
-      <Button onClick={() => p.openSource(c.rootNodeId)}>Редактировать исходный компонент</Button></div>
+      </div>
       <details open><summary>Параметры ({c.parameters.length})</summary>
         <dl id="component-parameters" className="component-properties">
           {c.parameters.map(parameter => {const effective=visual?.parameters[parameter.id]??parameterInfo?.values?.[parameter.id],value=effective?.value??parameter.defaultValue;
@@ -83,7 +95,7 @@ function SelectedDetail(p: DetailProps) {
           const name=displayValue(value,(kind,id)=>(kind==='asset'?resourceInfo?.assets.get(id)??(record(asset)&&typeof asset.name==='string'?asset.name:undefined):kind==='token'?tokens?.get(id)?.name:resourceInfo?.styles.get(id)?.name)??p.resourceName(kind,id)??(kind==='asset'&&(asset||resourceInfo?.assets.has(id))?'Изображение':undefined));
           const pending=!!variant&&!effective&&!parameterInfo?.error;
           return <div key={parameter.id}>
-            <dt>{parameter.name} <small>{enumLabel(parameter.type, parameterTypes)}</small></dt>
+            <dt>{parameter.name} <small>{enumLabel(parameter.type, parameterTypeLabels)}</small></dt>
             <dd>{pending?'Загрузка значения…':variant&&!effective?'Значение варианта недоступно':name}{token&&<> · <ValueSample value={token}/>{tokenValueText(token)}{'tokenId' in value&&normalizedTokenCategory(tokens?.get(value.tokenId)?.category)&&<small>{normalizedTokenCategory(tokens?.get(value.tokenId)?.category)}</small>}</>}
               {!pending&&'styleId' in value&&resourceInfo&&<StyleSample id={value.styleId} styles={resourceInfo.styles} tokens={resourceInfo.tokens} theme={theme??'Light'}/>}
               {!pending&&'assetId' in value&&p.visualContext&&<ParameterAsset loader={p.loader} context={p.visualContext} id={value.assetId}/>}
@@ -93,16 +105,16 @@ function SelectedDetail(p: DetailProps) {
           </div>;})}
         </dl>{(parameterInfo?.error||resourceInfo?.partial||resourceResult?.key===resourceKey&&resourceResult.error)&&<><small>Не удалось загрузить часть сведений.</small><Button onClick={()=>{setParameterResult(null);setRetryCount(v=>v+1);}}>Повторить загрузку сведений</Button></>}{!c.parameters.length && <p>Параметров нет.</p>}
       </details>
-      <details open><summary>Области содержимого ({c.slots.length})</summary>
+      <details><summary>Области содержимого ({c.slots.length})</summary>
         <ul id="component-slots">{c.slots.map(slot => <li key={slot.id}><Button aria-pressed={selectedSlot===slot.id} onClick={()=>setSelectedSlot(selectedSlot===slot.id?null:slot.id)}>{slot.name}</Button> <Button onClick={()=>p.openSource(slot.containerNodeId)}>Перейти к контейнеру</Button>{visual?.slotNames[slot.id]&&<small>{visual.slotNames[slot.id]}</small>}{selectedSlot===slot.id&&visual&&!visual.slotVisualNodes[slot.id]?.length&&<small>Контейнер не виден в этом варианте</small>}</li>)}</ul>
         {!c.slots.length && <p>Областей содержимого нет.</p>}
       </details>
-      <details open><summary>Варианты ({c.variants.length})</summary>
+      <details><summary>Варианты ({c.variants.length})</summary>
         <ul id="component-variants" className="component-variant-list"><li><Button aria-pressed={variant===null} onClick={()=>chooseVariant(null)}><ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey}/>Base</Button></li>{c.variants.map(item => <li key={item.id}><Button aria-pressed={variant===item.id} onClick={()=>chooseVariant(item.id)}><ComponentVisual loader={p.loader} context={p.visualContext} id={c.id} visualKey={p.visualKey} priority={variant===item.id?2:1} variant={item.id}/>{item.name}</Button> <small>{enumLabel(item.kind, variantKinds)}</small>
           {item.baseVariantId && <small>Базовый: {c.variants.find(v => v.id === item.baseVariantId)?.name ?? 'Недоступен'}</small>}
         </li>)}</ul>{!c.variants.length && <p>Вариантов нет.</p>}
       </details>
-      <Button aria-expanded={p.usageVisible} onClick={p.showUsages}>Найти использования</Button>
+      <Button className="component-find-usages" aria-expanded={p.usageVisible} onClick={p.showUsages}>Найти использования</Button>
       {p.usageVisible && <ComponentUsageList usages={p.usages} summary={p.usageSummary} mode={p.usageMode} status={p.usageStatus} error={p.usageError} changeMode={p.changeUsageMode} navigate={p.navigateUsage} retry={p.showUsages} goBack={p.goBack}/>}
     </>}
   </section>;

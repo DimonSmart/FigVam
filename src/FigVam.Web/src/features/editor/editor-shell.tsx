@@ -1,5 +1,6 @@
 import { GuidedWorkspace, type GuidedActions } from '../guided/guided-workspace';
 import { ComponentPropertyPickerContext,type ComponentPropertyPicker } from './component-property-picker';
+import { ComponentInspectorContext } from '../components/component-inspector-context';
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps } from 'react';
 import { Crosshair, PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, type LucideIcon } from 'lucide-react';
 import { StyleNavigationContext } from '../styles/style-navigation';
@@ -56,10 +57,11 @@ export function createEditorShell(actions:ShellActions) {
   const signoutLabel=createPanelStore('Выйти из аккаунта');
   const accountIdentity=createPanelStore<{ email: string; name: string | null } | 'bearer' | null>(null);
   const componentLibraryIntent=createPanelStore(0);
+  const inspectorTarget=createPanelStore<'layer'|'component'>('layer');
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
   const librarySection=createPanelStore<LibraryTab>('styles');
   const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|'details'|null>(null);
-  return {...actions, componentLibraryIntent, drawingTools, signoutLabel, accountIdentity, assetContext, librarySection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
+  return {...actions, componentLibraryIntent, inspectorTarget, drawingTools, signoutLabel, accountIdentity, assetContext, librarySection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -168,9 +170,10 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
   const accountIdentity=useSyncExternalStore(shell.accountIdentity.subscribe,shell.accountIdentity.getSnapshot);
   const [leftTab,setLeftTab]=useState<LeftTab>('layers');
-  useEffect(()=>{if(authoring)setLeftTab('layers');},[authoring?.rootId]);
+  useEffect(()=>{if(authoring){setLeftTab('layers');shell.inspectorTarget.publish('layer');}},[authoring?.rootId,shell]);
   const libraryIntent=useSyncExternalStore(shell.componentLibraryIntent.subscribe,shell.componentLibraryIntent.getSnapshot);
-  useEffect(()=>{if(libraryIntent)setLeftTab('components');},[libraryIntent]);
+  const inspectorTarget=useSyncExternalStore(shell.inspectorTarget.subscribe,shell.inspectorTarget.getSnapshot);
+  const componentInspector=leftTab==='components'&&inspectorTarget==='component';
   const rightTab=useSyncExternalStore(shell.rightTab.subscribe,shell.rightTab.getSnapshot),setRightTab=shell.rightTab.publish;
   const mode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
   const [propertyPicker,setPropertyPicker]=useState<ComponentPropertyPicker|null>(null);
@@ -191,7 +194,21 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const [palettePosition,setPalettePosition]=useState<{left:number;top:number;maxHeight:number}>();
   const screenMenu=useRef<HTMLDetailsElement>(null),screenMenuBody=useRef<HTMLDivElement>(null),navigatorToolbar=useRef<HTMLDivElement>(null),paletteMenu=useRef<HTMLDetailsElement>(null),palettePopup=useRef<HTMLDivElement>(null);
   function focusTab(key:string){requestAnimationFrame(()=>document.getElementById('tab-'+key)?.focus());}
-  function selectLeft(key:LeftTab,focus=false){setLeftTab(key);if(focus)focusTab(key);}
+  function focusComponentInspector(select:()=>void,fromRow=true){
+    const apply=()=>{
+      setLeftTab('components');setRightTab('design');shell.inspectorTarget.publish('component');
+      if(fromRow||!matchMedia('(max-width: 640px)').matches)setRightCollapsed(false);
+      if(fromRow&&matchMedia('(max-width: 640px)').matches)setLeftCollapsed(true);
+      select();
+    };
+    if(rightTab==='prototype'&&!componentInspector&&!shell.beforePrototypeLeave(apply))return;
+    apply();
+  }
+  useEffect(()=>{if(libraryIntent){setLeftTab('components');setRightTab('design');shell.inspectorTarget.publish('component');setRightCollapsed(false);}},[libraryIntent,shell,setRightTab]);
+  function selectLeft(key:LeftTab,focus=false){
+    if(key==='components'){focusComponentInspector(()=>{if(focus)focusTab(key);},false);return;}
+    setLeftTab(key);shell.inspectorTarget.publish('layer');if(focus)focusTab(key);
+  }
   function selectRight(key:RightTab,focus=false){
     const apply=()=>{setRightTab(key);if(focus)focusTab(key);};
     if(rightTab==='prototype'&&key!=='prototype'&&!shell.beforePrototypeLeave(apply))return;
@@ -475,7 +492,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
               </div>
             </div>
             <div className="components-page panel-page" id="shell-components" role="tabpanel" aria-labelledby="tab-components" hidden={leftTab!=="components"}>
-              <section aria-labelledby="components-title"><views.components.Component/></section>
+              <section aria-labelledby="components-title"><ComponentInspectorContext.Provider value={focusComponentInspector}><views.components.Component/></ComponentInspectorContext.Provider></section>
             </div>
           </div>
         </aside>
@@ -508,7 +525,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <div id="viewport" tabIndex={0} role="region" aria-label="Область холста" aria-describedby="canvas-help"
             onPointerDownCapture={event=>{if(pickPropertyLayer&&event.button===0){event.preventDefault();event.stopPropagation();}}}
             onClickCapture={event=>{
-              if(!pickPropertyLayer||event.button!==0||!(event.target instanceof Element))return;
+              if(event.button!==0||!(event.target instanceof Element))return;
+              if(!pickPropertyLayer){shell.inspectorTarget.publish('layer');return;}
               event.preventDefault();event.stopPropagation();
               pickPropertyLayer.pick(event.target.closest<HTMLElement>('[data-visual-node]')?.dataset.visualNode??'');
             }}>
@@ -519,9 +537,13 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <views.propertyFields.canvasFeedback.Component/>
           </DockingSurface>
         </section>
-        <aside className="properties-sidebar" aria-labelledby="inspector-title">
-          <TabBar entries={rightTabs} label="Разделы инспектора" selected={rightTab} select={selectRight}/>
-          <div className="panel-stage">
+        <aside className="properties-sidebar" aria-labelledby={componentInspector?'component-inspector-title':'inspector-title'}>
+          {!componentInspector&&<TabBar entries={rightTabs} label="Разделы инспектора" selected={rightTab} select={selectRight}/>}
+          <div className="component-inspector" hidden={!componentInspector}>
+            <h2 id="component-inspector-title">Компонент</h2>
+            <div className="component-inspector-content"><views.components.InspectorComponent/></div>
+          </div>
+          <div className="panel-stage" hidden={componentInspector}>
             <div className="inspector-page panel-page" id="shell-design" role="tabpanel" aria-labelledby="tab-design" hidden={rightTab!=="design"}>
               <h2 id="inspector-title">{"Инспектор"}</h2>
               <div className="inspector-selection-header">

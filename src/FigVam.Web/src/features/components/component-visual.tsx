@@ -5,9 +5,9 @@ import { clearComponentVisual, fitComponentVisual, mountComponentVisual, type Co
 
 export interface VisualProps {
   loader:ComponentVisualLoader; context:VisualContext|null; id:string; variant?:string|null;
-  instanceId?:string;actual?:boolean; large?:boolean; priority?:number; expanded?:boolean; visualKey?:string; highlightedIds?:readonly string[]; onData?(data:ComponentVisualData|null):void;
+  instanceId?:string;actual?:boolean; large?:boolean; priority?:number; expanded?:boolean; compactCaption?:boolean; visualKey?:string; highlightedIds?:readonly string[]; onData?(data:ComponentVisualData|null):void;
 }
-export function ComponentVisual({loader,context,id,visualKey='',variant=null,instanceId,actual=false,large=false,priority=1,expanded=false,highlightedIds,onData}:VisualProps){
+export function ComponentVisual({loader,context,id,visualKey='',variant=null,instanceId,actual=false,large=false,priority=1,expanded=false,compactCaption=false,highlightedIds,onData}:VisualProps){
   const host=useRef<HTMLDivElement>(null),viewport=useRef<HTMLDivElement>(null);
   const mounted=useRef<string|null>(null);
   const [visible,setVisible]=useState(false),[status,setStatus]=useState<'loading'|'ready'|'empty'|'error'>('loading');
@@ -67,6 +67,6 @@ export function ComponentVisual({loader,context,id,visualKey='',variant=null,ins
     </div>
     {large&&diagnostics.length>0&&<details className="component-visual-diagnostics"><summary>Диагностика ({diagnostics.length})</summary><ul>{diagnostics.map(message=><li key={message}>{message}</li>)}</ul></details>}
     {large&&(status==='error'||diagnostics.length>0)&&<Button onClick={()=>setRetry(v=>v+1)}>Повторить визуализацию</Button>}
-    {large&&size&&status!=='empty'&&<small>Визуальные границы: {Math.round(size.width*100)/100} × {Math.round(size.height*100)/100}</small>}
+    {large&&size&&status!=='empty'&&<small className="component-visual-caption">{!compactCaption&&"Визуальные границы: "}{Math.round(size.width*100)/100} × {Math.round(size.height*100)/100}{compactCaption&&" · "+(theme==="Dark"?"тёмная тема":"светлая тема")}</small>}
   </div>;
 }

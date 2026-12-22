@@ -223,7 +223,9 @@ const components: ReturnType<typeof createComponents> = createComponents({
   editContract: (edit,revision) => componentEditorContext().canEdit&&visualNodeEditor.editLibraryContract(edit,revision),
   insertInstance: id => {
     const model=visualScreens.designModel,placement=componentInsertPlacement();
-    return !!model&&!!placement&&componentEditorContext().canInsert&&visualNodeEditor.insertComponent(id,placement,model.revision);
+    const inserted=!!model&&!!placement&&componentEditorContext().canInsert&&visualNodeEditor.insertComponent(id,placement,model.revision);
+    if(inserted)editorShell.inspectorTarget.publish('layer');
+    return inserted;
   },
   applyTemplate: target => {
     const model=visualScreens.designModel,ctx=componentEditorContext();
@@ -295,7 +297,7 @@ function resetWorkspaceViews(previousDocument: string | null) {
   message();
   shellState.patch({ busy: false, controlsDisabled: false });
   editorShell.menu.publish(null);
-  editorShell.documentPanel.publish(null);
+  editorShell.documentPanel.publish(null);editorShell.inspectorTarget.publish('layer');
   canvasViewport.resetDocument();
   // Navigation releases workspace resources, not the session's command receipts.
   // Late acknowledgements for deletion/history are reconciled on the original document.
@@ -417,7 +419,7 @@ const layers: ReturnType<typeof createLayers> = createLayers({
   runPageRefresh: runSynchronization,
   readCurrentPages: (signal, isCurrent, reveal, revision) => revision === undefined ? readPages(signal, 0, null, isCurrent, reveal) : synchronizeConfirmation(signal, revision, isCurrent, reveal),
   beforeSelectionChange: next => scenarios.requestLeave(next),
-  onSelectionIntent: () => { selectionIntent++; },
+  onSelectionIntent: () => { selectionIntent++; editorShell.inspectorTarget.publish('layer'); },
   onSelectionCleared: () => { scenarios.clearLayerSelection(); visualScreens.syncSelection(); visualNodeEditor.refresh(); components.refreshView(); },
   onLayerSelected: () => { scenarios.onLayerSelected(); visualScreens.syncSelection(); visualNodeEditor.refresh(); components.refreshView(); }
 });
@@ -947,7 +949,7 @@ async function navigateToComponentUsage(usage:import('../features/components/cat
       authoringRoot=root;layers.setAuthoringRoot(root);
       canvasChrome.patch({authoring:{rootId:root,name:usage.ownerComponentName??'Компонент',depth:authoringStack.length}});
     }
-    usageTarget='usageKey' in usage?usage:null;layers.selectCommandResult([usage.nodeId]);editorShell.showEditor();editorShell.rightTab.publish('design');
+    usageTarget='usageKey' in usage?usage:null;layers.selectCommandResult([usage.nodeId]);editorShell.inspectorTarget.publish('layer');editorShell.showEditor();editorShell.rightTab.publish('design');
     usageFocus=usage.nodeId;renderCanvas();
     const bounds=visualScreens.designModel?.boxes.get(usage.nodeId)?.bounds;
     if(bounds){usageFocus=null;canvasViewport.focusBounds(bounds);}

@@ -166,7 +166,7 @@ test('CV-01 CV-10 CV-13 CV-32 UX-007: library renders a readable authored varian
   const toolbar=page.locator('#component-detail .component-preview-toolbar');
   await toolbar.getByRole('button',{name:'Увеличить',exact:true}).click();await expect(preview).toHaveClass(/component-visual-expanded/);
   await toolbar.getByRole('button',{name:'100%',exact:true}).click();await expect(preview.locator('.component-visual-content')).toHaveCSS('transform','matrix(1, 0, 0, 1, 0, 0)');
-  await toolbar.getByRole('button',{name:'Fit',exact:true}).click();
+  await toolbar.getByRole('button',{name:'Вместить',exact:true}).click();
   const after=await (await request.get(base+'/components/'+definitionId,{headers})).json();expect(after).toEqual(before);
 });
 
@@ -643,7 +643,8 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await show(page,'components');
-  await page.getByRole('button',{name:'Импорт пакета…',exact:true}).click();
+  await page.locator('#component-catalog-menu').click();
+  await page.getByRole('menuitem',{name:'Импорт пакета…',exact:true}).click();
   const panel=page.getByRole('region',{name:'Импорт пакета',exact:true});
   await panel.getByLabel('Файл .figvamlib').setInputFiles({name:'Coffee.figvamlib',mimeType:'application/zip',buffer:bytes});
   await panel.getByRole('button',{name:'Анализировать',exact:true}).click();
@@ -661,7 +662,8 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   const imported=catalog.items.find(item=>item.name==='ProductCard');
   expect(imported.id).not.toBe(kit.productCard);
   // Exercise the real export UI and validate the browser-downloaded archive.
-  await page.getByRole('button',{name:'Экспорт пакета…',exact:true}).click();
+  await page.locator('#component-catalog-menu').click();
+  await page.getByRole('menuitem',{name:'Экспорт пакета…',exact:true}).click();
   const exportPanel=page.getByRole('region',{name:'Экспорт пакета',exact:true});
   await exportPanel.getByLabel('Имя пакета').fill('Coffee re-export');
   await exportPanel.getByRole('checkbox',{name:'ProductCard',exact:true}).check();
