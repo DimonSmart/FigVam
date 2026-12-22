@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 const { createDemo, HOST_ID } = require('./demo-overlay');
 
@@ -54,7 +55,7 @@ test('demo panel stays visible in the real FigVam editor after navigating into a
   await expect(panel).toHaveCSS('border-top-style', 'solid');
   await expect(panel).toHaveCSS('border-top-width', '1px');
   await expect(panel).toHaveCSS('padding-top', '9px');
-  await page.getByLabel('Имя нового документа').fill('Demo banner smoke');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Demo banner smoke');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/);
 

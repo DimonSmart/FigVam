@@ -1,6 +1,7 @@
 import type { AuthPolicy } from '../../api/auth-client.js';
 import { ApiError } from '../../api/api-client.js';
 import { contiguousChanges, decodeCommittedChange, type CommittedChange } from '../../app/change-impact';
+export type ConnectionState = 'idle' | 'connected' | 'recovering' | 'offline';
 interface CollaborationOptions {
   auth: AuthPolicy;
   request(path: string, options: RequestInit, signal: AbortSignal): Promise<unknown>;
@@ -9,7 +10,7 @@ interface CollaborationOptions {
   readRevision(signal: AbortSignal, revision: number, changes?: readonly CommittedChange[]): Promise<unknown>;
   onRecovering?(): void;
   onConnected?(): void;
-  onConnectionStatus(status: string): void;
+  onConnectionStatus(status: string, state: ConnectionState): void;
   onAccessLost(status: number): void;
   readRole(id: string, signal: AbortSignal): Promise<string | null>;
   onRoleChanged(role: string): void;
@@ -30,7 +31,7 @@ export function createDocumentCollaboration({
     const controller = liveController;
     liveController = null;
     controller?.abort();
-    onConnectionStatus('');
+    onConnectionStatus('', 'idle');
   }
 
   function start() {
@@ -63,7 +64,7 @@ export function createDocumentCollaboration({
       if (!changes) throw new Error('Пропуск ревизии');
       await readRevision(signal, target, changes);
       if (active() && (workspace.revision ?? -1) < target) throw new Error('Не удалось применить ревизию');
-      if (active()) onConnectionStatus('Подключено · изменения участников получаются автоматически.');
+      if (active()) onConnectionStatus('Подключено · изменения участников получаются автоматически.', 'connected');
     }
     async function frame(raw: string) {
       const data = raw.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
@@ -94,7 +95,7 @@ export function createDocumentCollaboration({
       try {
         pending.length = 0;
         onRecovering?.();
-        onConnectionStatus('Восстановление соединения…');
+        onConnectionStatus('Восстановление соединения…', 'recovering');
         const recovery = await request(`${base}/reconnect?lastSeenRevision=${workspace.revision}`, {}, signal);
         if (!active()) return;
         if (!isRecord(recovery) || typeof recovery.code !== 'string' || !['EVENTS', 'SNAPSHOT'].includes(recovery.code) || !isRevision(recovery.revision) || !isRevision(workspace.revision)) throw new Error('Некорректный ответ восстановления');
@@ -119,7 +120,7 @@ export function createDocumentCollaboration({
         signal.addEventListener('abort', cancelReader, { once: true });
         const decoder = new TextDecoder(); let buffer = '';
         onConnected?.();
-        onConnectionStatus('Подключено · изменения участников получаются автоматически.');
+        onConnectionStatus('Подключено · изменения участников получаются автоматически.', 'connected');
         delay = 1000;
         while (active()) {
           const chunk = await reader.read();
@@ -149,7 +150,7 @@ export function createDocumentCollaboration({
       }
       if (!active()) return;
       onRecovering?.();
-      onConnectionStatus('Связь прервана · повторное подключение автоматически. Показана последняя полученная ревизия.');
+      onConnectionStatus('Связь прервана · повторное подключение автоматически. Показана последняя полученная ревизия.', 'offline');
       if (!active()) return;
       await new Promise<void>(resolve => {
         const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };

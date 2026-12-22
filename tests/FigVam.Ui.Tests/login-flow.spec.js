@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 const { show, renameRow } = require('./ui-panels');
 const { createDemo } = require('./demo-overlay');
@@ -122,7 +123,7 @@ test('designs two linked login screens and previews invalid password through UI'
   await page.goto(server.url);
   await signIn(page);
   await demo.step('Создаём документ и экран', 'Начинаем отдельный прототип Login Prototype.');
-  await page.getByLabel('Имя нового документа').fill('Login Prototype');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Login Prototype');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/);
   const documentPath = new URL(page.url()).pathname;

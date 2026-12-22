@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 const { fulfillLayerPage } = require('./layer-fixture');
 const { show, renameRow } = require('./ui-panels');
@@ -18,7 +19,7 @@ test('creates a named document, renders text safely, opens a stable URL and forg
   await page.goto('/');
   await login(page);
   await expect(page.locator('#status')).toContainText('Доступных документов нет');
-  await page.getByLabel('Имя нового документа').fill('<img src=x onerror=alert(1)>');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('<img src=x onerror=alert(1)>');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page).toHaveURL(/\/documents\/[0-9a-f-]+$/);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('<img src=x onerror=alert(1)>');
@@ -65,9 +66,8 @@ test('paginates through authorized HTTP results and supports keyboard login and 
   await expect(page.getByRole('button', { name: 'Следующая', exact: true })).toBeDisabled();
   await page.getByRole('button', { name: 'Предыдущая', exact: true }).click();
   await expect(page.locator('#document-list a').first()).toHaveAttribute('href', first);
-  await page.getByLabel('Имя нового документа').focus();
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').focus();
   await page.keyboard.type('Keyboard document');
-  await page.keyboard.press('Tab');
   await page.keyboard.press('Enter');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Keyboard document');
 });
@@ -113,9 +113,10 @@ test('does not retry an ambiguous create automatically and never displays raw er
     requests++;
     return route.fulfill({ status: 500, body: '{"detail":"secret raw exception"}' });
   });
-  await page.getByLabel('Имя нового документа').fill('Failed create');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Failed create');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page.locator('#error')).toContainText('Сервер не смог');
+  await expect(page.getByRole('dialog',{name:'Новый документ'}).getByRole('alert')).toContainText('Сервер не смог');
   await expect(page.getByRole('button', { name: 'Повторить запрос' })).toBeHidden();
   expect(requests).toBe(1);
   await expect(page.locator('#error')).not.toContainText('secret');
@@ -123,7 +124,7 @@ test('does not retry an ambiguous create automatically and never displays raw er
 
 test('manages pages with keyboard and confirmation, preserving IDs and revision', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Pages');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Pages');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.locator('#editor-view')).toBeVisible();
   await page.getByRole('button', { name: 'Создать страницу' }).focus();
@@ -153,7 +154,7 @@ test('manages pages with keyboard and confirmation, preserving IDs and revision'
 
 test('loads all pages into the tree, handles command errors and hides editing for Viewer', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Paged');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Paged');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.locator('#editor-view')).toBeVisible();
   const url = page.url();
@@ -195,7 +196,7 @@ test('loads all pages into the tree, handles command errors and hides editing fo
 
 test('creates and selects all screens in the page tree, validates dimensions and keeps Viewer read-only', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Screens');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Screens');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);
@@ -243,7 +244,7 @@ test('creates and selects all screens in the page tree, validates dimensions and
 
 test('shows selected screen and provides local accessible viewport controls', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Canvas');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Canvas');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.getByText('Выберите экран, чтобы показать его на холсте.')).toBeVisible();
@@ -319,7 +320,7 @@ test('shows selected screen and provides local accessible viewport controls', as
 
 test('reads paginated nested layers and clears selection on failures and page changes', async ({ page, request }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Layers');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Layers');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   const root = '11111111-1111-1111-1111-111111111111';
@@ -402,7 +403,7 @@ test('reads paginated nested layers and clears selection on failures and page ch
 
 test('version success, refusal and safe retry', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Versions');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Versions');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Versions');
   await show(page, 'version');
@@ -433,7 +434,7 @@ test('version success, refusal and safe retry', async ({ page }) => {
 
 test('viewer cannot create a version', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Viewer');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Viewer');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Viewer');
   const url = page.url();
@@ -446,7 +447,7 @@ test('viewer cannot create a version', async ({ page }) => {
 
 test('late version response stays with its document', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Первый');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Первый');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Первый');
   let release;
@@ -458,7 +459,7 @@ test('late version response stays with its document', async ({ page }) => {
   await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
   await sent;
   await page.getByRole('link', { name: '← Документы' }).click();
-  await page.getByLabel('Имя нового документа').fill('Второй');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Второй');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Второй');
   release();
@@ -472,7 +473,7 @@ test('late version response stays with its document', async ({ page }) => {
 
 test('history pagination, viewer access and errors', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('History'); await page.getByRole('button', { name: 'Создать документ' }).click();
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('History'); await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.locator('#versions-status')).toContainText('нет');
   await show(page, 'version'); await page.getByLabel('Имя версии (необязательно)').fill('Первая'); await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
   await expect(page.locator('#versions-list')).toContainText('Первая'); await expect(page.locator('#versions-list')).toContainText('Автор:');
@@ -492,7 +493,7 @@ test('history pagination, viewer access and errors', async ({ page }) => {
 
 test('restore confirmation, conflict and idempotent retry', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
   await show(page, 'version'); await page.getByLabel('Имя версии (необязательно)').fill('Исходная'); await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
   const restore = async()=>{await page.getByRole('button',{name:'Действия с версией Исходная'}).click();await page.getByRole('menuitem',{name:/Восстановить версию Исходная/}).click();};
   await restore(); await page.getByRole('alertdialog').getByRole('button',{name:'Отмена',exact:true}).click(); await expect(page.locator('#restore-status')).toBeEmpty();
@@ -512,13 +513,13 @@ test('restore confirmation, conflict and idempotent retry', async ({ page }) => 
 
 test('late restore response does not alter another document', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Первый restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Первый restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
   await show(page, 'version'); await page.getByLabel('Имя версии (необязательно)').fill('Версия'); await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact:true }).click();
   await expect(page.getByRole('button', { name: 'Действия с версией Версия' })).toBeVisible();
   let release, received; const gate = new Promise(resolve => release = resolve), sent = new Promise(resolve => received = resolve);
   await page.route('**/commands/restore', async route => { const response = await route.fetch(); received(); await gate; await route.fulfill({ response }); });
   await page.getByRole('button',{name:'Действия с версией Версия'}).click(); await page.getByRole('menuitem', { name: /Восстановить версию Версия/ }).click(); await page.getByRole('alertdialog').getByRole('button',{name:'Восстановить',exact:true}).click(); await sent;
-  await page.getByRole('link', { name: '← Документы' }).click(); await page.getByLabel('Имя нового документа').fill('Второй restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
+  await page.getByRole('link', { name: '← Документы' }).click(); await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Второй restore'); await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Второй restore'); release();
   await expect(page.locator('#restore-status')).toBeEmpty(); await expect(page.locator('#versions-status')).toContainText('нет');
   await page.getByRole('link', { name: '← Документы' }).click(); await page.getByRole('link', { name: 'Первый restore' }).click(); await expect(page.locator('#restore-status')).toContainText('восстановлена');
@@ -526,7 +527,7 @@ test('late restore response does not alter another document', async ({ page }) =
 
 test('page row actions are inline and target the row without changing the selection', async ({ page }) => {
   await page.goto('/'); await login(page);
-  await page.getByLabel('Имя нового документа').fill('Navigator row actions');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Navigator row actions');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);
@@ -568,7 +569,7 @@ test('version history resolves Google authors without changing stored version me
     {id:'00000000-0000-0000-0000-000000000002',name:'Unknown author',authorId:'google:654321',timestamp:'2026-12-10T12:00:00Z',revision:1}
   ],nextBeforeRevision:null}}));
   await page.route('**/api/users/lookup',route=>route.fulfill({json:{users:[{id:'google:123456',name:'Test author'}]}}));
-  await page.getByLabel('Имя нового документа').fill('Author display');await page.getByRole('button',{name:'Создать документ'}).click();
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Author display');await page.getByRole('button',{name:'Создать документ'}).click();
   await show(page,'history');
   await expect(page.locator('#versions-list')).toContainText('Test author');
   await expect(page.locator('#versions-list')).toContainText('Пользователь Google · 654321');
@@ -578,7 +579,7 @@ test('version history resolves Google authors without changing stored version me
 test('new screen creation requires an accessible minimum of 32 on both axes', async ({ page }) => {
   await page.goto('/');
   await login(page);
-  await page.getByLabel('Имя нового документа').fill('Screen minimum');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Screen minimum');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await page.getByRole('button', { name: 'Создать страницу' }).click();
   await expect(page.locator('#pages > li > .page-select')).toHaveCount(1);

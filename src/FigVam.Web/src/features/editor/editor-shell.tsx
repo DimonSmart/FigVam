@@ -24,7 +24,7 @@ import { TextInput, NumberInput } from '../../ui/Inputs';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { inlineRenameEvents } from '../../ui/inline-rename';
-import { History, Settings, Pencil, Download, LogOut, X, ChevronDown, UserRound } from 'lucide-react';
+import { History, Settings, Pencil, Download, Info, X, ChevronDown, UserRound, ArrowLeft, CircleAlert } from 'lucide-react';
 
 const libraryTabs=[['styles','Стили'],['tokens','Токены'],['images','Изображения'],['fonts','Шрифты']] as const;
 type LibraryTab=typeof libraryTabs[number][0];
@@ -58,7 +58,7 @@ export function createEditorShell(actions:ShellActions) {
   const componentLibraryIntent=createPanelStore(0);
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
   const librarySection=createPanelStore<LibraryTab>('styles');
-  const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|null>(null);
+  const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|'details'|null>(null);
   return {...actions, componentLibraryIntent, drawingTools, signoutLabel, accountIdentity, assetContext, librarySection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
@@ -156,12 +156,14 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   const previewUnavailable=authoring?'Завершите редактирование компонента, чтобы открыть Preview.'
     : !preview.available?'Создайте или выберите экран, чтобы открыть Preview.':undefined;
   const documentPanel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
-  function openDocumentPanel(panel:'rename'|'history'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
-  function closeDocumentPanel(){shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById(documentPanel==='history'?'open-version-history':'file-menu-trigger')?.focus());}
+  function openDocumentPanel(panel:'rename'|'history'|'details'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
+  function closeDocumentPanel(){shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById('file-menu-trigger')?.focus());}
   function cancelRename(){const current=shell.document.getSnapshot();if(!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});closeDocumentPanel();}
-  useEffect(()=>{const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':null;if(!id)return;const frame=requestAnimationFrame(()=>document.getElementById(id)?.focus());return()=>cancelAnimationFrame(frame);},[documentPanel]);
+  useEffect(()=>{const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':documentPanel==='details'?'close-document-details':null;if(!id)return;const frame=requestAnimationFrame(()=>document.getElementById(id)?.focus());return()=>cancelAnimationFrame(frame);},[documentPanel]);
   useEffect(()=>{if(documentPanel==='rename'&&!canEditDocument(state.role))shell.documentPanel.publish(null);},[documentPanel,state.role,shell]);
   const canEdit=canEditDocument(state.role);
+  const connectionLabel=state.connectionState==='connected'?'Подключено':state.connectionState==='recovering'?'Восстановление соединения':state.connectionState==='offline'?'Связь прервана':'Соединение…';
+  const documentRole=state.role==='Owner'?'Владелец':state.role==='Editor'?'Редактор':state.role==='Viewer'?'Просмотр':state.role;
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
   const accountIdentity=useSyncExternalStore(shell.accountIdentity.subscribe,shell.accountIdentity.getSnapshot);
@@ -264,7 +266,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     const key=(event:KeyboardEvent)=>{
       if(event.key!=='Escape'||event.defaultPrevented||(event.target instanceof Element&&event.target.closest('[role="menu"]')))return;
       const id=shell.menu.getSnapshot();if(id==='file')return;
-      if(!id){const panel=shell.documentPanel.getSnapshot();if(!panel)return;const current=shell.document.getSnapshot();if(panel==='rename'&&!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});shell.documentPanel.publish(null);document.getElementById(panel==='history'?'open-version-history':'file-menu-trigger')?.focus();event.preventDefault();return;}
+      if(!id){const panel=shell.documentPanel.getSnapshot();if(!panel)return;const current=shell.document.getSnapshot();if(panel==='rename'&&!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});shell.documentPanel.publish(null);document.getElementById('file-menu-trigger')?.focus();event.preventDefault();return;}
       shell.menu.publish(null);document.querySelector<HTMLElement>('[data-editor-menu="'+CSS.escape(id)+'"] > summary')?.focus();event.preventDefault();
     };
     document.addEventListener('pointerdown',pointer);document.addEventListener('keydown',key);
@@ -273,29 +275,63 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   return (
     <div id="editor-design" className="app-shell" hidden={preview.active}>
       <header className="document-panel app-toolbar" aria-label="Панель документа">
+        <div className="document-identity">
+          <a href="/" data-navigation="" className="document-back" title="Вернуться к списку документов" aria-label="← Документы"><ArrowLeft size={16} aria-hidden="true"/><span>Документы</span></a>
+          <span className="header-separator" aria-hidden="true"/>
+          <div className="editor-menu document-menu" data-editor-menu="file">
+            <Menu.Root modal={false} open={activeMenu==='file'} onOpenChange={open=>open?shell.menu.publish('file'):shell.menu.close('file')}>
+              <h1 className="document-heading" aria-labelledby="document-title">
+                <Menu.Trigger id="file-menu-trigger" className="file-command-trigger" aria-label={'Меню документа '+state.title} aria-describedby="connection-status" title={state.title}>
+                  <span id="document-title">{state.title}</span><ChevronDown size={13} aria-hidden="true"/>
+                  <span className="document-connection-indicator" data-state={state.connectionState} title={state.connectionStatus||connectionLabel} aria-hidden="true">
+                    {state.connectionState==='offline'||state.connectionState==='recovering'?<CircleAlert size={14}/>:<span className="connection-dot"/>}
+                  </span>
+                </Menu.Trigger>
+              </h1>
+              <Menu.Portal>
+                <Menu.Positioner align="start" sideOffset={6} className="file-command-positioner" data-editor-menu="file">
+                  <Menu.Popup className="file-command-menu">
+                    <div className="document-menu-status">
+                      <strong data-state={state.connectionState}>{connectionLabel}</strong>
+                      <span>{state.revisionLabel}</span>
+                    </div>
+                    <Menu.Separator className="file-command-separator"/>
+                    <Menu.Item disabled={!canEdit} onClick={()=>openDocumentPanel('rename')}><Pencil size={15} aria-hidden="true"/>Переименовать…</Menu.Item>
+                    <Menu.SubmenuRoot>
+                      <Menu.SubmenuTrigger><Download size={15} aria-hidden="true"/>Экспорт <ChevronRight className="command-chevron" size={14} aria-hidden="true"/></Menu.SubmenuTrigger>
+                      <Menu.Portal>
+                        <Menu.Positioner side="right" align="start" sideOffset={4} className="file-command-positioner" data-editor-menu="file">
+                          <Menu.Popup className="file-command-menu"><views.documentExport.Component/></Menu.Popup>
+                        </Menu.Positioner>
+                      </Menu.Portal>
+                    </Menu.SubmenuRoot>
+                    <Menu.Item id="open-version-history" onClick={()=>openDocumentPanel('history')}><History size={15} aria-hidden="true"/>История версий</Menu.Item>
+                    <Menu.Item onClick={()=>openDocumentPanel('details')}><Info size={15} aria-hidden="true"/>Сведения о документе</Menu.Item>
+                  </Menu.Popup>
+                </Menu.Positioner>
+              </Menu.Portal>
+            </Menu.Root>
+          </div>
+          <span id="revision" className="visually-hidden">{state.revisionLabel}</span>
+          <span id="connection-status" className="visually-hidden" role="status" aria-live="polite">{state.connectionStatus||connectionLabel}</span>
+        </div>
         <div className="document-mode-switch" role="group" aria-label="Режим документа">
           <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={mode==='editor'} onClick={()=>selectMode('editor')}>{"Редактор"}</Button>
           <Button id="document-mode-library" type="button" className="editor-tab" aria-pressed={mode==='library'} onClick={()=>selectMode('library')}>Библиотека</Button>
           <Button id="document-mode-datasets" type="button" className="editor-tab" aria-pressed={mode==='datasets'} onClick={()=>selectMode('datasets')}>Датасеты</Button>
           <Button id="document-mode-guided" type="button" className="editor-tab" aria-pressed={mode==='guided'} onClick={()=>selectMode('guided')}>Сценарии</Button>
         </div>
-        <div className="document-identity">
-          <span className="editor-brand">{"FigVam"}</span>
-          <a href="/" data-navigation="" title="Вернуться к списку документов">{"← Документы"}</a>
-          <h1 id="document-title" title={state.title}>{state.title}</h1>
-          <span id="revision" title={state.revisionLabel}>{state.revisionLabel}</span>
-        </div>
         <div className="app-header-actions">
           <Button className="icon-action sidebar-toggle" title="Показать или скрыть слои" aria-label="Показать или скрыть слои" aria-expanded={!leftCollapsed} hidden={mode!=='editor'} onClick={()=>setLeftCollapsed(value=>!value)}><PanelLeft size={18} aria-hidden="true"/></Button>
           <Button className="icon-action sidebar-toggle" title="Показать или скрыть инспектор" aria-label="Показать или скрыть инспектор" aria-expanded={!rightCollapsed} hidden={mode!=='editor'} onClick={()=>setRightCollapsed(value=>!value)}><PanelRight size={18} aria-hidden="true"/></Button>
+          {mode==='editor'&&<span className="header-separator" aria-hidden="true"/>}
           <views.history.toolbar.Component/>
           <Button id="open-preview" type="button" disabled={!!previewUnavailable} title={previewUnavailable}
             aria-describedby={previewUnavailable?'preview-unavailable-reason':undefined} onClick={shell.openPreview}>{"Preview"}</Button>
           {previewUnavailable&&<span className="visually-hidden" id="preview-unavailable-reason">{previewUnavailable}</span>}
-          <ul id="presence-list" aria-label="Присутствующие участники" className="presence-chips"><views.presence.list.Component/></ul>
-          <p id="connection-status" aria-live="polite">{state.connectionStatus}</p>
+          <span className="header-separator" aria-hidden="true"/>
           <details className="editor-menu share-menu" data-editor-menu="share" open={activeMenu==='share'}>
-            <summary className="menu-trigger" onClick={menuClick('share')}>{"Поделиться"}</summary>
+            <summary className="menu-trigger" onClick={menuClick('share')}><span>Поделиться</span><views.presence.badge.Component/></summary>
             <div className="menu-body">
               <section className="editor-group">
                 <h3 className="editor-group-title">{"Совместная работа"}</h3>
@@ -303,6 +339,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
                 <section aria-labelledby="presence-title">
                   <p className="visually-hidden">{"Настройки присутствия"}</p>
                   <h2 id="presence-title">{"Участники в документе"}</h2>
+                  <ul id="presence-list" aria-label="Присутствующие участники" className="presence-members"><views.presence.list.Component/></ul>
                   <views.presence.settings.Component/>
                 </section>
               </section>
@@ -312,29 +349,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             <summary className="menu-trigger" onClick={menuClick('mcp')}>{"MCP-доступ"}</summary>
             <div className="menu-body" id="mcp-access-body"><views.mcp.Component/></div>
           </details>
-          <IconButton id="open-version-history" className="icon-action" icon={History} label="История версий" aria-expanded={documentPanel==='history'} aria-controls="version-history-panel" onClick={()=>documentPanel==='history'?closeDocumentPanel():openDocumentPanel('history')}/>
-          <div className="editor-menu document-menu" data-editor-menu="file">
-            <Menu.Root modal={false} open={activeMenu==='file'} onOpenChange={open=>open?shell.menu.publish('file'):shell.menu.close('file')}>
-              <Menu.Trigger id="file-menu-trigger" className="file-command-trigger">Файл <ChevronDown size={12} aria-hidden="true"/></Menu.Trigger>
-              <Menu.Portal>
-                <Menu.Positioner align="end" sideOffset={6} className="file-command-positioner" data-editor-menu="file">
-                  <Menu.Popup className="file-command-menu">
-                    <Menu.Item disabled={!canEdit} onClick={()=>openDocumentPanel('rename')}><Pencil size={15} aria-hidden="true"/>Переименовать…</Menu.Item>
-                    <Menu.SubmenuRoot>
-                      <Menu.SubmenuTrigger><Download size={15} aria-hidden="true"/>Экспорт <ChevronRight className="command-chevron" size={14} aria-hidden="true"/></Menu.SubmenuTrigger>
-                      <Menu.Portal>
-                        <Menu.Positioner side="left" align="start" sideOffset={4} className="file-command-positioner" data-editor-menu="file">
-                          <Menu.Popup className="file-command-menu"><views.documentExport.Component/></Menu.Popup>
-                        </Menu.Positioner>
-                      </Menu.Portal>
-                    </Menu.SubmenuRoot>
-                    <Menu.Separator className="file-command-separator"/>
-                    <Menu.Item onClick={shell.closeDocument}><LogOut size={15} aria-hidden="true"/>Закрыть документ</Menu.Item>
-                  </Menu.Popup>
-                </Menu.Positioner>
-              </Menu.Portal>
-            </Menu.Root>
-          </div>
+          <span className="header-separator" aria-hidden="true"/>
           <details className="editor-menu settings-menu" data-editor-menu="settings" open={activeMenu==='settings'}>
             <summary title="Настройки приложения" aria-label="Настройки приложения" onClick={menuClick('settings')}><Settings size={17} aria-hidden="true"/></summary>
             <div className="menu-body"><h2>Настройки приложения</h2><span>Тема приложения</span><ApplicationThemeSwitch id="application-theme-settings"/></div>
@@ -362,6 +377,15 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <p id="document-rename-error" role="alert">{state.renameError}</p>
           <Button type="submit" hidden={!state.renameRetry} disabled={state.renameBusy}>Повторить переименование</Button>
         </form>
+      </section>
+      <section id="document-details-dialog" className="document-operation-panel rename-document-panel" role="dialog" aria-labelledby="document-details-title" hidden={documentPanel!=='details'}>
+        <div className="operation-panel-header"><h2 id="document-details-title">Сведения о документе</h2><IconButton id="close-document-details" icon={X} label="Закрыть сведения" onClick={closeDocumentPanel}/></div>
+        <dl className="document-details-list">
+          <dt>Название</dt><dd>{state.title}</dd>
+          {documentRole&&<><dt>Доступ</dt><dd>{documentRole}</dd></>}
+          <dt>Текущий черновик</dt><dd>{state.revisionLabel}</dd>
+          <dt>Соединение</dt><dd>{state.connectionStatus||connectionLabel}</dd>
+        </dl>
       </section>
       <aside id="version-history-panel" className="document-operation-panel version-history-panel" aria-label="История версий" hidden={documentPanel!=='history'}>
         <div className="operation-panel-header"><h2>История версий</h2><IconButton id="close-version-history" icon={X} label="Закрыть историю версий" onClick={closeDocumentPanel}/></div>

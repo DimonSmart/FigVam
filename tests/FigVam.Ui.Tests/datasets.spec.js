@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
@@ -10,7 +11,7 @@ async function workspace(page) {
 }
 async function open(page) {
  await page.goto('/'); await enter(page);
- await page.getByLabel('Имя нового документа').fill('Data'); await page.getByRole('button', {name:'Создать документ',exact:true}).click();
+ await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Data'); await page.getByRole('button', {name:'Создать документ',exact:true}).click();
  await workspace(page); await expect(page.locator('#datasets-status')).toContainText('Датасетов пока нет');
 }
 async function create(page,name,fixture,format='json') {

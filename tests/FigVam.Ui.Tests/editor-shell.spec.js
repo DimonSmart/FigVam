@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 
@@ -5,7 +6,7 @@ async function openEditor(page) {
   await page.goto('/');
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
-  await page.getByLabel('Имя нового документа').fill('Editor shell test');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Editor shell test');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page.locator('#editor-view')).toBeVisible();
 }
@@ -50,7 +51,7 @@ test('editor shell gives the canvas first-screen priority and retains existing t
   await expect(previewButton).toHaveAttribute('title', 'Создайте или выберите экран, чтобы открыть Preview.');
   await expect(page.locator('#export-json')).toBeHidden();
   await page.locator('#file-menu-trigger').click();
-  await expect(page.getByRole('menuitem',{name:'Закрыть документ'})).toBeVisible();
+  await expect(page.getByRole('menuitem',{name:'История версий'})).toBeVisible();
   await expect(page.locator('#version-history-panel')).toBeHidden();
   await expect(page.getByRole('menuitem',{name:'Удалить документ'})).toHaveCount(0);
   await page.getByRole('menuitem',{name:'Экспорт',exact:true}).hover();
@@ -195,7 +196,7 @@ test('desktop document navigation, identity and commands share one header and th
       const actions = bounds('.app-header-actions');
       return header.height <= 56 && [modes, identity, actions].every(rect =>
         rect.top >= header.top && rect.bottom <= header.bottom && rect.left >= 0 && rect.right <= innerWidth) &&
-        modes.right <= identity.left && identity.right <= actions.left;
+        identity.right <= modes.left && modes.right <= actions.left;
     })).toBe(true);
   }
   await expect(page.locator('.app-toolbar .document-mode-switch')).toHaveCount(1);
@@ -219,7 +220,7 @@ test('desktop document navigation, identity and commands share one header and th
 test('document library owns the four catalogs and preserves the last section', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);
-  await expect(page.getByRole('group',{name:'Режим документа'}).getByRole('button')).toHaveText(['Редактор','Библиотека','Датасеты']);
+  await expect(page.getByRole('group',{name:'Режим документа'}).getByRole('button')).toHaveText(['Редактор','Библиотека','Датасеты','Сценарии']);
   await expect(page.getByRole('tablist',{name:'Разделы документа'}).getByRole('tab')).toHaveText(['Слои','Компоненты']);
   await page.locator('#document-mode-library').click();
   await expect(page.getByRole('navigation',{name:'Разделы библиотеки'}).getByRole('button')).toHaveText(['Стили','Токены','Изображения','Шрифты']);
@@ -255,7 +256,7 @@ test('narrow editor keeps full page unscrolled and panels accessible', async ({ 
 test('document toolbar keeps all actions inside narrow viewports', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openEditor(page);
-  for (const width of [320, 361, 375, 390, 414, 480, 481, 640]) {
+  for (const width of [1440, 1280, 1121, 1024, 768, 640, 481, 480, 414, 390, 375, 361, 320]) {
     await page.setViewportSize({ width, height: 844 });
     await expect.poll(() => page.locator('#editor-design').evaluate(editor => {
       const actions = editor.querySelectorAll('.app-header-actions > button, .app-header-actions > details > summary, #file-menu-trigger, .document-mode-switch > button');
@@ -284,14 +285,53 @@ test('document toolbar keeps all actions inside narrow viewports', async ({ page
       return { overflow, outside, overflowingElements };
     }), { message: 'Document toolbar and mode tabs at viewport width ' + width }).toEqual({ overflow: 0, outside: [], overflowingElements: [] });
     await page.locator('#file-menu-trigger').click();
-    await expect(page.getByRole('menuitem', { name: 'Закрыть документ' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'История версий' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('menuitem', { name: 'Закрыть документ' })).toBeHidden();
-    await page.locator('#open-version-history').click();
+    await expect(page.getByRole('menuitem', { name: 'История версий' })).toBeHidden();
+    await show(page,'history');
     await expect(page.locator('#version-history-panel')).toBeVisible();
     await page.locator('#close-version-history').click();
     await expect(page.locator('#version-history-panel')).toBeHidden();
   }
+});
+
+test('desktop document identity has priority over status and controls', async ({page,request},testInfo)=>{
+  await page.setViewportSize({width:1440,height:940});
+  const documentId=require('node:crypto').randomUUID(),name='Coffee UI Kit — Catalog and product variants';
+  const response=await request.post('/api/v1/documents',{headers:{Authorization:'Bearer '+bearer},data:{documentId,name}});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  await page.goto('/documents/'+documentId);
+  await page.getByLabel('Bearer-токен').fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await expect(page.locator('#document-title')).toHaveText(name);
+  await expect(page.locator('.document-connection-indicator')).toHaveAttribute('data-state','connected');
+  const metrics=await page.locator('#document-title').evaluate(el=>({width:el.clientWidth,scrollWidth:el.scrollWidth}));
+  expect(metrics.width).toBeGreaterThanOrEqual(metrics.scrollWidth-1);
+  await expect(page.locator('#revision')).toHaveClass('visually-hidden');
+  await expect(page.locator('#connection-status')).toHaveClass('visually-hidden');
+  const header=await page.locator('.app-toolbar').boundingBox();
+  expect(header.height).toBe(52);
+  await page.screenshot({path:testInfo.outputPath('document-header.png')});
+});
+
+test('document connection indicator does not imply connected during recovery', async ({page,request})=>{
+  const documentId=require('node:crypto').randomUUID();
+  const response=await request.post('/api/v1/documents',{headers:{Authorization:'Bearer '+bearer},data:{documentId,name:'Offline status'}});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  let disconnected=true;
+  await page.route('**/events?*',route=>disconnected?route.fulfill({status:503,body:'Unavailable'}):route.continue());
+  await page.goto('/documents/'+documentId);
+  await page.getByLabel('Bearer-токен').fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  const indicator=page.locator('.document-connection-indicator');
+  await expect(indicator).toHaveAttribute('data-state','offline',{timeout:15000});
+  await expect(page.locator('#connection-status')).toContainText('Связь прервана');
+  await page.locator('#file-menu-trigger').click();
+  await expect(page.locator('.document-menu-status')).toContainText('Связь прервана');
+  await page.keyboard.press('Escape');
+  disconnected=false;
+  await expect(indicator).toHaveAttribute('data-state','connected',{timeout:15000});
+  await expect(page.locator('#connection-status')).toContainText('Подключено');
 });
 
 test('navigation and selected-screen layers are separate, resizable and keyboard accessible', async ({ page }) => {
@@ -388,17 +428,26 @@ test('application theme is global, follows the system only in System mode and pe
   expect(await page.evaluate(() => localStorage.getItem('figvam.applicationTheme'))).toBe('Light');
 });
 
-test('File closes to the catalog and history stays separate', async ({page})=>{
+test('document menu opens history and metadata; the breadcrumb returns to the catalog', async ({page})=>{
   await openEditor(page);
   await page.locator('#file-menu-trigger').click();
-  await expect(page.getByRole('menuitem')).toHaveCount(3);
+  await expect(page.getByRole('menuitem')).toHaveCount(4);
   await expect(page.getByLabel('Имя документа',{exact:true})).toBeHidden();
   await expect(page.locator('#version-history-panel')).toBeHidden();
-  await page.getByRole('menuitem',{name:'Закрыть документ'}).click();
+  await expect(page.locator('.document-menu-status')).toContainText('ревизия');
+  await page.getByRole('menuitem',{name:'Сведения о документе'}).click();
+  const details=page.getByRole('dialog',{name:'Сведения о документе'});
+  await expect(details).toBeVisible();
+  await expect(details).toContainText('Editor shell test');
+  await expect(details).toContainText('Владелец');
+  await page.keyboard.press('Escape');
+  await expect(details).toBeHidden();
+  await expect(page.locator('#file-menu-trigger')).toBeFocused();
+  await page.getByRole('link',{name:'← Документы'}).click();
   await expect(page.locator('#documents-view')).toBeVisible();
   await page.getByRole('link',{name:'Editor shell test',exact:true}).click();
   await expect(page.locator('#editor-view')).toBeVisible();
-  await page.locator('#open-version-history').click();
+  await show(page,'history');
   await expect(page.locator('#version-history-panel')).toBeVisible();
   await page.locator('#close-version-history').click();
   await expect(page.locator('#version-history-panel')).toBeHidden();

@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 
@@ -5,7 +6,7 @@ async function open(page) {
   await page.goto('/');
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
-  await page.getByLabel('Имя нового документа').fill('Style editor');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Style editor');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await show(page, 'styles');
   await expect(page.getByRole('heading', { name: 'Стили оформления' })).toBeVisible();

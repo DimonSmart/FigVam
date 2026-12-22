@@ -54,7 +54,7 @@ async function show(page, panel) {
   }
   if(panel==='history'||panel==='version'){
     const history=page.locator('#version-history-panel');
-    if(!await history.isVisible())await page.locator('#open-version-history').click();
+    if(!await history.isVisible()){await show(page,'file');await page.locator('#open-version-history').click();}
     await expect(history).toBeVisible();
     if(panel==='version'&&await page.locator('#open-version-form').isVisible()&&!await page.locator('#version-save').isVisible())await page.locator('#open-version-form').click();
     return;

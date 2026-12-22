@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 
 test('Google mode shows sign-in without a bearer input', async ({ page }) => {
@@ -53,7 +54,7 @@ test('editor account menu shows the current Google identity, wraps long email an
     : { authenticated: false } }));
   await page.route('**/api/auth/logout', route => { account = null; return route.fulfill({ json: { signedOut: true } }); });
   await page.goto('/');
-  await page.getByLabel('Имя нового документа').fill('Account menu test');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Account menu test');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page.locator('#editor-view')).toBeVisible();
   const editorUrl = page.url();

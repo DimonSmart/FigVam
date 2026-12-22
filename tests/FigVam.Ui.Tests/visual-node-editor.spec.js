@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const {openImport,closeImport,pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
@@ -57,7 +58,7 @@ async function readNodes(request, base, screenId) {
 test('palette uploads an image, rejects invalid content, and creates the original kinds and lists new primitives', async ({ page, request }) => {
   await page.goto('/');
   await login(page);
-  await page.getByLabel('Имя нового документа').fill('Palette');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Palette');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page).toHaveURL(/\/documents\/[a-f0-9-]+$/);
   const base = `/api/v1${new URL(page.url()).pathname}`;

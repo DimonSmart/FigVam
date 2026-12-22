@@ -1,6 +1,7 @@
 import { GuidedBanner } from '../features/guided/guided-banner';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { ArrowDownRight, ArrowLeft, SlidersHorizontal, X } from 'lucide-react';
+import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, X } from 'lucide-react';
+import { Dialog } from '@base-ui/react/dialog';
 import { ImagePickerContext } from '../features/assets/image-picker';
 import { Button } from '../ui/Button';
 import { ConfirmationDialog } from '../ui/ConfirmationDialog';
@@ -335,6 +336,12 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
   const deletion=useSyncExternalStore(shell.deletion.subscribe,shell.deletion.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
+  const [homeDialog,setHomeDialog]=useState<'create'|'import'|null>(null);
+  const [createAttempted,setCreateAttempted]=useState(false);
+  const homeActive=state.authenticated&&state.view==='documents'&&state.homeView==='documents';
+  const createOpen=homeActive&&homeDialog==='create', importOpen=homeActive&&homeDialog==='import';
+  const nameInput=useRef<HTMLInputElement>(null),fileInput=useRef<HTMLInputElement>(null);
+  useEffect(()=>{if(!homeActive)setHomeDialog(null);},[homeActive]);
   return <ApplicationThemeProvider><ImagePickerContext.Provider value={assetContext}><DatasetNavigationContext.Provider value={shell.openDataset}>
     <a className="skip" href="#content" hidden={!!preview.guided}>{"К содержимому"}</a>
     <header className="brand">
@@ -366,59 +373,71 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
           <div className="home-main">
             <section id="home-documents-content" aria-labelledby="home-documents-title" hidden={state.homeView !== 'documents'}>
               <div className="home-heading">
-                <div>
-                  <p className="eyebrow">{"Мои проекты"}</p>
-                  <h1 id="home-documents-title">{"Документы"}</h1>
-                  <p className="home-description">{"Макеты, компоненты и прототипы интерфейсов"}</p>
+                <div className="home-heading-title">
+                  <h1 id="home-documents-title">Документы</h1>
+                  <span className="home-count" id="home-count" title="Документов на странице" aria-label="Документов на странице">{catalog?.count ?? ''}</span>
                 </div>
-                <Button id="refresh" className="home-refresh" type="button" onClick={actions.refresh}>{"Обновить список"}</Button>
+                <div className="home-toolbar" aria-label="Действия с документами" role="group">
+                  <Button id="refresh" className="home-refresh" aria-label="Обновить список" title="Обновить список" onClick={actions.refresh}><RefreshCw size={17} aria-hidden="true"/></Button>
+                  <Dialog.Root open={importOpen} onOpenChange={open=>setHomeDialog(open?'import':null)}>
+                    <Dialog.Trigger render={<Button id="open-import-document"/>}>Импорт…</Dialog.Trigger>
+                    <Dialog.Portal keepMounted>
+                      <Dialog.Backdrop className="home-dialog-backdrop"/>
+                      <Dialog.Popup className="home-dialog" initialFocus={fileInput}>
+                        <Dialog.Title className="home-dialog-title">Импорт документа</Dialog.Title>
+                        <Dialog.Description id="import-help">Импорт сохраняет идентификатор документа. Если такой документ уже есть в каталоге, копия не создаётся.</Dialog.Description>
+                        <form id="import-form" onSubmit={event => { event.preventDefault(); actions.importDocument(); }}>
+                          <label id="import-file-label" htmlFor="import-file">Файл документа (document.json или .figvam)</label>
+                          <div className="home-file-picker">
+                            <input ref={fileInput} key={state.importReset} onChange={event => actions.chooseImportFile(event.currentTarget.files?.[0] ?? null)} id="import-file" className="home-file-input" type="file" accept=".json,.figvam,application/json,application/zip" aria-labelledby="import-file-label" aria-describedby="import-help" required disabled={state.importBusy}/>
+                            <span className="home-file-trigger" aria-hidden="true">Выбрать файл</span>
+                            <span id="import-file-name" className="home-file-name" aria-live="polite">{state.importFile?.name || "Файл не выбран"}</span>
+                          </div>
+                          <p id="import-status" role="status" aria-live="polite">{state.importStatus}</p>
+                          <p id="import-error" role="alert">{state.importError}</p>
+                          <ul id="import-diagnostics" aria-label="Диагностика импорта">{state.importDiagnostics.map((diagnostic,index)=><li key={index}>{diagnostic}</li>)}</ul>
+                          <div className="home-dialog-actions">
+                            <Dialog.Close render={<Button/>}>{state.importBusy?'Закрыть':'Отмена'}</Dialog.Close>
+                            <Button type="submit" className="home-primary" disabled={state.importBusy}>Импортировать документ</Button>
+                          </div>
+                        </form>
+                      </Dialog.Popup>
+                    </Dialog.Portal>
+                  </Dialog.Root>
+                  <Dialog.Root open={createOpen} onOpenChange={open=>{if(open)setCreateAttempted(false);setHomeDialog(open?'create':null);}}>
+                    <Dialog.Trigger render={<Button id="open-create-document" className="home-primary"/>}>+ Новый документ</Dialog.Trigger>
+                    <Dialog.Portal>
+                      <Dialog.Backdrop className="home-dialog-backdrop"/>
+                      <Dialog.Popup className="home-dialog" initialFocus={nameInput}>
+                        <Dialog.Title className="home-dialog-title">Новый документ</Dialog.Title>
+                        <form id="create-form" onSubmit={event=>{event.preventDefault();setCreateAttempted(true);actions.createDocument();}}>
+                          <label htmlFor="document-name">Имя нового документа</label>
+                          <TextInput id="document-name" ref={nameInput} value={state.documentName} onChange={event=>actions.changeDocumentName(event.currentTarget.value)} required maxLength={256} autoComplete="off" placeholder="Например, LoginDialog"/>
+                          <p className="home-create-feedback" role="status">{createAttempted&&state.busy?state.status:''}</p>
+                          <p className="home-create-feedback" role="alert">{createAttempted?state.error:''}</p>
+                          <div className="home-dialog-actions">
+                            <Dialog.Close render={<Button/>}>Отмена</Dialog.Close>
+                            <Button type="submit" className="home-primary" disabled={state.controlsDisabled}>Создать документ</Button>
+                          </div>
+                        </form>
+                      </Dialog.Popup>
+                    </Dialog.Portal>
+                  </Dialog.Root>
+                </div>
               </div>
-              <div className="home-content-grid">
-                <section className="home-projects" aria-labelledby="recent-documents-title">
-                  <div className="home-section-heading">
-                    <h2 id="recent-documents-title">{"Все документы"}</h2>
-                    <span className="home-count" id="home-count">{catalog ? `${catalog.count} на странице` : ''}</span>
-                  </div>
-                  <ul id="document-list" aria-label="Доступные документы"><views.documentList.Component/></ul>
-                  <div id="home-empty" className="home-empty" hidden={!catalog || catalog.count > 0 || catalog.index > 0}>
-                    <strong>{"Пока нет документов"}</strong>
-                    <p>{"Создайте документ или откройте существующий файл."}</p>
-                  </div>
-                  <nav id="home-pagination" className="pagination home-pagination" aria-label="Страницы списка" hidden={!catalog || (catalog.index === 0 && !catalog.canGoForward)}>
-                    <Button id="previous" type="button" disabled={state.controlsDisabled || !catalog?.canGoBack} onClick={actions.previous}>{"Предыдущая"}</Button>
-                    <span id="page-number">{catalog ? `Страница ${catalog.index + 1}` : ''}</span>
-                    <Button id="next" type="button" disabled={state.controlsDisabled || !catalog?.canGoForward} onClick={actions.next}>{"Следующая"}</Button>
-                  </nav>
-                </section>
-                <aside className="home-actions" aria-label="Действия с документами">
-                  <section className="home-action-card" aria-labelledby="create-title">
-                    <div className="home-action-icon" aria-hidden="true">{"+"}</div>
-                    <h2 id="create-title">{"Новый документ"}</h2>
-                    <p>{"Создайте макет и начните работу в редакторе."}</p>
-                    <form id="create-form" className="create" onSubmit={event => { event.preventDefault(); actions.createDocument(); }}>
-                      <label htmlFor="document-name">{"Имя нового документа"}</label>
-                      <TextInput id="document-name" value={state.documentName} onChange={event => actions.changeDocumentName(event.currentTarget.value)} required maxLength={256} autoComplete="off" placeholder="Например, LoginDialog"/>
-                      <Button type="submit" disabled={state.controlsDisabled}>{"Создать документ"}</Button>
-                    </form>
-                  </section>
-                  <section className="home-action-card home-action-secondary" aria-labelledby="import-title">
-                    <h2 id="import-title">{"Импорт документа"}</h2>
-                    <p id="import-help">{"Импорт сохраняет идентификатор документа. Если такой документ уже есть в каталоге, копия не создаётся."}</p>
-                    <form id="import-form" onSubmit={event => { event.preventDefault(); actions.importDocument(); }}>
-                      <label id="import-file-label" htmlFor="import-file">{"Файл документа (document.json или .figvam)"}</label>
-                      <div className="home-file-picker">
-                        <input key={state.importReset} onChange={event => actions.chooseImportFile(event.currentTarget.files?.[0] ?? null)} id="import-file" className="home-file-input" type="file" accept=".json,.figvam,application/json,application/zip" aria-labelledby="import-file-label" aria-describedby="import-help" required/>
-                        <span className="home-file-trigger" aria-hidden="true">{"Выбрать файл"}</span>
-                        <span id="import-file-name" className="home-file-name" aria-live="polite">{state.importFile?.name || "Файл не выбран"}</span>
-                      </div>
-                      <Button type="submit" disabled={state.importBusy}>{"Импортировать документ"}</Button>
-                      <p id="import-status" role="status" aria-live="polite">{state.importStatus}</p>
-                      <p id="import-error" role="alert">{state.importError}</p>
-                      <ul id="import-diagnostics" aria-label="Диагностика импорта">{state.importDiagnostics.map((diagnostic, index) => <li key={index}>{diagnostic}</li>)}</ul>
-                    </form>
-                  </section>
-                </aside>
-              </div>
+              {!importOpen&&(state.importStatus||state.importError)&&<div className="home-import-feedback" role="status">{state.importError||state.importStatus} <Button onClick={()=>setHomeDialog('import')}>Открыть импорт</Button></div>}
+              <section className="home-projects" aria-label="Все документы">
+                <ul id="document-list" aria-label="Доступные документы"><views.documentList.Component/></ul>
+                <div id="home-empty" className="home-empty" hidden={!catalog || catalog.count > 0 || catalog.index > 0}>
+                  <strong>Пока нет документов</strong>
+                  <p>Создайте документ или откройте существующий файл.</p>
+                </div>
+                <nav id="home-pagination" className="pagination home-pagination" aria-label="Страницы списка" hidden={!catalog || (catalog.index === 0 && !catalog.canGoForward)}>
+                  <Button id="previous" type="button" disabled={state.controlsDisabled || !catalog?.canGoBack} onClick={actions.previous}>Предыдущая</Button>
+                  <span id="page-number">{catalog ? `Страница ${catalog.index + 1}` : ''}</span>
+                  <Button id="next" type="button" disabled={state.controlsDisabled || !catalog?.canGoForward} onClick={actions.next}>Следующая</Button>
+                </nav>
+              </section>
             </section>
             <section id="home-admin-content" aria-labelledby="home-admin-title" hidden={state.homeView !== 'users'}>
               <div className="home-heading">
@@ -440,7 +459,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
     </main>
     <div className="feedback" hidden={!!preview.guided}>
       {state.view==='editor'&&<><views.documentExport.Feedback/><views.history.feedback.Component/><RenameFeedback shell={shell}/></>}
-      <p id="status" role="status" aria-live="polite">{state.status}</p>
+      <p id="status" className={homeActive&&state.status===`Документов на странице: ${catalog?.count}`?'visually-hidden':undefined} role="status" aria-live="polite">{state.status}</p>
       <p id="error" role="alert">{state.error}</p>
       <Button id="retry" hidden={!state.error || !state.canRetry} onClick={actions.retry}>{"Повторить запрос"}</Button>
     </div>

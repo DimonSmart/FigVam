@@ -18,12 +18,17 @@ test('publishes changes, recovers and removes expired participants', async ({ pa
   await page.route('**/nodes?*', route => fulfillLayerPage(route, [{ id: nodeId, name: 'Layer', kind: 'FixtureLeaf', childCount: 0 }]));
   await open(page, id);
   await expect(page.locator('#presence-list')).toContainText('Другой');
+  await show(page,'share');
+  await expect(page.locator('#presence-list')).toBeVisible();
+  await page.locator('#presence-list summary').filter({hasText:'Другой'}).click();
+  await expect(page.locator('#presence-list li')).toContainText('выбранные ID');
+  await page.keyboard.press('Escape');
   await page.locator('#screens button.screen-select').click();
   await expect(page.locator('.presence-marker')).toContainText('Другой');
   await page.locator('#layers .layer-label').click();
   await expect.poll(() => updates.some(u => u.screenId === screenId && u.selectedIds.includes(nodeId))).toBeTruthy();
   const viewport = page.locator('#viewport');
-  await page.getByRole('button', { name: '100%', exact: true }).click();
+  await page.locator('#actual-size').click();
   const geometry = await page.locator('#screen-boundary').evaluate(el => {
     const matrix = new DOMMatrix(getComputedStyle(el).transform);
     return { x: matrix.e, y: matrix.f, scale: matrix.a };

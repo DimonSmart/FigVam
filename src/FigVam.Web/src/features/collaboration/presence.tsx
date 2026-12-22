@@ -18,7 +18,10 @@ function participant(value:unknown):Participant {
 }
 type Marker={p:Participant;i:number;x:number;y:number};
 function PresenceList({participants}:{participants:Participant[]}){
-  return <>{participants.map((p,i)=><li key={i}>{p.name+' · цвет '+p.color+' · экран: '+(p.screenId||'не выбран')+' · выбранные ID: '+(p.selectedIds.length?p.selectedIds.join(', '):'нет')+' · '+(p.cursor?'курсор: '+p.cursor.x+', '+p.cursor.y:'курсор недоступен')}</li>)}</>;
+  return <>{participants.map((p,i)=><li key={i}><details><summary><span className="presence-swatch" style={{backgroundColor:p.color}} aria-hidden="true"/>{p.name}</summary><small>{'Цвет '+p.color+' · экран: '+(p.screenId||'не выбран')+' · выбранные ID: '+(p.selectedIds.length?p.selectedIds.join(', '):'нет')+' · '+(p.cursor?'курсор: '+p.cursor.x+', '+p.cursor.y:'курсор недоступен')}</small></details></li>)}</>;
+}
+function PresenceBadge({participants}:{participants:Participant[]}){
+  return participants.length>1?<span className="presence-count" aria-label={'Участников: '+participants.length} title={'Участников: '+participants.length}>{participants.length}</span>:null;
 }
 function PresenceMarkers({visible}:{visible:Marker[]}){
   return <>{visible.map(({p,i,x,y})=><span key={i} className="presence-marker" style={{left:x,top:y,borderColor:p.color}}>{'◆ '+p.name}</span>)}</>;
@@ -26,7 +29,7 @@ function PresenceMarkers({visible}:{visible:Marker[]}){
 function PresenceSettings({name,color,status,changeName,changeColor}:{name:string;color:string;status:string;changeName(value:string):void;changeColor(value:string):void}){
   return <><label htmlFor="presence-name">Ваше имя для участников</label><TextInput id="presence-name" maxLength={128} value={name} autoComplete="off" onChange={event=>changeName(event.currentTarget.value)}/><label htmlFor="presence-color">Ваш цвет</label><ColorPicker id="presence-color" ownerMenu="share" label="Ваш цвет" value={color} onCommit={changeColor}/><StatusMessage id="presence-status">{status}</StatusMessage></>;
 }
-export function createPresenceModels(){return {list:createViewModel(PresenceList),markers:createViewModel(PresenceMarkers),settings:createViewModel(PresenceSettings)};}
+export function createPresenceModels(){return {list:createViewModel(PresenceList),badge:createViewModel(PresenceBadge),markers:createViewModel(PresenceMarkers),settings:createViewModel(PresenceSettings)};}
 export function createPresence({auth,models,element,getContext,toViewportPoint,isEditorVisible}:Options){
   let renderedParticipants:Participant[]|undefined;
   let controller:AbortController|null=null,timer:ReturnType<typeof setTimeout>|undefined;
@@ -44,7 +47,7 @@ export function createPresence({auth,models,element,getContext,toViewportPoint,i
       const {x,y}=toViewportPoint(p.cursor);
       return x>=0&&y>=0&&x<area.clientWidth&&y<area.clientHeight?[{p,i,x,y}]:[];
     });
-    if(renderedParticipants!==participants){renderedParticipants=participants;models.list.publish({participants});}
+    if(renderedParticipants!==participants){renderedParticipants=participants;models.list.publish({participants});models.badge.publish({participants});}
     models.markers.publish({visible});
   }
   function stop(){controller?.abort();controller=null;clearTimeout(timer);timer=undefined;participants=[];cursor=null;cursorScreen=null;lastRead=0;render();setStatus('');}

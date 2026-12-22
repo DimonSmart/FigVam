@@ -182,7 +182,7 @@ const { start: startLive, stop: stopLive } = createDocumentCollaboration({
   readRevision: (signal, targetRevision, changes) => documentSync.readConfirmedEvents(signal, targetRevision, changes),
   onRecovering: () => workspace.markRecovering(),
   onConnected: () => workspace.markReady(),
-  onConnectionStatus: connectionStatus => documentShell.patch({ connectionStatus }),
+  onConnectionStatus: (connectionStatus, connectionState) => documentShell.patch({ connectionStatus, connectionState }),
   onAccessLost: closeInaccessibleDocument,
   readRole: documentQueries.findRole, onRoleChanged: setDocumentRole,
   onUnauthorized: () => {

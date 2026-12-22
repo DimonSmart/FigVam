@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { randomUUID } = require('node:crypto');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
@@ -6,7 +7,7 @@ async function openDocument(page) {
   await page.goto('/');
   await page.getByLabel('Bearer-токен').fill(bearer);
   await page.getByRole('button', { name: 'Продолжить' }).click();
-  await page.getByLabel('Имя нового документа').fill('Members target');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Members target');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { name: 'Members target' })).toBeVisible();
   await show(page, 'share');

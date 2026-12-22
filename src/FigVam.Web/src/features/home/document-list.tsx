@@ -3,7 +3,9 @@ import { useRef, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
 import type { DocumentListItem } from '../../api/document-list';
 import { Menu } from '@base-ui/react/menu';
-import { Ellipsis, Trash2 } from 'lucide-react';
+import { Dialog } from '@base-ui/react/dialog';
+import { Button } from '../../ui/Button';
+import { Ellipsis, Info, Trash2 } from 'lucide-react';
 
 export interface DeleteCatalogCommand {
   commandId: string;
@@ -23,14 +25,12 @@ const compatibilityLabels: Readonly<Partial<Record<string, string>>> = {
 function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: DeleteDocument }) {
   const command = useRef<DeleteCatalogCommand | null>(null);
   const [busy, setBusy] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const revision = item.revision;
   const isOwner = item.role === 'Owner';
   const expectedRevision = revision !== null && Number.isSafeInteger(revision) && revision >= 0 ? revision : null;
-  const versions = [
-    item.profileVersion !== null && item.profileVersion > 0 ? `Профиль: v${item.profileVersion}` : '',
-    item.storageSchemaVersion !== null ? `Хранилище: v${item.storageSchemaVersion}` : '',
-    revision !== null ? `Ревизия: ${revision}` : '',
-  ].filter(Boolean);
+  const role = roleLabels[item.role] ?? item.role;
   async function remove() {
     if (!isOwner || busy) return;
     if (!command.current && !(await requestConfirmation(`Удалить документ «${item.name}»?\nЭто действие нельзя отменить.`,{action:'Удалить'}))) return;
@@ -49,29 +49,44 @@ function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: De
       {item.compatibilityIssue
         ? <span className="document-unavailable-name">{item.name}</span>
         : <a href={`/documents/${encodeURIComponent(item.documentId)}`} data-navigation="">{item.name}</a>}
-      <span className="document-role">{roleLabels[item.role] ?? item.role}</span>
-      {versions.length > 0 && <span className="document-role" title={item.profileId ?? undefined}>{versions.join(' · ')}</span>}
+      {!isOwner && <span className="document-role">{role}</span>}
       {item.compatibilityIssue && <span className="document-compatibility">
         {item.compatibilityIssue === 'UNSUPPORTED_PROFILE_VERSION'
           ? `Несовместимый профиль: v${item.profileVersion} (текущий v${item.currentProfileVersion})`
           : compatibilityLabels[item.compatibilityIssue] ?? 'Документ недоступен'}
       </span>}
     </div>
-    {isOwner && <Menu.Root modal={false}>
-      <Menu.Trigger className="document-card-menu-trigger" aria-label={`Действия с документом «${item.name}»`}
+    <Menu.Root modal={false}>
+      <Menu.Trigger ref={menuTrigger} className="document-card-menu-trigger" aria-label={`Действия с документом «${item.name}»`}
         title="Действия с документом" disabled={busy}><Ellipsis size={20} aria-hidden="true"/></Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner className="document-card-menu-positioner" align="end" sideOffset={4}>
           <Menu.Popup className="document-card-menu">
-            <Menu.Item className="document-card-menu-delete" disabled={busy}
+            <Menu.Item className="document-card-menu-item" onClick={()=>setDetailsOpen(true)}><Info size={16} aria-hidden="true"/>Сведения о документе</Menu.Item>
+            {isOwner && <Menu.Item className="document-card-menu-delete" disabled={busy}
               onClick={() => void remove()}>
               <Trash2 size={16} aria-hidden="true"/>Удалить документ
-            </Menu.Item>
-            {expectedRevision === null && <div className="document-card-menu-note">Удаление недоступного документа без проверки ревизии</div>}
+            </Menu.Item>}
+            {isOwner && expectedRevision === null && <div className="document-card-menu-note">Удаление недоступного документа без проверки ревизии</div>}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
-    </Menu.Root>}
+    </Menu.Root>
+    <Dialog.Root open={detailsOpen} onOpenChange={setDetailsOpen}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="home-dialog-backdrop"/>
+        <Dialog.Popup className="home-dialog" finalFocus={menuTrigger}>
+          <Dialog.Title className="home-dialog-title">{item.name}</Dialog.Title>
+          <dl className="document-card-details">
+            <dt>Роль</dt><dd>{role}</dd>
+            {item.profileVersion!==null&&item.profileVersion>0&&<><dt>Профиль</dt><dd title={item.profileId??undefined}>v{item.profileVersion}</dd></>}
+            {item.storageSchemaVersion!==null&&<><dt>Хранилище</dt><dd>v{item.storageSchemaVersion}</dd></>}
+            <dt>Ревизия</dt><dd>{revision??'Недоступна'}</dd>
+          </dl>
+          <div className="home-dialog-actions"><Dialog.Close render={<Button/>}>Закрыть</Dialog.Close></div>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
   </li>;
 }
 

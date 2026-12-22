@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 
@@ -5,12 +6,13 @@ async function createAndClose(page) {
   await page.goto('/');
   await page.getByLabel('Bearer-токен').fill(bearer);
   await page.getByRole('button',{name:'Продолжить'}).click();
-  await page.getByLabel('Имя нового документа').fill('Deletion target');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Deletion target');
   await page.getByRole('button',{name:'Создать документ'}).click();
   await expect(page.getByRole('heading',{name:'Deletion target'})).toBeVisible();
   await show(page,'file');
   await expect(page.getByRole('menuitem',{name:'Удалить документ'})).toHaveCount(0);
-  await page.getByRole('menuitem',{name:'Закрыть документ'}).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('link',{name:'← Документы'}).click();
   await expect(page.locator('#documents-view')).toBeVisible();
 }
 async function remove(page, accept=true) {

@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const {uploadImage,pickAsset}=require('./image-library-helpers');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
@@ -77,7 +78,7 @@ test('creates, previews, saves and reopens a visual design after a server restar
   await page.setViewportSize({ width: 1700, height: 1100 });
   await page.goto(server.url);
   await signIn(page);
-  await page.getByLabel('Имя нового документа').fill(title);
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill(title);
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page).toHaveURL(/\/documents\/[a-f0-9-]+$/);
   const documentPath = new URL(page.url()).pathname;
@@ -205,7 +206,7 @@ test('uploads image formats and animates Image in Design and Preview', async ({ 
   await page.setViewportSize({ width: 1700, height: 1100 });
   await page.goto(server.url);
   await signIn(page);
-  await page.getByLabel('Имя нового документа').fill('Animated image gallery');
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Animated image gallery');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
   await expect(page).toHaveURL(/\/documents\/[a-f0-9-]+$/);
   await page.getByRole('button', { name: 'Создать страницу', exact: true }).click();

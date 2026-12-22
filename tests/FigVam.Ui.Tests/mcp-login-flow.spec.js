@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 const { verifyLoginVisual } = require('./login-visual');
@@ -50,12 +51,12 @@ async function signIn(page, server) {
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   // The catalog is populated asynchronously after authentication. Do not start
   // document creation while the initial foreground request is still running.
-  await expect(page.locator('#home-count')).toHaveText(/\d+ на странице/, { timeout: 30000 });
-  await expect(page.getByRole('button', { name: 'Создать документ', exact: true })).toBeEnabled();
+  await expect(page.locator('#home-count')).toHaveText(/^\d+$/, { timeout: 30000 });
+  await expect(page.locator('#open-create-document')).toBeEnabled();
 }
 
 async function createDocument(page, name) {
-  await page.getByLabel('Имя нового документа').fill(name);
+  await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill(name);
   const posted = page.waitForResponse(response =>
     new URL(response.url()).pathname === '/api/v1/documents' &&
     response.request().method() === 'POST', { timeout: 30000 });

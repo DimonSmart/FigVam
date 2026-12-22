@@ -1,3 +1,4 @@
+const { openCreateDocument } = require('./home-dialogs');
 const { randomUUID } = require('node:crypto');
 const {test,expect,bearer}=require('./fixtures');
 const { fulfillLayerPage } = require('./layer-fixture');
@@ -8,7 +9,7 @@ async function setup(page){
  let roots=[a,b],nested=[c,d]; const item=id=>({id,name:id===a?'Parent':id===b?'Second':'Child',kind:'Frame',childCount:id===a?2:0});
  await page.route('**/nodes?*',route=>fulfillLayerPage(route,roots.flatMap(id=>[item(id),...id===a?nested.map(child=>({...item(child),parentId:a})):[]])));
  await page.route('**/nodes/*?*',route=>{const id=route.request().url().split('/nodes/')[1].split('?')[0];return route.fulfill({json:{revision:Number(new URL(route.request().url()).searchParams.get('revision')),items:[{id,name:item(id).name,semanticKey:null}]}});});
- await page.goto('/'); await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer); await page.getByRole('button',{name:'Продолжить',exact:true}).click(); await page.getByLabel('Имя нового документа').fill('Reorder'); await page.getByRole('button',{name:'Создать документ',exact:true}).click(); await page.getByRole('button',{name:'Создать страницу'}).click(); await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('800'); await page.getByLabel('Высота экрана').fill('600'); await page.getByRole('button',{name:'Создать экран'}).click();
+ await page.goto('/'); await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer); await page.getByRole('button',{name:'Продолжить',exact:true}).click(); await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Reorder'); await page.getByRole('button',{name:'Создать документ',exact:true}).click(); await page.getByRole('button',{name:'Создать страницу'}).click(); await show(page, 'screen'); await page.getByLabel('Ширина экрана').fill('800'); await page.getByLabel('Высота экрана').fill('600'); await page.getByRole('button',{name:'Создать экран'}).click();
  const screen=await page.locator('#screens button.screen-select').getAttribute('data-screen-id');
  const advance = async () => { const response = await page.request.post(new URL(`/api/v1/documents/${page.url().split('/').at(-1)}/commands/add-page`, page.url()).href, {headers:{Authorization:`Bearer ${bearer}`},data:{commandId:randomUUID(),pageId:randomUUID()}}); expect(response.ok()).toBeTruthy(); return (await response.json()).revision; };
  return {screen,roots:async v=>{roots=v;return advance();},nested:async v=>{nested=v;return advance();}};

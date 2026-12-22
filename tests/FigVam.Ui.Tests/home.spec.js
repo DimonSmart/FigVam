@@ -1,4 +1,5 @@
 const { test, expect, bearer } = require('./fixtures');
+const { openCreateDocument, openImportDocument } = require('./home-dialogs');
 
 async function login(page) {
   await page.goto('/');
@@ -10,12 +11,21 @@ async function login(page) {
 test('document dashboard preserves the primary create and import actions', async ({ page }) => {
   await login(page);
   await expect(page.getByRole('heading', { name: 'Документы', exact: true })).toBeVisible();
-  await expect(page.locator('#home-documents')).toHaveAttribute('aria-current', 'page');
+  await expect(page.locator('.home-sidebar')).toBeHidden();
   await expect(page.locator('#home-empty')).toBeVisible();
   await expect(page.locator('#home-users')).toBeHidden();
-  await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toBeVisible();
+  await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toBeHidden();
+  await expect(page.getByLabel('Имя нового документа')).toBeHidden();
+  await openImportDocument(page);
+  await expect(page.getByRole('dialog',{name:'Импорт документа'})).toBeVisible();
+  await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toBeFocused();
   await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toHaveAccessibleDescription(/Импорт сохраняет идентификатор документа.*копия не создаётся/);
 
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog',{name:'Импорт документа'})).toBeHidden();
+  await expect(page.locator('#open-import-document')).toBeFocused();
+  await openCreateDocument(page);
+  await expect(page.getByLabel('Имя нового документа')).toBeFocused();
   await page.getByLabel('Имя нового документа').fill('My first design');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { name: 'My first design' })).toBeVisible();
@@ -23,15 +33,21 @@ test('document dashboard preserves the primary create and import actions', async
   await page.getByRole('link', { name: '← Документы' }).click();
   await expect(page.locator('#home-empty')).toBeHidden();
   await expect(page.locator('#document-list .document-art')).toHaveCount(1);
-  await expect(page.locator('#home-count')).toHaveText('1 на странице');
+  await expect(page.locator('#home-count')).toHaveText('1');
   await expect(page.getByRole('link', { name: 'My first design' })).toBeVisible();
 });
 
 test('small screens keep the document actions within the viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page);
-  await expect(page.getByRole('button', { name: 'Создать документ' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Импортировать документ' })).toBeVisible();
+  await expect(page.locator('#open-create-document')).toBeVisible();
+  await expect(page.locator('#open-import-document')).toBeVisible();
+  await openCreateDocument(page);
+  await expect(page.getByRole('dialog',{name:'Новый документ'})).toBeVisible();
+  const dialogSize = await page.getByRole('dialog',{name:'Новый документ'}).boundingBox();
+  expect(dialogSize.x).toBeGreaterThanOrEqual(0);
+  expect(dialogSize.x+dialogSize.width).toBeLessThanOrEqual(390);
+  await page.keyboard.press('Escape');
   const overflowing = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
   expect(overflowing).toBe(false);
 });
@@ -49,7 +65,7 @@ test('a rejected first Bearer sign-in is distinct from an expired established se
 
   await token.fill(bearer);
   await submit.click();
-  await expect(page.locator('#home-count')).toHaveText('0 на странице');
+  await expect(page.locator('#home-count')).toHaveText('0');
   await page.route('**/api/v1/documents?*', route => route.fulfill({ status: 401 }), { times: 1 });
   await page.locator('#refresh').click();
   await expect(token).toBeVisible();
@@ -66,6 +82,7 @@ test('administration is a separate navigation section for permitted users', asyn
   await page.route('**/api/users', route => route.fulfill({ json: { users: [] } }));
   await page.goto('/');
   await expect(page.locator('#home-users')).toBeVisible();
+  await expect(page.locator('.home-sidebar')).toBeVisible();
   await expect(page.locator('#user-admin')).toBeHidden();
   await page.getByRole('button', { name: 'Пользователи' }).click();
   await expect(page.locator('#user-admin')).toBeVisible();
@@ -90,31 +107,29 @@ test('desktop dashboard loads layout CSS and keeps navigation and actions separa
       return { x, y, right, bottom, width, height };
     };
     return {
-      layout: getComputedStyle(document.querySelector('.home-layout')).display,
       sidebar: rect('.home-sidebar'),
       main: rect('.home-main'),
-      navIcon: rect('.home-nav-icon'),
+      title: rect('.home-heading-title'),
       projects: rect('.home-projects'),
-      actions: rect('.home-actions'),
-      create: rect('.home-action-card'),
-      import: rect('.home-action-secondary'),
-      filePicker: getComputedStyle(document.querySelector('.home-file-input')).opacity,
+      actions: rect('.home-toolbar'),
       overflow: document.documentElement.scrollWidth > window.innerWidth + 1
     };
   });
   expect(failedStyles).toEqual([]);
-  expect(geometry.layout).toBe('grid');
-  expect(geometry.sidebar.width).toBeGreaterThan(180);
-  expect(geometry.sidebar.width).toBeLessThan(260);
-  expect(geometry.navIcon.width).toBeLessThanOrEqual(24);
-  expect(geometry.navIcon.height).toBeLessThanOrEqual(24);
-  expect(geometry.main.x).toBeGreaterThanOrEqual(geometry.sidebar.right - 1);
-  expect(geometry.actions.x).toBeGreaterThanOrEqual(geometry.projects.right);
-  expect(geometry.import.y).toBeGreaterThanOrEqual(geometry.create.bottom);
-  expect(geometry.filePicker).toBe('0');
+  expect(geometry.sidebar.width).toBe(0);
+  expect(geometry.main.width).toBeGreaterThan(1300);
+  expect(geometry.title.y).toBeLessThan(geometry.actions.bottom);
+  expect(geometry.title.right).toBeLessThan(geometry.actions.x);
+  expect(geometry.projects.y).toBeGreaterThan(geometry.actions.bottom);
   expect(geometry.overflow).toBe(false);
+  await openImportDocument(page);
+  await expect(page.locator('.home-file-input')).toHaveCSS('opacity','0');
+  await page.screenshot({path:testInfo.outputPath('home-import-dialog.png')});
+  await page.keyboard.press('Escape');
 
+  await openCreateDocument(page);
   await page.getByLabel('Имя нового документа').fill('Design review');
+  await page.screenshot({path:testInfo.outputPath('home-create-dialog.png')});
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await page.getByRole('link', { name: '← Документы' }).click();
   const card = await page.locator('#document-list li').first().boundingBox();
@@ -125,6 +140,7 @@ test('desktop dashboard loads layout CSS and keeps navigation and actions separa
 
 test('localized file picker displays selected filename without native button text', async ({ page }) => {
   await login(page);
+  await openImportDocument(page);
   await page.getByLabel('Файл документа (document.json или .figvam)').setInputFiles({
     name: 'my-design.figvam', mimeType: 'application/zip', buffer: Buffer.from('fake')
   });
@@ -153,7 +169,10 @@ test('incompatible documents remain visible and only owners can delete without o
   await expect(page.getByText('Old design', { exact: true })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Old design', exact: true })).toHaveCount(0);
   await expect(page.getByText('Несовместимый профиль: v2 (текущий v5)')).toHaveCount(2);
-  await expect(page.getByRole('button', { name: 'Действия с документом «Shared old design»' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Действия с документом «Shared old design»' }).click();
+  await expect(page.getByRole('menuitem', {name:'Сведения о документе'})).toBeVisible();
+  await expect(page.getByRole('menuitem', {name:'Удалить документ'})).toHaveCount(0);
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Действия с документом «Old design»' }).click();
   await page.getByRole('menuitem', { name: 'Удалить документ', exact: true }).click();
   await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
@@ -163,6 +182,7 @@ test('incompatible documents remain visible and only owners can delete without o
 
 test('owner can delete a compatible document directly from its card after confirmation', async ({ page }) => {
   await login(page);
+  await openCreateDocument(page);
   await page.getByLabel('Имя нового документа').fill('Catalog deletion target');
   await page.getByRole('button', { name: 'Создать документ' }).click();
   await expect(page.getByRole('heading', { name: 'Catalog deletion target' })).toBeVisible();
@@ -221,8 +241,12 @@ test('catalog menu respects owner permissions and deletes an unavailable documen
   });
   await login(page);
   await expect(page.getByRole('link', { name: 'Editable' })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Действия с документом «Editable»' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Действия с документом «Read only»' })).toHaveCount(0);
+  for (const name of ['Editable','Read only']) {
+    await page.getByRole('button',{name:`Действия с документом «${name}»`}).click();
+    await expect(page.getByRole('menuitem',{name:'Сведения о документе'})).toBeVisible();
+    await expect(page.getByRole('menuitem',{name:'Удалить документ'})).toHaveCount(0);
+    await page.keyboard.press('Escape');
+  }
   await page.getByRole('button', { name: 'Действия с документом «Unknown revision»' }).click();
   const action = page.getByRole('menuitem', { name: 'Удалить документ', exact: true });
   await expect(action).toBeEnabled();
@@ -232,4 +256,29 @@ test('catalog menu respects owner permissions and deletes an unavailable documen
   await dialog.getByRole('button',{name:'Удалить',exact:true}).click();
   await expect(page.getByText('Unknown revision', { exact: true })).toHaveCount(0);
   await expect(page.locator('#status')).toContainText('Документ удалён');
+});
+
+test('catalog details are available on demand while ordinary cards stay compact', async ({page})=>{
+  const id='00000000-0000-0000-0000-000000000001';
+  await page.route('**/api/v1/documents?*',route=>route.fulfill({json:{items:[
+    {documentId:id,name:'Coffee UI Kit',role:'Owner',profileVersion:6,storageSchemaVersion:3,revision:13},
+    {documentId:'00000000-0000-0000-0000-000000000002',name:'Shared',role:'Viewer',profileVersion:6,storageSchemaVersion:3,revision:1}
+  ],nextCursor:null}}));
+  await login(page);
+  const card=page.locator('#document-list > li').filter({hasText:'Coffee UI Kit'});
+  await expect(card).not.toContainText('Профиль');
+  await expect(card).not.toContainText('Ревизия');
+  await expect(card).not.toContainText('Владелец');
+  await expect(page.locator('#document-list > li').filter({hasText:'Shared'})).toContainText('Просмотр');
+  const menu=card.getByRole('button',{name:'Действия с документом «Coffee UI Kit»'});
+  await menu.click();
+  await page.getByRole('menuitem',{name:'Сведения о документе'}).click();
+  const dialog=page.getByRole('dialog',{name:'Coffee UI Kit'});
+  await expect(dialog).toContainText('Владелец');
+  await expect(dialog).toContainText('v6');
+  await expect(dialog).toContainText('v3');
+  await expect(dialog).toContainText('13');
+  await page.keyboard.press('Escape');
+  await expect(dialog).toBeHidden();
+  await expect(menu).toBeFocused();
 });
