@@ -281,7 +281,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
       ...(action==='highlight'?{highlight:{nodeId:'',ms:1000}}:{})}]);
     setAddOpen(false);
   }
-  return <section className="guided-workspace" aria-label="Сценарии демонстрации" hidden={!active}>
+  return <section id="guided-workspace" className="guided-workspace" role="tabpanel" aria-labelledby="document-mode-guided" hidden={!active}>
     {catalogError&&<p role="alert">{catalogError} <Button onClick={()=>setRefresh(n=>n+1)}>Обновить список</Button></p>}
     {error&&<p role="alert">{error}</p>}
     {!draft&&<>

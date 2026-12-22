@@ -272,7 +272,7 @@ test('desktop document navigation, identity and commands share one header and th
 test('document library owns the four catalogs and preserves the last section', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openEditor(page);
-  await expect(page.getByRole('group',{name:'Режим документа'}).getByRole('button')).toHaveText(['Редактор','Библиотека','Датасеты','Сценарии']);
+  await expect(page.getByRole('tablist',{name:'Режим документа'}).getByRole('tab')).toHaveText(['Редактор','Библиотека','Датасеты','Сценарии']);
   await expect(page.getByRole('tablist',{name:'Разделы документа'}).getByRole('tab')).toHaveText(['Слои','Компоненты']);
   await page.locator('#document-mode-library').click();
   await expect(page.getByRole('navigation',{name:'Разделы библиотеки'}).getByRole('button')).toHaveText(['Стили','Токены','Изображения','Шрифты']);
@@ -692,4 +692,76 @@ test('canvas zoom stays compact at 1100px and View groups settings behind one la
   await page.keyboard.press('Escape');
   await expect(popup).toBeHidden();
   await expect(view).toBeFocused();
+});
+
+test('document tabs stay put and side panels resize, collapse and restore locally', async ({page},testInfo)=>{
+  await page.setViewportSize({width:1440,height:940});
+  await openEditor(page);
+  const tabs=page.getByRole('tablist',{name:'Режим документа'}).getByRole('tab');
+  const positions=()=>tabs.evaluateAll(items=>items.map(item=>{
+    const {x,y,width,height}=item.getBoundingClientRect();return {x,y,width,height};
+  }));
+  const initial=await positions();
+  for(const name of ['Библиотека','Датасеты','Сценарии','Редактор']){
+    const tab=page.getByRole('tab',{name,exact:true});
+    await tab.click();
+    await expect(tab).toHaveAttribute('aria-selected','true');
+    await expect.poll(positions).toEqual(initial);
+  }
+  await page.getByRole('tab',{name:'Редактор',exact:true}).press('ArrowRight');
+  await expect(page.getByRole('tab',{name:'Библиотека',exact:true})).toBeFocused();
+  await page.getByRole('tab',{name:'Библиотека',exact:true}).press('Home');
+  await expect(page.getByRole('tab',{name:'Редактор',exact:true})).toBeFocused();
+  await expect(page.locator('.app-toolbar .sidebar-toggle')).toHaveCount(0);
+  const left=page.locator('.layers-sidebar'),right=page.locator('.properties-sidebar');
+  const width=async locator=>(await locator.boundingBox()).width;
+  const leftInitial=await width(left),rightInitial=await width(right);
+  for(const side of ['left','right'])expect(await width(page.locator('.workspace-divider--'+side))).toBe(8);
+  const canvasInitial=await width(page.locator('#viewport'));
+  async function drag(side,delta){
+    const box=await page.locator('.workspace-divider--'+side+' .workspace-resize-handle').boundingBox();
+    await page.mouse.move(box.x+box.width/2,box.y+80);
+    await page.mouse.down();await page.mouse.move(box.x+box.width/2+delta,box.y+80,{steps:8});await page.mouse.up();
+  }
+  await drag('left',90);
+  await expect.poll(()=>width(left)).toBe(leftInitial+90);
+  await expect.poll(()=>width(right)).toBe(rightInitial);
+  await drag('right',-70);
+  await expect.poll(()=>width(right)).toBe(rightInitial+70);
+  await expect.poll(()=>width(page.locator('#viewport'))).toBe(canvasInitial-160);
+  const rightHandle=page.getByRole('separator',{name:'Изменить ширину: инспектор'});
+  await rightHandle.press('ArrowRight');
+  await expect.poll(()=>width(right)).toBe(rightInitial+54);
+  const leftToggle=page.getByRole('button',{name:'Показать или скрыть слои'});
+  const rightToggle=page.getByRole('button',{name:'Показать или скрыть инспектор'});
+  expect(await width(leftToggle)).toBe(20);expect(await width(rightToggle)).toBe(20);
+  await leftToggle.click();await rightToggle.click();
+  await expect(left).toBeHidden();await expect(right).toBeHidden();
+  await expect(leftToggle).toBeVisible();await expect(rightToggle).toBeVisible();
+  for(const side of ['left','right'])expect(await width(page.locator('.workspace-divider--'+side))).toBe(24);
+  expect(await width(page.locator('#viewport'))).toBeGreaterThan(canvasInitial);
+  await page.getByRole('tab',{name:'Библиотека',exact:true}).click();
+  await expect(leftToggle).toBeHidden();await expect.poll(positions).toEqual(initial);
+  await page.getByRole('tab',{name:'Редактор',exact:true}).click();
+  await expect(left).toBeHidden();await expect(right).toBeHidden();
+  await page.reload();
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await expect(leftToggle).toBeVisible();await expect(left).toBeHidden();await expect(right).toBeHidden();
+  await leftToggle.click();await rightToggle.click();
+  await expect.poll(()=>width(left)).toBe(leftInitial+90);
+  await expect.poll(()=>width(right)).toBe(rightInitial+54);
+  await page.screenshot({path:testInfo.outputPath('workspace-resized.png')});
+  await page.setViewportSize({width:390,height:844});
+  await expect(left).toBeHidden();await expect(right).toBeHidden();
+  const mobileTabs=await positions();
+  for(const name of ['Библиотека','Датасеты','Сценарии','Редактор']){
+    await page.getByRole('tab',{name,exact:true}).click();
+    await expect.poll(positions).toEqual(mobileTabs);
+  }
+  await leftToggle.click();await expect(left).toBeVisible();await expect(leftToggle).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
+  await page.setViewportSize({width:1440,height:940});
+  await expect.poll(()=>width(left)).toBe(leftInitial+90);
+  await expect.poll(()=>width(right)).toBe(rightInitial+54);
 });

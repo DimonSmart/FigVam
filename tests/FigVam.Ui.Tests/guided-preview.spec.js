@@ -49,7 +49,7 @@ async function editAtOtherScreen(page,f){
   await page.locator('#open-preview').click();
   await expect(page.locator('#preview-viewport')).toContainText('Заказ оформлен');
   await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
-  await page.getByRole('button',{name:'Сценарии',exact:true}).click();
+  await page.getByRole('tab',{name:'Сценарии',exact:true}).click();
 }
 async function saveFixture(request,f,definition){
   const before=await f.read();
@@ -151,7 +151,7 @@ test('authors and reopens a scenario using the workspace, without changing the d
   await page.reload();
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-  await page.getByRole('button',{name:'Сценарии',exact:true}).click();
+  await page.getByRole('tab',{name:'Сценарии',exact:true}).click();
   await launchGuide(page,'Переход к форме',{manual:true});
   await page.getByRole('complementary',{name:'Ход сценария'}).getByRole('button',{name:'Дальше'}).click();
   await page.getByRole('complementary',{name:'Ход сценария'}).getByRole('button',{name:'Дальше'}).click();
@@ -186,7 +186,7 @@ test('Markdown picker binds a readable reference and manual playback waits befor
   await page.reload();
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-  await page.getByRole('button',{name:'Сценарии',exact:true}).click();
+  await page.getByRole('tab',{name:'Сценарии',exact:true}).click();
   await launchGuide(page,'Клиент',{manual:true});
   const guide=page.getByRole('complementary',{name:'Ход сценария'}), preview=page.locator('#preview-viewport');
   await expect(guide).toContainText('Указать имя');
@@ -317,7 +317,7 @@ test('shared playback settings and a floating banner leave the full viewport to 
   await page.reload();
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-  await page.getByRole('button',{name:'Сценарии',exact:true}).click();
+  await page.getByRole('tab',{name:'Сценарии',exact:true}).click();
   await expect(manual).toBeChecked();
   await expect(highlight).not.toBeChecked();
   await expect(speed).toHaveValue('4.75');

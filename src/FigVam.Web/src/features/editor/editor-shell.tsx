@@ -1,8 +1,8 @@
 import { GuidedWorkspace, type GuidedActions } from '../guided/guided-workspace';
 import { ComponentPropertyPickerContext,type ComponentPropertyPicker } from './component-property-picker';
 import { ComponentInspectorContext } from '../components/component-inspector-context';
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps } from 'react';
-import { Crosshair, PanelLeft, PanelRight, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, MousePointer2, type LucideIcon } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps, type CSSProperties } from 'react';
+import { Crosshair, ChevronLeft, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, MousePointer2, type LucideIcon } from 'lucide-react';
 import { StyleNavigationContext } from '../styles/style-navigation';
 import { FontLibrary } from '../assets/font-library';
 import { ImageLibrary, type ImageLibraryContext } from '../assets/image-library';
@@ -15,6 +15,8 @@ import { canEditDocument, NEW_SCREEN_MINIMUM_DIMENSION, NEW_SCREEN_DIMENSION_ERR
 import type { ApplicationViews } from '../../app/application-views';
 import { DrawingTools, type DrawingToolKind } from './drawing-tools';
 import { Button } from '../../ui/Button';
+import { useWorkspacePanels } from './workspace-panels';
+import { WorkspaceDivider } from './workspace-divider';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
 import { ApplicationThemeSwitch } from '../../ui/ApplicationTheme';
 import { RenderFeedback } from './render-feedback';
@@ -31,6 +33,7 @@ import { History, Settings, Pencil, Download, Info, X, ChevronDown, UserRound, A
 const libraryTabs=[['styles','Стили'],['tokens','Токены'],['images','Изображения'],['fonts','Шрифты']] as const;
 type LibraryTab=typeof libraryTabs[number][0];
 export type DocumentMode = 'editor' | 'library' | 'datasets' | 'guided';
+const documentModes = [['editor','Редактор'],['library','Библиотека'],['datasets','Датасеты'],['guided','Сценарии']] as const;
 interface ShellActions {
   guided:GuidedActions;
   previewChrome:PreviewChrome;
@@ -184,8 +187,10 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
 
   const librarySection=useSyncExternalStore(shell.librarySection.subscribe,shell.librarySection.getSnapshot);
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
-  const [leftCollapsed,setLeftCollapsed]=useState(()=>matchMedia('(max-width: 1050px)').matches);
-  const [rightCollapsed,setRightCollapsed]=useState(()=>matchMedia('(max-width: 1050px)').matches);
+  const panels=useWorkspacePanels();
+  const {left:leftCollapsed,right:rightCollapsed}=panels.collapsed;
+  const setLeftCollapsed=(value:boolean)=>panels.setCollapsed('left',value);
+  const setRightCollapsed=(value:boolean)=>panels.setCollapsed('right',value);
   const [split,setSplit]=useState(42);
   const dragging=useRef(false),layersPage=useRef<HTMLDivElement>(null);
   const screenWidth=useRef<HTMLInputElement>(null),screenHeight=useRef<HTMLInputElement>(null);
@@ -216,9 +221,17 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     if(rightTab==='prototype'&&key!=='prototype'&&!shell.beforePrototypeLeave(apply))return;
     apply();
   }
-  function selectMode(next:DocumentMode){
-    if(next!=='editor'&&mode==='editor'&&rightTab==='prototype'&&!shell.beforePrototypeLeave(()=>shell.mode.publish(next)))return;
-    shell.mode.publish(next);
+  function selectMode(next:DocumentMode,focus=false){
+    const apply=()=>{shell.mode.publish(next);if(focus)requestAnimationFrame(()=>document.getElementById('document-mode-'+next)?.focus());};
+    if(next!=='editor'&&mode==='editor'&&rightTab==='prototype'&&!shell.beforePrototypeLeave(apply))return;
+    apply();
+  }
+  function modeKeyDown(event:ReactKeyboardEvent<HTMLDivElement>){
+    if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;
+    const index=documentModes.findIndex(([id])=>event.target instanceof HTMLElement&&event.target.id==='document-mode-'+id);
+    if(index<0)return;
+    const next=event.key==='Home'?0:event.key==='End'?documentModes.length-1:(index+(event.key==='ArrowRight'?1:-1)+documentModes.length)%documentModes.length;
+    const entry=documentModes[next];event.preventDefault();if(entry)selectMode(entry[0],true);
   }
   function openStyleLibrary(id:string){
     const open=()=>{shell.navigateStyle(id);shell.librarySection.publish('styles');shell.mode.publish('library');requestAnimationFrame(()=>document.getElementById('styles-list')?.focus());};
@@ -270,9 +283,6 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
     if(!shell.addTool(kind)&&paletteMenu.current){shell.menu.publish('palette');requestAnimationFrame(()=>{positionPalette();paletteMenu.current?.querySelector<HTMLElement>('#visual-required-properties input, #visual-required-properties select, #visual-required-properties textarea')?.focus();});}
   }
   useEffect(()=>{
-    const compact=matchMedia('(max-width: 1050px)');
-    const onChange=(event:MediaQueryListEvent)=>{setLeftCollapsed(event.matches);setRightCollapsed(event.matches);};
-    compact.addEventListener('change',onChange);
     const observer=new ResizeObserver(positionNavigatorMenu);
     if(navigatorToolbar.current)observer.observe(navigatorToolbar.current);
     const resize=()=>{shell.menu.closeRows();positionNavigatorMenu();};
@@ -289,7 +299,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
       shell.menu.publish(null);document.querySelector<HTMLElement>('[data-editor-menu="'+CSS.escape(id)+'"] > summary')?.focus();event.preventDefault();
     };
     document.addEventListener('pointerdown',pointer);document.addEventListener('keydown',key);
-    return()=>{compact.removeEventListener('change',onChange);observer.disconnect();window.removeEventListener('resize',resize);window.removeEventListener('scroll',positionNavigatorMenu,true);document.removeEventListener('pointerdown',pointer);document.removeEventListener('keydown',key);};
+    return()=>{observer.disconnect();window.removeEventListener('resize',resize);window.removeEventListener('scroll',positionNavigatorMenu,true);document.removeEventListener('pointerdown',pointer);document.removeEventListener('keydown',key);};
   },[]);
   return (
     <div id="editor-design" className="app-shell" hidden={preview.active}>
@@ -334,16 +344,12 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <span id="revision" className="visually-hidden">{state.revisionLabel}</span>
           <span id="connection-status" className="visually-hidden" role="status" aria-live="polite">{state.connectionStatus||connectionLabel}</span>
         </div>
-        <div className="document-mode-switch" role="group" aria-label="Режим документа">
-          <Button id="document-mode-editor" type="button" className="editor-tab" aria-pressed={mode==='editor'} onClick={()=>selectMode('editor')}>{"Редактор"}</Button>
-          <Button id="document-mode-library" type="button" className="editor-tab" aria-pressed={mode==='library'} onClick={()=>selectMode('library')}>Библиотека</Button>
-          <Button id="document-mode-datasets" type="button" className="editor-tab" aria-pressed={mode==='datasets'} onClick={()=>selectMode('datasets')}>Датасеты</Button>
-          <Button id="document-mode-guided" type="button" className="editor-tab" aria-pressed={mode==='guided'} onClick={()=>selectMode('guided')}>Сценарии</Button>
+        <div className="document-mode-switch" role="tablist" aria-label="Режим документа" onKeyDown={modeKeyDown}>
+          {documentModes.map(([id,label])=><Button key={id} id={'document-mode-'+id} className="editor-tab"
+            role="tab" aria-selected={mode===id} aria-controls={id==='datasets'?'dataset-workspace':id+'-workspace'} tabIndex={mode===id?0:-1}
+            onClick={()=>selectMode(id)}>{label}</Button>)}
         </div>
         <div className="app-header-actions">
-          <Button className="icon-action sidebar-toggle" title="Показать или скрыть слои" aria-label="Показать или скрыть слои" aria-expanded={!leftCollapsed} hidden={mode!=='editor'} onClick={()=>setLeftCollapsed(value=>!value)}><PanelLeft size={18} aria-hidden="true"/></Button>
-          <Button className="icon-action sidebar-toggle" title="Показать или скрыть инспектор" aria-label="Показать или скрыть инспектор" aria-expanded={!rightCollapsed} hidden={mode!=='editor'} onClick={()=>setRightCollapsed(value=>!value)}><PanelRight size={18} aria-hidden="true"/></Button>
-          {mode==='editor'&&<span className="header-separator" aria-hidden="true"/>}
           <views.history.toolbar.Component/>
           <Button id="open-preview" type="button" disabled={!!previewUnavailable} title={previewUnavailable}
             aria-describedby={previewUnavailable?'preview-unavailable-reason':undefined} onClick={shell.openPreview}>{"Preview"}</Button>
@@ -413,13 +419,15 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         <views.history.list.Component/>
       </aside>
       <ComponentPropertyPickerContext.Provider value={setPropertyPicker}>
-      <div className={'workspace'+(leftCollapsed?' left-collapsed':'')+(rightCollapsed?' right-collapsed':'')} hidden={mode!=='editor'}
+      <div id="editor-workspace" role="tabpanel" aria-labelledby="document-mode-editor"
+        className={'workspace'+(leftCollapsed?' left-collapsed':'')+(rightCollapsed?' right-collapsed':'')} hidden={mode!=='editor'}
+        style={{'--workspace-left-width':panels.widths.left+'px','--workspace-right-width':panels.widths.right+'px'} as CSSProperties}
         onKeyDownCapture={event=>{
           if(pickPropertyLayer&&event.key==='Escape'&&!event.defaultPrevented&&!(event.target instanceof Element&&event.target.closest('dialog[open]'))){
             event.preventDefault();event.stopPropagation();pickPropertyLayer.cancel();
           }
         }}>
-        <aside className="layers-sidebar" aria-labelledby="tree-title">
+        <aside id="workspace-layers" className="layers-sidebar" aria-labelledby="tree-title">
           <h2 id="tree-title" className="visually-hidden">{"Страницы и слои"}</h2>
           <TabBar entries={leftTabs} label="Разделы документа" selected={leftTab} select={selectLeft}/>
           <div className="panel-stage">
@@ -494,6 +502,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
             </div>
           </div>
         </aside>
+        <WorkspaceDivider side="left" collapsed={leftCollapsed} width={panels.widths.left} min={panels.min.left} max={panels.max.left}
+          resize={width=>panels.resize('left',width)} toggle={()=>panels.setCollapsed('left',value=>!value)}/>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
           {mode==='editor'&&!preview.active&&!authoring&&state.hasScreen&&<div className="screen-context-bar"><views.screenVariants.Component/><views.diagnostics.Component/></div>}
           {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>{authoring.sampleIndex!==undefined?'Collection template / ':'Components / '}{authoring.name}</strong> {authoring.sampleIndex!==undefined?<label>Sample record <input aria-label="Sample record" type="number" min={1} max={1000} value={authoring.sampleIndex+1} onChange={e=>shell.setAuthoringSample?.(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>:<small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small>}</div>}
@@ -535,7 +545,9 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
           <views.propertyFields.canvasFeedback.Component/>
           </DockingSurface>
         </section>
-        <aside className="properties-sidebar" aria-labelledby={componentInspector?'component-inspector-title':'inspector-title'}>
+        <WorkspaceDivider side="right" collapsed={rightCollapsed} width={panels.widths.right} min={panels.min.right} max={panels.max.right}
+          resize={width=>panels.resize('right',width)} toggle={()=>panels.setCollapsed('right',value=>!value)}/>
+        <aside id="workspace-inspector" className="properties-sidebar" aria-labelledby={componentInspector?'component-inspector-title':'inspector-title'}>
           {!componentInspector&&<TabBar entries={rightTabs} label="Разделы инспектора" selected={rightTab} select={selectRight}/>}
           <div className="component-inspector" hidden={!componentInspector}>
             <h2 id="component-inspector-title">Компонент</h2>
@@ -562,7 +574,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         {mode==='editor'&&!preview.active&&!documentPanel&&<views.propertyFields.visualActions.MenuComponent/>}
       </div>
       </ComponentPropertyPickerContext.Provider>
-      <section id="library-workspace" className="document-library" aria-label="Библиотека документа" hidden={mode!=='library'}>
+      <section id="library-workspace" className="document-library" role="tabpanel" aria-labelledby="document-mode-library" hidden={mode!=='library'}>
         <nav className="document-library-nav" aria-label="Разделы библиотеки">
           <h2>Библиотека</h2>
           {libraryTabs.map(([key,label])=><Button key={key} id={'library-'+key} aria-pressed={librarySection===key} aria-controls={'library-panel-'+key} onClick={()=>selectLibrarySection(key)}>{label}</Button>)}
@@ -578,7 +590,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
       </section>
       {assetContext&&<GuidedWorkspace key={assetContext.scope} documentId={assetContext.documentId} revision={assetContext.revision}
         actions={shell.guided} active={mode==='guided'} editable={canEdit}/>}
-      <section id="dataset-workspace" className="dataset-workspace" aria-label="Датасеты" hidden={mode!=='datasets'}><views.datasets.Component/></section>
+      <section id="dataset-workspace" className="dataset-workspace" role="tabpanel" aria-labelledby="document-mode-datasets" hidden={mode!=='datasets'}><views.datasets.Component/></section>
     </div>
   );
 }

@@ -7,7 +7,7 @@ async function enter(page) {
  await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
 }
 async function workspace(page) {
- await page.getByRole('button', {name:'Датасеты',exact:true}).click();
+ await page.getByRole('tab', {name:'Датасеты',exact:true}).click();
 }
 async function open(page) {
  await page.goto('/'); await enter(page);
