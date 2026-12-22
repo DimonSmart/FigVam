@@ -12,66 +12,66 @@ public sealed record DocumentActor(string Id)
     [System.Text.Json.Serialization.JsonIgnore]
     public string Source { get; init; } = "UI";
 }
-public sealed record RestoreDocumentVersionCommand(Guid DocumentId, Guid CommandId, Guid VersionId);
-public sealed record SetNodeRepeaterCommand(Guid DocumentId, Guid CommandId, Guid NodeId, long ExpectedRevision, NodeRepeater? Repeater);
-public sealed record BindNodeDataCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, NodeDataBinding Binding);
-public sealed record UnbindNodeDataCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property);
-public sealed record SetDatasetConnectorCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string ConnectorId);
-public sealed record RemoveDatasetConnectorCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision);
-public sealed record RenameDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string Name);
-public sealed record DeleteDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision);
-public sealed record AddCsvDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, string Name, string Csv);
-public sealed record ReplaceDatasetFixtureFromCsvCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string Csv);
-public sealed record AddDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, string Name, string FixtureJson);
-public sealed record ReplaceDatasetFixtureCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string FixtureJson);
-public sealed record SaveDocumentCommand(Guid DocumentId, Guid CommandId, string? Name = null);
-public sealed record SetTokenValueCommand(Guid DocumentId, Guid CommandId, Guid TokenId, TokenTheme Theme, TokenExpression Value);
-public sealed record RenameTokenCommand(Guid DocumentId, Guid CommandId, Guid TokenId, string Name, long? ExpectedRevision = null);
-public sealed record AddTokenCommand(Guid DocumentId, Guid CommandId, DesignToken Token);
-public sealed record DeleteTokenCommand(Guid DocumentId, Guid CommandId, Guid TokenId, long ExpectedRevision);
-public sealed record UpsertStyleCommand(Guid DocumentId, Guid CommandId, DesignStyle Style, long ExpectedRevision);
-public sealed record DeleteStyleCommand(Guid DocumentId, Guid CommandId, Guid StyleId, long ExpectedRevision);
-public sealed record RemoveNodePropertiesCommand(Guid DocumentId, Guid CommandId, Guid NodeId, IReadOnlyList<string> Properties, long ExpectedRevision);
-public sealed record AddComponentSlotCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, ComponentSlot Slot);
-public sealed record SetComponentSlotContentCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid SlotId, IReadOnlyList<Guid> ContentNodeIds);
-public sealed record AddComponentVariantCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, ComponentVariant Variant);
-public sealed record SetComponentInstanceVariantCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid? VariantId);
-public sealed record DeleteComponentDefinitionCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, long ExpectedRevision, ComponentReplacement? Replacement = null);
-public sealed record DetachComponentInstanceCommand(Guid DocumentId, Guid CommandId, Guid NodeId, long ExpectedRevision);
+public sealed record RestoreDocumentVersionCommand(Guid DocumentId, Guid CommandId, Guid VersionId) : IDocumentCommand;
+public sealed record SetNodeRepeaterCommand(Guid DocumentId, Guid CommandId, Guid NodeId, long ExpectedRevision, NodeRepeater? Repeater) : IDocumentCommand;
+public sealed record BindNodeDataCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, NodeDataBinding Binding) : IDocumentCommand;
+public sealed record UnbindNodeDataCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property) : IDocumentCommand;
+public sealed record SetDatasetConnectorCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string ConnectorId) : IDocumentCommand;
+public sealed record RemoveDatasetConnectorCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision) : IDocumentCommand;
+public sealed record RenameDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string Name) : IDocumentCommand;
+public sealed record DeleteDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision) : IDocumentCommand;
+public sealed record AddCsvDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, string Name, string Csv) : IDocumentCommand;
+public sealed record ReplaceDatasetFixtureFromCsvCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string Csv) : IDocumentCommand;
+public sealed record AddDatasetCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, string Name, string FixtureJson) : IDocumentCommand;
+public sealed record ReplaceDatasetFixtureCommand(Guid DocumentId, Guid CommandId, Guid DatasetId, long ExpectedRevision, string FixtureJson) : IDocumentCommand;
+public sealed record SaveDocumentCommand(Guid DocumentId, Guid CommandId, string? Name = null) : IDocumentCommand;
+public sealed record SetTokenValueCommand(Guid DocumentId, Guid CommandId, Guid TokenId, TokenTheme Theme, TokenExpression Value) : IDocumentCommand;
+public sealed record RenameTokenCommand(Guid DocumentId, Guid CommandId, Guid TokenId, string Name, long? ExpectedRevision = null) : IDocumentCommand;
+public sealed record AddTokenCommand(Guid DocumentId, Guid CommandId, DesignToken Token) : IDocumentCommand;
+public sealed record DeleteTokenCommand(Guid DocumentId, Guid CommandId, Guid TokenId, long ExpectedRevision) : IDocumentCommand;
+public sealed record UpsertStyleCommand(Guid DocumentId, Guid CommandId, DesignStyle Style, long ExpectedRevision) : IDocumentCommand;
+public sealed record DeleteStyleCommand(Guid DocumentId, Guid CommandId, Guid StyleId, long ExpectedRevision) : IDocumentCommand;
+public sealed record RemoveNodePropertiesCommand(Guid DocumentId, Guid CommandId, Guid NodeId, IReadOnlyList<string> Properties, long ExpectedRevision) : IDocumentCommand;
+public sealed record AddComponentSlotCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, ComponentSlot Slot) : IDocumentCommand;
+public sealed record SetComponentSlotContentCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid SlotId, IReadOnlyList<Guid> ContentNodeIds) : IDocumentCommand;
+public sealed record AddComponentVariantCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, ComponentVariant Variant) : IDocumentCommand;
+public sealed record SetComponentInstanceVariantCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid? VariantId) : IDocumentCommand;
+public sealed record DeleteComponentDefinitionCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, long ExpectedRevision, ComponentReplacement? Replacement = null) : IDocumentCommand;
+public sealed record DetachComponentInstanceCommand(Guid DocumentId, Guid CommandId, Guid NodeId, long ExpectedRevision) : IDocumentCommand;
 public sealed record InsertComponentInstanceCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid DefinitionId, Guid ParentId, int Position,
-    long? ExpectedRevision = null, IReadOnlyDictionary<string, NodePropertyValue>? Placement = null);
-public sealed record SetComponentParameterOverrideCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ParameterId, ComponentValue Value);
-public sealed record RemoveComponentParameterOverrideCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ParameterId);
-public sealed record SetComponentVariantParameterChangeCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, Guid VariantId, Guid ParameterId, ComponentValue Value);
-public sealed record RemoveComponentVariantParameterChangeCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, Guid VariantId, Guid ParameterId);
-public sealed record SetComponentParameterDefaultCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, Guid ParameterId, ComponentValue Value);
-public sealed record AddComponentParameterCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, ComponentParameter Parameter, Guid NodeId, string Property);
-public sealed record AddComponentDefinitionCommand(Guid DocumentId, Guid CommandId, Guid ComponentId, string Name, string Description, Guid RootNodeId);
-public sealed record AddPageCommand(Guid DocumentId, Guid CommandId, Guid PageId, string? Name = null);
-public sealed record DeletePageCommand(Guid DocumentId, Guid CommandId, Guid PageId, long ExpectedRevision);
-public sealed record DeleteScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, long ExpectedRevision);
-public sealed record DeleteDocumentCommand(Guid DocumentId, Guid CommandId, long? ExpectedRevision);
-public sealed record RenameDocumentCommand(Guid DocumentId, Guid CommandId, string Name);
-public sealed record RenamePageCommand(Guid DocumentId, Guid CommandId, Guid PageId, string Name);
-public sealed record RenameScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, string Name);
-public sealed record AddScreenCommand(Guid DocumentId, Guid CommandId, Guid PageId, Guid ScreenId, ScreenDimensions Dimensions, string? Name = null)
+    long? ExpectedRevision = null, IReadOnlyDictionary<string, NodePropertyValue>? Placement = null) : IDocumentCommand;
+public sealed record SetComponentParameterOverrideCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ParameterId, ComponentValue Value) : IDocumentCommand;
+public sealed record RemoveComponentParameterOverrideCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ParameterId) : IDocumentCommand;
+public sealed record SetComponentVariantParameterChangeCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, Guid VariantId, Guid ParameterId, ComponentValue Value) : IDocumentCommand;
+public sealed record RemoveComponentVariantParameterChangeCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, Guid VariantId, Guid ParameterId) : IDocumentCommand;
+public sealed record SetComponentParameterDefaultCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, Guid ParameterId, ComponentValue Value) : IDocumentCommand;
+public sealed record AddComponentParameterCommand(Guid DocumentId, Guid CommandId, Guid DefinitionId, ComponentParameter Parameter, Guid NodeId, string Property) : IDocumentCommand;
+public sealed record AddComponentDefinitionCommand(Guid DocumentId, Guid CommandId, Guid ComponentId, string Name, string Description, Guid RootNodeId) : IDocumentCommand;
+public sealed record AddPageCommand(Guid DocumentId, Guid CommandId, Guid PageId, string? Name = null) : IDocumentCommand;
+public sealed record DeletePageCommand(Guid DocumentId, Guid CommandId, Guid PageId, long ExpectedRevision) : IDocumentCommand;
+public sealed record DeleteScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, long ExpectedRevision) : IDocumentCommand;
+public sealed record DeleteDocumentCommand(Guid DocumentId, Guid CommandId, long? ExpectedRevision) : IDocumentCommand;
+public sealed record RenameDocumentCommand(Guid DocumentId, Guid CommandId, string Name) : IDocumentCommand;
+public sealed record RenamePageCommand(Guid DocumentId, Guid CommandId, Guid PageId, string Name) : IDocumentCommand;
+public sealed record RenameScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, string Name) : IDocumentCommand;
+public sealed record AddScreenCommand(Guid DocumentId, Guid CommandId, Guid PageId, Guid ScreenId, ScreenDimensions Dimensions, string? Name = null) : IDocumentCommand
 {
     public const double MinimumDimension = 32;
     public const string MinimumDimensionsMessage = "New screen width and height must each be at least 32 logical UI units.";
     public const string McpDescription = "Create a screen in a page with finite dimensions and an optional display name. " + MinimumDimensionsMessage;
 }
-public sealed record DuplicateScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid NewScreenId, long ExpectedRevision, string? Name = null);
+public sealed record DuplicateScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid NewScreenId, long ExpectedRevision, string? Name = null) : IDocumentCommand;
 public sealed record ResizeScreenCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, ScreenDimensions Dimensions, Guid? HistoryGroupId = null,
-    bool UpdateWidth = true, bool UpdateHeight = true);
-public sealed record MoveNodeCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ExpectedParentId, Guid TargetParentId, int Position, long? ExpectedRevision = null);
-public sealed record DeleteNodeCommand(Guid DocumentId, Guid CommandId, Guid NodeId);
-public sealed record SetNodeNameCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Name, Guid? HistoryGroupId = null);
-public sealed record SetNodeSemanticKeyCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string? SemanticKey, Guid? HistoryGroupId = null);
-public sealed record SetNodePropertyCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, NodePropertyValue Value);
+    bool UpdateWidth = true, bool UpdateHeight = true) : IDocumentCommand;
+public sealed record MoveNodeCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ExpectedParentId, Guid TargetParentId, int Position, long? ExpectedRevision = null) : IDocumentCommand;
+public sealed record DeleteNodeCommand(Guid DocumentId, Guid CommandId, Guid NodeId) : IDocumentCommand;
+public sealed record SetNodeNameCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Name, Guid? HistoryGroupId = null) : IDocumentCommand;
+public sealed record SetNodeSemanticKeyCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string? SemanticKey, Guid? HistoryGroupId = null) : IDocumentCommand;
+public sealed record SetNodePropertyCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, NodePropertyValue Value) : IDocumentCommand;
 public sealed record SetNodePropertiesCommand(Guid DocumentId, Guid CommandId, Guid NodeId,
-    IReadOnlyDictionary<string, NodePropertyValue> Properties, Guid? ExpectedParentId = null, long? ExpectedRevision = null, Guid? HistoryGroupId = null);
+    IReadOnlyDictionary<string, NodePropertyValue> Properties, Guid? ExpectedParentId = null, long? ExpectedRevision = null, Guid? HistoryGroupId = null) : IDocumentCommand;
 public sealed record AddNodeCommand(Guid DocumentId, Guid CommandId, Guid ParentId, Guid NodeId, string Kind,
-    IReadOnlyDictionary<string, NodePropertyValue>? Properties = null, string? Name = null);
+    IReadOnlyDictionary<string, NodePropertyValue>? Properties = null, string? Name = null) : IDocumentCommand;
 public sealed record DocumentState(DocumentStructure Document, long Revision)
 {
     // A weak identity marker, not a second cache. Only validated immutable
@@ -239,89 +239,16 @@ public interface IDocumentCommandJournal
         Func<ValueTask<CommandResult?>>? authorize = null);
 }
 
+public interface IDocumentCommand
+{
+    Guid DocumentId { get; }
+    Guid CommandId { get; }
+}
+
 public interface IDocumentCommandHandler
 {
-    Task<CommandResult> HandleAsync(EditScreenGuidesCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(EditResourceFoldersCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(UpdateImageAssetMetadataCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteImageAssetsCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(ReplaceImageAssetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(UploadDocumentAssetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(CreateVariableCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(UpdateVariableCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteVariableCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetPropertyBindingCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RemovePropertyBindingCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(CreateScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(EditGuidesCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(UpdateScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddScreenVariantCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetScreenVariantOverrideCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetScreenVariantPropertiesCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RemoveScreenVariantOverrideCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(ImportDesignTokensCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetNodeRepeaterCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(BindNodeDataCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(UnbindNodeDataCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetDatasetConnectorCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RemoveDatasetConnectorCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RenameDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddCsvDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(ReplaceDatasetFixtureFromCsvCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(ReplaceDatasetFixtureCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddComponentSlotCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetComponentSlotContentCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddComponentVariantCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetComponentInstanceVariantCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteComponentDefinitionCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DetachComponentInstanceCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(InsertComponentInstanceCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetComponentParameterOverrideCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RemoveComponentParameterOverrideCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetComponentVariantParameterChangeCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RemoveComponentVariantParameterChangeCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetComponentParameterDefaultCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddComponentParameterCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddComponentDefinitionCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetTokenValueCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RenameTokenCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddTokenCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteTokenCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(UpsertStyleCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteStyleCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RemoveNodePropertiesCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetNodeNameCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetNodeSemanticKeyCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetNodePropertyCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SetNodePropertiesCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(UndoDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RedoDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RestoreDocumentVersionCommand command, DocumentActor actor,
-        CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(SaveDocumentCommand command, DocumentActor actor,
-        CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(MoveNodeCommand command, DocumentActor actor,
-        CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteNodeCommand command, DocumentActor actor,
-        CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddNodeCommand command, DocumentActor actor,
-        CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeletePageCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DeleteScreenCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RenameDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RenamePageCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(RenameScreenCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddPageCommand command, DocumentActor actor,
-        CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(ResizeScreenCommand command, DocumentActor actor, CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(AddScreenCommand command, DocumentActor actor,
-        CancellationToken cancellationToken = default);
-    Task<CommandResult> HandleAsync(DuplicateScreenCommand command, DocumentActor actor,
-        CancellationToken cancellationToken = default);
+    Task<CommandResult> HandleAsync<T>(T command, DocumentActor actor, CancellationToken cancellationToken = default)
+        where T : IDocumentCommand;
 }
 
 internal sealed partial class DocumentCommandOperations(IDocumentAuthorization authorization,

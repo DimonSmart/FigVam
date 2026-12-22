@@ -3,7 +3,7 @@ using FigVam.Domain.Documents;
 namespace FigVam.Application.Documents;
 
 public sealed record FontUploadMetadata(Guid FamilyId, string FamilyName, Guid FaceId, string FaceName, int WeightFrom, int WeightTo, DocumentFontStyle Style);
-public sealed record UploadDocumentAssetCommand(Guid DocumentId, Guid CommandId, Guid AssetId, string ContentType, byte[] Content, FontUploadMetadata? Font = null, string? Name = null);
+public sealed record UploadDocumentAssetCommand(Guid DocumentId, Guid CommandId, Guid AssetId, string ContentType, byte[] Content, FontUploadMetadata? Font = null, string? Name = null) : IDocumentCommand;
 public sealed record AssetAdded(DocumentAsset Asset, DocumentFontFamily? FontFamily = null) : DocumentEvent
 {
     public DocumentStructure Apply(DocumentStructure document) => document with

@@ -3,11 +3,11 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record CreateVariableCommand(Guid DocumentId, Guid CommandId, PrototypeVariable Variable, long ExpectedRevision);
-public sealed record UpdateVariableCommand(Guid DocumentId, Guid CommandId, PrototypeVariable Variable, long ExpectedRevision);
-public sealed record DeleteVariableCommand(Guid DocumentId, Guid CommandId, Guid VariableId, long ExpectedRevision);
-public sealed record SetPropertyBindingCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, BehaviorExpression Expression, long ExpectedRevision);
-public sealed record RemovePropertyBindingCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, long ExpectedRevision);
+public sealed record CreateVariableCommand(Guid DocumentId, Guid CommandId, PrototypeVariable Variable, long ExpectedRevision) : IDocumentCommand;
+public sealed record UpdateVariableCommand(Guid DocumentId, Guid CommandId, PrototypeVariable Variable, long ExpectedRevision) : IDocumentCommand;
+public sealed record DeleteVariableCommand(Guid DocumentId, Guid CommandId, Guid VariableId, long ExpectedRevision) : IDocumentCommand;
+public sealed record SetPropertyBindingCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, BehaviorExpression Expression, long ExpectedRevision) : IDocumentCommand;
+public sealed record RemovePropertyBindingCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, long ExpectedRevision) : IDocumentCommand;
 
 internal sealed partial class DocumentCommandOperations
 {

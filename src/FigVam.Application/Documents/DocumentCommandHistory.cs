@@ -5,8 +5,8 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record UndoDocumentCommand(Guid DocumentId, Guid CommandId);
-public sealed record RedoDocumentCommand(Guid DocumentId, Guid CommandId);
+public sealed record UndoDocumentCommand(Guid DocumentId, Guid CommandId) : IDocumentCommand;
+public sealed record RedoDocumentCommand(Guid DocumentId, Guid CommandId) : IDocumentCommand;
 public sealed record EntityChange<T>(Guid Id, T? Before, T? After, int BeforeIndex, int AfterIndex, bool Reorder = false) where T : class;
 
 // Only changed entities are carried; unrelated current entities are preserved.

@@ -17,10 +17,12 @@ public sealed class DocumentCommandRegistryTests
         var descriptors = DocumentCommandRegistry.Descriptors;
         Assert.Equal(descriptors.Count, descriptors.Select(d => d.Id).Distinct().Count());
         Assert.Equal(descriptors.Count, descriptors.Select(d => d.CommandType).Distinct().Count());
-        var standalone = typeof(IDocumentCommandHandler).GetMethods()
-            .Where(m => m.Name == "HandleAsync")
-            .Select(m => m.GetParameters()[0].ParameterType).ToHashSet();
-        Assert.True(standalone.SetEquals(descriptors.Where(d => d.Channels.HasFlag(DocumentCommandChannel.Single)).Select(d => d.CommandType)));
+        var commandTypes = typeof(IDocumentCommand).Assembly.GetTypes()
+            .Where(t => !t.IsAbstract && typeof(IDocumentCommand).IsAssignableFrom(t)).ToHashSet();
+        Assert.True(commandTypes.SetEquals(descriptors.Select(d => d.CommandType)));
+        var entry = Assert.Single(typeof(IDocumentCommandHandler).GetMethods());
+        Assert.True(entry.IsGenericMethodDefinition);
+        Assert.Equal(typeof(IDocumentCommand), Assert.Single(entry.GetGenericArguments()[0].GetGenericParameterConstraints()));
         Assert.All(descriptors, d => Assert.Equal(typeof(CommandResult), d.ResultType));
         Assert.All(new[] { typeof(UploadDocumentAssetCommand), typeof(DeleteDocumentCommand), typeof(SaveDocumentCommand),
             typeof(RestoreDocumentVersionCommand), typeof(UndoDocumentCommand), typeof(RedoDocumentCommand) },

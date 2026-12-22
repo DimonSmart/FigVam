@@ -4,7 +4,7 @@ namespace FigVam.Application.Documents;
 
 public sealed record EditResourceFoldersCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision,
     string Kind, string Action, string? Source = null, string? Destination = null,
-    IReadOnlyList<Guid>? ResourceIds = null, bool Promote = false);
+    IReadOnlyList<Guid>? ResourceIds = null, bool Promote = false) : IDocumentCommand;
 
 public sealed record ResourceFolderTreeResponse(Guid DocumentId, long Revision, string Kind,
     IReadOnlyList<string> ExplicitPaths, ResourceFolderNode Root);

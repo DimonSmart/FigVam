@@ -252,63 +252,63 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         Register<AddComponentDefinitionCommand, AddComponentDefinitionRequest>("create_component", "Component", "Create Component. Uses the existing application command.", false, StandaloneRevision.None, ["componentId"], [], static async (context, request, ct) =>
         {
             var id = request.CommandId;
-            var result = await context.Scope.Handler.ExecuteAsync(new AddComponentDefinitionCommand(context.DocumentId, id, request.ComponentId, request.Name, request.Description, request.RootNodeId), context.Actor, ct);
+            var result = await context.Scope.Handler.HandleAsync(new AddComponentDefinitionCommand(context.DocumentId, id, request.ComponentId, request.Name, request.Description, request.RootNodeId), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["componentId"] = request.ComponentId });
         }, injectCommandId: true);
         Register<AddComponentSlotCommand, AddComponentSlotRequest>("add_component_slot", "Component", "Add Component Slot. Uses the existing application command.", false, StandaloneRevision.None, ["slotId"], [], static async (context, request, ct) =>
         {
             var id = request.CommandId;
-            var result = await context.Scope.Handler.ExecuteAsync(new AddComponentSlotCommand(context.DocumentId, id, request.DefinitionId, new(request.SlotId, request.Name, request.ContainerNodeId)), context.Actor, ct);
+            var result = await context.Scope.Handler.HandleAsync(new AddComponentSlotCommand(context.DocumentId, id, request.DefinitionId, new(request.SlotId, request.Name, request.ContainerNodeId)), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["slotId"] = request.SlotId });
         }, injectCommandId: true);
         Register<AddComponentParameterCommand, AddComponentParameterRequest>("add_component_parameter", "Component", "Add Component Parameter. Uses the existing application command.", false, StandaloneRevision.None, ["parameterId"], [], static async (context, request, ct) =>
         {
             var id = request.CommandId;
-            var result = await context.Scope.Handler.ExecuteAsync(new AddComponentParameterCommand(context.DocumentId, id, request.DefinitionId, new(request.ParameterId, request.Name, request.Type, request.DefaultValue, request.TokenType, request.EnumValues, request.TokenCategory, request.StyleType), request.NodeId, request.Property), context.Actor, ct);
+            var result = await context.Scope.Handler.HandleAsync(new AddComponentParameterCommand(context.DocumentId, id, request.DefinitionId, new(request.ParameterId, request.Name, request.Type, request.DefaultValue, request.TokenType, request.EnumValues, request.TokenCategory, request.StyleType), request.NodeId, request.Property), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["parameterId"] = request.ParameterId });
         }, injectCommandId: true);
         Register<AddComponentVariantCommand, AddComponentVariantRequest>("add_component_variant", "Component", "Add Component Variant. Uses the existing application command.", false, StandaloneRevision.None, ["variantId"], [], static async (context, request, ct) =>
         {
             var id = request.CommandId;
-            var result = await context.Scope.Handler.ExecuteAsync(new AddComponentVariantCommand(context.DocumentId, id, request.DefinitionId, new(request.VariantId, request.Name, request.Kind, request.BaseVariantId, request.ParameterChanges)), context.Actor, ct);
+            var result = await context.Scope.Handler.HandleAsync(new AddComponentVariantCommand(context.DocumentId, id, request.DefinitionId, new(request.VariantId, request.Name, request.Kind, request.BaseVariantId, request.ParameterChanges)), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", new Dictionary<string, Guid> { ["variantId"] = request.VariantId });
         }, injectCommandId: true);
         Register<SetComponentParameterDefaultCommand, SetComponentParameterDefaultRequest>("set_component_parameter_default", "Component", "Set Component Parameter Default. Uses the existing application command.", false, StandaloneRevision.None, [], [], static async (context, request, ct) =>
         {
             var id = request.CommandId;
-            var result = await context.Scope.Handler.ExecuteAsync(new SetComponentParameterDefaultCommand(context.DocumentId, id, request.DefinitionId, request.ParameterId, request.Value), context.Actor, ct);
+            var result = await context.Scope.Handler.HandleAsync(new SetComponentParameterDefaultCommand(context.DocumentId, id, request.DefinitionId, request.ParameterId, request.Value), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", null);
         }, injectCommandId: true);
         Register<SetComponentVariantParameterChangeCommand, SetComponentVariantParameterChangeRequest>("set_component_variant_parameter_change", "Component", "Set Component Variant Parameter Change. Uses the existing application command.", false, StandaloneRevision.None, [], [], static async (context, request, ct) =>
         {
             var id = request.CommandId;
-            var result = await context.Scope.Handler.ExecuteAsync(new SetComponentVariantParameterChangeCommand(context.DocumentId, id, request.DefinitionId, request.VariantId, request.ParameterId, request.Value), context.Actor, ct);
+            var result = await context.Scope.Handler.HandleAsync(new SetComponentVariantParameterChangeCommand(context.DocumentId, id, request.DefinitionId, request.VariantId, request.ParameterId, request.Value), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", null);
         }, injectCommandId: true);
         Register<RemoveComponentVariantParameterChangeCommand, RemoveComponentVariantParameterChangeRequest>("remove_component_variant_parameter_change", "Component", "Remove Component Variant Parameter Change. Uses the existing application command.", false, StandaloneRevision.None, [], [], static async (context, request, ct) =>
         {
             var id = request.CommandId;
-            var result = await context.Scope.Handler.ExecuteAsync(new RemoveComponentVariantParameterChangeCommand(context.DocumentId, id, request.DefinitionId, request.VariantId, request.ParameterId), context.Actor, ct);
+            var result = await context.Scope.Handler.HandleAsync(new RemoveComponentVariantParameterChangeCommand(context.DocumentId, id, request.DefinitionId, request.VariantId, request.ParameterId), context.Actor, ct);
             return Outcome(result, "Component edit rejected.", null);
         }, injectCommandId: true);
         Register<CopyDefaultControlTemplateCommand, CreateDefaultControlTemplateArguments>("create_default_control_template", "ControlTemplate", "Create Default Control Template. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId", "componentId"], ["get_node_schema"], static async (context, args, ct) =>
         {
-            var step = await context.Scope.Handler.ExecuteAsync(new CopyDefaultControlTemplateCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.ComponentId), context.Actor, ct);
+            var step = await context.Scope.Handler.HandleAsync(new CopyDefaultControlTemplateCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.ComponentId), context.Actor, ct);
             return Outcome(step, "Cannot create editable standard template.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId, ["componentId"] = args.ComponentId });
         });
         Register<EditControlTemplateCommand, SetControlTemplateArguments>("set_control_template", "ControlTemplate", "Set Control Template. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static async (context, args, ct) =>
         {
-            var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.ControlTemplate), context.Actor, ct);
+            var step = await context.Scope.Handler.HandleAsync(new EditControlTemplateCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.ControlTemplate), context.Actor, ct);
             return Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId });
         });
         Register<EditComponentContractCommand, ComponentContractEdit>("edit_component_contract", "Component", "Edit component metadata, parameter bindings, slots and variants without changing IDs. Use get_component to discover the current contract. Deletion rejects dependent entities. Actions: create-empty, create-selection, metadata, set-value, rename-parameter, set-enum-values, set-binding, remove-binding, delete-parameter, edit-variant, reset-variant, delete-variant, edit-slot, delete-slot, set-interaction-point, delete-interaction-point, set-instance-value, set-instance-variant, reset-instance-overrides, set-instance-slot, replace-usages, replace-and-delete, detach-and-delete, delete-definition, reset-template-usages, detach-usages. Interaction points use targetId (stable point ID), nodeId (internal source), name and interactionEvent (Click or Change); deletion rejects assigned reactions. Instance actions require nodeId; value=null clears an override, nodeIds are the ordered children for a slot. Lifecycle actions use usageKeys from get_component_usages mode=direct (omit for all) and an explicit replacement mapping of parameterIds, variantIds and slotIds. Delete retains the source tree.", false, StandaloneRevision.None, ["componentId"], ["get_component"], static async (context, args, ct) =>
         {
-            var step = await context.Scope.Handler.ExecuteAsync(new EditComponentContractCommand(context.DocumentId, Guid.NewGuid(), args), context.Actor, ct);
+            var step = await context.Scope.Handler.HandleAsync(new EditComponentContractCommand(context.DocumentId, Guid.NewGuid(), args), context.Actor, ct);
             return Outcome(step, "Invalid component contract edit.", new Dictionary<string, Guid> { ["componentId"] = args.DefinitionId });
         });
         Register<EditControlTemplateRolesCommand, SetControlTemplateRolesArguments>("set_control_template_roles", "ControlTemplate", "Set Control Template Roles. Uses the existing application command.", false, StandaloneRevision.None, ["componentId"], ["get_node_schema"], static async (context, args, ct) =>
         {
-            var step = await context.Scope.Handler.ExecuteAsync(new EditControlTemplateRolesCommand(context.DocumentId, Guid.NewGuid(), args.ComponentId, args.ControlTemplateRoles), context.Actor, ct);
+            var step = await context.Scope.Handler.HandleAsync(new EditControlTemplateRolesCommand(context.DocumentId, Guid.NewGuid(), args.ComponentId, args.ControlTemplateRoles), context.Actor, ct);
             var outcome = Outcome(step, "Invalid control template configuration.", new Dictionary<string, Guid> { ["componentId"] = args.ComponentId });
             return outcome.Property is "omitEmptyLabel" or "geometryBindings" or "textBindings"
                 ? outcome with { PropertyPath = "arguments.controlTemplateRoles." + outcome.Property }
@@ -316,7 +316,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         });
         Register<EditTabControlCommand, SetTabControlArguments>("set_tab_control", "ControlTemplate", "Set Tab Control. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static async (context, args, ct) =>
         {
-            var step = await context.Scope.Handler.ExecuteAsync(new EditTabControlCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.TabControl), context.Actor, ct);
+            var step = await context.Scope.Handler.HandleAsync(new EditTabControlCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.TabControl), context.Actor, ct);
             return Outcome(step, "Invalid tab control configuration.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId });
         });
         Register<GroupEditCommand, DuplicateTabArguments>("duplicate_tab", "ControlTemplate", "Duplicate Tab. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static (context, args, ct) => DuplicateTab(context, args, "duplicate-tab", ct));
@@ -870,7 +870,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
 
     private static async Task<McpWriteOutcome> DuplicateTab(BindingContext context, DuplicateTabArguments args, string action, CancellationToken ct)
     {
-        var step = await context.Scope.Handler.ExecuteAsync(new GroupEditCommand(context.DocumentId, Guid.NewGuid(), action, args.NewNodeId, [args.NodeId]), context.Actor, ct);
+        var step = await context.Scope.Handler.HandleAsync(new GroupEditCommand(context.DocumentId, Guid.NewGuid(), action, args.NewNodeId, [args.NodeId]), context.Actor, ct);
         return Outcome(step, "Cannot duplicate the selected tab subtree.", new Dictionary<string, Guid> { ["nodeId"] = args.NewNodeId });
     }
 

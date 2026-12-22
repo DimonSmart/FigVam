@@ -36,7 +36,7 @@ public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchEx
         var result = await executor.ExecuteAsync(grant.DocumentId, id, revision,
             actor, async scope =>
             {
-                var step = await scope.Handler.ExecuteAsync(new GroupEditCommand(grant.DocumentId, Guid.NewGuid(), action, groupId, nodeIds, name), actor, linked.Token);
+                var step = await scope.Handler.HandleAsync(new GroupEditCommand(grant.DocumentId, Guid.NewGuid(), action, groupId, nodeIds, name), actor, linked.Token);
                 return new BatchExecution(step.Code, new(BatchResultKind.GroupEdit, NodeId: groupId));
             }, linked.Token, DocumentCommandChannel.GroupBatch);
         var correct = result.Batch is { Kind: BatchResultKind.GroupEdit };

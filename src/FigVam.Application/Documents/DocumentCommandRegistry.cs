@@ -14,7 +14,7 @@ public static class DocumentCommandRegistry
 {
     private interface IRegistration { DocumentCommandDescriptor Descriptor { get; } }
     private sealed record Registration<T>(DocumentCommandDescriptor Descriptor,
-        Func<DocumentCommandOperations, T, DocumentActor, CancellationToken, Task<CommandResult>> Handler) : IRegistration;
+        Func<DocumentCommandOperations, T, DocumentActor, CancellationToken, Task<CommandResult>> Handler) : IRegistration where T : IDocumentCommand;
 
     private static readonly IReadOnlyDictionary<Type, IRegistration> Registrations = Build();
     public static IReadOnlyList<DocumentCommandDescriptor> Descriptors { get; } =
@@ -26,7 +26,7 @@ public static class DocumentCommandRegistry
         var ids = new HashSet<string>(StringComparer.Ordinal);
         void Register<T>(string id, DocumentCommandChannel channels, CommandRevisionPolicy revision,
             Func<DocumentCommandOperations, T, DocumentActor, CancellationToken, Task<CommandResult>> handler,
-            CommandAuthorizationPolicy authorization = CommandAuthorizationPolicy.Editor)
+            CommandAuthorizationPolicy authorization = CommandAuthorizationPolicy.Editor) where T : IDocumentCommand
         {
             if (!ids.Add(id) || !entries.TryAdd(typeof(T), new Registration<T>(
                 new(id, typeof(T), typeof(CommandResult), channels, revision, authorization), handler)))
@@ -195,7 +195,7 @@ public static class DocumentCommandRegistry
     }
 
     internal static Task<CommandResult> ExecuteAsync<T>(DocumentCommandOperations operations, DocumentCommandChannel channel,
-        T command, DocumentActor actor, CancellationToken ct)
+        T command, DocumentActor actor, CancellationToken ct) where T : IDocumentCommand
     {
         if (!Registrations.TryGetValue(typeof(T), out var registration) || registration is not Registration<T> typed)
             throw new InvalidOperationException("Unregistered document command: " + typeof(T).Name);
@@ -224,242 +224,24 @@ internal sealed class JournalCommandExecutionContext(IDocumentCommandJournal jou
         => journal.ExecuteAsync(documentId, commandId, apply, cancellationToken, authorize);
 }
 
-/// <summary>Typed execution facade shared by the standalone journal and an isolated batch.</summary>
-public class DocumentCommandExecutor : IDocumentCommandHandler
+/// <summary>One typed command entry point for standalone and staged execution.</summary>
+public sealed class DocumentCommandHandler : IDocumentCommandHandler
 {
     private readonly DocumentCommandOperations operations;
     private readonly DocumentCommandChannel channel;
-    internal DocumentCommandExecutor(DocumentCommandOperations operations, DocumentCommandChannel channel)
+
+    public DocumentCommandHandler(IDocumentAuthorization authorization, IDocumentCommandJournal journal, INodeProfile profile,
+        FigVam.Application.Connectors.IRemoteJsonConnectorCatalog? connectors = null)
+        : this(new DocumentCommandOperations(authorization, new JournalCommandExecutionContext(journal), profile, connectors),
+            DocumentCommandChannel.Single) { }
+
+    internal DocumentCommandHandler(DocumentCommandOperations operations, DocumentCommandChannel channel)
     {
         this.operations = operations;
         this.channel = channel;
     }
 
-    public Task<CommandResult> ExecuteAsync<T>(T command, DocumentActor actor, CancellationToken cancellationToken = default)
+    public Task<CommandResult> HandleAsync<T>(T command, DocumentActor actor, CancellationToken cancellationToken = default)
+        where T : IDocumentCommand
         => DocumentCommandRegistry.ExecuteAsync(operations, channel, command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(EditScreenGuidesCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(EditResourceFoldersCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(UpdateImageAssetMetadataCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteImageAssetsCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(ReplaceImageAssetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(UploadDocumentAssetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(CreateVariableCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(UpdateVariableCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteVariableCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetPropertyBindingCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RemovePropertyBindingCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(CreateScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(EditGuidesCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(UpdateScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteScenarioCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddScreenVariantCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetScreenVariantOverrideCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetScreenVariantPropertiesCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RemoveScreenVariantOverrideCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(ImportDesignTokensCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetNodeRepeaterCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(BindNodeDataCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(UnbindNodeDataCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetDatasetConnectorCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RemoveDatasetConnectorCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RenameDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddCsvDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(ReplaceDatasetFixtureFromCsvCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddDatasetCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(ReplaceDatasetFixtureCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddComponentSlotCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetComponentSlotContentCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddComponentVariantCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetComponentInstanceVariantCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteComponentDefinitionCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DetachComponentInstanceCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(InsertComponentInstanceCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetComponentParameterOverrideCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RemoveComponentParameterOverrideCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetComponentVariantParameterChangeCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RemoveComponentVariantParameterChangeCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetComponentParameterDefaultCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddComponentParameterCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddComponentDefinitionCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetTokenValueCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RenameTokenCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddTokenCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteTokenCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(UpsertStyleCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteStyleCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RemoveNodePropertiesCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetNodeNameCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetNodeSemanticKeyCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetNodePropertyCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SetNodePropertiesCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(UndoDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RedoDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RestoreDocumentVersionCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(SaveDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(MoveNodeCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteNodeCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddNodeCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeletePageCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DeleteScreenCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RenameDocumentCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RenamePageCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(RenameScreenCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddPageCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(ResizeScreenCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(AddScreenCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
-
-    public Task<CommandResult> HandleAsync(DuplicateScreenCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ExecuteAsync(command, actor, cancellationToken);
 }
-
-// Keep the existing DI and standalone entry point; no alternate handler path.
-public sealed class DocumentCommandHandler(IDocumentAuthorization authorization, IDocumentCommandJournal journal, INodeProfile profile,
-    FigVam.Application.Connectors.IRemoteJsonConnectorCatalog? connectors = null)
-    : DocumentCommandExecutor(new DocumentCommandOperations(authorization, new JournalCommandExecutionContext(journal), profile, connectors),
-        DocumentCommandChannel.Single) { }

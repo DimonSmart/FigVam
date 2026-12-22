@@ -2,9 +2,9 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-public sealed record UpdateImageAssetMetadataCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, IReadOnlyDictionary<Guid, string> Names);
-public sealed record DeleteImageAssetsCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, IReadOnlyList<Guid> AssetIds);
-public sealed record ReplaceImageAssetCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, Guid AssetId, string ContentType, byte[] Content);
+public sealed record UpdateImageAssetMetadataCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, IReadOnlyDictionary<Guid, string> Names) : IDocumentCommand;
+public sealed record DeleteImageAssetsCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, IReadOnlyList<Guid> AssetIds) : IDocumentCommand;
+public sealed record ReplaceImageAssetCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, Guid AssetId, string ContentType, byte[] Content) : IDocumentCommand;
 
 internal sealed partial class DocumentCommandOperations
 {

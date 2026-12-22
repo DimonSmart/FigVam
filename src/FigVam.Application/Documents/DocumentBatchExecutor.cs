@@ -73,7 +73,7 @@ public sealed class DocumentBatchExecutor(IDocumentAuthorization authorization, 
             if (original is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (original.Revision != expectedRevision) return new(Result("REVISION_CONFLICT", original.Revision), null);
             var scope = new DocumentBatchScope(original, actor, authorization);
-            scope.Handler = new DocumentCommandExecutor(new DocumentCommandOperations(authorization, scope, profile), channel);
+            scope.Handler = new DocumentCommandHandler(new DocumentCommandOperations(authorization, scope, profile), channel);
             var outcome = await apply(scope);
             ct.ThrowIfCancellationRequested();
             if (outcome.Code != "ACCEPTED")
@@ -89,7 +89,7 @@ public sealed class DocumentBatchScope : IStagedDocumentCommandExecutionContext,
 {
     private readonly DocumentActor actor;
     public DocumentState State { get; private set; }
-    public DocumentCommandExecutor Handler { get; internal set; } = null!;
+    public DocumentCommandHandler Handler { get; internal set; } = null!;
     public IDocumentTokenQueries TokenQueries { get; }
 
     internal DocumentBatchScope(DocumentState state, DocumentActor actor, IDocumentAuthorization authorization)

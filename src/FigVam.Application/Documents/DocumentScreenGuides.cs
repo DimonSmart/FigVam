@@ -3,7 +3,7 @@ using FigVam.Domain.Documents;
 namespace FigVam.Application.Documents;
 
 public sealed record EditScreenGuidesCommand(Guid DocumentId, Guid CommandId, Guid ScreenId,
-    long ExpectedRevision, string Action, IReadOnlyList<ScreenGuide> Guides);
+    long ExpectedRevision, string Action, IReadOnlyList<ScreenGuide> Guides) : IDocumentCommand;
 
 internal sealed partial class DocumentCommandOperations
 {

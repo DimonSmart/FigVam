@@ -4,7 +4,7 @@ using FigVam.Domain.Documents;
 namespace FigVam.Application.Documents;
 
 public sealed record GuideMutation(Guid Id, JsonElement? Definition, bool AddOnly = false);
-public sealed record EditGuidesCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, IReadOnlyList<GuideMutation> Changes);
+public sealed record EditGuidesCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, IReadOnlyList<GuideMutation> Changes) : IDocumentCommand;
 public sealed record GuidesEdited(DocumentPatch Patch) : DocumentEvent;
 
 internal sealed partial class DocumentCommandOperations

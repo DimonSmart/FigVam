@@ -3,11 +3,11 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-public sealed record AddScreenVariantCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, string Name);
-public sealed record SetScreenVariantOverrideCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, Guid NodeId, string Property, NodePropertyValue Value);
-public sealed record RemoveScreenVariantOverrideCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, Guid NodeId, string Property, long? ExpectedRevision = null);
+public sealed record AddScreenVariantCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, string Name) : IDocumentCommand;
+public sealed record SetScreenVariantOverrideCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, Guid NodeId, string Property, NodePropertyValue Value) : IDocumentCommand;
+public sealed record RemoveScreenVariantOverrideCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, Guid NodeId, string Property, long? ExpectedRevision = null) : IDocumentCommand;
 public sealed record SetScreenVariantPropertiesCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId,
-    Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties, long ExpectedRevision, Guid? HistoryGroupId = null);
+    Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties, long ExpectedRevision, Guid? HistoryGroupId = null) : IDocumentCommand;
 public sealed record ScreenVariantChanged(Guid ScreenId, ScreenVariant Variant, string Operation) : DocumentEvent;
 
 internal sealed partial class DocumentCommandOperations

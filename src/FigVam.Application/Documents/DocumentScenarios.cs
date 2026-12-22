@@ -3,9 +3,9 @@ using FigVam.Domain.Preview;
 
 namespace FigVam.Application.Documents;
 
-public sealed record CreateScenarioCommand(Guid DocumentId, Guid CommandId, PreviewScenario Scenario, long? ExpectedRevision = null);
-public sealed record UpdateScenarioCommand(Guid DocumentId, Guid CommandId, PreviewScenario Scenario, long ExpectedRevision);
-public sealed record DeleteScenarioCommand(Guid DocumentId, Guid CommandId, Guid ScenarioId, long ExpectedRevision);
+public sealed record CreateScenarioCommand(Guid DocumentId, Guid CommandId, PreviewScenario Scenario, long? ExpectedRevision = null) : IDocumentCommand;
+public sealed record UpdateScenarioCommand(Guid DocumentId, Guid CommandId, PreviewScenario Scenario, long ExpectedRevision) : IDocumentCommand;
+public sealed record DeleteScenarioCommand(Guid DocumentId, Guid CommandId, Guid ScenarioId, long ExpectedRevision) : IDocumentCommand;
 public sealed record ScenarioChanged(Guid ScenarioId, PreviewScenario? Scenario, string Operation) : DocumentEvent;
 
 internal sealed partial class DocumentCommandOperations

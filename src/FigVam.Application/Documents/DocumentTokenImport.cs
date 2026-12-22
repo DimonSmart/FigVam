@@ -8,7 +8,7 @@ namespace FigVam.Application.Documents;
 public sealed record ImportDesignTokensCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision,
     string LightJson, string DarkJson, IReadOnlyDictionary<string, TokenType> DimensionTypes,
     IReadOnlyDictionary<string, TokenCategory>? DimensionCategories = null,
-    IReadOnlyDictionary<string, TokenCategory>? NumberCategories = null);
+    IReadOnlyDictionary<string, TokenCategory>? NumberCategories = null) : IDocumentCommand;
 public sealed record TokenImportDiagnostic(string Code, string Path, string Message);
 
 internal sealed partial class DocumentCommandOperations

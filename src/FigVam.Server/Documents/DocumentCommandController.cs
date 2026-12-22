@@ -211,33 +211,33 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
                 if (op is null) return new BatchExecution("INVALID_REQUEST", batch);
                 if (op.Action == "edit-component-contract" && op.ComponentEdit is { } edit && edit.DefinitionId == op.NodeId)
                 {
-                    var structural = await scope.Handler.ExecuteAsync(new EditComponentContractCommand(documentId, Guid.NewGuid(), edit), actor, ct);
+                    var structural = await scope.Handler.HandleAsync(new EditComponentContractCommand(documentId, Guid.NewGuid(), edit), actor, ct);
                     if (!structural.Accepted) return new BatchExecution(structural.Code, batch with { Message = structural.Explanation, Property = structural.Property });
                     continue;
                 }
                 if (op.Action == "create-default-control-template" && op.NodeIds is { Length: 1 })
                 {
-                    var structural = await scope.Handler.ExecuteAsync(new CopyDefaultControlTemplateCommand(documentId, Guid.NewGuid(), op.NodeId, op.NodeIds[0]), actor, ct);
+                    var structural = await scope.Handler.HandleAsync(new CopyDefaultControlTemplateCommand(documentId, Guid.NewGuid(), op.NodeId, op.NodeIds[0]), actor, ct);
                     if (!structural.Accepted) return new BatchExecution(structural.Code, batch);
                     continue;
                 }
                 if (op.Action is "set-control-template" or "set-control-template-roles")
                 {
                     var structural = op.Action == "set-control-template"
-                        ? await scope.Handler.ExecuteAsync(new EditControlTemplateCommand(documentId, Guid.NewGuid(), op.NodeId, op.ControlTemplate), actor, ct)
-                        : await scope.Handler.ExecuteAsync(new EditControlTemplateRolesCommand(documentId, Guid.NewGuid(), op.NodeId, op.ControlTemplateRoles), actor, ct);
+                        ? await scope.Handler.HandleAsync(new EditControlTemplateCommand(documentId, Guid.NewGuid(), op.NodeId, op.ControlTemplate), actor, ct)
+                        : await scope.Handler.HandleAsync(new EditControlTemplateRolesCommand(documentId, Guid.NewGuid(), op.NodeId, op.ControlTemplateRoles), actor, ct);
                     if (!structural.Accepted) return new BatchExecution(structural.Code, batch);
                     continue;
                 }
                 if (op.Action == "set-tab-control" && op.TabControl is { } tabControl)
                 {
-                    var structural = await scope.Handler.ExecuteAsync(new EditTabControlCommand(documentId, Guid.NewGuid(), op.NodeId, tabControl), actor, ct);
+                    var structural = await scope.Handler.HandleAsync(new EditTabControlCommand(documentId, Guid.NewGuid(), op.NodeId, tabControl), actor, ct);
                     if (!structural.Accepted) return new BatchExecution(structural.Code, batch);
                     continue;
                 }
                 if (op.Action is "group" or "ungroup" or "convert-group" or "duplicate-group" or "duplicate-tab" or "duplicate-tab-control")
                 {
-                    var structural = await scope.Handler.ExecuteAsync(new GroupEditCommand(documentId, Guid.NewGuid(), op.Action, op.NodeId, op.NodeIds), actor, ct);
+                    var structural = await scope.Handler.HandleAsync(new GroupEditCommand(documentId, Guid.NewGuid(), op.Action, op.NodeId, op.NodeIds), actor, ct);
                     if (!structural.Accepted) return new BatchExecution(structural.Code, batch);
                     continue;
                 }
