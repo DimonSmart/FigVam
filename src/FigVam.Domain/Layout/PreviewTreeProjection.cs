@@ -48,12 +48,17 @@ public static class PreviewTreeProjection
         Action<Guid, Guid, Guid, Guid?, string?, Guid?, Guid?>? runtimeAddress = null,
         Func<BehaviorExpression, Guid, RepeaterItemContext?, PrototypeValue>? evaluateParameter = null,
         Action<PreviewInteractionOccurrence>? runtimeInteraction = null,
-        int? designCollectionLimit = null, Guid? designSampleTemplate = null, int designSampleIndex = 0)
+        int? designCollectionLimit = null, Guid? designSampleTemplate = null, int designSampleIndex = 0, bool expandDesignComponents = false)
     {
         document = BindingContexts.Compile(document, profile);
+        // Instance visuals are needed in Design as well, independently of live
+        // Preview controls and the optional design-time collection expansion.
+        var expandInstances = expandComponents || expandDesignComponents;
+        var expandCollections = expandComponents || designCollectionLimit is not null || designSampleTemplate is not null;
         if (applyBehavior is null && !document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) &&
             semanticPartStates?.Count is not > 0 && controlPartStates?.Count is not > 0 &&
-            ((!expandComponents || document.ComponentInstances.Count == 0) && !document.Nodes.Any(n => n.Repeater is not null) || !expandComponents && designCollectionLimit is null && designSampleTemplate is null))
+            (!expandInstances || document.ComponentInstances.Count == 0) &&
+            (!expandCollections || !document.Nodes.Any(n => n.Repeater is not null)))
             return document;
         var screen = document.Screens.Single(s => s.Id == screenId);
         var sourceNodes = new ComponentNodeIndex(document.Nodes);
@@ -75,7 +80,7 @@ public static class PreviewTreeProjection
         var designItems = new Dictionary<Guid, RepeaterItemContext>();
         var designGroups = new Dictionary<Guid, RepeaterGroupContext>();
         var designInfos = new Dictionary<Guid, RepeaterCollectionInfo>();
-        bool IsDesign() => designCollectionLimit is not null || designSampleTemplate is not null;
+        bool IsDesign() => expandDesignComponents || designCollectionLimit is not null || designSampleTemplate is not null;
         NodePropertyValue? BoundParameter(Guid anchor, Guid scope, Guid occurrence, Guid parameterId, RepeaterItemContext? item)
         {
             if (!original[anchor].PrototypeBindings.TryGetValue(ComponentParameterDataBindings.Key(parameterId), out var expression))
@@ -458,7 +463,7 @@ public static class PreviewTreeProjection
                     }
             runtimeOccurrence?.Invoke(scope, sourceId, id);
             visualOccurrence?.Invoke(sourceId, id);
-            if ((expandComponents || forceExpand) && instances.TryGetValue(sourceId, out var instance))
+            if ((expandInstances || forceExpand) && instances.TryGetValue(sourceId, out var instance))
             {
                 changed = true;
                 var definition = definitions[instance.DefinitionId];

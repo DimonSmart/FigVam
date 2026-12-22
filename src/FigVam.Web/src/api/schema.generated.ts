@@ -20643,6 +20643,8 @@ export interface components {
                 [key: string]: components["schemas"]["NodeDataBinding"];
             };
             designCollection?: null | components["schemas"]["DesignCollectionInfo"];
+            /** Format: uuid */
+            designComponentOwnerId?: null | string;
             designOccurrence?: null | components["schemas"]["DesignCollectionOccurrence"];
             dimensions?: null | components["schemas"]["ScreenDimensions"];
             disclosureOwner?: null | components["schemas"]["DisclosureControlPartOccurrence"];

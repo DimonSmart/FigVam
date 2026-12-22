@@ -84,6 +84,7 @@ test('authors a public property by pointing at a layer, then edits only one inst
   expect((await parameterRead(first)).effectiveParameters[property.id].value.value).toBe('Medium roast');
   expect((await get(componentPath)).component.parameters.find(p=>p.id===property.id).defaultValue.value).toBe('Medium roast');
   await expect(row.getByText('Изменено в этом экземпляре',{exact:false})).toBeVisible();
+  await expect(page.locator('#screen-boundary')).toContainText('Decaf roast');
   await page.locator('#visual-inspector').screenshot({path:testInfo.outputPath('component-instance-properties.png'),animations:'disabled'});
   await row.getByRole('button',{name:'Наследовать',exact:true}).click();
   await expect.poll(async()=> (await parameterRead(second)).effectiveParameters[property.id].value.value).toBe('Medium roast');

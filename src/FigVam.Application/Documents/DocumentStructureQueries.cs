@@ -68,7 +68,8 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosureVisualPartOccurrence? DisclosureVisualPart = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosureControlPartOccurrence? DisclosureOwner = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignCollectionInfo? DesignCollection = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignCollectionOccurrence? DesignOccurrence = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignCollectionOccurrence? DesignOccurrence = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DesignComponentOwnerId = null);
 public sealed record DesignCollectionInfo(Guid DatasetId, string DatasetName, Guid TemplateNodeId, int SourceCount, int VisibleCount, int DisplayedCount);
 public sealed record DesignCollectionOccurrence(Guid RepeaterId, Guid TemplateNodeId, Guid SourceNodeId, string? ItemKey, Guid OccurrenceId);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
@@ -286,9 +287,10 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         var designAddresses = new Dictionary<Guid, (Guid Source, Guid? Owner, string? Key)>();
         var designSampleTemplate = query.DesignSampleIndex is not null && document.Nodes.Any(n => n.Repeater?.TemplateNodeId == query.AuthoringRootId) ? query.AuthoringRootId : null;
         var designProjection = query.DesignDataPreview || designSampleTemplate is not null;
+        var designComponentProjection = query.Viewport is null && query.PreviewSession is null && document.ComponentInstances.Count > 0;
         var designSources = designProjection ? document.Nodes.ToDictionary(n => n.Id) : null;
         const int designLimit = 20;
-        if (designProjection || query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
+        if (designProjection || designComponentProjection || query.Viewport is not null || document.Nodes.Any(n => n.TabControl is not null || n.Kind == "NumericInput" || n.Kind == "Button" || n.Kind == "TextInput" || ControlTemplateContracts.IsToggle(n.Kind) || ControlTemplateContracts.IsRange(n.Kind) || ControlTemplateContracts.IsDisclosure(n.Kind)) || query.SemanticPartStates is { Count: > 0 })
         {
             var semantic = query.PreviewSession is null ? query.SemanticPartStates : query.SemanticPartStates?.Where(s => s.PartKey is null).ToArray();
             Dictionary<(Guid ControlId, Guid SourceTabId), Guid>? aliases = semantic is { Count: > 0 } ? new() : null;
@@ -308,6 +310,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                  evaluateParameter: query.PreviewSession is { } parameterSession ? parameterSession.EvaluateComponentParameter : null,
                  designCollectionLimit: query.DesignDataPreview ? designLimit : null,
                  designSampleTemplate: designSampleTemplate, designSampleIndex: query.DesignSampleIndex ?? 0,
+                 expandDesignComponents: designComponentProjection,
                  runtimeAddress: !designProjection ? null : (id, sourceId, scope, owner, key, componentSource, componentOccurrence) => designAddresses[id] = (sourceId, owner, key),
                  runtimeCollection: !designProjection ? null : (id, info) =>
                  {
@@ -435,6 +438,25 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             }
             return null;
         }
+        var authoredNodes = designComponentProjection ? sourceDocument.Nodes.ToDictionary(n => n.Id) : null;
+        var authoredInstances = designComponentProjection ? sourceDocument.ComponentInstances.Select(i => i.NodeId).ToHashSet() : null;
+        // The instance root keeps its authored identity. Only generated private
+        // descendants route selection to it; actual authored slot content keeps
+        // its own identity, even when projected inside a virtual container.
+        Guid? DesignComponentOwner(Guid id)
+        {
+            if (authoredInstances is null || authoredNodes is null || renderParents is null) return null;
+            if (authoredInstances.Contains(id)) return id;
+            if (authoredNodes.ContainsKey(id)) return null;
+            var current = id;
+            while (renderParents.TryGetValue(current, out var parent))
+            {
+                if (authoredInstances.Contains(parent)) return parent;
+                if (authoredNodes.ContainsKey(parent)) return null;
+                current = parent;
+            }
+            return null;
+        }
         var rows = runtimeBoxes.Select(box =>
         {
             var nodeId = box.ObjectId;
@@ -445,8 +467,10 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             if (renderNodes?.TryGetValue(nodeId, out var node) == true)
             {
                 var tab = node.TabControl;
+                var componentOwner = DesignComponentOwner(node.Id);
+                var privateVisual = componentOwner is Guid ownerId && ownerId != node.Id;
                 renderNode = new(node.Id, "node", Kind: node.Kind, Properties: node.Properties,
-                    ChildCount: node.ChildIds.Count, Name: node.Name, ParentId: renderParents![node.Id],
+                    ChildCount: node.ChildIds.Count, Name: componentOwner == node.Id ? authoredNodes!.GetValueOrDefault(node.Id)?.Name ?? node.Name : node.Name, ParentId: renderParents![node.Id],
                     CanContainChildren: profile.CanContainChildren(node.Kind),
                     TabControl: tab is null ? null : tab with { Tabs = Array.AsReadOnly(tab.Tabs.ToArray()) }, TabHeader: node.TabHeader,
                     TemplateVisual: node.TemplateVisual ? true : null, TabHeaderPanel: node.TabHeaderPanel ? true : null,
@@ -455,7 +479,8 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                     RangePart: node.RangePart ?? (node.RangeOwner is { Kind: "ProgressBar" } progress ? progress : null),
                     DisclosurePart: node.DisclosurePart, DisclosureVisualPart: node.DisclosureVisualPart,
                     DisclosureOwner: node.DisclosureOwner,
-                    DesignCollection: designCollections.GetValueOrDefault(nodeId), DesignOccurrence: DesignOccurrence(nodeId));
+                    DesignCollection: privateVisual ? null : designCollections.GetValueOrDefault(nodeId),
+                    DesignOccurrence: privateVisual ? null : DesignOccurrence(nodeId), DesignComponentOwnerId: componentOwner);
             }
             return new ScreenLayoutRow(box with
             {

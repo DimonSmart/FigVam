@@ -407,6 +407,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     const wrapper = document.createElement('div');
     wrapper.className = 'visual-node';
     wrapper.dataset.visualNode = id;
+    if(!options.preview&&node.designComponentOwnerId)wrapper.dataset.designComponentOwner=node.designComponentOwnerId;
     if(!options.preview&&node.designCollection){
       const c=node.designCollection;
       wrapper.dataset.designCollection=c.datasetName+' · '+c.visibleCount+' items'+(c.displayedCount<c.visibleCount?' · showing first '+c.displayedCount:'');
@@ -898,7 +899,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         childHost.style.overflowX = horizontal ? axisOverflow : 'hidden';
         childHost.style.overflowY = vertical ? axisOverflow : 'hidden';
         childHost.style.pointerEvents = 'auto';
-        childHost.tabIndex = node.templateVisual ? -1 : 0;
+        childHost.tabIndex = node.templateVisual || !options.preview&&node.designComponentOwnerId ? -1 : 0;
         childHost.setAttribute('aria-label', node.name || 'Scroll container');
         childHost.dataset.scrollbarVisibility = String(visibility ?? 'Auto');
         const origin = origins.get(id);
@@ -1074,7 +1075,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       handle.setAttribute('aria-valuemin',String((box.splitMinimumRatio??0)*100));
       handle.setAttribute('aria-valuemax',String((box.splitMaximumRatio??1)*100));
       handle.setAttribute('aria-valuenow',String((box.splitActualRatio??0.5)*100));
-      if (node.templateVisual) {handle.inert=true;handle.style.pointerEvents='none';}
+      if (node.templateVisual || !options.preview&&node.designComponentOwnerId) {handle.inert=true;handle.style.pointerEvents='none';}
       if (options.preview && !node.templateVisual && options.setSplit) {
         handle.tabIndex=0;
         const change=options.setSplit;
@@ -1087,6 +1088,21 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       // Do not disable authored visuals or change their opacity. Only block input.
       wrapper.tabIndex=-1;
       for(const child of wrapper.querySelectorAll<HTMLElement>('input,button,select,textarea,[tabindex],[data-splitter]'))child.tabIndex=-1;
+    }
+    if(!options.preview&&node.designComponentOwnerId){
+      // A component is painted as a whole and receives selection on its wrapper.
+      // Keep the child host live for real authored slot children; only this
+      // occurrence's native controls and generated interaction surfaces are inert.
+      wrapper.style.pointerEvents='auto';
+      wrapper.tabIndex=-1;
+      surface.inert=true;
+      surface.tabIndex=-1;
+      surface.style.pointerEvents='none';
+      if(childHost){childHost.inert=false;childHost.tabIndex=-1;childHost.style.pointerEvents='none';}
+      for(const element of wrapper.querySelectorAll<HTMLElement>('input,button,select,textarea,[tabindex],[data-control-part],[data-splitter]')){
+        if(element===childHost)continue;
+        element.inert=true;element.tabIndex=-1;element.style.pointerEvents='none';
+      }
     }
     elements.set(id, childHost ?? wrapper);
   }

@@ -1,3 +1,4 @@
+import { authoredParent, isComponentVisual } from './canvas-model';
 import { nodeTransform, rotatesAroundCenter } from './node-transform';
 import { planComponentDrop, type ComponentPlacement } from './component-placement';
 import { resolvePropertyToken } from '../core/tokens/token-resolution.js';
@@ -69,7 +70,7 @@ export function createCanvasNodeEditor({
   function startSplit(event:PointerEvent,id:string){
     const model=getModel(),parent=model?.nodes.get(id),wrapper=gridWrapper(id),box=model?.boxes.get(id);
     if(!model||!parent||!wrapper||!box?.splitAvailableLength||!writable()||isEditPending()||
-      model.revision!==getContext().revision||inheritedLock(model,id))return;
+      model.revision!==getContext().revision||parent.designComponentOwnerId||inheritedLock(model,id))return;
     const [x,y]=gridLocal(wrapper,event.clientX,event.clientY,getScale());
     viewport.focus({preventScroll:true});
     splitGesture={pointer:event.pointerId,model,parent,wrapper,x,y,scale:getScale(),
@@ -97,13 +98,14 @@ export function createCanvasNodeEditor({
     previewSplit(g.parent.id,null);
     if(commit&&g.ratio!==null&&g.ratio!==g.model.boxes.get(g.parent.id)?.splitActualRatio&&
       g.model===getModel()&&g.model.revision===getContext().revision&&writable())
-      editBatch([{action:'set',nodeId:g.parent.id,expectedParentId:g.parent.parentId,
+      editBatch([{action:'set',nodeId:g.parent.id,expectedParentId:authoredParent(g.parent),
         properties:{splitRatio:{type:'number',value:g.ratio}}}],g.model.revision,()=>{});
   }
   const gridOverlay=document.createElement('div');gridOverlay.className='canvas-grid-overlay';
   const dropHighlight=document.createElement('div');dropHighlight.className='canvas-grid-drop';dropHighlight.hidden=true;
   function gridWrapper(id:string){return boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(id)}"]`);}
   function gridGeometry(model:CanvasModel,parent:CanvasNode){
+    if(parent.designComponentOwnerId)return null;
     const box=model.boxes.get(parent.id);
     return box?.gridColumnBounds&&box.gridRowBounds?{columns:box.gridColumnBounds,rows:box.gridRowBounds}:null;
   }
@@ -144,7 +146,7 @@ export function createCanvasNodeEditor({
   }
   function startGrid(event:PointerEvent,model:CanvasModel,parent:CanvasNode,details:{kind:'resize';axis:GridAxis;index:number}|{kind:'drop';node:CanvasNode}){
     const wrapper=gridWrapper(parent.id);
-    if(!wrapper||!writable()||isEditPending()||model.revision!==getContext().revision)return false;
+    if(!wrapper||parent.designComponentOwnerId||!writable()||isEditPending()||model.revision!==getContext().revision)return false;
     gridGesture={...details,pointer:event.pointerId,model,parent,wrapper,startX:event.clientX,startY:event.clientY,scale:getScale(),operations:null,moved:false};
     drawGrid(model,parent,false);
     viewport.setPointerCapture(event.pointerId);
@@ -203,7 +205,7 @@ export function createCanvasNodeEditor({
     const model = getModel();
     if (!id || !model) return null;
     const node = model.nodes.get(id);
-    if (!node || node.designOccurrence || inheritedLock(model,id)) return null;
+    if (!node || node.designOccurrence || isComponentVisual(node) || inheritedLock(model,id)) return null;
     const definitions = model.kinds.get(node.kind)?.properties;
     const bounds = model.boxes.get(id)?.bounds, parentBounds = model.boxes.get(node.parentId)?.bounds;
     if (!definitions || !bounds || !parentBounds) return null;
@@ -314,7 +316,7 @@ export function createCanvasNodeEditor({
     const first=edits[0];if(!first)return {x,y};
     const add=(b:Bounds)=>{x.push(b.x,b.x+b.width/2,b.x+b.width);y.push(b.y,b.y+b.height/2,b.y+b.height);};
     for(const parent of parents){const wrapper=parent===first.model.screen?boundary:boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(parent)}"]`);if(wrapper)add(screenBounds(wrapper));}
-    for(const node of first.model.orderedNodes){if(excluded.has(node.id)||!parents.has(node.parentId))continue;
+    for(const node of first.model.orderedNodes){if(excluded.has(node.id)||isComponentVisual(node)||!parents.has(node.parentId))continue;
       const wrapper=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);
       if(wrapper&&wrapper.getClientRects().length&&getComputedStyle(wrapper).visibility!=='hidden')add(screenBounds(wrapper));
     }
@@ -497,10 +499,10 @@ export function createCanvasNodeEditor({
   }
 
   function commit(edit: Edit,others:Edit[]=[]) {
-    if(others.length||(getContext().selectedIds?.length??0)>1){const edits=[edit,...others];const operations=edits.filter(e=>Object.keys(e.properties).length).map(e=>({action:'set' as const,nodeId:e.node.id,expectedParentId:e.node.parentId,properties:e.properties}));if(!operations.length)return;const settle=(confirmed:boolean)=>{if(!confirmed)edits.forEach(restore);};if(!editBatch(operations,edit.revision,settle))settle(false);return;}
+    if(others.length||(getContext().selectedIds?.length??0)>1){const edits=[edit,...others];const operations=edits.filter(e=>Object.keys(e.properties).length).map(e=>({action:'set' as const,nodeId:e.node.id,expectedParentId:authoredParent(e.node),properties:e.properties}));if(!operations.length)return;const settle=(confirmed:boolean)=>{if(!confirmed)edits.forEach(restore);};if(!editBatch(operations,edit.revision,settle))settle(false);return;}
     if (!Object.keys(edit.properties).length) return;
     const accepted = editGeometry({
-      nodeId: edit.node.id, expectedParentId: edit.node.parentId,
+      nodeId: edit.node.id, expectedParentId: authoredParent(edit.node),
       expectedRevision: edit.revision, properties: edit.properties
     }, confirmed => { if (!confirmed) restore(edit); });
     if (!accepted) restore(edit);
@@ -557,13 +559,17 @@ export function createCanvasNodeEditor({
     if(!plan||!insertComponent(plan.id,plan.placement,plan.model.revision))setHint('Не удалось вставить компонент в выбранную область.');
   },{signal});
   window.addEventListener('dragend',()=>{if(!componentDropMarker.hidden)clearComponentDrop();finishComponentDrag();},{signal});
+  function authoredWrapper(wrapper:HTMLElement|null):HTMLElement|null {
+    const node=wrapper?.dataset.visualNode?getModel()?.nodes.get(wrapper.dataset.visualNode):undefined;
+    return node&&isComponentVisual(node)?gridWrapper(node.designComponentOwnerId!):wrapper;
+  }
   function collectionTarget(element:Element|null){
     const model=getModel();
     if(!model||!element||!boundary.contains(element))return null;
     const wrapper=element.closest<HTMLElement>('[data-visual-node]');
     let node=wrapper?.dataset.visualNode?model.nodes.get(wrapper.dataset.visualNode):undefined;
     // Nested projected repeaters are not authored independently in this screen.
-    if(!node?.designOccurrence&&!node?.designCollection)return null;
+    if(node?.designComponentOwnerId||!node?.designOccurrence&&!node?.designCollection)return null;
     const root=getContext().authoringRoot;
     if(root&&node.designOccurrence){
       const target=model.nodes.get(root),owner=model.nodes.get(node.designOccurrence.repeaterId);
@@ -575,7 +581,7 @@ export function createCanvasNodeEditor({
   viewport.addEventListener('dblclick',event=>{
     const collection=collectionTarget(event.target instanceof Element?event.target:null);
     if(collection){event.preventDefault();event.stopPropagation();editCollectionTemplate(collection.collection.templateNodeId);return;}
-    const wrapper=document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-visual-node]')??null;
+    const wrapper=authoredWrapper(document.elementFromPoint(event.clientX,event.clientY)?.closest<HTMLElement>('[data-visual-node]')??null);
     if(!wrapper||!boundary.contains(wrapper)||wrapper.hasAttribute('data-template-visual'))return;
     const path=groupPath(wrapper),index=path.findIndex(item=>item.dataset.visualNode===getContext().selection?.id);
     const next=target((path[Math.max(0,index-1)]??wrapper).dataset.visualNode);
@@ -590,7 +596,9 @@ export function createCanvasNodeEditor({
       event.preventDefault();event.stopPropagation();viewport.focus({preventScroll:true});
       selectLayer(collection.node,collection.model.orderedNodes,event.shiftKey||event.ctrlKey||event.metaKey?'toggle':'replace');return;
     }
-    const splitter=event.target instanceof Element?event.target.closest<HTMLElement>('[data-splitter]'):null;
+    const hit=event.target instanceof Element?event.target.closest<HTMLElement>('[data-visual-node]'):null;
+    const privateVisual=!!hit&&authoredWrapper(hit)!==hit;
+    const splitter=!privateVisual&&event.target instanceof Element?event.target.closest<HTMLElement>('[data-splitter]'):null;
     if(splitter&&event.button===0){
       event.preventDefault();event.stopPropagation();
       if(splitter.dataset.splitter)startSplit(event,splitter.dataset.splitter);
@@ -605,7 +613,7 @@ export function createCanvasNodeEditor({
       }
       return;
     }
-    let wrapper = resize?selectedWrapper:event.target instanceof Element ? event.target.closest<HTMLElement>('[data-visual-node]') : null;
+    let wrapper = resize?selectedWrapper:authoredWrapper(hit);
     if (!wrapper || !boundary.contains(wrapper)) {
       if(event.button!==0)return;
       const model=getModel();
@@ -625,7 +633,7 @@ export function createCanvasNodeEditor({
     if (getContext().selection?.id !== id && selectLayer(selected.node, selected.model.orderedNodes,ids.includes(selected.node.id)?'preserve':'replace') === false) return;
     const gridParent=selected.model.nodes.get(selected.node.parentId);
     const cell=selected.model.boxes.get(selected.node.id);
-    if(!resize&&gridParent&&cell?.gridRow!==undefined&&cell.gridColumn!==undefined&&(getContext().selectedIds?.length??0)<=1){
+    if(!resize&&gridParent&&!gridParent.designComponentOwnerId&&cell?.gridRow!==undefined&&cell.gridColumn!==undefined&&(getContext().selectedIds?.length??0)<=1){
       startGrid(event,selected.model,gridParent,{kind:'drop',node:selected.node});return;
     }
     const roots=selectionRoots(selected.model,getContext().selectedIds??[selected.node.id]);
@@ -670,7 +678,7 @@ export function createCanvasNodeEditor({
     track(event);
     if(splitGesture?.pointer===event.pointerId){finishSplit(true);return;}
     if(gridGesture?.pointer===event.pointerId){finishGrid(true);return;}
-    if(region?.pointer===event.pointerId){const current=region,b=regionBounds(event);cancelRegion();if(b&&current.model===getModel()&&current.scale===getScale()){const items=current.model.orderedNodes.filter(node=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);if(node.designOccurrence||node.templateVisual||!el||inheritedLock(current.model,node.id)||getComputedStyle(el).visibility==='hidden'||!el.getClientRects().length)return false;const r=el.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom;});selectRegion(items,current.model.orderedNodes,current.add);}return;}
+    if(region?.pointer===event.pointerId){const current=region,b=regionBounds(event);cancelRegion();if(b&&current.model===getModel()&&current.scale===getScale()){const items=current.model.orderedNodes.filter(node=>{const el=boundary.querySelector<HTMLElement>(`[data-visual-node="${CSS.escape(node.id)}"]`);if(node.designOccurrence||node.templateVisual||isComponentVisual(node)||!el||inheritedLock(current.model,node.id)||getComputedStyle(el).visibility==='hidden'||!el.getClientRects().length)return false;const r=el.getBoundingClientRect();return r.left>=b.left&&r.right<=b.right&&r.top>=b.top&&r.bottom<=b.bottom;});selectRegion(items,current.model.orderedNodes,current.add);}return;}
     if (gesture?.pointer === event.pointerId) {const edit=release(gesture);commit(edit,edit.others);}
   }, { signal });
   for (const type of ['pointercancel', 'lostpointercapture'] as const) {

@@ -1,4 +1,4 @@
-import type { CanvasModel, CanvasNode, NodeProperties } from './canvas-model';
+import { authoredParent, isComponentVisual, type CanvasModel, type CanvasNode, type NodeProperties } from './canvas-model';
 import { inheritedLock } from './visual-geometry';
 import type { NodeEdit } from '../features/editor/node-command';
 
@@ -31,8 +31,8 @@ export function gridValue(model:CanvasModel,node:CanvasNode,name:string):unknown
 const names=(axis:GridAxis)=>axis==='row'?['gridRows','gridRow','gridRowSpan'] as const:['gridColumns','gridColumn','gridColumnSpan'] as const;
 const num=(model:CanvasModel,node:CanvasNode,name:string,fallback:number)=>Number(gridValue(model,node,name)??fallback);
 const number=(value:number)=>({type:'number' as const,value});
-const set=(node:CanvasNode,properties:NodeProperties):NodeEdit=>({action:'set',nodeId:node.id,expectedParentId:node.parentId,properties});
-function children(model:CanvasModel,parent:CanvasNode){return model.orderedNodes.filter(n=>n.parentId===parent.id).map(n=>model.nodes.get(n.id)??n);}
+const set=(node:CanvasNode,properties:NodeProperties):NodeEdit=>({action:'set',nodeId:node.id,expectedParentId:authoredParent(node),properties});
+function children(model:CanvasModel,parent:CanvasNode){return model.orderedNodes.filter(n=>n.parentId===parent.id&&!isComponentVisual(n)).map(n=>model.nodes.get(n.id)??n);}
 function validTrack(t:GridTrack){return t.mode==='Content'||Number.isFinite(t.value)&&t.value<=1000000&&(t.mode==='Fill'?t.value>0:t.value>=0);}
 export function gridTracks(model:CanvasModel,parent:CanvasNode,axis:GridAxis):GridTrack[]{
   return parseTracks(gridValue(model,parent,names(axis)[0]));
@@ -70,6 +70,7 @@ function constrainedPlacementFits(model:CanvasModel,parent:CanvasNode,rows:numbe
   return true;
 }
 export function planTrackChange(model:CanvasModel,parent:CanvasNode,axis:GridAxis,change:TrackChange):NodeEdit[]|null{
+  if(parent.designComponentOwnerId)return null;
   if(inheritedLock(model,parent.id))return null;
   const [property,coordinate,span]=names(axis);
   const tracks=gridTracks(model,parent,axis);
@@ -118,6 +119,7 @@ export function planTrackChange(model:CanvasModel,parent:CanvasNode,axis:GridAxi
   return [set(parent,{[property]:{type:'string',value}}),...ops];
 }
 export function planTrackResize(model:CanvasModel,parent:CanvasNode,axis:GridAxis,index:number,delta:number):NodeEdit[]|null{
+  if(parent.designComponentOwnerId)return null;
   if(inheritedLock(model,parent.id)||!Number.isFinite(delta))return null;
   const tracks=gridTracks(model,parent,axis),original=serializeTracks(tracks),a=tracks[index],b=tracks[index+1];
   if(!a)return null;

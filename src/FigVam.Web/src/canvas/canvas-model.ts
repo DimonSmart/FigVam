@@ -29,7 +29,12 @@ export interface DisclosureVisualPart { controlId: string; kind: string; role: s
 
 export interface DesignCollectionInfo {datasetId:string;datasetName:string;templateNodeId:string;sourceCount:number;visibleCount:number;displayedCount:number}
 export interface DesignCollectionOccurrence {repeaterId:string;templateNodeId:string;sourceNodeId:string;itemKey:string|null;occurrenceId:string}
-export interface CanvasNode { designCollection?:DesignCollectionInfo; designOccurrence?:DesignCollectionOccurrence; repeater?:import('../api/schema.generated').components['schemas']['NodeRepeater']; disclosureOwner?:DisclosureOwner|null;disclosurePart?:DisclosurePart|null;disclosureVisualPart?:DisclosureVisualPart|null;rangePart?:RangePart;textInputPart?:TextInputPart;togglePart?:TogglePart;buttonState?:number;buttonUsesNativeState?:boolean;numericPart?:NumericPart;numericTemplateOwner?:boolean;controlTemplate?:ControlTemplateConfiguration; tabHeader?:TabHeader;tabControl?:CanvasTabs;templateVisual?:boolean;tabHeaderPanel?:boolean; id: string; parentId: string; kind: string; name?: string; childCount?:number; canContainChildren?:boolean; properties: NodeProperties }
+export interface CanvasNode { designComponentOwnerId?:string; authoredParentId?:string; designCollection?:DesignCollectionInfo; designOccurrence?:DesignCollectionOccurrence; repeater?:import('../api/schema.generated').components['schemas']['NodeRepeater']; disclosureOwner?:DisclosureOwner|null;disclosurePart?:DisclosurePart|null;disclosureVisualPart?:DisclosureVisualPart|null;rangePart?:RangePart;textInputPart?:TextInputPart;togglePart?:TogglePart;buttonState?:number;buttonUsesNativeState?:boolean;numericPart?:NumericPart;numericTemplateOwner?:boolean;controlTemplate?:ControlTemplateConfiguration; tabHeader?:TabHeader;tabControl?:CanvasTabs;templateVisual?:boolean;tabHeaderPanel?:boolean; id: string; parentId: string; kind: string; name?: string; childCount?:number; canContainChildren?:boolean; properties: NodeProperties }
+/** Render-only descendants of an authored component instance, never editable layers. */
+export function isComponentVisual(node:{id:string;designComponentOwnerId?:string}|undefined):boolean {
+  return !!node?.designComponentOwnerId&&node.designComponentOwnerId!==node.id;
+}
+export function authoredParent(node:CanvasNode):string{return node.authoredParentId??node.parentId;}
 export interface CanvasKind { properties: PropertyDefinitions; semanticRole: string; canContainChildren: boolean; previewEvents: number[] }
 export interface CanvasModel {
   screen: string; revision: number; theme?: Theme; nodes: ReadonlyMap<string, CanvasNode>; orderedNodes: CanvasNode[];

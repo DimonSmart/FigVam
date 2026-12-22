@@ -83,7 +83,7 @@ test('empty virtual component slots are highlighted on the main canvas and inspe
   await expect(marker).toHaveCount(0);
 
   const first = canvas.locator(`[data-visual-node="${gallery.first}"]`);
-  await first.click();
+  await first.click({ position: { x: 10, y: 10 } });
   await expect(inspector).toBeVisible();
   if(!await extras.evaluate(section=>section.open))await extras.locator('summary').first().click();
   await inspector.getByRole('button', { name: 'Показать область Content', exact: true }).click();
@@ -161,7 +161,7 @@ test('instance inspector edits all seven typed component parameter values', asyn
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
   await page.getByRole('button', { name: '02 — Instance overrides and slots · 900 × 620', exact: true }).click();
-  await page.locator('#screen-boundary').locator(`[data-visual-node="${gallery.first}"]`).click();
+  await page.locator('#screen-boundary').locator(`[data-visual-node="${gallery.first}"]`).click({ position: { x: 10, y: 10 } });
   const inspector = page.locator('.component-instance-inspector');
   await expect(inspector).toBeVisible();
   const values = [

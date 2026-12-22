@@ -44,7 +44,7 @@ function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefi
 }
 function definitionValue(value:unknown):unknown{return value&&typeof value==='object'&&'value' in value?value.value:undefined;}
 import { createNodeValueSpec, createValueField, styleReferenceChoices, propertyLabel, shadowPreset, gradientPreset, type ValueField, type EditKind } from '../../ui/property-value';
-import { inspectorGroups, inspectorSections } from '../../ui/inspector-schema';
+import { inspectorGroups, inspectorSections, instanceInspectorFields } from '../../ui/inspector-schema';
 import { createPropertyFieldModels, type FieldPresentation } from '../../ui/property-layout';
 
 const canEdit = (role:string|null) => role === 'Owner' || role === 'Editor';
@@ -205,7 +205,9 @@ export function createVisualNodeEditor({
       const key = scope && `${scope}:${context.revision}:${context.variantId ?? "base"}:${context.navigationEpoch}:${context.authoringRoot??""}:${context.authoringVariant??""}`;
       const selectionId = context.selection?.id;
       // UI identity follows selection, not the document revision.
-      const renderKey = `${scope}:${context.variantId ?? "base"}:${selectionId}:${context.selectedIds?.join(',')}:${context.documentRole}:${context.navigationEpoch}:${context.theme}:${context.authoringRoot??""}:${context.authoringVariant??""}`;
+      const visual=selectionId?getCanvasModel()?.nodes.get(selectionId):undefined;
+      const placementKey=visual&&visual.designComponentOwnerId===selectionId?JSON.stringify([...instanceInspectorFields].map(name=>visual?.properties[name])):'';
+      const renderKey = `${scope}:${context.variantId ?? "base"}:${selectionId}:${context.selectedIds?.join(',')}:${context.documentRole}:${context.navigationEpoch}:${context.theme}:${context.authoringRoot??""}:${context.authoringVariant??""}:${placementKey}`;
       if (modelKey !== key) load(key, scope);
       if (loadedKey !== renderKey) {
         loadedKey = renderKey;
@@ -353,7 +355,9 @@ export function createVisualNodeEditor({
       const canClearBorderStyle=prefix==='visual-property'&&name==='borderStyle'&&definition.type==='StyleReference'&&
         !definition.required&&!context.variantId&&!context.authoringRoot;
       const signature=JSON.stringify([definition,choices,Boolean(state),context.theme,canClearBorderStyle]);
-      const inherited=inheritedValue(name),initial=inherited??values?.[name];
+      const visual=prefix==='visual-property'&&node?getCanvasModel()?.nodes.get(node.id):undefined;
+      const componentPlacement=visual&&visual.designComponentOwnerId===node?.id&&instanceInspectorFields.has(name)?visual?.properties[name]:undefined;
+      const inherited=inheritedValue(name),initial=inherited??values?.[name]??componentPlacement;
       const valueSignature=JSON.stringify(initial??definition.defaultValue);
       const previous=existing.get(name);
       let field:Field;
@@ -411,7 +415,8 @@ export function createVisualNodeEditor({
               const pending=automatic.get(state);
               pending?.fields.delete('width');pending?.fields.delete('height');
               const otherName=name==='width'?'height':'width',other=inspectorFields.get(otherName),defs=model.kinds.get(node.kind)?.properties;
-              const width=node.properties.width??defs?.width?.defaultValue,height=node.properties.height??defs?.height?.defaultValue;
+              const visual=getCanvasModel()?.nodes.get(node.id);
+              const width=node.properties.width??visual?.properties.width??defs?.width?.defaultValue,height=node.properties.height??visual?.properties.height??defs?.height?.defaultValue;
               const changed=propertyValue(field.validate(false).value);
               if(width?.type==='number'&&height?.type==='number'&&other&&changed?.type==='number'){
                 const range=(key:string)=>({min:defs?.[key]?.minimum??0,max:defs?.[key]?.maximum??Infinity});
@@ -930,11 +935,11 @@ export function createVisualNodeEditor({
     if(action==='duplicate-group'||action==='paste-group'){
       const id=action==='paste-group'&&groupClipboard?.documentId===context.documentId?groupClipboard.nodeId:action==='duplicate-group'&&ids.length===1?ids[0]:undefined;
       const source=id?drawing.nodes.get(id):undefined;
-      return source?.kind==='Group'?[{action:'duplicate-group',nodeId:crypto.randomUUID(),nodeIds:[source.id],parentId:source.parentId}]:[];
+      return source?.kind==='Group'&&!source.designComponentOwnerId&&!source.authoredParentId?[{action:'duplicate-group',nodeId:crypto.randomUUID(),nodeIds:[source.id],parentId:source.parentId}]:[];
     }
     if(action==='convert-group'){
       const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;
-      return source?.kind==='Frame'&&(source.childCount??drawing.orderedNodes.filter(n=>n.parentId===source.id).length)>0?[{action:'convert-group',nodeId:source.id,parentId:source.parentId}]:[];
+      return source?.kind==='Frame'&&!source.designComponentOwnerId&&!source.authoredParentId&&(source.childCount??drawing.orderedNodes.filter(n=>n.parentId===source.id).length)>0?[{action:'convert-group',nodeId:source.id,parentId:source.parentId}]:[];
     }
     if(action==='paste'){
       if(!appearanceClipboard||appearanceClipboard.documentId!==context.documentId)return [];
@@ -949,7 +954,7 @@ export function createVisualNodeEditor({
   function publishVisualActions(blocked:boolean){
     const ids=context.selectedIds??(context.selection?[context.selection.id]:[]),drawing=getCanvasModel(),available:VisualAction[]=[];
     if(drawing&&drawing.revision===context.revision&&ids.length){
-      if(ids.length===1){available.push('copy');if(drawing.nodes.get(ids[0]??'')?.kind==='Group')available.push('copy-group');}
+      if(ids.length===1&&!drawing.nodes.get(ids[0]??'')?.designComponentOwnerId){available.push('copy');if(drawing.nodes.get(ids[0]??'')?.kind==='Group')available.push('copy-group');}
       if(!blocked&&!context.authoringVariant&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','paste-group'] as VisualAction[]){
         const changes=planAction(action,drawing,ids);
         if(changes.length&&(!context.variantId||changes.every(op=>op.action==='set'||op.action==='remove')))available.push(action);

@@ -135,7 +135,7 @@ function createSelectionActionsModel(){
         if(!surface)return;
         // Never offer destructive commands for a different layer than the selection.
         const layer=event.target.closest<HTMLElement>('[role=treeitem][data-id],[data-visual-node]');
-        const targetId=layer?.dataset.id??layer?.dataset.visualNode;
+        const targetId=layer?.dataset.id??layer?.dataset.designComponentOwner??layer?.dataset.visualNode;
         if(targetId&&!p.selectedIds.includes(targetId)){close();return;}
         event.preventDefault();
         place(event.clientX,event.clientY,surface.id==='layers'?layer??surface:surface);

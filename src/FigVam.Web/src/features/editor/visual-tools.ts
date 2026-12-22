@@ -1,3 +1,4 @@
+import { authoredParent } from '../../canvas/canvas-model';
 import { isTypographyField } from '../../core/tokens/token-model';
 import { rotatesAroundCenter } from '../../canvas/node-transform';
 import type { NodePropertyValue } from '../../core/tokens/token-model';
@@ -68,7 +69,7 @@ export function alignment(model:CanvasModel,ids:readonly string[],action:AlignAc
     for(const [name,value] of Object.entries(properties)){
       if(value?.type!=='number'||value.value<(defs?.[name]?.minimum??-Infinity)||value.value>(defs?.[name]?.maximum??Infinity)){invalid=true;return;}
     }
-    if(Object.keys(properties).length)edits.push({action:'set',nodeId:item.node.id,expectedParentId:item.node.parentId,properties});
+    if(Object.keys(properties).length)edits.push({action:'set',nodeId:item.node.id,expectedParentId:authoredParent(item.node),properties});
   };
   if(action.startsWith('distribute')){
     if(items.length<3)return [];
@@ -94,7 +95,7 @@ export interface AppearanceClipboard {values:NodeProperties;absent:string[];defi
 export function copyAppearance(model:CanvasModel,id:string):AppearanceClipboard {
   const node=model.nodes.get(id),defs=node&&model.kinds.get(node.kind)?.properties;
   const values:NodeProperties={},absent:string[]=[];
-  if(node&&defs)for(const name of appearance){
+  if(node&&defs&&!node.designComponentOwnerId)for(const name of appearance){
     const def=defs[name];if(!def)continue;
     const styled=textStyleFields.has(name)&&(node.properties.textStyle?.type==='style'||(isTypographyField(name)&&node.properties.typography?.type==='token'))||borderStyleFields.has(name)&&node.properties.borderStyle?.type==='style';
     const value=node.properties[name]??(styled?undefined:def.defaultValue);
@@ -104,7 +105,7 @@ export function copyAppearance(model:CanvasModel,id:string):AppearanceClipboard 
 }
 export function pasteAppearance(model:CanvasModel,ids:readonly string[],source:AppearanceClipboard):NodeEdit[]{
   return ids.flatMap(id=>{const node=model.nodes.get(id),defs=node&&model.kinds.get(node.kind)?.properties;
-    if(!node||!defs||inheritedLock(model,id))return [];
+    if(!node||!defs||node.designComponentOwnerId||inheritedLock(model,id))return [];
     const compatible=(name:string)=>{const a=source.definitions[name],b=defs[name];return !!a&&!!b&&a.type===b.type&&a.tokenType===b.tokenType&&a.tokenCategory===b.tokenCategory&&a.styleType===b.styleType;};
     const properties=Object.fromEntries(Object.entries(source.values).filter(([name,value])=>{
       const def=defs[name];if(!compatible(name)||!value||!def)return false;
@@ -143,13 +144,13 @@ export function pasteVariantAppearance(model:CanvasModel,ids:readonly string[],s
 // The shared server command calculates geometry across all screen variants.
 export function grouping(model:CanvasModel,ids:readonly string[],groupId:string):NodeEdit[]{
   const nodes=selection(model,ids),first=nodes[0];
-  if(!first||nodes.length<2||!eligible(model,nodes))return [];
+  if(!first||nodes.length<2||!eligible(model,nodes)||nodes.some(n=>!!n.authoredParentId))return [];
   return [{action:'group',nodeId:groupId,nodeIds:nodes.map(n=>n.id),parentId:first.parentId}];
 }
 export function ungrouping(model:CanvasModel,id:string):NodeEdit[]{
   const group=model.nodes.get(id);
   if(!group||inheritedLock(model,id))return [];
-  if(group.kind!=='Group')return [];
+  if(group.kind!=='Group'||group.designComponentOwnerId||group.authoredParentId)return [];
   return [{action:'ungroup',nodeId:id,parentId:group.parentId}];
 }
 
@@ -196,7 +197,7 @@ export function commonPropertyEdit(model:PropertyModel,ids:readonly string[],nam
       if(!size||Math.abs(size[name==='width'?0:1]-value.value)>1e-6)return [];
       properties[name==='width'?'height':'width']=num(size[name==='width'?1:0]);
     }
-    ops.push({action:'set',nodeId,properties,...(['x','y'].includes(name)?{expectedParentId:node.parentId}:{})});
+    ops.push({action:'set',nodeId,properties,...(['x','y'].includes(name)?{expectedParentId:authoredParent(node)}:{})});
   }
   return ops;
 }

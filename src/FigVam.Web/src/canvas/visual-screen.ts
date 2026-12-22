@@ -722,7 +722,12 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     ]);
     signal.throwIfAborted();
     currentSignal.throwIfAborted();
-    const orderedNodes = layout.renderNodes ?? structure;
+    const authored=new Map(structure.map(n=>[n.id,n]));
+    const orderedNodes = (layout.renderNodes ?? structure).map(node=>{
+      const source=authored.get(node.id);
+      return parameters?.previewWidth==null&&source&&source.parentId!==node.parentId
+        ? {...node,authoredParentId:source.parentId}:node;
+    });
     const overrides = new Map(layout.overrides.map(item => [item.nodeId, item.properties]));
     const model: DrawingModel = {
       ...shared, screen, revision: start.revision, theme, scenarios: scenarios ?? [], diagnostics: layout.diagnostics,
@@ -955,7 +960,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
               void executePreview(0,{nodeId:id,event:'Click',role:'Header',tabId:tab,targetSurfaceId:presentation?.instanceId??emptyOverlayTarget,hasValue:false});
               return;
             }
-            if(model.nodes.get(id)?.designOccurrence)return;
+            if(model.nodes.get(id)?.designOccurrence||model.nodes.get(id)?.designComponentOwnerId)return;
             const values=designTabs;
             if(values.get(id)===tab||values.size>=64&&!values.has(id))return;
             values.set(id,tab);renderActive();

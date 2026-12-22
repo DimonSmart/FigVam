@@ -50,12 +50,15 @@ export function selectionRoots(model:{nodes:ReadonlyMap<string,{parentId:string}
   return [...selected].filter(id=>{let parent=model.nodes.get(id)?.parentId;const visited=new Set<string>();while(parent&&!visited.has(parent)){if(selected.has(parent))return false;visited.add(parent);parent=model.nodes.get(parent)?.parentId;}return true;});
 }
 
-export function inheritedLock(model:{nodes:ReadonlyMap<string,{parentId:string;designOccurrence?:unknown;properties:Record<string,{type:string;value?:unknown}|undefined>}>},id:string):boolean {
+export function inheritedLock(model:{nodes:ReadonlyMap<string,{parentId:string;designOccurrence?:unknown;designComponentOwnerId?:string;properties:Record<string,{type:string;value?:unknown}|undefined>}>},id:string):boolean {
+  const initial=model.nodes.get(id);
+  if(initial?.designComponentOwnerId&&initial.designComponentOwnerId!==id)return true;
   const visited=new Set<string>();
-  for(let node=model.nodes.get(id);node&&!visited.has(node.parentId);node=model.nodes.get(node.parentId)){
-    visited.add(node.parentId);
+  for(let key=id,node=model.nodes.get(key);node&&!visited.has(key);key=node.parentId,node=model.nodes.get(key)){
+    visited.add(key);
     if(node.designOccurrence)return true;
-    if(node.properties.editorLocked?.type==='boolean'&&node.properties.editorLocked.value===true)return true;
+    // Slot content remains authored even though its visual parent is virtual.
+    if((!node.designComponentOwnerId||node.designComponentOwnerId===key)&&node.properties.editorLocked?.type==='boolean'&&node.properties.editorLocked.value===true)return true;
   }
   return false;
 }
