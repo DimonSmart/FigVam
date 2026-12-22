@@ -253,31 +253,41 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
 .app-shell .workspace {
   --workspace-left-track: var(--workspace-left-width, var(--ui-left));
   --workspace-right-track: var(--workspace-right-width, var(--ui-right));
-  --workspace-left-rail: 8px;
-  --workspace-right-rail: 8px;
+  --workspace-rail-open: 6px;
+  --workspace-rail-closed: 10px;
+  --workspace-left-rail: var(--workspace-rail-open);
+  --workspace-right-rail: var(--workspace-rail-open);
   flex: 1 1 0; height: 0; min-height: 0; min-width: 0;
   display: grid; grid-template-columns: var(--workspace-left-track) var(--workspace-left-rail) minmax(0, 1fr) var(--workspace-right-rail) var(--workspace-right-track);
   grid-template-rows: minmax(0, 1fr);
   border: 0; background: var(--ui-canvas);
 }
-.app-shell .workspace.left-collapsed { --workspace-left-track: 0px; --workspace-left-rail: 24px; }
-.app-shell .workspace.right-collapsed { --workspace-right-track: 0px; --workspace-right-rail: 24px; }
+.app-shell .workspace.left-collapsed { --workspace-left-track: 0px; --workspace-left-rail: var(--workspace-rail-closed); }
+.app-shell .workspace.right-collapsed { --workspace-right-track: 0px; --workspace-right-rail: var(--workspace-rail-closed); }
 .workspace > .layers-sidebar { grid-column: 1; grid-row: 1; }
 .workspace > .design-canvas { grid-column: 3; grid-row: 1; }
 .workspace > .properties-sidebar { grid-column: 5; grid-row: 1; }
-.workspace > .workspace-divider { min-width: 0; min-height: 0; padding: 0; border: 0; grid-row: 1; position: relative; z-index: 15; background: var(--ui-surface); }
+.workspace > .workspace-divider { min-width: 0; min-height: 0; padding: 0; border: 0; grid-row: 1; position: relative; z-index: 15; background: transparent; }
 .workspace > .workspace-divider--left { grid-column: 2; border-right: 1px solid var(--ui-border); }
 .workspace > .workspace-divider--right { grid-column: 4; border-left: 1px solid var(--ui-border); }
 .workspace-resize-handle { position: absolute; inset: 0; cursor: col-resize; touch-action: none; }
+/* Keep the visible divider thin while retaining a forgiving pointer target. */
+.workspace-resize-handle::after { content: ''; position: absolute; inset: 0 -3px; }
 .workspace-resize-handle:hover, .workspace-resize-handle:focus-visible, .workspace-resize-handle:active {
   background: var(--ui-selected); outline: 1px solid var(--ui-accent); outline-offset: -1px;
 }
 .app-shell button.workspace-collapse {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  display: grid; place-items: center; padding: 0; width: 20px; max-width: none; height: 40px;
-  border: 1px solid var(--ui-border); border-radius: 5px;
-  background: var(--ui-surface); color: var(--ui-muted);
+  position: absolute; top: 50%; left: 0; transform: translateY(-50%);
+  padding: 0; width: 100%; min-width: 0; height: 38px;
+  border: 0; border-radius: 2px;
+  background: var(--ui-border); color: var(--ui-text);
 }
+.app-shell button.workspace-collapse > svg {
+  position: absolute; top: 50%; left: 50%; width: 100%; height: 16px; transform: translate(-50%, -50%); pointer-events: none;
+}
+.app-shell button.workspace-collapse::after { content: ''; position: absolute; inset: 0 -7px; }
+.workspace-divider--left.is-collapsed .workspace-collapse::after { left: 0; }
+.workspace-divider--right.is-collapsed .workspace-collapse::after { right: 0; }
 .app-shell button.workspace-collapse:hover, .app-shell button.workspace-collapse:focus-visible { color: var(--ui-accent); background: var(--ui-selected); }
 .workspace > .layers-sidebar, .workspace > .properties-sidebar {
   display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden;
@@ -677,10 +687,10 @@ body:has(#editor-view:not([hidden])) .feedback > :not(:empty) {
     box-shadow: 0 12px 24px var(--ui-shadow-color); }
   .workspace > .layers-sidebar { left: 0; width: var(--workspace-left-width); }
   .workspace > .properties-sidebar { right: 0; width: var(--workspace-right-width); }
-  .workspace > .workspace-divider { position: absolute; top: 0; bottom: 0; grid-column: auto; width: 8px; }
+  .workspace > .workspace-divider { position: absolute; top: 0; bottom: 0; grid-column: auto; width: var(--workspace-rail-open); }
   .workspace-divider--left { left: var(--workspace-left-track); }
   .workspace-divider--right { right: var(--workspace-right-track); }
-  .workspace > .workspace-divider.is-collapsed { width: 24px; }
+  .workspace > .workspace-divider.is-collapsed { width: var(--workspace-rail-closed); }
   .app-toolbar .design-mode { display: none; }
 }
 @media (max-width: 640px) {

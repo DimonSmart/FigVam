@@ -40,7 +40,7 @@ export function WorkspaceDivider({side, collapsed, width, min, max, resize, togg
       }}/>}
     <Button className="workspace-collapse sidebar-toggle" title={(collapsed?'Показать ':'Скрыть ')+panel}
       aria-label={'Показать или скрыть '+panel} aria-controls={controls} aria-expanded={!collapsed} onClick={toggle}>
-      <Chevron size={15} aria-hidden="true"/>
+      <Chevron size={16} viewBox="7 4 10 16" strokeWidth={2.25} aria-hidden="true"/>
     </Button>
   </div>;
 }

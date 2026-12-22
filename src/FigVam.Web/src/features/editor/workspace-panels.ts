@@ -12,6 +12,8 @@ const sides = ['left', 'right'] as const;
 const minimum = { left: 180, right: 240 };
 const maximum = 640;
 const compactBreakpoint = 1050;
+const expandedRail = 6;
+const collapsedRail = 10;
 const defaults = (): PanelPreferences => ({
   widths: { left: null, right: null },
   desktop: { left: false, right: false },
@@ -44,7 +46,7 @@ export function panelLayout(viewport: number, preferences: PanelPreferences) {
   const collapsed = preferences[compact ? 'compact' : 'desktop'];
   const defaultWidths = compact ? { left: 290, right: 290 }
     : viewport <= 1240 ? { left: 237, right: 283 } : { left: 260, right: 304 };
-  const maxCompact = Math.max(100, Math.min(maximum, Math.floor(viewport * .82) - 8));
+  const maxCompact = Math.max(100, Math.min(maximum, Math.floor(viewport * .82) - expandedRail));
   const min = compact ? {
     left: Math.min(minimum.left, maxCompact), right: Math.min(minimum.right, maxCompact)
   } : minimum;
@@ -53,7 +55,7 @@ export function panelLayout(viewport: number, preferences: PanelPreferences) {
     right: clamp(preferences.widths.right ?? defaultWidths.right, min.right, compact ? maxCompact : maximum)
   };
   // On desktop leave usable canvas space, including the divider rails.
-  const available = viewport - 320 - (collapsed.left ? 24 : 8) - (collapsed.right ? 24 : 8);
+  const available = viewport - 320 - (collapsed.left ? collapsedRail : expandedRail) - (collapsed.right ? collapsedRail : expandedRail);
   if (!compact) {
     const open = sides.filter(side => !collapsed[side]);
     const total = open.reduce((sum, side) => sum + widths[side], 0);

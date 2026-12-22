@@ -13,7 +13,7 @@ describe('workspace panel sizing', () => {
       const layout = panelLayout(viewport, preferences);
       expect(layout.widths.left).toBeGreaterThanOrEqual(layout.min.left);
       expect(layout.widths.right).toBeGreaterThanOrEqual(layout.min.right);
-      expect(viewport - layout.widths.left - layout.widths.right - 16).toBeGreaterThanOrEqual(320);
+      expect(viewport - layout.widths.left - layout.widths.right - 12).toBeGreaterThanOrEqual(320);
       expect(layout.widths.left).toBeLessThanOrEqual(layout.max.left);
       expect(layout.widths.right).toBeLessThanOrEqual(layout.max.right);
     }

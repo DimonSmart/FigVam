@@ -716,12 +716,13 @@ test('document tabs stay put and side panels resize, collapse and restore locall
   const left=page.locator('.layers-sidebar'),right=page.locator('.properties-sidebar');
   const width=async locator=>(await locator.boundingBox()).width;
   const leftInitial=await width(left),rightInitial=await width(right);
-  for(const side of ['left','right'])expect(await width(page.locator('.workspace-divider--'+side))).toBe(8);
+  for(const side of ['left','right'])expect(await width(page.locator('.workspace-divider--'+side))).toBe(6);
   const canvasInitial=await width(page.locator('#viewport'));
   async function drag(side,delta){
     const box=await page.locator('.workspace-divider--'+side+' .workspace-resize-handle').boundingBox();
-    await page.mouse.move(box.x+box.width/2,box.y+80);
-    await page.mouse.down();await page.mouse.move(box.x+box.width/2+delta,box.y+80,{steps:8});await page.mouse.up();
+    const x=box.x-1;
+    await page.mouse.move(x,box.y+80);
+    await page.mouse.down();await page.mouse.move(x+delta,box.y+80,{steps:8});await page.mouse.up();
   }
   await drag('left',90);
   await expect.poll(()=>width(left)).toBe(leftInitial+90);
@@ -734,11 +735,21 @@ test('document tabs stay put and side panels resize, collapse and restore locall
   await expect.poll(()=>width(right)).toBe(rightInitial+54);
   const leftToggle=page.getByRole('button',{name:'Показать или скрыть слои'});
   const rightToggle=page.getByRole('button',{name:'Показать или скрыть инспектор'});
-  expect(await width(leftToggle)).toBe(20);expect(await width(rightToggle)).toBe(20);
-  await leftToggle.click();await rightToggle.click();
+  async function expectEmbedded(side,expectedWidth){
+    const rail=await page.locator('.workspace-divider--'+side).boundingBox();
+    const button=await page.locator('.workspace-divider--'+side+' .workspace-collapse').boundingBox();
+    expect(rail.width).toBe(expectedWidth);
+    expect(button.width).toBeLessThanOrEqual(rail.width);
+    expect(button.x).toBeGreaterThanOrEqual(rail.x);
+    expect(button.x+button.width).toBeLessThanOrEqual(rail.x+rail.width);
+  }
+  for(const side of ['left','right'])await expectEmbedded(side,6);
+  const leftButton=await leftToggle.boundingBox();
+  await page.mouse.click(leftButton.x-3,leftButton.y+leftButton.height/2);
+  await rightToggle.click();
   await expect(left).toBeHidden();await expect(right).toBeHidden();
   await expect(leftToggle).toBeVisible();await expect(rightToggle).toBeVisible();
-  for(const side of ['left','right'])expect(await width(page.locator('.workspace-divider--'+side))).toBe(24);
+  for(const side of ['left','right'])await expectEmbedded(side,10);
   expect(await width(page.locator('#viewport'))).toBeGreaterThan(canvasInitial);
   await page.getByRole('tab',{name:'Библиотека',exact:true}).click();
   await expect(leftToggle).toBeHidden();await expect.poll(positions).toEqual(initial);
@@ -752,14 +763,19 @@ test('document tabs stay put and side panels resize, collapse and restore locall
   await expect.poll(()=>width(left)).toBe(leftInitial+90);
   await expect.poll(()=>width(right)).toBe(rightInitial+54);
   await page.screenshot({path:testInfo.outputPath('workspace-resized.png')});
+  await page.emulateMedia({colorScheme:'dark'});
+  await expect(page.locator('html')).toHaveCSS('color-scheme','dark');
+  await page.screenshot({path:testInfo.outputPath('workspace-resized-dark.png')});
   await page.setViewportSize({width:390,height:844});
   await expect(left).toBeHidden();await expect(right).toBeHidden();
+  for(const side of ['left','right'])await expectEmbedded(side,10);
   const mobileTabs=await positions();
   for(const name of ['Библиотека','Датасеты','Сценарии','Редактор']){
     await page.getByRole('tab',{name,exact:true}).click();
     await expect.poll(positions).toEqual(mobileTabs);
   }
   await leftToggle.click();await expect(left).toBeVisible();await expect(leftToggle).toBeVisible();
+  await expectEmbedded('left',6);await expectEmbedded('right',10);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({width:1440,height:940});
   await expect.poll(()=>width(left)).toBe(leftInitial+90);
