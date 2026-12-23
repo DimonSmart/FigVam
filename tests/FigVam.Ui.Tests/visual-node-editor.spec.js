@@ -335,7 +335,7 @@ test('inspector displays geometry in two compact rows without rounding stored va
   await page.locator('#screens button.screen-select').first().click();
   await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
   const panel = page.locator('#visual-inspector');
-  const rows = panel.locator('#visual-properties > .node-geometry-row');
+  const rows = panel.locator('[data-inspector-section="geometry"] .node-geometry-row');
   await expect(rows).toHaveCount(2);
   await expect(rows.nth(0).locator('input')).toHaveCount(2);
   await expect(rows.nth(1).locator('input[type="number"]')).toHaveCount(2);
@@ -523,7 +523,8 @@ test('compact numeric control binds, switches and unlinks aliases with automatic
     commandId: randomUUID(), ...data
   });
   const spacing = value => ({ expression: 'literal', value: { type: 'spacing', value } });
-  await command('add-node', { nodeId: frameId, parentId: screenId, kind: 'Frame' });
+  await command('add-node', { nodeId: frameId, parentId: screenId, kind: 'Frame',
+    properties: { layout: { type: 'enum', value: 'Horizontal' } } });
   await command('add-token', { tokenId: spacingId, name: 'space.base', type: 1,
     values: { Light: spacing(12), Dark: spacing(24) } });
   await command('add-token', { tokenId: aliasId, name: 'space.alias', type: 1,
@@ -1014,7 +1015,7 @@ test('common inspector keeps both edits on original targets across delayed ACK a
   const other=randomUUID(),third=randomUUID();
   for(const id of [other,third])await post(request,base+'/commands/add-node',{commandId:randomUUID(),nodeId:id,parentId:screenId,kind:'Text'});
   await openInspector(page,documentId,nodeId);
-  await page.locator('#layers [data-id="'+other+'"] > .layer-label').click({modifiers:['Control']});
+  await page.locator('#layers [data-id="'+other+'"] > .layer-label').click({modifiers:['ControlOrMeta']});
   const panel=page.locator('#common-properties');
   await expect(panel).toBeVisible();
   await expect(panel.getByRole('button',{name:'Применить',exact:true})).toHaveCount(0);
@@ -1037,7 +1038,7 @@ test('common inspector leaves mixed values intact on blur and cancels an unsubmi
   await openInspector(page,documentId,nodeId);
   const writes=[];
   page.on('request',r=>{if(r.url().endsWith('/commands/edit-nodes'))writes.push(r.postDataJSON());});
-  await page.locator('#layers [data-id="'+other+'"] > .layer-label').click({modifiers:['Control']});
+  await page.locator('#layers [data-id="'+other+'"] > .layer-label').click({modifiers:['ControlOrMeta']});
   const mixed=page.locator('#common-properties .node-property').filter({hasText:'Разные'});
   await mixed.getByRole('button',{name:'Изменить'}).click();
   const opacity=page.locator('#visual-common-opacity');
