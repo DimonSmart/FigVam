@@ -13167,6 +13167,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/guides/compile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compile guided Markdown without changing the document */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CompileGuidedScenarioRequest"];
+                    "application/json": components["schemas"]["CompileGuidedScenarioRequest"];
+                    "text/json": components["schemas"]["CompileGuidedScenarioRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentGuide"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/mcp-access": {
         parameters: {
             query?: never;
@@ -17287,6 +17367,18 @@ export interface components {
             source?: string;
             type: string;
         };
+        CompileGuidedScenarioRequest: {
+            bindings?: null | {
+                [key: string]: components["schemas"]["GuidedTargetBinding"];
+            };
+            markdown: string;
+            /** Format: int64 */
+            revision?: null | number | string;
+            /** Format: uuid */
+            scenarioId: string;
+            /** Format: uuid */
+            startScreenId: string;
+        };
         ComponentCatalogItem: {
             /** Format: uuid */
             id: string;
@@ -18975,6 +19067,12 @@ export interface components {
             kind: string;
         };
         GroupStateField: number;
+        GuidedTargetBinding: {
+            /** Format: uuid */
+            nodeId?: null | string;
+            /** Format: uuid */
+            screenId: string;
+        };
         GuideMutation: {
             /** @default false */
             addOnly: boolean;

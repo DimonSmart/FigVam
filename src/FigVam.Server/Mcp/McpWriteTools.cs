@@ -167,6 +167,20 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> DeleteScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.DeleteScenario(scenarioId, expectedRevision, commandId, ct));
 
+    [McpServerTool(Name = "create_guided_scenario"), Description("Create a demonstration scenario from Markdown and stable target bindings in one revision. Separate from prototype event handlers. See get_guided_scenario_schema for syntax.")]
+    public async Task<CallToolResult> CreateGuidedScenario(string markdown, Guid startScreenId, long expectedRevision,
+        IReadOnlyDictionary<string, GuidedTargetBinding>? bindings = null, Guid? scenarioId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.WriteGuidedScenario(markdown, startScreenId, expectedRevision, bindings, scenarioId, true, commandId, ct));
+
+    [McpServerTool(Name = "update_guided_scenario"), Description("Replace the Markdown of a saved demonstration while preserving its ID. Omitted bindings keep the previous stable target IDs; an explicit object replaces them.")]
+    public async Task<CallToolResult> UpdateGuidedScenario(Guid scenarioId, string markdown, Guid startScreenId, long expectedRevision,
+        IReadOnlyDictionary<string, GuidedTargetBinding>? bindings = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.WriteGuidedScenario(markdown, startScreenId, expectedRevision, bindings, scenarioId, false, commandId, ct));
+
+    [McpServerTool(Name = "delete_guided_scenario"), Description("Delete a saved demonstration scenario at the expected revision; prototype event handlers are unaffected.")]
+    public async Task<CallToolResult> DeleteGuidedScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.DeleteGuidedScenario(scenarioId, expectedRevision, commandId, ct));
+
     [McpServerTool(Name = "save_version"), Description("Save a named immutable version of the document.")]
     public async Task<CallToolResult> SaveVersion(string name, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SaveVersion(name, commandId, ct));

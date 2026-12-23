@@ -89,6 +89,37 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
     public Task<McpWriteOutcome> DeleteGuide(Guid screenId, Guid guideId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new EditScreenGuidesCommand(DocumentId, id, screenId, expectedRevision, "delete", [new(guideId, "x", 0)]), Actor, ct));
 
+    public Task<McpWriteOutcome> WriteGuidedScenario(string markdown, Guid startScreenId, long expectedRevision,
+        IReadOnlyDictionary<string, GuidedTargetBinding>? bindings, Guid? scenarioId, bool create,
+        Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, async id =>
+        {
+            var state = await State(ct);
+            if (state.Revision != expectedRevision)
+                throw new McpContractException("REVISION_CONFLICT", "The document changed; read its latest revision before editing the guided scenario.");
+            var guideId = scenarioId ?? Guid.NewGuid();
+            var existing = state.Document.Guides.FirstOrDefault(g => g.Id == guideId);
+            if ((existing is not null) == create)
+                throw new McpContractException(create ? "DUPLICATE_ID" : "GUIDE_NOT_FOUND",
+                    create ? "A guided scenario with this ID already exists." : "The guided scenario does not exist.");
+            // Omitted bindings on an update preserve the previous stable IDs.
+            // Passing an empty object explicitly opts into tag discovery again.
+            var sourceBindings = bindings;
+            if (sourceBindings is null && existing is not null &&
+                existing.Definition.TryGetProperty("markdown", out var previousMarkdown))
+                sourceBindings = previousMarkdown.GetProperty("bindings").EnumerateObject().ToDictionary(
+                    b => b.Name, b => new GuidedTargetBinding(b.Value.GetProperty("screenId").GetGuid(),
+                        b.Value.TryGetProperty("nodeId", out var node) ? node.GetGuid() : null));
+            DocumentGuide compiled;
+            try { compiled = GuidedMarkdownCompiler.Compile(state.Document, guideId, startScreenId, markdown, sourceBindings); }
+            catch (GuidedMarkdownException error) { throw new McpContractException("INVALID_GUIDED_MARKDOWN", error.Message); }
+            return await handler.HandleAsync(new EditGuidesCommand(DocumentId, id, expectedRevision, [new(guideId, compiled.Definition)]), Actor, ct);
+        }, "scenarioId");
+
+    public Task<McpWriteOutcome> DeleteGuidedScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null,
+        CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new EditGuidesCommand(DocumentId, id, expectedRevision, [new(scenarioId, null)]), Actor, ct), "scenarioId");
+
     public Task<McpWriteOutcome> ResizeScreen(Guid screenId, double width, double height, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new ResizeScreenCommand(DocumentId, id, screenId, new(width, height)), Actor, ct));
 

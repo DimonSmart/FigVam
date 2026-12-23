@@ -1,47 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { compileGuidedMarkdown, suggestedGuidedAlias, writeGuidedMarkdown } from '../src/canvas/guided-markdown';
+import { suggestedGuidedAlias, writeGuidedMarkdown } from '../src/canvas/guided-markdown';
 import { defaultGuidedPauseMs, readGuidedPause, type GuidedStep, guidedSpeeds, guidedStepDelay, parseGuidedScenario, validGuidedSpeed } from '../src/canvas/guided-preview';
 
 const id=(n:number)=>'00000000-0000-0000-0000-'+String(n).padStart(12,'0');
 const first=id(1), done=id(2), input=id(3), button=id(4), other=id(5);
-const screens=new Set([first,done]);
-const nodes=new Map([[first,[{id:input,tag:'client-name',kind:'TextInput'},{id:button,tag:'save',kind:'Button'}]]]);
-const source=['# Клиент','## Имя','Введите имя.','','Можно использовать пример.','\x60\x60\x60figvam',
-  'highlight @client-name 1s','fill @client-name " Анна "','\x60\x60\x60','## Сохранение','\x60\x60\x60figvam',
-  'click @save','expect screen @done','\x60\x60\x60','## Результат','Готовая карточка.'].join('\n');
-const compile=(text=source)=>compileGuidedMarkdown(id(6),first,{text,bindings:{done:{screenId:done}}},{screens,nodes});
-
-describe('guided Markdown',()=>{
-  it('compiles titles, prose, presentation and real actions, carrying confirmed destination to the next step',()=>{
-    const scenario=compile();
-    expect(scenario.name).toBe('Клиент');
-    expect(scenario.steps).toEqual([
-      {heading:'Имя',text:'Введите имя.\n\nМожно использовать пример.',screenId:first,highlight:{nodeId:input,ms:1000},action:'input',nodeId:input,value:' Анна '},
-      {heading:'Сохранение',text:'Сохранение',screenId:first,action:'click',nodeId:button,expect:{screenId:done}},
-      {heading:'Результат',text:'Готовая карточка.',screenId:done,action:'note'},
-    ]);
-    expect(scenario.markdown?.bindings['client-name']).toEqual({screenId:first,nodeId:input});
-    expect(parseGuidedScenario(JSON.stringify(scenario))).toEqual(scenario);
-  });
-  it('keeps stable identity across tag changes and never silently rebinds a deleted element',()=>{
-    const saved=compile().markdown!;
-    const changed=new Map([[first,[{id:input,tag:'name-renamed',kind:'TextInput'},{id:other,tag:'client-name',kind:'TextInput'},{id:button,kind:'Button'}]]]);
-    expect(compileGuidedMarkdown(id(6),first,saved,{screens,nodes:changed}).steps[0]?.nodeId).toBe(input);
-    changed.set(first,changed.get(first)!.filter(n=>n.id!==input));
-    expect(()=>compileGuidedMarkdown(id(6),first,saved,{screens,nodes:changed})).toThrow('Строка 7: Элемент @client-name удалён');
-  });
-  it('reports ambiguous tags and unsupported collection paths rather than targeting the first match',()=>{
-    const duplicate=new Map([[first,[{id:input,tag:'client-name',kind:'TextInput'},{id:other,tag:'client-name',kind:'TextInput'}]]]);
-    expect(()=>compileGuidedMarkdown(id(6),first,{text:source,bindings:{}},{screens,nodes:duplicate})).toThrow('Строка 7: Тег @client-name неоднозначен');
-    expect(()=>compile(source.replace('click @save','click @orders[3].edit'))).toThrow('Строка 12:');
-  });
-  it('validates duration, command ordering and target kind with source line numbers',()=>{
-    expect(()=>compile(source.replace('1s','0s'))).toThrow('Строка 7: Длительность');
-    expect(()=>compile(source.replace('click @save','click @client-name'))).toThrow('Строка 12: Тип');
-    expect(()=>compile(source.replace('expect screen @done','expect screen @done\nclick @save'))).toThrow('Строка 14: expect screen');
-  });
+const compiledSteps:GuidedStep[]=[
+  {heading:'Имя',text:'Введите имя.\n\nМожно использовать пример.',screenId:first,highlight:{nodeId:input,ms:1000},action:'input',nodeId:input,value:' Анна '},
+  {heading:'Сохранение',text:'Сохранение',screenId:first,action:'click',nodeId:button,expect:{screenId:done}},
+  {heading:'Результат',text:'Готовая карточка.',screenId:done,action:'note'},
+];
+describe('guided Markdown presentation',()=>{
   it('shortens only a highlight pause when highlights are off, then applies speed',()=>{
-    const [step,,note]=compile().steps;
+    const [step,,note]=compiledSteps;
     expect(guidedStepDelay([step!],0,{speed:1,highlights:true,pauseMs:2000})).toBe(1000);
     expect(guidedStepDelay([step!],0,{speed:2,highlights:false,pauseMs:2000})).toBe(250);
     expect(guidedStepDelay([note!],0,{speed:0.5,highlights:false,pauseMs:2000})).toBe(4000);
@@ -53,29 +23,8 @@ describe('guided Markdown',()=>{
   });
 });
 
-it('compiles a screen precondition and timed banner as independent rows',()=>{
-  const text=['# Заказ','## Открыть форму','\x60\x60\x60figvam','click @save','\x60\x60\x60','## Подтверждение',
-    'Заказ оформлен.','\x60\x60\x60figvam','require screen @done','banner 2s','\x60\x60\x60'].join('\n');
-  const scenario=compile(text);
-  expect(scenario.steps.map(s=>s.action)).toEqual(['click','require','banner']);
-  expect(scenario.steps[0]?.expect).toBeUndefined();
-  expect(scenario.steps[1]?.screenId).toBe(done);
-  expect(scenario.steps[2]).toMatchObject({text:'Заказ оформлен.',durationMs:2000});
-});
-
-it('uses a pinned next target as a precondition without expecting a result from the previous action',()=>{
-  const text=['# Заказ','## Открыть','\x60\x60\x60figvam','click @save','\x60\x60\x60','## Далее',
-    '\x60\x60\x60figvam','banner 1s','fill @buyer "Анна"','\x60\x60\x60'].join('\n');
-  const catalog={screens,nodes:new Map([...nodes,[done,[{id:other,tag:'buyer',kind:'TextInput'}]]])};
-  const scenario=compileGuidedMarkdown(id(6),first,{text,bindings:{buyer:{screenId:done,nodeId:other}}},catalog);
-  expect(scenario.steps[0]?.expect).toBeUndefined();
-  expect(scenario.steps[1]?.action).toBe('banner');
-  expect(scenario.steps[2]).toMatchObject({screenId:done,nodeId:other});
-});
-
-it('round trips the visual table, screen guard, aliases and old variable expectations',()=>{
-  const base=compile();
-  const scenario={...base,markdown:undefined,steps:[
+it('writes the visual table, screen guard, aliases and old variable expectations',()=>{
+  const scenario={id:id(6),name:'Клиент',startScreenId:first,steps:[
     {screenId:first,action:'banner' as const,text:'Короткая подсказка',durationMs:1700},
     {screenId:first,action:'highlight' as const,text:'',highlight:{nodeId:input,ms:1000}},
     {screenId:first,action:'input' as const,text:'',nodeId:input,value:'Анна'},
@@ -86,12 +35,14 @@ it('round trips the visual table, screen guard, aliases and old variable expecta
   const source=writeGuidedMarkdown(scenario,new Map([[input,'client-name'],[button,'save'],[done,'details']]));
   expect(source.text).toContain('fill @client-name "Анна"');
   expect(source.text).toContain('require screen @details');
-  const rebuilt=compileGuidedMarkdown(scenario.id,first,source,{screens,nodes});
-  expect(rebuilt.steps).toEqual(scenario.steps);
+  expect(source.text).toContain('expect variable '+id(8)+' true');
+  expect(source.bindings['client-name']).toEqual({screenId:first,nodeId:input});
+  expect(source.bindings.details).toEqual({screenId:done});
+  expect(parseGuidedScenario(JSON.stringify({...scenario,markdown:source})).steps).toEqual(scenario.steps);
 });
 
 it('scales automatic playback at quarter-step speeds through 5×',()=>{
-  const step=compile().steps[0]!;
+  const step=compiledSteps[0]!;
   expect(guidedSpeeds).toHaveLength(20);
   expect(guidedSpeeds[0]).toBe(0.25);
   expect(guidedSpeeds.at(-1)).toBe(5);

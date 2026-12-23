@@ -1,5 +1,5 @@
 import { readScreenLayout } from '../../canvas/screen-layout';
-import { parseGuidedScenario, type GuidedMode, type GuidedPresentation, type GuidedScenario } from '../../canvas/guided-preview';
+import { parseGuidedScenario, type GuidedMarkdown, type GuidedMode, type GuidedPresentation, type GuidedScenario } from '../../canvas/guided-preview';
 import { readScreenSourceNodes } from '../../canvas/screen-source-nodes';
 import { createDocumentCommand } from '../../api/document-commands';
 import { createCommandRetrySlot } from '../../app/command-retry-slot';
@@ -57,6 +57,14 @@ export function createGuidedDocumentController(options:Options):GuidedActions&{d
     if(data.documentId!==documentId||data.revision!==revision)throw new Error('Не удалось получить сценарии на текущей ревизии.');
     return array(data.items,value=>parseGuidedScenario(JSON.stringify(requiredRecord(value).definition)));
   }
+  async function compileDocumentGuide(scenario:GuidedScenario,source:GuidedMarkdown,signal:AbortSignal){
+    const {documentId,revision,current}=guideDocument(signal);
+    const data=requiredRecord(await options.request('/api/v1/documents/'+encodeURIComponent(documentId)+'/guides/compile',
+      {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({scenarioId:scenario.id,
+        startScreenId:scenario.startScreenId,markdown:source.text,bindings:source.bindings,revision})},signal,current));
+    if(!current())throw new DOMException('Cancelled','AbortError');
+    return parseGuidedScenario(JSON.stringify(data.definition));
+  }
   async function writeDocumentGuides(changes:{id:string;definition:GuidedScenario|null;addOnly?:boolean}[],expectedRevision:number){
     const id=options.context().documentId, epoch=options.context().epoch;
     if(!id||options.context().revision===null||!options.context().editable)throw new Error('Документ недоступен для записи.');
@@ -79,5 +87,5 @@ export function createGuidedDocumentController(options:Options):GuidedActions&{d
     if(!options.open(scenario,mode,screen,settings))throw new Error('Не удалось начать сценарий из текущего состояния редактора.');
   }
   return {screens:readGuideScreens,nodes:readGuideNodes,geometry:readGuideGeometry,read:readDocumentGuides,
-    write:writeDocumentGuides,start:startGuide,next:options.next,discard:guideWrite.discard};
+    compile:compileDocumentGuide,write:writeDocumentGuides,start:startGuide,next:options.next,discard:guideWrite.discard};
 }

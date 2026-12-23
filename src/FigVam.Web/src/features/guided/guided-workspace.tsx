@@ -8,13 +8,14 @@ import { defaultGuidedPauseMs, guidedPausesMs, guidedSpeeds, readGuidedPause, va
 import type { ScreenItem } from '../../api/document-queries';
 import type { ScreenSourceNode } from '../../canvas/screen-source-nodes';
 
-import { compileGuidedMarkdown, readGuidedMarkdown, writeGuidedMarkdown } from '../../canvas/guided-markdown';
+import { writeGuidedMarkdown } from '../../canvas/guided-markdown';
 import { GuidedMarkdownEditor } from './guided-markdown-editor';
 import type { LayoutBox } from '../../canvas/canvas-model';
 
 export type GuideScreen=ScreenItem & {label:string};
 export interface GuidedActions {
   read(signal:AbortSignal):Promise<GuidedScenario[]>;
+  compile(scenario:GuidedScenario,source:GuidedMarkdown,signal:AbortSignal):Promise<GuidedScenario>;
   write(changes:{id:string;definition:GuidedScenario|null;addOnly?:boolean}[],expectedRevision:number):Promise<number>;
   screens(signal:AbortSignal):Promise<GuideScreen[]>;
   nodes(screenId:string,signal:AbortSignal):Promise<ScreenSourceNode[]>;
@@ -204,14 +205,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
     return {screens:screensById,nodes:new Map(nodes)};
   }
   async function compile(scenario:GuidedScenario,input:GuidedMarkdown){
-    const {sections}=readGuidedMarkdown(input.text);
-    const needed=new Set([scenario.startScreenId]);
-    for(const section of sections)for(const cmd of section.commands){
-      if('alias' in cmd&&Object.hasOwn(input.bindings,cmd.alias)){
-        const id=input.bindings[cmd.alias]?.screenId;if(id)needed.add(id);
-      }
-    }
-    const result=compileGuidedMarkdown(scenario.id,scenario.startScreenId,input,await catalog(needed));
+    const result=await actions.compile(scenario,input,AbortSignal.timeout(20_000));
     return {...result,implicitHighlights:scenario.implicitHighlights??!scenario.markdown};
   }
   async function format(scenario:GuidedScenario){

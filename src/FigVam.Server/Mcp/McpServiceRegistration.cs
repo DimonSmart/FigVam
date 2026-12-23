@@ -103,7 +103,7 @@ public static class McpServiceRegistration
                 foreach (var tool in result.Tools.Where(t => t.Name is "simulate_preview" or "discover_preview_collections" or "get_screen_layout"
                     or "get_document" or "list_pages" or "list_screens" or "list_children" or "get_screen_tree"
                     or "list_components" or "list_tokens" or "get_token_usages" or "list_scenarios" or "list_icons"
-                    or "list_datasets" or "get_dataset_usages" or "evaluate_repeater" or "get_component_usages" or "list_variables"
+                    or "list_guided_scenarios" or "list_datasets" or "get_dataset_usages" or "evaluate_repeater" or "get_component_usages" or "list_variables"
                     or "get_variable_usages" or "get_property_binding" or "list_assets"))
                 {
                     var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
@@ -159,6 +159,7 @@ public static class McpServiceRegistration
             .WithTools<McpDocumentTools>()
             .WithTools<McpRenderTools>()
             .WithTools<McpPreviewTools>()
+            .WithTools<McpGuidedScenarioTools>()
             .WithTools<McpWriteTools>()
             .WithTools<McpGroupTools>()
             .WithTools<McpBatchTools>();

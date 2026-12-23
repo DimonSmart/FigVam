@@ -7,6 +7,10 @@ public sealed record DocumentGuide(Guid Id, JsonElement Definition)
 {
     public const int Limit = 50;
     public const int MaxLength = 200_000;
+    public const int MaxMarkdownLength = 50_000;
+    public const int MaxBindings = 150;
+    public const int MinDurationMs = 100;
+    public const int MaxDurationMs = 30_000;
 
     public bool IsValid()
     {
@@ -55,13 +59,13 @@ public sealed record DocumentGuide(Guid Id, JsonElement Definition)
         }
         if (Definition.TryGetProperty("markdown", out var markdown))
         {
-            if (markdown.ValueKind != JsonValueKind.Object || !ValidText(markdown, "text", 50_000) ||
+            if (markdown.ValueKind != JsonValueKind.Object || !ValidText(markdown, "text", MaxMarkdownLength) ||
                 !markdown.TryGetProperty("bindings", out var bindings) || bindings.ValueKind != JsonValueKind.Object)
                 return false;
             var count = 0;
             foreach (var binding in bindings.EnumerateObject())
             {
-                if (++count > 150 || !ValidAlias(binding.Name) || binding.Value.ValueKind != JsonValueKind.Object ||
+                if (++count > MaxBindings || !IsValidAlias(binding.Name) || binding.Value.ValueKind != JsonValueKind.Object ||
                     !HasId(binding.Value, "screenId", out _) ||
                     (binding.Value.TryGetProperty("nodeId", out _) && !HasId(binding.Value, "nodeId", out _)))
                     return false;
@@ -75,9 +79,9 @@ public sealed record DocumentGuide(Guid Id, JsonElement Definition)
         value.GetString() is { } text && text.Length <= maxLength && !string.IsNullOrWhiteSpace(text);
 
     private static bool ValidDuration(JsonElement obj, string key) =>
-        obj.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var ms) && ms is >= 100 and <= 30_000;
+        obj.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetInt32(out var ms) && ms is >= MinDurationMs and <= MaxDurationMs;
 
-    private static bool ValidAlias(string value) => value.Length is >= 1 and <= 64 && value[0] is >= 'a' and <= 'z' &&
+    internal static bool IsValidAlias(string value) => value.Length is >= 1 and <= 64 && value[0] is >= 'a' and <= 'z' &&
         value.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '_' or '-');
 
     private static bool HasId(JsonElement obj, string key, out Guid id)

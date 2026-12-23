@@ -12,7 +12,8 @@ internal sealed partial class DocumentCommandOperations
     public Task<CommandResult> HandleAsync(EditGuidesCommand c, DocumentActor actor, CancellationToken ct = default)
     {
         CommandResult Result(string status, long? revision = null, string? explanation = null) =>
-            new(c.DocumentId, c.CommandId, status, revision, actor.Id, null, DateTimeOffset.UtcNow, Explanation: explanation)
+            new(c.DocumentId, c.CommandId, status, revision, actor.Id, null, DateTimeOffset.UtcNow, Explanation: explanation,
+                AffectedIds: status == "ACCEPTED" ? c.Changes.Select(x => x.Id).ToArray() : null)
                 { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id)) return Task.FromResult(Result("FORBIDDEN"));
         if (c.DocumentId == Guid.Empty || c.CommandId == Guid.Empty) return Task.FromResult(Result("INVALID_ID"));

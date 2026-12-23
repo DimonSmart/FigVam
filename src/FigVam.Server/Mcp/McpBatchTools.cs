@@ -401,6 +401,9 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var repeater = args.Repeater;
             return context.Operations.SetRepeater(nodeId, repeater, context.Scope.State.Revision, null, ct);
         });
+        RegisterStandalone<EditGuidesCommand, CreateGuidedScenarioArguments>("create_guided_scenario", "GuidedScenario", "Create a Markdown demonstration scenario with stable target bindings.", true, StandaloneRevision.Required, ["scenarioId"], ["get_guided_scenario_schema"]);
+        RegisterStandalone<EditGuidesCommand, UpdateGuidedScenarioArguments>("update_guided_scenario", "GuidedScenario", "Replace a saved Markdown demonstration scenario. Omitted bindings preserve previous stable IDs.", true, StandaloneRevision.Required, ["scenarioId"], ["get_guided_scenario_schema", "get_guided_scenario"]);
+        RegisterStandalone<EditGuidesCommand, DeleteGuidedScenarioArguments>("delete_guided_scenario", "GuidedScenario", "Delete a saved demonstration scenario.", true, StandaloneRevision.Required, ["scenarioId"], ["list_guided_scenarios"]);
         RegisterStandalone<EditScreenGuidesCommand, CreateGuideArguments>("create_guide", "Layout", "Create a shared screen guide. Axis x is vertical, y is horizontal; position is in logical UI units.", true, StandaloneRevision.Required, ["screenId", "guideId"], []);
         RegisterStandalone<EditScreenGuidesCommand, MoveGuideArguments>("move_guide", "Layout", "Move a shared guide without changing its orientation.", true, StandaloneRevision.Required, ["screenId"], []);
         RegisterStandalone<EditScreenGuidesCommand, DeleteGuideArguments>("delete_guide", "Layout", "Delete a shared screen guide.", true, StandaloneRevision.Required, ["screenId"], []);
@@ -764,6 +767,28 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required Guid NewNodeId { get; init; }
     }
 
+    private class GuidedScenarioArguments
+    {
+        public required string Markdown { get; init; }
+        public required Guid StartScreenId { get; init; }
+        public IReadOnlyDictionary<string, GuidedTargetBinding>? Bindings { get; init; }
+    }
+
+    private sealed class CreateGuidedScenarioArguments : GuidedScenarioArguments
+    {
+        public Guid? ScenarioId { get; init; }
+    }
+
+    private sealed class UpdateGuidedScenarioArguments : GuidedScenarioArguments
+    {
+        public required Guid ScenarioId { get; init; }
+    }
+
+    private sealed class DeleteGuidedScenarioArguments
+    {
+        public required Guid ScenarioId { get; init; }
+    }
+
     private sealed class CreateGuideArguments
     {
         public CreateGuideArguments() { }
@@ -922,6 +947,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         if (binding.ArgumentsType == typeof(SetTokenValueArguments)) EnumValues<TokenTheme>("theme");
         if (binding.ArgumentsType == typeof(CreateScenarioArguments) || binding.ArgumentsType == typeof(UpdateScenarioArguments))
             EnumValues<PreviewEvent>("event");
+        if (typeof(GuidedScenarioArguments).IsAssignableFrom(binding.ArgumentsType))
+            properties["markdown"]!.AsObject()["maxLength"] = DocumentGuide.MaxMarkdownLength;
         if (binding.ArgumentsType == typeof(CreateGuideArguments))
             properties["axis"]!.AsObject()["enum"] = new JsonArray("x", "y");
         if (binding.ArgumentsType == typeof(CreateScreenArguments))
