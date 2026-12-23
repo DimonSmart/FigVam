@@ -12,6 +12,72 @@ namespace FigVam.Server.Tests;
 public sealed class McpProtocolTests
 {
     [Fact]
+    public async Task ExecuteBatchAdvertisesObjectArgumentsAndRejectsEncodedJsonAtomically()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key));
+        var documentId = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "Batch schema" })).EnsureSuccessStatusCode();
+        using var grant = await user.PostAsync($"/api/v1/documents/{documentId}/mcp-access", null);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+        Task<JsonElement> Call(string name, object? args = null, bool error = false) => CallAsync(mcp, name, args, error);
+        var schema = (await mcp.ListToolsAsync()).Single(t => t.Name == "execute_batch").JsonSchema;
+        var operationsSchema = schema.GetProperty("properties").GetProperty("operations");
+        var operation = operationsSchema.GetProperty("items");
+        var argumentsSchema = operation.GetProperty("properties").GetProperty("arguments");
+        Assert.True(argumentsSchema.TryGetProperty("type", out var type), argumentsSchema.GetRawText());
+        Assert.Equal("object", type.GetString());
+        Assert.Contains("arguments", operation.GetProperty("required").EnumerateArray().Select(p => p.GetString()));
+        Assert.Equal(128, operationsSchema.GetProperty("maxItems").GetInt32());
+        var validator = JsonSchema.Build(schema, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        var revision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        var batch = new { expectedRevision = revision, operations = new object[]
+        {
+            new { id = "page", command = "create_page", arguments = new { name = "Object arguments" } },
+            new { id = "screen", command = "create_screen", arguments = new
+                { pageId = new Dictionary<string, string> { ["$ref"] = "page.pageId" }, width = 320, height = 240 } },
+            new { id = "color", command = "create_token", arguments = new { name = "batch.color", type = "Color", light = "#00000040", dark = "#FFFFFF60" } },
+            new { id = "shadow", command = "create_token", arguments = new { name = "batch.shadow", type = "Shadow",
+                light = new { offsetX = 0, offsetY = 4, blurRadius = 8, spreadRadius = 0, color = new { tokenId = new Dictionary<string, string> { ["$ref"] = "color.tokenId" } } },
+                dark = new { offsetX = 0, offsetY = 4, blurRadius = 8, spreadRadius = 0, color = new { tokenId = new Dictionary<string, string> { ["$ref"] = "color.tokenId" } } } } }
+        } };
+        Assert.True(validator.EvaluateNode(JsonSerializer.SerializeToNode(batch)!).IsValid);
+        var result = await Call("execute_batch", batch);
+        Assert.Equal(revision + 1, result.GetProperty("revision").GetInt64());
+        Assert.Equal(4, result.GetProperty("results").GetArrayLength());
+
+        // The envelope must preserve non-object inputs long enough for the batch executor
+        // to report a precise, atomic rejection rather than a generic binder error.
+        var invalidBatch = new { expectedRevision = revision + 1, operations = new object[]
+        {
+            new { id = "page", command = "create_page", arguments = new { name = "Should roll back" } },
+            new { id = "encoded", command = "create_page", arguments = "{\"name\":\"Encoded JSON\"}" }
+        } };
+        Assert.False(validator.EvaluateNode(JsonSerializer.SerializeToNode(invalidBatch)!).IsValid);
+        var rejection = await Call("execute_batch", invalidBatch, true);
+        Assert.Equal("INVALID_BATCH_ARGUMENTS", rejection.GetProperty("code").GetString());
+        Assert.Equal("encoded", rejection.GetProperty("failedOperation").GetString());
+        Assert.Equal(1, rejection.GetProperty("operationIndex").GetInt32());
+        Assert.Equal("arguments", rejection.GetProperty("propertyPath").GetString());
+        Assert.Equal("Object", rejection.GetProperty("expected").GetString());
+        Assert.Equal("String", rejection.GetProperty("actual").GetString());
+        Assert.True(rejection.GetProperty("rolledBack").GetBoolean());
+        Assert.Equal(revision + 1, (await Call("get_document")).GetProperty("revision").GetInt64());
+        Assert.DoesNotContain((await Call("list_pages")).GetProperty("items").EnumerateArray(), p => p.GetProperty("name").GetString() == "Should roll back");
+    }
+
+    [Fact]
     public async Task OfficialClientEditsOnlyGrantedDocumentAndRevocationSurvivesReconnect()
     {
         using var key = RSA.Create(2048);

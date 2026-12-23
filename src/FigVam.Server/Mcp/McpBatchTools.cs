@@ -1053,10 +1053,12 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         return new JsonObject { ["type"] = "object", ["properties"] = properties, ["required"] = new JsonArray("status") };
     }
 
+    // Retain JsonElement so malformed input reaches the executor and yields a structured,
+    // revision-preserving batch rejection. tools/list advertises the required object shape.
     [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
     public sealed record Operation(string Id, string Command, JsonElement Arguments);
 
-    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Discover supported commands with list_commands and their arguments with get_command_schema. Nested commandId and expectedRevision are prohibited. Use a unique operation id and a single-property $ref object pointing to a previous operation ID and its declared result field. One durable revision; failures roll back all changes. Repeat commandId to retrieve the original outcome.")]
+    [McpServerTool(Name = "execute_batch"), Description("Execute 1–128 document mutations atomically at expectedRevision, maximum 1 MiB. Discover supported commands with list_commands and their arguments with get_command_schema. Each operation's arguments must be a JSON object, not a JSON-encoded string. Nested commandId and expectedRevision are prohibited. Use a unique operation id and a single-property $ref object pointing to a previous operation ID and its declared result field. One durable revision; failures roll back all changes. Repeat commandId to retrieve the original outcome.")]
     public async Task<CallToolResult> ExecuteBatch(long expectedRevision, Operation[] operations, Guid? commandId = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();

@@ -89,6 +89,19 @@ public static class McpServiceRegistration
                     }
                     tool.InputSchema = JsonSerializer.SerializeToElement(schema);
                 }
+                foreach (var tool in result.Tools.Where(t => t.Name == "execute_batch"))
+                {
+                    var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+                    var operations = schema["properties"]!["operations"]!;
+                    operations["minItems"] = 1;
+                    operations["maxItems"] = 128;
+                    // The SDK exports JsonElement as the unconstrained boolean schema `true`.
+                    // Some clients infer a string from it. The batch wire contract is an open
+                    // JSON object; command-specific validation and $ref resolution happen later.
+                    operations["items"]!["properties"]!["arguments"] = System.Text.Json.Nodes.JsonNode.Parse(
+                        """{"type":"object","additionalProperties":true,"description":"Command arguments as a JSON object, not a JSON-encoded string. See get_command_schema (batchInputSchema); values may include nested JSON and single-property $ref objects."}""");
+                    tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+                }
                 foreach (var tool in result.Tools.Where(t => t.Name == "manage_preview_session"))
                 {
                     var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
