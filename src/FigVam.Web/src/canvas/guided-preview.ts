@@ -48,6 +48,9 @@ export interface GuidedStep {
 export function guidedPresentationOnly(action:GuidedStep['action']){
   return action==='note'||action==='banner'||action==='highlight';
 }
+export function guidedClickKind(kind:string){
+  return kind==='Button'||kind==='Checkbox';
+}
 export function guidedNeedsScreen(step:GuidedStep){
   return step.action!=='banner';
 }

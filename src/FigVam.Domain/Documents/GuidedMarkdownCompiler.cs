@@ -8,7 +8,7 @@ namespace FigVam.Domain.Documents;
 
 public static class GuidedTargetActions
 {
-    public static bool CanClick(string kind) => kind == "Button";
+    public static bool CanClick(string kind) => kind is "Button" or "Checkbox";
 }
 
 public sealed record GuidedTargetBinding(Guid ScreenId, Guid? NodeId = null);

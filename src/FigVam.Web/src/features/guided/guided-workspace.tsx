@@ -4,7 +4,7 @@ import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
 import { Checkbox, NumberInput, TextInput } from '../../ui/Inputs';
 import { requestConfirmation } from '../../ui/confirmation';
-import { defaultGuidedPauseMs, guidedPausesMs, guidedSpeeds, readGuidedPause, validGuidedSpeed, parseGuidedScenario, type GuidedPresentation, type GuidedMarkdown, type GuidedMode, type GuidedScenario, type GuidedStep } from '../../canvas/guided-preview';
+import { defaultGuidedPauseMs, guidedClickKind, guidedPausesMs, guidedSpeeds, readGuidedPause, validGuidedSpeed, parseGuidedScenario, type GuidedPresentation, type GuidedMarkdown, type GuidedMode, type GuidedScenario, type GuidedStep } from '../../canvas/guided-preview';
 import type { ScreenItem } from '../../api/document-queries';
 import type { ScreenSourceNode } from '../../canvas/screen-source-nodes';
 
@@ -73,12 +73,12 @@ function ScreenChoice({label,value,options,change,optional=false}:{label:string;
   </select></label>;
 }
 const newActions=[
-  ['banner','Показать подсказку'],['highlight','Подсветить элемент'],['click','Нажать кнопку'],
+  ['banner','Показать подсказку'],['highlight','Подсветить элемент'],['click','Нажать элемент'],
   ['input','Заполнить поле'],['require','Проверить открытый экран'],
 ] as const;
 type NewAction=(typeof newActions)[number][0];
 const actionLabels:Record<GuidedStep['action'],string>={note:'Показать подсказку',banner:'Показать подсказку',
-  highlight:'Подсветить элемент',click:'Нажать кнопку',input:'Заполнить поле',require:'Проверить экран'};
+  highlight:'Подсветить элемент',click:'Нажать элемент',input:'Заполнить поле',require:'Проверить экран'};
 function Duration({value,change,label}:{value:number;change(ms:number):void;label:string}){
   return <label className="guided-row-duration"><NumberInput aria-label={label} min={0.1} max={30} step={0.1} value={value/1000}
     onChange={event=>change(Math.round(Number(event.currentTarget.value)*1000))}/> с</label>;
@@ -97,7 +97,7 @@ function StepEditor({step,index,screens,replace,remove,move,first,last,actions,r
       .catch(error=>{if(!abort.signal.aborted)setNodeError(explain(error));});
     return()=>abort.abort();
   },[step.screenId,targetAction,actions,revision]);
-  const targets=nodes.filter(n=>step.action==='highlight'||(step.action==='click'?n.kind==='Button':n.kind==='TextInput'));
+  const targets=nodes.filter(n=>step.action==='highlight'||(step.action==='click'?guidedClickKind(n.kind):n.kind==='TextInput'));
   const selected=targets.find(n=>n.id===nodeId);
   const number=index+1;
   function selectTarget(id:string){

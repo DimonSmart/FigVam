@@ -170,6 +170,24 @@ public sealed class McpGuidedScenarioTests
         Assert.Equal(0, denied.GetProperty("completedStepCount").GetInt32());
         Assert.Equal(revision, await Revision());
 
+        // The same MCP Markdown command must toggle a real Checkbox and
+        // advance to the following step, rather than only highlight it.
+        await Call("manage_preview_session", new { sessionId = denied.GetProperty("sessionId").GetGuid(), operation = "Close" });
+        var checkbox = (await Call("create_node", new { parentId = form, kind = "Checkbox",
+            properties = new { text = "Алиса", @checked = false, x = 20, y = 230 } })).GetProperty("nodeId").GetGuid();
+        var checkboxUpdate = await Call("update_guided_scenario", new { scenarioId = guideId, expectedRevision = await Revision(),
+            startScreenId = form, markdown = "# Vote\n## Change vote\n```figvam\nclick @alice-vote\n```\n## Continue\nVote recorded.",
+            bindings = new Dictionary<string, object> { ["alice-vote"] = new { screenId = form, nodeId = checkbox } } });
+        revision = checkboxUpdate.GetProperty("revision").GetInt64();
+        var checkedRun = await Call("run_guided_scenario", new { scenarioId = guideId, revision });
+        Assert.Equal("Completed", checkedRun.GetProperty("runStatus").GetString());
+        Assert.Equal(2, checkedRun.GetProperty("completedStepCount").GetInt32());
+        var checkedState = await Call("simulate_preview", new { screenId = form, events = Array.Empty<object>(), responseMode = "Full",
+            sessionId = checkedRun.GetProperty("sessionId").GetGuid(), sessionVersion = checkedRun.GetProperty("sessionVersion").GetInt64() });
+        Assert.Equal("true", checkedState.GetProperty("surfaceValues").GetProperty(Guid.Empty.ToString()).GetProperty(checkbox.ToString()).GetString());
+        Assert.Equal(revision, await Revision());
+        await Call("manage_preview_session", new { sessionId = checkedRun.GetProperty("sessionId").GetGuid(), operation = "Close" });
+
         var outdated = await Call("delete_guided_scenario", new { scenarioId = guideId, expectedRevision = revision - 1 }, true);
         Assert.Equal("REVISION_CONFLICT", outdated.GetProperty("code").GetString());
         var deleted = await Call("delete_guided_scenario", new { scenarioId = guideId, expectedRevision = revision });

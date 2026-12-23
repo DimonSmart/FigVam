@@ -23,7 +23,7 @@ public sealed class McpGuidedScenarioTools(IHttpContextAccessor accessor, IDocum
             {
                 banner = "banner 2s",
                 highlight = "highlight @element 1s",
-                click = "click @button",
+                click = "click @button-or-checkbox",
                 fill = "fill @text-input \"Demo text\"",
                 requireScreen = "require screen @screen",
                 expectScreen = "expect screen @screen",

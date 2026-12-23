@@ -1,4 +1,4 @@
-import { guidedExpectationError, readGuidedPause, validGuidedSpeed, guidedNeedsScreen, guidedPresentationOnly, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
+import { guidedExpectationError, guidedClickKind, readGuidedPause, validGuidedSpeed, guidedNeedsScreen, guidedPresentationOnly, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
 import type { CanvasNode } from './canvas-model';
 import type { PreviewChromeSink } from './chrome-contracts';
 import type { ConfirmedPreviewSession, ControlInteraction } from './preview-session-controller';
@@ -36,10 +36,27 @@ export function createGuidedPlayback(options:Options) {
     const found=step.nodeId?guidedVisual(step.nodeId):null;
     if(!found)return null;
     const {target,visual}=found;
-    const available=step.action==='note'||(step.action==='click'?target.kind==='Button'&&
-      !!visual.querySelector(':scope > button:not(:disabled)'):target.kind==='TextInput'&&target.textInputPart?.enabled!==false&&
+    if(step.action==='click'){
+      // Native and custom Checkbox templates expose the same functional ClickSurface.
+      // A template's outer visual can be a Frame; its part retains the logical control ID.
+      const checkbox=options.occurrences().find(({node,surface})=>surface===options.baseSurface&&
+        node.togglePart?.kind==='Checkbox'&&node.togglePart.controlId===target.id)?.node;
+      const available=(element:HTMLElement|null)=>!!element&&element.getClientRects().length>0&&
+        !element.closest('[inert]')&&!element.matches(':disabled,[aria-disabled="true"]');
+      if(checkbox){
+        if(!checkbox.togglePart?.enabled)return null;
+        const part=guidedVisual(checkbox.id)?.visual;
+        const surface=checkbox.togglePart.native?part?.querySelector<HTMLElement>(':scope > button[role="checkbox"]'):
+          part?.matches('[role="checkbox"]')?part:null;
+        return available(surface??null)?{...found,clickRole:'ClickSurface'}:null;
+      }
+      if(!guidedClickKind(target.kind))return null;
+      const surface=visual.querySelector<HTMLElement>(target.kind==='Checkbox'?':scope > button[role="checkbox"]':':scope > button');
+      return available(surface)?{...found,clickRole:target.kind==='Checkbox'?'ClickSurface':undefined}:null;
+    }
+    const available=step.action==='note'||(target.kind==='TextInput'&&target.textInputPart?.enabled!==false&&
       !target.textInputPart?.isPassword&&!!visual.querySelector(':scope > :is(input,textarea):not(:disabled):not([readonly]):not([type=password])'));
-    return available?found:null;
+    return available?{...found,clickRole:undefined}:null;
   }
   let lastGuidedView='';
   function syncGuided(){
@@ -87,9 +104,10 @@ export function createGuidedPlayback(options:Options) {
       !renderedGuidedScreen||options.screenId()!==renderedGuidedScreen||guidedNeedsScreen(step)&&renderedGuidedScreen!==step.screenId)return;
     if(guidedPresentationOnly(step.action)||step.action==='require'){settleGuided(run,step,result);return;}
     if(run.mode==='try')return;
-    if(!step.nodeId||!targetForStep(step)){run.blocked='Элемент больше недоступен.';syncGuided();return;}
+    const target=targetForStep(step);
+    if(!step.nodeId||!target){run.blocked='Элемент больше недоступен.';syncGuided();return;}
     const interaction:ControlInteraction=step.action==='click'
-      ?{nodeId:step.nodeId,event:'Click',targetSurfaceId:options.baseSurface,hasValue:false}
+      ?{nodeId:step.nodeId,event:'Click',role:target.clickRole,targetSurfaceId:options.baseSurface,hasValue:false}
       :{nodeId:step.nodeId,event:'Change',targetSurfaceId:options.baseSurface,hasValue:true,value:step.value};
     run.busy=true;syncGuided();
     void options.execute(interaction).finally(()=>{

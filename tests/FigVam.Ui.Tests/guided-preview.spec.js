@@ -3,7 +3,7 @@ const {randomUUID}=require('node:crypto');
 
 const text=value=>({type:'string',value});
 const number=value=>({type:'number',value});
-async function seed(request){
+async function seed(request,{withCheckboxes=false}={}){
   const documentId=randomUUID(), pageId=randomUUID(), screens=[randomUUID(),randomUUID(),randomUUID()];
   const [catalog,form,done]=screens;
   const [add, input, save, result, placed]=Array.from({length:5},()=>randomUUID());
@@ -22,6 +22,29 @@ async function seed(request){
     await command('add-node',{nodeId,parentId,kind,name,properties:{x:number(30),y:number(y),width:number(230),height:number(42),
       ...(kind==='TextInput'?{}:{text:text(name)})}});
   }
+  const checkbox=randomUUID(), customCheckbox=randomUUID(), disabledCheckbox=randomUUID(), hiddenCheckbox=randomUUID();
+  if(withCheckboxes){
+    const flag=value=>({type:'boolean',value});
+    for(const [nodeId,name,y,extra] of [
+      [checkbox,'Алиса',160,{}],
+      [disabledCheckbox,'Недоступный игрок',215,{enabled:flag(false)}],
+      [hiddenCheckbox,'Скрытый игрок',270,{visible:flag(false)}],
+      [customCheckbox,'Борис',325,{}],
+    ])await command('add-node',{nodeId,parentId:form,kind:'Checkbox',name,properties:{
+      x:number(30),y:number(y),width:number(230),height:number(42),
+      text:text(name),checked:flag(false),...extra
+    }});
+    const templateRoot=randomUUID(),definitionId=randomUUID();
+    await command('add-node',{nodeId:templateRoot,parentId:done,kind:'Frame',name:'Custom Checkbox source',properties:{
+      x:number(300),y:number(100),width:number(200),height:number(42),
+      layout:{type:'enum',value:'Free'},backgroundColor:{type:'color',red:70,green:100,blue:190,alpha:255}
+    }});
+    await command('add-component-definition',{componentId:definitionId,rootNodeId:templateRoot,name:'Custom Checkbox',description:'Guided test'});
+    await command('edit-nodes',{expectedRevision:revision,operations:[{action:'set-control-template-roles',nodeId:definitionId,
+      controlTemplateRoles:{controlKind:'Checkbox',roles:{[templateRoot]:'ClickSurface'}}}]});
+    await command('edit-nodes',{expectedRevision:revision,operations:[{action:'set-control-template',nodeId:customCheckbox,
+      controlTemplate:{full:{assignment:{definitionId,contextBindings:{},stateVariants:[]},parameterOverrides:{}},partTemplates:{}}}]});
+  }
   await command('create-variable',{variable:{id:placed,name:'orderPlaced',type:0,initialValue:{type:0,boolean:false},allowNull:false}});
   const go=screenId=>({type:'navigate',screenId});
   const saveResult={type:'setVariable',variableId:placed,expression:{type:'literal',value:{type:0,boolean:true}}};
@@ -37,7 +60,7 @@ async function seed(request){
     {text:'Здесь показан результат.',screenId:done,action:'note'},
   ]};
   const read=async()=>await (await request.get(base+'/document.json',{headers})).json();
-  return {documentId,scenario,catalog,form,done,add,input,save,read};
+  return {documentId,scenario,catalog,form,done,add,input,save,checkbox,customCheckbox,disabledCheckbox,hiddenCheckbox,read};
 }
 
 async function editAtOtherScreen(page,f){
@@ -111,6 +134,75 @@ test('guided Preview starts on its own screen and both modes use real Preview ac
   await expect(target).toHaveAttribute('data-visual-node',f.add);
   expect(await f.read()).toEqual(before);
 });
+test('guided Checkbox is authorable and toggles through real Preview in manual and automatic playback',async({page,request})=>{
+  const f=await seed(request,{withCheckboxes:true});
+  await editAtOtherScreen(page,f);
+  const title='Голос Алисы';
+  await page.getByRole('button',{name:'Новый сценарий',exact:true}).click();
+  await page.getByRole('textbox',{name:'Название сценария'}).fill(title);
+  await page.getByRole('combobox',{name:'Стартовый экран',exact:true}).selectOption(f.form);
+  const table=page.getByRole('table',{name:'Шаги сценария'}),add=page.getByRole('button',{name:'Добавить шаг',exact:true});
+  await add.click();
+  await page.getByRole('button',{name:'Нажать элемент',exact:true}).click();
+  await table.getByLabel('Выбрать цель шага 1').click();
+  await table.getByRole('combobox',{name:'Элемент шага 1'}).selectOption(f.checkbox);
+  await add.click();
+  await page.getByRole('button',{name:'Нажать элемент',exact:true}).click();
+  await table.getByLabel('Выбрать цель шага 2').click();
+  await table.getByRole('combobox',{name:'Элемент шага 2'}).selectOption(f.customCheckbox);
+  await add.click();
+  await page.getByRole('button',{name:'Показать подсказку',exact:true}).click();
+  await table.getByRole('textbox',{name:'Подсказка шага 3'}).fill('Голоса учтены');
+  await table.getByRole('spinbutton',{name:'Длительность подсказки 3'}).fill('2');
+  await page.getByRole('button',{name:'Сохранить сценарий',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Сохранить сценарий',exact:true})).toBeDisabled();
+  await page.getByRole('button',{name:'К списку',exact:true}).click();
+  const before=await f.read();
+  const saved=before.document.guides.find(g=>g.definition.name===title);
+  expect(saved.definition.steps[0]).toMatchObject({nodeId:f.checkbox,action:'click'});
+  expect(saved.definition.markdown.text).toContain('click @');
+
+  const preview=page.locator('#preview-viewport'),guide=page.getByRole('complementary',{name:'Ход сценария'});
+  const checkbox=preview.getByRole('checkbox',{name:'Алиса'}),customCheckbox=preview.getByRole('checkbox',{name:'Борис'});
+  await launchGuide(page,title,{manual:true});
+  await expect(checkbox).toHaveAttribute('aria-checked','false');
+  const actualClick=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/interact')&&
+    r.postDataJSON().interactions?.some(i=>i.nodeId===f.checkbox&&i.event==='Click'&&i.role==='ClickSurface'));
+  await guide.getByRole('button',{name:'Дальше'}).click();
+  await actualClick;
+  await expect(checkbox).toHaveAttribute('aria-checked','true');
+  await expect(customCheckbox).toHaveAttribute('aria-checked','false');
+  await guide.getByRole('button',{name:'Дальше'}).click();
+  await expect(customCheckbox).toHaveAttribute('aria-checked','true');
+  await expect(guide).toContainText('Голоса учтены');
+  await guide.getByRole('button',{name:'Дальше'}).click();
+  await expect(guide).toContainText('Сценарий завершён');
+  await guide.getByRole('button',{name:'Закрыть показ'}).click();
+  await launchGuide(page,title,{speed:2.25});
+  await expect(guide).toContainText('Сценарий завершён',{timeout:15000});
+  await expect(checkbox).toHaveAttribute('aria-checked','true');
+  await expect(customCheckbox).toHaveAttribute('aria-checked','true');
+  await page.keyboard.press('Escape');
+  expect(await f.read()).toEqual(before);
+});
+test('guided Checkbox reports disabled and hidden targets rather than advancing',async({page,request})=>{
+  const f=await seed(request,{withCheckboxes:true});
+  for(const [nodeId,name] of [[f.disabledCheckbox,'Недоступный голос'],[f.hiddenCheckbox,'Скрытый голос']])
+    await saveFixture(request,f,{id:randomUUID(),name,startScreenId:f.form,
+      steps:[{text:'Отметьте голос',screenId:f.form,action:'click',nodeId}]});
+  const before=await f.read();
+  await editAtOtherScreen(page,f);
+  const guide=page.getByRole('complementary',{name:'Ход сценария'});
+  for(const title of ['Недоступный голос','Скрытый голос']){
+    await launchGuide(page,title,{manual:true});
+    await expect(guide.getByRole('alert')).toHaveText('Элемент не найден, скрыт или недоступен на этом экране.');
+    await expect(guide.getByRole('button',{name:'Дальше'})).toHaveCount(0);
+    await expect(guide).not.toContainText('Сценарий завершён');
+    await guide.getByRole('button',{name:'Закрыть показ'}).click();
+  }
+  expect(await f.read()).toEqual(before);
+});
+
 test('guided Preview reports a mismatch instead of declaring success',async({page,request})=>{
   const f=await seed(request);
   const step={...f.scenario.steps[0],expect:{screenId:f.done}};
@@ -137,7 +229,7 @@ test('authors and reopens a scenario using the workspace, without changing the d
   await table.getByRole('textbox',{name:'Подсказка шага 1'}).fill('Нажмите «Новый заказ».');
   await table.getByRole('spinbutton',{name:'Длительность подсказки 1'}).fill('2');
   await add.click();
-  await page.getByRole('button',{name:'Нажать кнопку',exact:true}).click();
+  await page.getByRole('button',{name:'Нажать элемент',exact:true}).click();
   await table.getByLabel('Выбрать цель шага 2').click();
   await table.getByRole('combobox',{name:'Элемент шага 2'}).selectOption(f.add);
   await add.click();

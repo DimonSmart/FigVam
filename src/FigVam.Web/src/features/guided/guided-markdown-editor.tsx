@@ -74,7 +74,7 @@ export function GuidedMarkdownEditor({source,onChange,screens,startScreenId,acti
     <details><summary>Синтаксис Markdown</summary>
       <p>Название начинается с <code>#</code>, шаг с <code>##</code>. Пояснение под шагом появляется в баннере. Команды идут в блоке <code>figvam</code>.</p>
       <pre>{['```figvam','require screen @customer','banner 2s','highlight @client-name 1s','fill @client-name "Анна"','```'].join('\n')}</pre>
-      <small>require screen проверяет экран перед действием; banner задаёт паузу для пояснения. Обе команды необязательны. После них можно подсветить элемент и выполнить click или fill.</small>
+      <small>require screen проверяет экран перед действием; banner задаёт паузу для пояснения. Обе команды необязательны. После них можно подсветить элемент, нажать кнопку или флажок (click) либо заполнить текстовое поле (fill).</small>
     </details>
     <div className="guided-actions"><Button type="button" aria-expanded={picker} onClick={()=>{
       if(!picker){setRebinding(false);setSelected('');setAlias('');}

@@ -6,7 +6,7 @@ import { Button } from '../../ui/Button';
 import { floatingOffset, floatingPlacement, type ToolbarPlacement } from '../../ui/toolbar-placement';
 
 const titles:Record<GuidedStep['action'],string> = {
-  note:'Подсказка',banner:'Подсказка',highlight:'Обратите внимание',require:'Проверка экрана',click:'Нажать кнопку',input:'Заполнить поле'
+  note:'Подсказка',banner:'Подсказка',highlight:'Обратите внимание',require:'Проверка экрана',click:'Нажать элемент',input:'Заполнить поле'
 };
 type Floating=Extract<ToolbarPlacement,{mode:'floating'}>;
 type Point={x:number;y:number};
