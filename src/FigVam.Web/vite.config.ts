@@ -38,6 +38,8 @@ export default defineConfig({
   plugins: [lucideCatalog()],
   define: { 'process.env.NODE_ENV': JSON.stringify('production') },
   build: {
+    // Keep the browser targets used before the Vite 8 upgrade.
+    target: ['chrome107', 'edge107', 'firefox104', 'safari16'],
     lib: {
       entry: {
         editor: 'src/app/editor.ts',
@@ -46,7 +48,14 @@ export default defineConfig({
       formats: ['es'],
       fileName: (_format, name) => name + '.js',
     },
-    rollupOptions: {
+    rolldownOptions: {
+      onLog(level, log, handler) {
+        // Base UI's React Server Components marker has no effect in this browser bundle.
+        if (level === 'warn' && log.code === 'MODULE_LEVEL_DIRECTIVE'
+          && /[\\/]node_modules[\\/]@base-ui[\\/](react|utils)[\\/]/.test(log.id ?? '')
+          && log.message.includes('"use client"')) return;
+        handler(level, log);
+      },
       output: { chunkFileNames: 'figvam-chunk-[hash].js' },
     },
   },

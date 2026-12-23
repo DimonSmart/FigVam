@@ -72,9 +72,10 @@ dotnet test FigVam.sln --no-build --no-restore
 
 Для сборки frontend требуется Node.js 22 LTS (22.12 или новее) и npm 11. Серверная сборка запускает Vite автоматически; отдельный Node.js сервер в production не нужен. Подробности: [FigVam.Web](src/FigVam.Web/README.md).
 
+Для AppHost установите [Aspire CLI](https://aspire.dev/get-started/install-cli/) версии из `aspire.config.json`.
 
 ```sh
-dotnet run --project src/FigVam.AppHost
+aspire run
 ```
 
 Адрес и ссылка входа в Aspire Dashboard выводятся в консоль. AppHost запускает один серверный процесс.

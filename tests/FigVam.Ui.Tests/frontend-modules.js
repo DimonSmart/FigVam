@@ -28,7 +28,7 @@ function bundle(name) {
       define: { 'process.env.NODE_ENV': JSON.stringify('production') },
       build: { write: false, minify: false,
         lib: { entry: resolve(frontend, entries[name]), formats: ['es'], fileName: name },
-        rollupOptions: { output: { inlineDynamicImports: true } } }
+        rolldownOptions: { output: { codeSplitting: false } } }
     });
     const outputs = (Array.isArray(result) ? result : [result]).flatMap(x => x.output);
     const chunks = outputs.filter(x => x.type === 'chunk');

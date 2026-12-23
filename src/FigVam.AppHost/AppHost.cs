@@ -19,9 +19,10 @@ var developerAuthentication = builder.AddParameter("developer-authentication",
         Label = "Developer Authentication",
         Description = "Enable the local developer authentication flow."
     });
-var server = builder.AddProject<Projects.FigVam_Server>("server")
+var server = builder.AddDotnetProject("server", "../FigVam.Server/FigVam.Server.csproj")
     .WithEnvironment("Storage__Directory", storageDirectory)
     .WithEnvironment("Authentication__Mode", "Google")
+    .WithEnvironment("Authentication__LocalDevelopment__Enabled", "false")
     .WithEnvironment("Authentication__GoogleEnabled",
         builder.Configuration["Authentication:GoogleEnabled"] ?? "false")
     .WithEnvironment("Authentication__DeveloperAuthentication", developerAuthentication)
