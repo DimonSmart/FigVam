@@ -1,7 +1,7 @@
 import { GuidedWorkspace, type GuidedActions } from '../guided/guided-workspace';
 import { ComponentPropertyPickerContext,type ComponentPropertyPicker } from './component-property-picker';
 import { ComponentInspectorContext } from '../components/component-inspector-context';
-import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent, type ComponentProps, type CSSProperties } from 'react';
 import { Crosshair, ChevronRight, Grid3X3, Grid2X2Check, Database, Magnet, ArrowLeftToLine, Eye, EyeOff, MoveHorizontal, MoveVertical, Minus, Plus, Scan, MousePointer2, SlidersHorizontal, Play, type LucideIcon } from 'lucide-react';
 import { StyleNavigationContext } from '../styles/style-navigation';
 import { FontLibrary } from '../assets/font-library';
@@ -177,7 +177,10 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   function openDocumentPanel(panel:'rename'|'history'|'details'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
   function closeDocumentPanel(){shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById('file-menu-trigger')?.focus());}
   function cancelRename(){const current=shell.document.getSnapshot();if(!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});closeDocumentPanel();}
-  useEffect(()=>{const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':documentPanel==='details'?'close-document-details':null;if(!id)return;const frame=requestAnimationFrame(()=>document.getElementById(id)?.focus());return()=>cancelAnimationFrame(frame);},[documentPanel]);
+  useLayoutEffect(()=>{
+    const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':documentPanel==='details'?'close-document-details':null;
+    if(id)document.getElementById(id)?.focus();
+  },[documentPanel]);
   useEffect(()=>{if(documentPanel==='rename'&&(!canEditDocument(state.role)||state.quotaReadOnly))shell.documentPanel.publish(null);},[documentPanel,state.role,state.quotaReadOnly,shell]);
   const canEdit=canEditDocument(state.role)&&!state.quotaReadOnly;
   const connectionLabel=state.connectionState==='connected'?'Подключено':state.connectionState==='recovering'?'Восстановление соединения':state.connectionState==='offline'?'Связь прервана':'Соединение…';
@@ -335,7 +338,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
               </h1>
               <Menu.Portal>
                 <Menu.Positioner align="start" sideOffset={6} className="file-command-positioner" data-editor-menu="file">
-                  <Menu.Popup className="file-command-menu">
+                  <Menu.Popup className="file-command-menu" finalFocus={documentPanel===null?undefined:false}>
                     <div className="document-menu-status">
                       <strong data-state={state.connectionState}>{connectionLabel}</strong>
                       <span>{state.revisionLabel}</span>
