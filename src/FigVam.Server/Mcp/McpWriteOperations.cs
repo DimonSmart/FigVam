@@ -102,16 +102,8 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             if ((existing is not null) == create)
                 throw new McpContractException(create ? "DUPLICATE_ID" : "GUIDE_NOT_FOUND",
                     create ? "A guided scenario with this ID already exists." : "The guided scenario does not exist.");
-            // Omitted bindings on an update preserve the previous stable IDs.
-            // Passing an empty object explicitly opts into tag discovery again.
-            var sourceBindings = bindings;
-            if (sourceBindings is null && existing is not null &&
-                existing.Definition.TryGetProperty("markdown", out var previousMarkdown))
-                sourceBindings = previousMarkdown.GetProperty("bindings").EnumerateObject().ToDictionary(
-                    b => b.Name, b => new GuidedTargetBinding(b.Value.GetProperty("screenId").GetGuid(),
-                        b.Value.TryGetProperty("nodeId", out var node) ? node.GetGuid() : null));
             DocumentGuide compiled;
-            try { compiled = GuidedMarkdownCompiler.Compile(state.Document, guideId, startScreenId, markdown, sourceBindings); }
+            try { compiled = McpGuidedScenarioDraft.Compile(state.Document, guideId, startScreenId, markdown, bindings, existing); }
             catch (GuidedMarkdownException error) { throw new McpContractException("INVALID_GUIDED_MARKDOWN", error.Message); }
             return await handler.HandleAsync(new EditGuidesCommand(DocumentId, id, expectedRevision, [new(guideId, compiled.Definition)]), Actor, ct);
         }, "scenarioId");
@@ -139,6 +131,9 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
 
     public Task<McpWriteOutcome> RenameNode(Guid nodeId, string name, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new SetNodeNameCommand(DocumentId, id, nodeId, name), Actor, ct));
+
+    public Task<McpWriteOutcome> SetNodeSemanticKey(Guid nodeId, string? semanticKey, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetNodeSemanticKeyCommand(DocumentId, id, nodeId, semanticKey), Actor, ct));
 
     public Task<McpWriteOutcome> SetNodeProperties(Guid nodeId, Dictionary<string, JsonElement> properties, Guid? expectedParentId = null, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, async id =>

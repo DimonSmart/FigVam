@@ -88,10 +88,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return query.Resource switch
         {
             "nodes" => Result(r.Code, r.Response, requestedLimit: query.Limit,
-                availableFilters: ["rootNodeId", "depth", "offset", "limit", "includeProperties", "includeResolvedProperties", "propertyNames"],
+                availableFilters: ["rootNodeId", "depth", "offset", "limit", "includeProperties", "includeResolvedProperties", "propertyNames", "semanticKey"],
                 suggestedArguments: new { limit = Math.Max(1, query.Limit / 2), includeProperties = false, includeResolvedProperties = false }),
             "node" => Result(r.Code, r.Response, availableFilters: ["depth", "fields", "propertyNames", "includeResolvedProperties"],
-                suggestedArguments: new { depth = 0, fields = "name,kind,childCount,parentId", includeResolvedProperties = false }),
+                suggestedArguments: new { depth = 0, fields = "name,kind,childCount,parentId,semanticKey", includeResolvedProperties = false }),
             "pages" or "page-screens" or "children" => Result(r.Code, r.Response, requestedLimit: query.Limit,
                 availableFilters: ["offset", "limit"]),
             _ => Result(r.Code, r.Response)
@@ -131,17 +131,17 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     public Task<CallToolResult> GetScreen(Guid screenId, long? revision = null, CancellationToken ct = default) =>
         Read(new("screen", screenId, Depth: 1, Fields: "name,dimensions,kind,childCount,parentId", Revision: revision), ct);
 
-    [McpServerTool(Name = "get_node", ReadOnly = true), Description("Read node kind, explicitly assigned properties and child IDs. Use depth=0 for one node, fields (comma-separated name, kind, properties, childCount, parentId, tabControl, controlTemplate, semanticKey, dataBindings, repeater) and propertyNames to narrow output. Set includeResolvedProperties for effective properties and defaults.")]
+    [McpServerTool(Name = "get_node", ReadOnly = true), Description("Read node kind, semanticKey (guided scenario tag), explicitly assigned properties and child IDs. Use set_node_semantic_key to assign or clear the tag. Use depth=0 for one node, fields (comma-separated name, kind, properties, childCount, parentId, tabControl, controlTemplate, semanticKey, dataBindings, repeater) and propertyNames to narrow output. Set includeResolvedProperties for effective properties and defaults.")]
     public Task<CallToolResult> GetNode(Guid nodeId, long? revision = null, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default, int depth = 1, string? fields = null, string[]? propertyNames = null) =>
-        ReadThemed(new("node", nodeId, Depth: depth, Fields: fields ?? "name,kind,properties,childCount,parentId,tabControl,controlTemplate", Revision: revision, IncludeResolvedProperties: includeResolvedProperties) { PropertyNames = propertyNames }, theme, ct);
+        ReadThemed(new("node", nodeId, Depth: depth, Fields: fields ?? "name,kind,properties,childCount,parentId,tabControl,controlTemplate,semanticKey", Revision: revision, IncludeResolvedProperties: includeResolvedProperties) { PropertyNames = propertyNames }, theme, ct);
 
     [McpServerTool(Name = "list_children"), Description("List ordered children of a screen or container.")]
     public Task<CallToolResult> ListChildren(Guid parentId, int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default) =>
         Read(new("children", parentId, offset, limit, Fields: "name,kind,childCount,parentId", Revision: revision), ct);
 
-    [McpServerTool(Name = "get_screen_tree", ReadOnly = true), Description("Read a paginated flat list of screen descendants with parent IDs. rootNodeId restricts the result to that subtree (including the root); depth is relative to that root. propertyNames filters explicit and resolved properties. Set includeProperties to return explicitly assigned properties in the same format as get_node. Set includeResolvedProperties independently to return effective properties and defaults for the selected theme. This does not modify the document.")]
-    public Task<CallToolResult> GetScreenTree(Guid screenId, int depth = 3, int offset = 0, int limit = 50, long? revision = null, bool includeProperties = false, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default, Guid? rootNodeId = null, string[]? propertyNames = null) =>
-        ReadThemed(new("nodes", rootNodeId, Offset: offset, Limit: limit, Fields: includeProperties ? "name,kind,childCount,parentId,properties,tabControl,controlTemplate" : "name,kind,childCount,parentId", ScreenId: screenId, Revision: revision, MaxDepth: depth, IncludeResolvedProperties: includeResolvedProperties) { PropertyNames = propertyNames }, theme, ct);
+    [McpServerTool(Name = "get_screen_tree", ReadOnly = true), Description("Read a paginated flat list of screen descendants with parent IDs and semanticKey (guided scenario tag). Filter by exact semanticKey (searches all depths by default). Without a tag filter, depth defaults to 3. rootNodeId restricts the result to that subtree (including the root); depth is relative to that root. propertyNames filters explicit and resolved properties. Set includeProperties to return explicitly assigned properties in the same format as get_node. Set includeResolvedProperties independently to return effective properties and defaults for the selected theme. This does not modify the document.")]
+    public Task<CallToolResult> GetScreenTree(Guid screenId, int? depth = null, int offset = 0, int limit = 50, long? revision = null, bool includeProperties = false, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default, Guid? rootNodeId = null, string[]? propertyNames = null, string? semanticKey = null) =>
+        ReadThemed(new("nodes", rootNodeId, Offset: offset, Limit: limit, Fields: includeProperties ? "name,kind,childCount,parentId,properties,tabControl,controlTemplate,semanticKey" : "name,kind,childCount,parentId,semanticKey", ScreenId: screenId, SemanticKey: semanticKey, Revision: revision, MaxDepth: depth ?? (semanticKey is null ? 3 : (int?)null), IncludeResolvedProperties: includeResolvedProperties) { PropertyNames = propertyNames }, theme, ct);
 
     [McpServerTool(Name = "list_node_types"), Description("List node kinds supported by the document profile.")]
     public async Task<CallToolResult> ListNodeTypes(CancellationToken ct)

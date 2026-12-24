@@ -173,6 +173,11 @@ public sealed class McpProtocolTests
                 collectionAddress = new { repeaterId = Guid.NewGuid(), itemKey = "s:row", nodeId = Guid.NewGuid() } } }
         };
         Assert.True(previewValidator.EvaluateNode(JsonSerializer.SerializeToNode(collectionEvent)!).IsValid);
+        Assert.True(previewValidator.EvaluateNode(JsonSerializer.SerializeToNode(new
+        {
+            sessionId = Guid.NewGuid(), sessionVersion = 2, operationId = Guid.NewGuid(),
+            events = new[] { new { nodeId = Guid.NewGuid(), @event = "Click" } }
+        })!).IsValid);
         foreach (var name in new[] { "render_screen", "get_screen_layout" })
         {
             var part = tools.Single(t => t.Name == name).JsonSchema.GetProperty("properties")

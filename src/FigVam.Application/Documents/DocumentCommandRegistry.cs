@@ -143,7 +143,7 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<SetNodeNameCommand>("SetNodeName", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
-        Register<SetNodeSemanticKeyCommand>("SetNodeSemanticKey", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
+        Register<SetNodeSemanticKeyCommand>("SetNodeSemanticKey", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<SetNodePropertyCommand>("SetNodeProperty", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));

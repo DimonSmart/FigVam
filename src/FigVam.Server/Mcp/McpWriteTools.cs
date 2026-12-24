@@ -91,6 +91,10 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> RenameNode(Guid nodeId, string name, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.RenameNode(nodeId, name, commandId, ct));
 
+    [McpServerTool(Name = "set_node_semantic_key"), Description("Set a node semantic key (tag) for guided scenario @alias lookup; explicit null clears it. For Markdown aliases use lowercase letters, digits, hyphens or underscores, starting with a letter. Keys must be unique on the target screen for automatic binding. Existing pinned node IDs are not changed.")]
+    public async Task<CallToolResult> SetNodeSemanticKey(Guid nodeId, string? semanticKey, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetNodeSemanticKey(nodeId, semanticKey, commandId, ct));
+
     [McpServerTool(Name = "set_node_properties"), Description("Atomically set only the supplied node properties. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema.")]
     public async Task<CallToolResult> SetNodeProperties(Guid nodeId, Dictionary<string, JsonElement> properties, Guid? expectedParentId = null, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SetNodeProperties(nodeId, properties, expectedParentId, expectedRevision, commandId, ct));
@@ -167,12 +171,12 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> DeleteScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.DeleteScenario(scenarioId, expectedRevision, commandId, ct));
 
-    [McpServerTool(Name = "create_guided_scenario"), Description("Create a demonstration scenario from Markdown and stable target bindings in one revision. Separate from prototype event handlers. See get_guided_scenario_schema for syntax.")]
+    [McpServerTool(Name = "create_guided_scenario"), Description("Create a demonstration scenario from Markdown and stable target bindings in one revision. Separate from prototype event handlers. See get_guided_scenario_schema for syntax and validate_guided_scenario for a read-only check.")]
     public async Task<CallToolResult> CreateGuidedScenario(string markdown, Guid startScreenId, long expectedRevision,
         IReadOnlyDictionary<string, GuidedTargetBinding>? bindings = null, Guid? scenarioId = null, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.WriteGuidedScenario(markdown, startScreenId, expectedRevision, bindings, scenarioId, true, commandId, ct));
 
-    [McpServerTool(Name = "update_guided_scenario"), Description("Replace the Markdown of a saved demonstration while preserving its ID. Omitted bindings keep the previous stable target IDs; an explicit object replaces them.")]
+    [McpServerTool(Name = "update_guided_scenario"), Description("Replace the Markdown of a saved demonstration while preserving its ID. Omitted bindings keep the previous stable target IDs; an explicit object replaces them. Validate a draft with validate_guided_scenario before saving.")]
     public async Task<CallToolResult> UpdateGuidedScenario(Guid scenarioId, string markdown, Guid startScreenId, long expectedRevision,
         IReadOnlyDictionary<string, GuidedTargetBinding>? bindings = null, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.WriteGuidedScenario(markdown, startScreenId, expectedRevision, bindings, scenarioId, false, commandId, ct));

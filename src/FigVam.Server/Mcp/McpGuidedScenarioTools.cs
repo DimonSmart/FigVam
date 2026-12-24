@@ -14,7 +14,7 @@ public sealed class McpGuidedScenarioTools(IHttpContextAccessor accessor, IDocum
     private McpDocumentGrant Grant => (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
     private DocumentActor Actor => new(Grant.UserId);
 
-    [McpServerTool(Name = "get_guided_scenario_schema", ReadOnly = true), Description("Discover the guided demonstration Markdown syntax and locator binding shape.")]
+    [McpServerTool(Name = "get_guided_scenario_schema", ReadOnly = true), Description("Discover the guided demonstration Markdown syntax, semanticKey tags, limits and locator bindings. Use validate_guided_scenario to check a draft without saving.")]
     public CallToolResult GetGuidedScenarioSchema() =>
         McpReadTools.Result("OK", new
         {
@@ -32,12 +32,33 @@ public sealed class McpGuidedScenarioTools(IHttpContextAccessor accessor, IDocum
                 point = "point @element",
                 caption = "caption \"Exact caption\""
             },
-            bindings = "Map aliases (without @) to {screenId,nodeId?}. Omit nodeId for a screen reference. Unbound node aliases resolve to a unique matching semantic tag on the current authored screen; pinned node IDs never silently rebind. Supply explicit bindings for targets across screens.",
-            ordering = "require screen or scope must come first; banner precedes highlight/action; one click or fill per step; expect follows the action. Actions are executed by Preview, not forced navigation.",
+            bindings = "Map aliases (without @) to {screenId,nodeId?}. Omit nodeId for a screen reference. Aliases match [a-z][a-z0-9_-]{0,63}. Unbound node aliases resolve to a unique matching node semanticKey (tag) on the current authored screen; set_node_semantic_key assigns it and get_screen_tree discovers it. Pinned node IDs never silently rebind. Supply explicit bindings for screens and targets across screens.",
+            ordering = "require screen or scope must come first; banner precedes highlight/action; at most one highlight and one click or fill per step; expect follows the action. Actions are executed by Preview, not forced navigation.",
             limits = new { maxMarkdownCharacters = DocumentGuide.MaxMarkdownLength, maxCompiledSteps = DocumentGuide.Limit, maxBindings = DocumentGuide.MaxBindings,
                 minPresentationDurationMs = DocumentGuide.MinDurationMs, maxPresentationDurationMs = DocumentGuide.MaxDurationMs },
             example = "# Login\n\n## Enter name\nEnter the demonstration value.\n```figvam\nfill @name \"Anna\"\n```\n\n## Sign in\n```figvam\nclick @login\nexpect screen @home\n```"
         });
+
+    [McpServerTool(Name = "validate_guided_scenario", ReadOnly = true), Description("Compile a Markdown demonstration draft without saving. Checks syntax, limits, target bindings and compatible action kinds using the same compiler as create/update. Returns the resolved stable bindings and compiled step count, or the compiler diagnostic. Pass scenarioId to inherit a saved scenario's bindings when updating; explicit bindings replace them. Use set_node_semantic_key to assign tags and get_screen_tree to find them. Use the validated revision as expectedRevision when saving. Actual transitions are checked by run_guided_scenario, not by static compilation.")]
+    public async Task<CallToolResult> ValidateGuidedScenario(string markdown, Guid startScreenId,
+        IReadOnlyDictionary<string, GuidedTargetBinding>? bindings = null, Guid? scenarioId = null,
+        long? revision = null, CancellationToken ct = default)
+    {
+        var read = await ReadAsync(revision, ct);
+        if (read.State is not { } state) return McpReadTools.Result(read.Code, null);
+        var existing = state.Document.Guides.FirstOrDefault(g => g.Id == scenarioId);
+        try
+        {
+            var compiled = McpGuidedScenarioDraft.Compile(state.Document, scenarioId ?? Guid.NewGuid(), startScreenId, markdown, bindings, existing);
+            return McpReadTools.Result("OK", new { valid = true, state.Revision,
+                stepCount = compiled.Definition.GetProperty("steps").GetArrayLength(),
+                bindings = compiled.Definition.GetProperty("markdown").GetProperty("bindings") });
+        }
+        catch (GuidedMarkdownException error)
+        {
+            return McpReadTools.Result("INVALID_GUIDED_MARKDOWN", null, error.Message);
+        }
+    }
 
     [McpServerTool(Name = "list_guided_scenarios", ReadOnly = true), Description("List saved demonstrations with names, start screens and step counts. Does not list prototype event handlers.")]
     public async Task<CallToolResult> ListGuidedScenarios(long? revision = null, int offset = 0, int limit = 50, CancellationToken ct = default)
@@ -93,5 +114,20 @@ public sealed class McpGuidedScenarioTools(IHttpContextAccessor accessor, IDocum
         var grant = Grant;
         if (!await authorization.CanReadAsync(Actor, grant.DocumentId, ct)) return new("FORBIDDEN");
         return await reader.ReadAsync(grant.DocumentId, revision, ct);
+    }
+}
+
+internal static class McpGuidedScenarioDraft
+{
+    internal static DocumentGuide Compile(DocumentStructure document, Guid guideId, Guid startScreenId, string markdown,
+        IReadOnlyDictionary<string, GuidedTargetBinding>? bindings, DocumentGuide? existing)
+    {
+        // Omitted bindings on an update preserve stable IDs. An explicit empty object opts into tag discovery.
+        if (bindings is null && existing is not null &&
+            existing.Definition.TryGetProperty("markdown", out var previousMarkdown))
+            bindings = previousMarkdown.GetProperty("bindings").EnumerateObject().ToDictionary(
+                b => b.Name, b => new GuidedTargetBinding(b.Value.GetProperty("screenId").GetGuid(),
+                    b.Value.TryGetProperty("nodeId", out var node) ? node.GetGuid() : null));
+        return GuidedMarkdownCompiler.Compile(document, guideId, startScreenId, markdown, bindings);
     }
 }

@@ -139,6 +139,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var name = args.Name;
             return context.Operations.RenameNode(nodeId, name, null, ct);
         });
+        Register<SetNodeSemanticKeyCommand, SetNodeSemanticKeyArguments>("set_node_semantic_key", "Node", "Set or clear a semantic key (tag) for guided scenario aliases.", true, StandaloneRevision.None, ["nodeId"], ["get_guided_scenario_schema"], static (context, args, ct) =>
+            context.Operations.SetNodeSemanticKey(args.NodeId, args.SemanticKey, null, ct));
         Register<MoveNodeCommand, MoveNodeArguments>("move_node", "Node", "Move or reorder a node. Position is a zero-based index; expectedParentId guards concurrent moves.", true, StandaloneRevision.Optional, ["nodeId"], [], static (context, args, ct) =>
         {
             var nodeId = args.NodeId;
@@ -401,7 +403,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var repeater = args.Repeater;
             return context.Operations.SetRepeater(nodeId, repeater, context.Scope.State.Revision, null, ct);
         });
-        RegisterStandalone<EditGuidesCommand, CreateGuidedScenarioArguments>("create_guided_scenario", "GuidedScenario", "Create a Markdown demonstration scenario with stable target bindings.", true, StandaloneRevision.Required, ["scenarioId"], ["get_guided_scenario_schema"]);
+        RegisterStandalone<EditGuidesCommand, CreateGuidedScenarioArguments>("create_guided_scenario", "GuidedScenario", "Create a Markdown demonstration scenario with stable target bindings.", true, StandaloneRevision.Required, ["scenarioId"], ["get_guided_scenario_schema", "validate_guided_scenario"]);
         RegisterStandalone<EditGuidesCommand, UpdateGuidedScenarioArguments>("update_guided_scenario", "GuidedScenario", "Replace a saved Markdown demonstration scenario. Omitted bindings preserve previous stable IDs.", true, StandaloneRevision.Required, ["scenarioId"], ["get_guided_scenario_schema", "get_guided_scenario"]);
         RegisterStandalone<EditGuidesCommand, DeleteGuidedScenarioArguments>("delete_guided_scenario", "GuidedScenario", "Delete a saved demonstration scenario.", true, StandaloneRevision.Required, ["scenarioId"], ["list_guided_scenarios"]);
         RegisterStandalone<EditScreenGuidesCommand, CreateGuideArguments>("create_guide", "Layout", "Create a shared screen guide. Axis x is vertical, y is horizontal; position is in logical UI units.", true, StandaloneRevision.Required, ["screenId", "guideId"], []);
@@ -486,6 +488,13 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public RenameNodeArguments() { }
         public required Guid NodeId { get; init; }
         public required string Name { get; init; }
+    }
+
+    private sealed class SetNodeSemanticKeyArguments
+    {
+        public SetNodeSemanticKeyArguments() { }
+        public required Guid NodeId { get; init; }
+        public required string? SemanticKey { get; init; }
     }
 
     private sealed class MoveNodeArguments

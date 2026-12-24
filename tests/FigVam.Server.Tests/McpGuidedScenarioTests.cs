@@ -43,7 +43,7 @@ public sealed class McpGuidedScenarioTests
         }
         async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
         var tools = await mcp.ListToolsAsync();
-        foreach (var name in new[] { "get_guided_scenario_schema", "create_guided_scenario", "update_guided_scenario",
+        foreach (var name in new[] { "get_guided_scenario_schema", "validate_guided_scenario", "set_node_semantic_key", "create_guided_scenario", "update_guided_scenario",
             "delete_guided_scenario", "list_guided_scenarios", "get_guided_scenario", "run_guided_scenario" })
             Assert.Contains(tools, t => t.Name == name);
         var guideSchema = await Call("get_guided_scenario_schema");
@@ -59,6 +59,27 @@ public sealed class McpGuidedScenarioTests
         var input = (await Call("create_node", new { parentId = form, kind = "TextInput", properties = new { x = 20, y = 20 } })).GetProperty("nodeId").GetGuid();
         var button = (await Call("create_node", new { parentId = form, kind = "Button", properties = new { text = "Continue", x = 20, y = 90 } })).GetProperty("nodeId").GetGuid();
         var dead = (await Call("create_node", new { parentId = form, kind = "Button", properties = new { text = "Disabled", enabled = false, x = 20, y = 160 } })).GetProperty("nodeId").GetGuid();
+        var backButton = (await Call("create_node", new { parentId = done, kind = "Button", properties = new { text = "Back" } })).GetProperty("nodeId").GetGuid();
+        await Call("create_scenario", new { screenId = done, nodeId = backButton, @event = "Click",
+            actions = new[] { new { type = "navigate", screenId = form } } });
+        await Call("set_node_semantic_key", new { nodeId = input, semanticKey = "customer" });
+        await Call("execute_batch", new { expectedRevision = await Revision(), operations = new[]
+        {
+            new { id = "tag", command = "set_node_semantic_key", arguments = new { nodeId = button, semanticKey = "continue" } }
+        } });
+        var tagged = await Call("get_screen_tree", new { screenId = form, semanticKey = "continue" });
+        Assert.Equal(1, tagged.GetProperty("total").GetInt32());
+        Assert.Equal(button, tagged.GetProperty("items")[0].GetProperty("id").GetGuid());
+        Assert.Equal("continue", tagged.GetProperty("items")[0].GetProperty("semanticKey").GetString());
+        var node = await Call("get_node", new { nodeId = input });
+        Assert.Equal("customer", node.GetProperty("items")[0].GetProperty("semanticKey").GetString());
+        await Call("set_node_semantic_key", new { nodeId = dead, semanticKey = "continue" });
+        var ambiguousRev = await Revision();
+        var ambiguous = await Call("validate_guided_scenario", new { startScreenId = form, markdown = "# Test\n## Click\n```figvam\nclick @continue\n```" }, true);
+        Assert.Equal("INVALID_GUIDED_MARKDOWN", ambiguous.GetProperty("code").GetString());
+        Assert.Contains("continue", ambiguous.GetProperty("message").GetString());
+        Assert.Equal(ambiguousRev, await Revision());
+        await Call("set_node_semantic_key", new { nodeId = dead, semanticKey = (string?)null });
         var variable = Guid.NewGuid();
         await Call("create_variable", new { expectedRevision = await Revision(), variable = new
         {
@@ -111,6 +132,25 @@ public sealed class McpGuidedScenarioTests
         var compiled = await compiledHttp.Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal(before, await Revision());
 
+        var validated = await Call("validate_guided_scenario", new { startScreenId = form, markdown = markup,
+            bindings = new { done = new { screenId = done } }, revision = before });
+        Assert.True(validated.GetProperty("valid").GetBoolean());
+        Assert.Equal(before, validated.GetProperty("revision").GetInt64());
+        Assert.True(JsonElement.DeepEquals(compiled.GetProperty("definition").GetProperty("markdown").GetProperty("bindings"),
+            validated.GetProperty("bindings")));
+        foreach (var invalidMarkdown in new[]
+        {
+            markup.Replace("@customer", "@Missing"),
+            markup.Replace("@customer", "@unknown"),
+            markup.Replace("click @continue", "click @customer"),
+            markup.Replace("highlight @customer 1s", "highlight @customer 1s\nhighlight @customer 1s")
+        })
+        {
+            var invalidDraft = await Call("validate_guided_scenario", new { startScreenId = form, markdown = invalidMarkdown, bindings }, true);
+            Assert.Equal("INVALID_GUIDED_MARKDOWN", invalidDraft.GetProperty("code").GetString());
+            Assert.Contains("Строка", invalidDraft.GetProperty("message").GetString());
+        }
+        Assert.Equal(before, await Revision());
         var created = await Call("create_guided_scenario", args);
         Assert.Equal(guideId, created.GetProperty("scenarioId").GetGuid());
         var revision = created.GetProperty("revision").GetInt64();
@@ -130,12 +170,32 @@ public sealed class McpGuidedScenarioTests
         Assert.Equal(done, run.GetProperty("activeScreenId").GetGuid());
         var stepCount = read.GetProperty("definition").GetProperty("steps").GetArrayLength();
         Assert.Equal(stepCount, run.GetProperty("completedStepCount").GetInt32());
-        var inspection = await Call("simulate_preview", new { screenId = form, events = Array.Empty<object>(), responseMode = "Full",
-            sessionId = run.GetProperty("sessionId").GetGuid(), sessionVersion = run.GetProperty("sessionVersion").GetInt64() });
+        Assert.Equal("INVALID_PREVIEW_REQUEST", (await Call("simulate_preview", new { events = Array.Empty<object>() }, true)).GetProperty("code").GetString());
+        var sessionId = run.GetProperty("sessionId").GetGuid();
+        var sessionVersion = run.GetProperty("sessionVersion").GetInt64();
+        var conflict = await Call("simulate_preview", new { screenId = done, sessionId, events = Array.Empty<object>() }, true);
+        Assert.Equal("PREVIEW_SESSION_CONTEXT_CONFLICT", conflict.GetProperty("code").GetString());
+        Assert.Contains(form.ToString(), conflict.GetProperty("message").GetString());
+        Assert.Contains("Omit screenId", conflict.GetProperty("message").GetString());
+        var inspection = await Call("simulate_preview", new { events = Array.Empty<object>(), responseMode = "Full", sessionId, sessionVersion });
+        Assert.Equal(form, inspection.GetProperty("initialScreenId").GetGuid());
+        Assert.Equal(done, inspection.GetProperty("activeScreenId").GetGuid());
         Assert.Equal("Anna", inspection.GetProperty("variables").GetProperty(variable.ToString()).GetProperty("string").GetString());
+        var continuation = new { sessionId, sessionVersion, operationId = Guid.NewGuid(),
+            events = new[] { new { nodeId = backButton, @event = "Click" } } };
+        var continued = await Call("simulate_preview", continuation);
+        Assert.Equal("Completed", continued.GetProperty("simulationStatus").GetString());
+        Assert.Equal(form, continued.GetProperty("activeScreenId").GetGuid());
+        Assert.Equal(sessionVersion + 1, continued.GetProperty("sessionVersion").GetInt64());
+        Assert.Equal(continued.GetRawText(), (await Call("simulate_preview", continuation)).GetRawText());
         Assert.Equal(revision, await Revision());
-        await Call("manage_preview_session", new { sessionId = run.GetProperty("sessionId").GetGuid(), operation = "Close" });
+        await Call("manage_preview_session", new { sessionId, operation = "Close" });
 
+        // Validation of an existing draft preserves the same bindings as an update.
+        var validatedEdit = await Call("validate_guided_scenario", new { scenarioId = guideId, revision,
+            startScreenId = form, markdown = markup.Replace("Enter the name.", "Enter a demo name.") });
+        Assert.True(JsonElement.DeepEquals(validated.GetProperty("bindings"), validatedEdit.GetProperty("bindings")));
+        Assert.Equal(revision, await Revision());
         // A textual edit does not need to resubmit pinned aliases.
         var edited = await Call("update_guided_scenario", new { scenarioId = guideId, expectedRevision = revision,
             startScreenId = form, markdown = markup.Replace("Enter the name.", "Enter a demo name.") });
