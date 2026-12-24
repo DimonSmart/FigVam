@@ -16,7 +16,6 @@ export function visibleAssets(items:Asset[],search:string,format:string,sort:Sor
   return result;
 }
 export const selectAsset=selectResource;
-export function formatBytes(n:number):string{return n<1024?n+' Б':n<1024*1024?(n/1024).toFixed(1)+' КиБ':(n/(1024*1024)).toFixed(1)+' МиБ';}
 
 export function groupOf(a:Asset):string{return folderPath(resourceParent(assetName(a),'images'));}
 export function leafName(a:Asset):string{return resourceLeaf(assetName(a),'images');}

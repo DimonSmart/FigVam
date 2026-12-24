@@ -12,7 +12,7 @@ describe('document catalog', () => {
     expect(catalog.next()).toEqual({ index: 1, cursor: 'a+b' });
     catalog.beginLoad();
     await catalog.read(request, 1, 'a+b', 20, signal, () => true);
-    expect(request.mock.calls[1]?.[0]).toBe('/api/v1/documents?limit=20&cursor=a%2Bb');
+    expect(request.mock.calls[1]?.[0]).toBe('/api/v1/documents?limit=20&includeStorageUsage=true&cursor=a%2Bb');
     expect(catalog.previous()).toEqual({ index: 0, cursor: null });
     expect(catalog.canGoForward).toBe(false);
     catalog.reset();

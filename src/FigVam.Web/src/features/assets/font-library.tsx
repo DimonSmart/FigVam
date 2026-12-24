@@ -1,10 +1,11 @@
+import { formatBytes } from '../../core/format-bytes';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../ui/Button';
 import { NumberInput, TextInput } from '../../ui/Inputs';
 import { prepareFontUpload,type FontUploadContentType } from '../../api/document-commands';
 import { errorMessage } from '../../api/decode';
 import type { components } from '../../api/schema.generated';
-import { formatBytes, type Asset } from './catalog';
+import { type Asset } from './catalog';
 import type { ImageLibraryContext } from './image-library';
 
 import { assetManifestUrl,readDocumentAssetManifest,type DocumentAssetManifest } from './document-asset-manifest';

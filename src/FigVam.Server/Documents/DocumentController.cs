@@ -17,13 +17,13 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
     /// <summary>List documents accessible to the authenticated actor, ordered by document ID.</summary>
     [HttpGet, ProducesResponseType<DocumentListResponse>(200)]
     [EndpointSummary("List accessible documents")]
-    [EndpointDescription("Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined.")]
+    [EndpointDescription("Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total across all non-deleted documents with Owner role, independently of pagination.")]
     public async Task<ActionResult<DocumentListResponse>> List(
         [FromQuery, System.ComponentModel.DataAnnotations.Range(1, 100)] int limit = 50,
-        [FromQuery] Guid? cursor = null, CancellationToken cancellationToken = default)
+        [FromQuery] Guid? cursor = null, [FromQuery] bool includeStorageUsage = false, CancellationToken cancellationToken = default)
     {
         if (cursor == Guid.Empty) return BadRequest(ApiErrors.Create(400, "INVALID_CURSOR"));
-        return Ok(await documents.ListAsync(User.GetDocumentActor(), limit, cursor, cancellationToken));
+        return Ok(await documents.ListAsync(User.GetDocumentActor(), limit, cursor, cancellationToken, includeStorageUsage));
     }
     /// <summary>Create an empty document and grant its authenticated creator Owner access.</summary>
     [HttpPost, ProducesResponseType<DocumentAccessResponse>(201)]

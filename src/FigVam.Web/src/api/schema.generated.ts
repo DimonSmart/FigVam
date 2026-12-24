@@ -306,12 +306,13 @@ export interface paths {
         };
         /**
          * List accessible documents
-         * @description Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined.
+         * @description Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total across all non-deleted documents with Owner role, independently of pagination.
          */
         get: {
             parameters: {
                 query?: {
                     cursor?: string;
+                    includeStorageUsage?: boolean;
                     limit?: number | string;
                 };
                 header?: never;
@@ -18966,6 +18967,8 @@ export interface components {
             /** Format: int64 */
             revision?: null | number | string;
             role: string;
+            /** Format: int64 */
+            storageBytes?: null | number | string;
             /** Format: int32 */
             storageSchemaVersion?: null | number | string;
             /** Format: date-time */
@@ -18975,6 +18978,8 @@ export interface components {
             items: components["schemas"]["DocumentListItem"][];
             /** Format: uuid */
             nextCursor: null | string;
+            /** Format: int64 */
+            ownedStorageBytes?: null | number | string;
         };
         DocumentPatch: {
             assets: components["schemas"]["EntityChangeOfDocumentAsset"][];

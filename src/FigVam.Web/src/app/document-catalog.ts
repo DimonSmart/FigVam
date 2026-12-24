@@ -25,7 +25,7 @@ export function createDocumentCatalog() {
     async read(request: (...args: Parameters<ApiClient>) => ReturnType<ApiClient>, index: number, cursor: Cursor, pageSize: number,
       signal: AbortSignal, current: () => boolean) {
       const version = loadVersion;
-      const query = new URLSearchParams({ limit: String(pageSize) });
+      const query = new URLSearchParams({ limit: String(pageSize), includeStorageUsage: "true" });
       if (cursor) query.set('cursor', cursor);
       const result = parseDocumentList(await request(`/api/v1/documents?${query}`, {}, signal));
       if (signal.aborted || !current() || version !== loadVersion) return null;

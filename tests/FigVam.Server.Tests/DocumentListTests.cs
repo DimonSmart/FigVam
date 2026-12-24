@@ -49,6 +49,53 @@ public sealed class DocumentListTests
     }
 
     [Fact]
+    public async Task StorageSizeReflectsDatabaseFilesAndOwnerTotalAcrossPages()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "figvam-storage-" + Guid.NewGuid());
+        try
+        {
+            var profile = new EmptyNodeProfile();
+            var store = new SqliteDocumentJournal(directory, profile);
+            var owner = new DocumentActor("owner");
+            var other = new DocumentActor("other");
+            var ids = Enumerable.Range(1, 4)
+                .Select(i => Guid.Parse($"00000000-0000-0000-0000-{i:D12}")).ToArray();
+            foreach (var id in ids.Take(3)) Assert.True((await store.CreateAsync(new(id, "Owned"), owner)).Accepted);
+            Assert.True((await store.CreateAsync(new(ids[3], "Shared"), other)).Accepted);
+            Assert.True((await store.SetMemberAsync(ids[3], owner.Id, DocumentRole.Editor, other)).Accepted);
+            Assert.True((await store.SetMemberAsync(ids[0], other.Id, DocumentRole.Viewer, owner)).Accepted);
+            long Size(Guid id) => new FileInfo(Path.Combine(directory, $"{id:N}.sqlite")).Length;
+            var handler = new DocumentCommandHandler(store, store, profile);
+            var before = Size(ids[0]);
+            for (var i = 0; i < 40; ++i)
+                Assert.True((await handler.HandleAsync(new RenameDocumentCommand(ids[0], Guid.NewGuid(), new string('a', 200) + i), owner)).Accepted);
+            Assert.True(Size(ids[0]) > before);
+            Assert.True((await handler.HandleAsync(new DeleteDocumentCommand(ids[2], Guid.NewGuid(), 0), owner)).Accepted);
+            Assert.True(File.Exists(Path.Combine(directory, $"{ids[2]:N}.sqlite")));
+            var total = Size(ids[0]) + Size(ids[1]);
+            var first = await store.ListAsync(owner, limit: 1, includeStorageUsage: true);
+            Assert.Equal(total, first.OwnedStorageBytes);
+            Assert.Equal(Size(ids[0]), Assert.Single(first.Items).StorageBytes);
+            Assert.Equal(ids[0], first.NextCursor);
+            var second = await store.ListAsync(owner, 1, first.NextCursor, includeStorageUsage: true);
+            Assert.Equal(total, second.OwnedStorageBytes);
+            Assert.Equal(Size(ids[1]), Assert.Single(second.Items).StorageBytes);
+            var third = await store.ListAsync(owner, 1, second.NextCursor, includeStorageUsage: true);
+            Assert.Equal(total, third.OwnedStorageBytes);
+            Assert.Equal(Size(ids[3]), Assert.Single(third.Items).StorageBytes);
+            Assert.Null(third.NextCursor);
+            var shared = await store.ListAsync(other, includeStorageUsage: true);
+            Assert.Equal(Size(ids[3]), shared.OwnedStorageBytes);
+            Assert.Equal(Size(ids[0]), Assert.Single(shared.Items, i => i.DocumentId == ids[0]).StorageBytes);
+            var outsider = await store.ListAsync(new("outside"), includeStorageUsage: true);
+            Assert.Empty(outsider.Items);
+            Assert.Equal(0L, outsider.OwnedStorageBytes);
+            Assert.Null((await store.ListAsync(owner)).OwnedStorageBytes);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public async Task CatalogReadsWithoutDocumentParsingAndIsolatesUnreadableFiles()
     {
         var directory = Path.Combine(Path.GetTempPath(), "figvam-catalog-" + Guid.NewGuid());
@@ -108,6 +155,14 @@ public sealed class DocumentListTests
         var json = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?limit=1"))!;
         Assert.Equal("After", (string?)json["items"]![0]!["name"]);
         Assert.Equal("Viewer", (string?)json["items"]![0]!["role"]);
+        Assert.True((long?)json["items"]![0]!["storageBytes"] > 0);
+        Assert.Null(json["ownedStorageBytes"]);
+        var usage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?includeStorageUsage=true"))!;
+        Assert.Equal(0L, (long?)usage["ownedStorageBytes"]);
+        Actor("owner");
+        usage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?includeStorageUsage=true"))!;
+        Assert.Equal((long?)json["items"]![0]!["storageBytes"], (long?)usage["ownedStorageBytes"]);
+        Actor("viewer");
         using var schemaDoc = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync("/api/v1/schemas/DocumentListResponse.json"));
         Assert.True(JsonSchema.Build(schemaDoc.RootElement.Clone()).EvaluateNode(json).IsValid);
         Actor("outsider"); Assert.Empty(JsonNode.Parse(await client.GetStringAsync("/api/v1/documents"))!["items"]!.AsArray());

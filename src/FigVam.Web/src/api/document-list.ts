@@ -5,6 +5,7 @@ type WireDocumentListItem = components['schemas']['DocumentListItem'];
 type WireDocumentListResponse = components['schemas']['DocumentListResponse'];
 
 export type DocumentListItem = Pick<WireDocumentListItem, 'documentId' | 'name' | 'role'> & {
+  storageBytes: number | null;
   coverAssetId: string | null;
   storageSchemaVersion: number | null;
   profileId: string | null;
@@ -16,6 +17,7 @@ export type DocumentListItem = Pick<WireDocumentListItem, 'documentId' | 'name' 
 
 export type DocumentListResponse = Pick<WireDocumentListResponse, 'nextCursor'> & {
   items: DocumentListItem[];
+  ownedStorageBytes: number | null;
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -40,6 +42,13 @@ function optionalNumber(value: unknown): number | null {
   return value;
 }
 
+function optionalBytes(value: unknown): number | null {
+  const size = optionalNumber(value);
+  if (size !== null && (!Number.isSafeInteger(size) || size < 0))
+    throw new TypeError('Некорректный размер документа');
+  return size;
+}
+
 export function parseDocumentList(value: unknown): DocumentListResponse {
   const response = record(value);
   if (!Array.isArray(response.items)) throw new TypeError('Некорректный ответ списка документов');
@@ -48,6 +57,7 @@ export function parseDocumentList(value: unknown): DocumentListResponse {
       const item = record(value);
       return {
         documentId: string(item.documentId), name: string(item.name), role: string(item.role),
+        storageBytes: optionalBytes(item.storageBytes),
         coverAssetId: optionalString(item.coverAssetId),
         storageSchemaVersion: optionalNumber(item.storageSchemaVersion),
         profileId: optionalString(item.profileId), profileVersion: optionalNumber(item.profileVersion),
@@ -55,6 +65,7 @@ export function parseDocumentList(value: unknown): DocumentListResponse {
         compatibilityIssue: optionalString(item.compatibilityIssue),
       };
     }),
+    ownedStorageBytes: optionalBytes(response.ownedStorageBytes),
     nextCursor: optionalString(response.nextCursor),
   };
 }

@@ -859,9 +859,9 @@ const workspaceNavigation = createWorkspaceNavigation({
     shellState.patch({view:'documents'});selectHomeView('documents');documentListView.clear();
     shellState.patch({catalog:null});document.title='FigVam — документы';
   },
-  publishCatalog:(items,index,canGoBack,canGoForward)=>{
+  publishCatalog:(items,index,canGoBack,canGoForward,ownedStorageBytes)=>{
     pendingBearerSignIn = false;
-    documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward}});
+    documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward,ownedStorageBytes}});
   },
   prepareDocument:(name,role)=>{
     pendingBearerSignIn = false;

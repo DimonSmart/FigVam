@@ -13,6 +13,7 @@ test('document dashboard preserves the primary create and import actions', async
   await expect(page.getByRole('heading', { name: 'Документы', exact: true })).toBeVisible();
   await expect(page.locator('.home-sidebar')).toBeHidden();
   await expect(page.locator('#home-empty')).toBeVisible();
+  await expect(page.locator('#home-storage')).toHaveText('Мои документы: 0 Б');
   await expect(page.locator('#home-users')).toBeHidden();
   await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toBeHidden();
   await expect(page.getByLabel('Имя нового документа')).toBeHidden();
@@ -35,6 +36,9 @@ test('document dashboard preserves the primary create and import actions', async
   await expect(page.locator('#document-list .document-art')).toHaveCount(1);
   await expect(page.locator('#home-count')).toHaveText('1');
   await expect(page.getByRole('link', { name: 'My first design' })).toBeVisible();
+  const size=page.locator('#document-list .document-size');
+  await expect(size).toHaveText(/^[1-9]\d*(?:\.\d+)? КиБ$/);
+  await expect(page.locator('#home-storage')).toHaveText('Мои документы: '+await size.innerText());
 });
 
 test('small screens keep the document actions within the viewport', async ({ page }) => {
@@ -263,11 +267,14 @@ test('catalog menu respects owner permissions and deletes an unavailable documen
 test('catalog details are available on demand while ordinary cards stay compact', async ({page})=>{
   const id='00000000-0000-0000-0000-000000000001';
   await page.route('**/api/v1/documents?*',route=>route.fulfill({json:{items:[
-    {documentId:id,name:'Coffee UI Kit',role:'Owner',profileVersion:6,storageSchemaVersion:3,revision:13},
-    {documentId:'00000000-0000-0000-0000-000000000002',name:'Shared',role:'Viewer',profileVersion:6,storageSchemaVersion:3,revision:1}
-  ],nextCursor:null}}));
+    {documentId:id,name:'Coffee UI Kit',role:'Owner',storageBytes:2097152,profileVersion:6,storageSchemaVersion:3,revision:13},
+    {documentId:'00000000-0000-0000-0000-000000000002',name:'Shared',role:'Viewer',storageBytes:524288,profileVersion:6,storageSchemaVersion:3,revision:1}
+  ],nextCursor:null,ownedStorageBytes:3145728}}));
   await login(page);
   const card=page.locator('#document-list > li').filter({hasText:'Coffee UI Kit'});
+  await expect(card.locator('.document-size')).toHaveText('2.0 МиБ');
+  await expect(page.locator('#home-storage')).toHaveText('Мои документы: 3.0 МиБ');
+  await expect(page.locator('#document-list > li').filter({hasText:'Shared'}).locator('.document-size')).toHaveText('512.0 КиБ');
   await expect(card).not.toContainText('Профиль');
   await expect(card).not.toContainText('Ревизия');
   await expect(card).not.toContainText('Владелец');
@@ -280,6 +287,7 @@ test('catalog details are available on demand while ordinary cards stay compact'
   await expect(dialog).toContainText('v6');
   await expect(dialog).toContainText('v3');
   await expect(dialog).toContainText('13');
+  await expect(dialog).toContainText('2.0 МиБ');
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(menu).toBeFocused();

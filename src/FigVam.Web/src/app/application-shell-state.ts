@@ -6,7 +6,7 @@ export interface ApplicationShellState {
   homeView: 'documents' | 'users';
   busy: boolean;
   controlsDisabled: boolean;
-  catalog: { count: number; index: number; canGoBack: boolean; canGoForward: boolean } | null;
+  catalog: { count: number; index: number; canGoBack: boolean; canGoForward: boolean; ownedStorageBytes: number | null } | null;
   status: string;
   error: string;
   canRetry: boolean;

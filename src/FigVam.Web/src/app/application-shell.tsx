@@ -1,3 +1,4 @@
+import { formatBytes } from '../core/format-bytes';
 import { GuidedBanner } from '../features/guided/guided-banner';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, PanelRight, Ellipsis, X } from 'lucide-react';
@@ -466,6 +467,9 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                 </div>
               </div>
               {!importOpen&&(state.importStatus||state.importError)&&<div className="home-import-feedback" role="status">{state.importError||state.importStatus} <Button onClick={()=>setHomeDialog('import')}>Открыть импорт</Button></div>}
+              {catalog && <p className="home-storage" title="Сумма размеров неудалённых документов с ролью владельца, включая историю" id="home-storage">
+                Мои документы: {catalog.ownedStorageBytes === null ? 'размер недоступен' : formatBytes(catalog.ownedStorageBytes)}
+              </p>}
               <section className="home-projects" aria-label="Все документы">
                 <ul id="document-list" aria-label="Доступные документы"><views.documentList.Component/></ul>
                 <div id="home-empty" className="home-empty" hidden={!catalog || catalog.count > 0 || catalog.index > 0}>

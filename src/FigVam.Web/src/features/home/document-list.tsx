@@ -1,3 +1,4 @@
+import { formatBytes } from '../../core/format-bytes';
 import { requestConfirmation } from '../../ui/confirmation';
 import { useEffect, useRef, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
@@ -75,7 +76,10 @@ function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; on
       {item.compatibilityIssue
         ? <span className="document-unavailable-name">{item.name}</span>
         : <a href={`/documents/${encodeURIComponent(item.documentId)}`} data-navigation="">{item.name}</a>}
-      {!isOwner && <span className="document-role">{role}</span>}
+      <span className="document-role">
+        {!isOwner && <>{role} · </>}
+        <span className="document-size" title="Размер базы документа, включая историю">{item.storageBytes === null ? 'Размер недоступен' : formatBytes(item.storageBytes)}</span>
+      </span>
       {item.compatibilityIssue && <span className="document-compatibility">
         {item.compatibilityIssue === 'UNSUPPORTED_PROFILE_VERSION'
           ? `Несовместимый профиль: v${item.profileVersion} (текущий v${item.currentProfileVersion})`
@@ -107,6 +111,7 @@ function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; on
             <dt>Роль</dt><dd>{role}</dd>
             {item.profileVersion!==null&&item.profileVersion>0&&<><dt>Профиль</dt><dd title={item.profileId??undefined}>v{item.profileVersion}</dd></>}
             {item.storageSchemaVersion!==null&&<><dt>Хранилище</dt><dd>v{item.storageSchemaVersion}</dd></>}
+            <dt>Размер на диске</dt><dd>{item.storageBytes === null ? 'Недоступен' : formatBytes(item.storageBytes)}</dd>
             <dt>Ревизия</dt><dd>{revision??'Недоступна'}</dd>
           </dl>
           <div className="home-dialog-actions"><Dialog.Close render={<Button/>}>Закрыть</Dialog.Close></div>

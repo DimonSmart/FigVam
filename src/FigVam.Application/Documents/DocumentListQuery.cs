@@ -2,6 +2,8 @@ namespace FigVam.Application.Documents;
 
 public sealed record DocumentListItem(Guid DocumentId, string Name, string Role)
 {
+    /// <summary>Size in bytes of the persisted document database file, including history.</summary>
+    public long? StorageBytes { get; init; }
     public Guid? CoverAssetId { get; init; }
     public int? StorageSchemaVersion { get; init; }
     public string? ProfileId { get; init; }
@@ -12,9 +14,14 @@ public sealed record DocumentListItem(Guid DocumentId, string Name, string Role)
     public DateTimeOffset? UpdatedAt { get; init; }
     public string? CompatibilityIssue { get; init; }
 }
-public sealed record DocumentListResponse(IReadOnlyList<DocumentListItem> Items, Guid? NextCursor);
+public sealed record DocumentListResponse(IReadOnlyList<DocumentListItem> Items, Guid? NextCursor)
+{
+    /// <summary>Total database file size of non-deleted documents with Owner role, across all pages.
+    /// Null when not requested or a size is unavailable. Not a quota calculation.</summary>
+    public long? OwnedStorageBytes { get; init; }
+}
 
 public interface IDocumentListQuery
 {
-    Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default);
+    Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default, bool includeStorageUsage = false);
 }

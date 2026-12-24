@@ -14,7 +14,7 @@ function fixture(send: (options: RequestInit) => Promise<unknown>) {
   workspace.transition('doc'); workspace.revisions.confirmCatalog(7); workspace.markReady();
   shellState.patch({ view: 'editor' }); documentShell.patch({ role: 'Owner', title: 'Document' });
   const request: ApiClient = Object.assign(async (_path: string, options?: RequestInit) => send(options!), { readPng: vi.fn() });
-  const loadList = vi.fn(async () => { workspace.transition(null); shellState.patch({ view: 'documents', catalog: { count: 0, index: 0, canGoBack: false, canGoForward: false } }); });
+  const loadList = vi.fn(async () => { workspace.transition(null); shellState.patch({ view: 'documents', catalog: { count: 0, index: 0, canGoBack: false, canGoForward: false, ownedStorageBytes:null } }); });
   const openDocument = vi.fn(async (id: string) => { workspace.transition(id); });
   const mutations = createDocumentMutations({ sessionState, shellState, documentShell, deletionView, request,
     getDocumentId: () => workspace.documentId, getRevision: () => workspace.revisions.revision,

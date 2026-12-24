@@ -1,3 +1,4 @@
+import { formatBytes } from '../../core/format-bytes';
 import { assetManifestIsCurrent,readDocumentAssetManifest } from './document-asset-manifest';
 import { confirmation, requestConfirmation } from '../../ui/confirmation';
 import {ResourceFolderTree,startResourceDrag,endResourceDrag} from '../../ui/ResourceFolderTree';
@@ -11,7 +12,7 @@ import type { components } from '../../api/schema.generated';
 import { TextInput } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
 import { createDocumentCommand, prepareAssetUpload, prepareAssetImport, prepareAssetMetadata, prepareAssetDeletion, prepareAssetReplacement, type AssetUploadOperation } from '../../api/document-commands';
-import { assetName, imageFormat, imageAssets, visibleAssets, selectAsset, formatBytes, maxAssets, maxDocumentBytes, groupOf, leafName, inGroup, type Asset, type SortKey } from './catalog';
+import { assetName, imageFormat, imageAssets, visibleAssets, selectAsset, maxAssets, maxDocumentBytes, groupOf, leafName, inGroup, type Asset, type SortKey } from './catalog';
 export interface ImageLibraryContext {documentId:string;revision:number;scope:string;signal:AbortSignal;request:ApiClient;synchronize(revision:number):Promise<boolean>;editable?():boolean;navigateUsage?(target:components['schemas']['ImageAssetUsageTarget']):void}
 type UsageReport=components['schemas']['ImageAssetUsageReport'];
 type Mutation=ReturnType<typeof prepareAssetMetadata>|ReturnType<typeof createDocumentCommand>;

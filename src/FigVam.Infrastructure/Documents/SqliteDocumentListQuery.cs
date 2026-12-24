@@ -5,7 +5,7 @@ namespace FigVam.Infrastructure.Documents;
 
 public sealed partial class SqliteDocumentJournal : IDocumentListQuery
 {
-    public Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default)
+    public Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default, bool includeStorageUsage = false)
     {
         ArgumentNullException.ThrowIfNull(actor);
         if (limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit));
@@ -13,13 +13,15 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
         return Task.Run(() =>
         {
             var items = new List<DocumentListItem>();
+            long? ownedStorageBytes = includeStorageUsage ? 0 : null;
+            Guid? nextCursor = null;
             if (string.IsNullOrWhiteSpace(actor.Id)) return new DocumentListResponse(items, null);
             var after = cursor?.ToString("N");
             var paths = Directory.EnumerateFiles(directory, "*.sqlite")
                 .Select(Path.GetFileNameWithoutExtension)
                 .Where(name => name is not null && Guid.TryParseExact(name, "N", out var id) && id != Guid.Empty &&
                     string.Equals(name, id.ToString("N"), StringComparison.Ordinal) &&
-                    (after is null || string.CompareOrdinal(name, after) > 0))
+                    (includeStorageUsage || after is null || string.CompareOrdinal(name, after) > 0))
                 .Order(StringComparer.Ordinal);
             foreach (var name in paths)
             {
@@ -27,11 +29,32 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
                 var id = Guid.ParseExact(name!, "N");
                 var item = ReadCatalogItem(id, actor.Id);
                 if (item is null) continue;
-                if (items.Count == limit) return new DocumentListResponse(items, items[^1].DocumentId);
+                item = item with { StorageBytes = ReadStorageBytes(id) };
+                if (includeStorageUsage && item.Role == nameof(DocumentRole.Owner))
+                    ownedStorageBytes += item.StorageBytes;
+                if (after is not null && string.CompareOrdinal(name, after) <= 0) continue;
+                if (items.Count == limit)
+                {
+                    nextCursor = items[^1].DocumentId;
+                    if (!includeStorageUsage) break;
+                    continue;
+                }
                 items.Add(item);
             }
-            return new DocumentListResponse(items, null);
+            return new DocumentListResponse(items, nextCursor) { OwnedStorageBytes = ownedStorageBytes };
         }, cancellationToken);
+    }
+
+    // SQLite keeps document contents, resources and history in this file. Transient
+    // transaction journals are not part of this informational, non-quota measurement.
+    private long? ReadStorageBytes(Guid id)
+    {
+        try { return new FileInfo(Path.Combine(directory, $"{id:N}.sqlite")).Length; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Trace.TraceWarning("Could not read document size for {0}: {1}", id, error.GetType().Name);
+            return null;
+        }
     }
 
     private DocumentListItem? ReadCatalogItem(Guid id, string actorId)
