@@ -27,6 +27,7 @@ public static class McpServiceRegistration
         builder.AddMcpOAuth();
         builder.Services.AddSingleton<PlaywrightPreviewBrowser>();
         builder.Services.AddSingleton<HeadlessPreviewCapture>();
+        builder.Services.AddSingleton<McpToolCatalog>();
         builder.Services.AddSingleton<IScreenCaptureService>(sp => sp.GetRequiredService<HeadlessPreviewCapture>());
         builder.Services.AddSingleton(McpTunnelCredential.Create(builder.Configuration, builder.Environment));
         builder.Services.AddHttpContextAccessor();
@@ -49,7 +50,7 @@ public static class McpServiceRegistration
                 if (name == "manage_preview_session" && arguments?.ContainsKey("action") == true)
                     return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null, "Use operation, not action.");
                 var registry = http.RequestServices.GetRequiredService<McpAccessRegistry>();
-                var global = name is "list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors";
+                var global = name is "list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors" or "get_tool_schema";
                 var allowed = registry.Documents(grant.UserId);
                 Guid documentId = Guid.Empty;
                 if (arguments?.TryGetValue("targetDocumentId", out var target) == true)
@@ -80,97 +81,9 @@ public static class McpServiceRegistration
             .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
             {
                 var result = await next(context, ct);
-                foreach (var tool in result.Tools.Where(t => t.Name is "render_screen" or "get_node" or "get_screen_tree" or "get_screen_layout" or "simulate_preview" or "start_component_playground"))
-                {
-                    var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
-                    schema["properties"]!["theme"] = System.Text.Json.Nodes.JsonNode.Parse(tool.Name == "render_screen"
-                        ? """{"description":"Optional render-only theme; defaults to Light.","anyOf":[{"type":"string","enum":["Light","Dark"]},{"type":"null"}]}"""
-                        : """{"description":"Theme for this read-only operation.","type":"string","enum":["Light","Dark"],"default":"Light"}""");
-                    if (tool.Name == "simulate_preview")
-                    {
-                        schema["properties"]!["events"] = System.Text.Json.Nodes.JsonNode.Parse(
-                            """{"type":"array","maxItems":128,"items":{"type":"object","properties":{"nodeId":{"type":"string","format":"uuid","description":"Owning control occurrence ID."},"event":{"type":"string","enum":[]},"value":{"description":"Demonstration value for Change or Submit; Split accepts a ratio; SetState accepts comma-separated transient flags; SetCollectionView accepts a JSON string containing the full collectionViewSchema from get_behavior_schema (section=collections), or null to restore the authored view.","type":["string","null"],"maxLength":4096},"role":{"description":"For transient events omit on Button; ClickSurface is its primary role.","anyOf":[{"type":"string","enum":[]},{"type":"null"}]},"tabId":{"type":["string","null"],"format":"uuid","description":"Required for Header."},"pointX":{"type":["number","null"],"description":"Viewport logical X coordinate for ContextMenu event-point placement."},"pointY":{"type":["number","null"],"description":"Viewport logical Y coordinate for ContextMenu event-point placement."},"targetSurfaceId":{"type":["string","null"],"format":"uuid","description":"Surface containing the event target; empty UUID identifies the base screen. Use it to disambiguate repeated screen instances."},"hasValue":{"type":"boolean","description":"True to explicitly supply a null demonstration value."},"partKey":{"type":["string","null"],"maxLength":256,"description":"Dynamic functional part identity."},"collectionAddress":{"anyOf":[{"type":"object","properties":{"repeaterId":{"type":"string","format":"uuid"},"itemKey":{"type":"string","maxLength":258},"nodeId":{"type":"string","format":"uuid"}},"required":["repeaterId","itemKey","nodeId"]},{"type":"null"}],"description":"Semantic record address; use an empty nodeId on the event when supplied."}},"required":["nodeId","event"]}}""");
-                        schema["properties"]!["events"]!["items"]!["properties"]!["event"]!["enum"] = JsonSerializer.SerializeToNode(ControlInteractionEngine.SupportedEvents);
-                        schema["properties"]!["events"]!["items"]!["properties"]!["role"]!["anyOf"]![0]!["enum"] = FunctionalRolesSchema();
-                    }
-                    if (tool.Name is "get_screen_layout" or "render_screen")
-                    {
-                        schema["properties"]!["partStates"] = System.Text.Json.Nodes.JsonNode.Parse(
-                            """{"description":"Transient part states; use owning nodeId and role (optional for Button), plus tabId for Header. State is Default, Hover, Pressed, Focused or a comma-separated combination.","anyOf":[{"type":"null"},{"type":"array","maxItems":128,"items":{"type":"object","properties":{"nodeId":{"type":"string","format":"uuid"},"role":{"description":"Optional for Button; ClickSurface is its primary role.","anyOf":[{"type":"string","enum":[]},{"type":"null"}]},"tabId":{"type":["string","null"],"format":"uuid"},"state":{"type":"string"},"partKey":{"type":["string","null"],"maxLength":256},"surfaceId":{"type":["string","null"],"format":"uuid"}},"required":["nodeId","state"]}}]}""");
-                        schema["properties"]!["partStates"]!["anyOf"]![1]!["items"]!["properties"]!["role"]!["anyOf"]![0]!["enum"] = FunctionalRolesSchema();
-                    }
-                    tool.InputSchema = JsonSerializer.SerializeToElement(schema);
-                }
-                foreach (var tool in result.Tools.Where(t => t.Name == "execute_batch"))
-                {
-                    var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
-                    var operations = schema["properties"]!["operations"]!;
-                    operations["minItems"] = 1;
-                    operations["maxItems"] = 128;
-                    // The SDK exports JsonElement as the unconstrained boolean schema `true`.
-                    // Some clients infer a string from it. The batch wire contract is an open
-                    // JSON object; command-specific validation and $ref resolution happen later.
-                    operations["items"]!["properties"]!["arguments"] = System.Text.Json.Nodes.JsonNode.Parse(
-                        """{"type":"object","additionalProperties":true,"description":"Command arguments as a JSON object, not a JSON-encoded string. See get_command_schema (batchInputSchema); values may include nested JSON and single-property $ref objects."}""");
-                    tool.InputSchema = JsonSerializer.SerializeToElement(schema);
-                }
-                foreach (var tool in result.Tools.Where(t => t.Name == "manage_preview_session"))
-                {
-                    var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
-                    schema["properties"]!["operation"] = System.Text.Json.Nodes.JsonNode.Parse(
-                        """{"type":"string","enum":["Inspect","Back","Restart","SetTheme","SetPresentation","ConfigureComponent","RestoreComponent","InspectJournal","ClearJournal","InspectState","SetPlaygroundVariable","Close"],"default":"Inspect"}""");
-                    schema["properties"]!["theme"] = System.Text.Json.Nodes.JsonNode.Parse(
-                        """{"anyOf":[{"type":"string","enum":["Light","Dark"]},{"type":"null"}],"description":"Required for SetTheme and SetPresentation."}""");
-                    schema["additionalProperties"] = false;
-                    schema["allOf"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"if":{"required":["operation"],"properties":{"operation":{"enum":["Back","Restart","SetTheme","SetPresentation","ConfigureComponent","RestoreComponent","ClearJournal","InspectState","SetPlaygroundVariable"]}}},"then":{"required":["sessionVersion","operationId"],"properties":{"sessionVersion":{"type":"integer","minimum":0},"operationId":{"type":"string","format":"uuid"}}},"else":{"properties":{"operationId":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["SetTheme","SetPresentation"]}}},"then":{"required":["theme"],"properties":{"theme":{"enum":["Light","Dark"]}}},"else":{"properties":{"theme":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["SetPresentation"]}}},"then":{"required":["width","height"],"properties":{"width":{"not":{"type":"null"}},"height":{"not":{"type":"null"}}}},"else":{"properties":{"width":{"type":"null"},"height":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["ConfigureComponent"]}}},"then":{"required":["component"],"properties":{"component":{"not":{"type":"null"}}}},"else":{"properties":{"component":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["InspectState"]}}},"then":{"required":[],"properties":{}},"else":{"properties":{"inspectStates":{"type":"null"},"inspectControl":{"type":"null"},"inspectVariant":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["SetPlaygroundVariable"]}}},"then":{"required":["variableId","variableValue"],"properties":{"variableId":{"not":{"type":"null"}},"variableValue":{"not":{"type":"null"}}}},"else":{"properties":{"variableId":{"type":"null"},"variableValue":{"type":"null"},"variableItem":{"type":"null"},"variableSurfaceId":{"type":"null"}}}}]""");
-                    tool.InputSchema = JsonSerializer.SerializeToElement(schema);
-                }
-                foreach (var tool in result.Tools.Where(t => t.Name is "simulate_preview" or "discover_preview_collections" or "get_screen_layout"
-                    or "get_document" or "list_pages" or "list_screens" or "list_children" or "get_screen_tree"
-                    or "list_components" or "list_tokens" or "get_token_usages" or "list_scenarios" or "list_icons"
-                    or "list_guided_scenarios" or "list_datasets" or "get_dataset_usages" or "evaluate_repeater" or "get_component_usages" or "list_variables"
-                    or "get_variable_usages" or "get_property_binding" or "list_assets"))
-                {
-                    var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
-                    var properties = schema["properties"]!;
-                    void Range(string name, int min, int? max = null)
-                    {
-                        properties[name]!["minimum"] = System.Text.Json.Nodes.JsonValue.Create(min);
-                        if (max is int bound) properties[name]!["maximum"] = System.Text.Json.Nodes.JsonValue.Create(bound);
-                    }
-                    if (tool.Name == "simulate_preview")
-                    {
-                        Range("functionalPartOffset", 0); Range("functionalPartLimit", 1, 128);
-                        Range("collectionOffset", 0); Range("collectionLimit", 1, 128);
-                        properties["effectiveNodeIds"]!["maxItems"] = System.Text.Json.Nodes.JsonValue.Create(32);
-                        properties["collectionItemKey"]!["maxLength"] = System.Text.Json.Nodes.JsonValue.Create(258);
-                        properties["responseMode"] = System.Text.Json.Nodes.JsonNode.Parse(
-                            """{"type":"string","enum":["Summary","Changes","Inspection","Full"],"default":"Summary"}""");
-                    }
-                    else if (tool.Name == "discover_preview_collections")
-                    {
-                        Range("offset", 0); Range("limit", 1, 64);
-                        Range("functionalPartOffset", 0); Range("functionalPartLimit", 1, 64);
-                    }
-                    else if (tool.Name == "get_property_binding") { Range("sourceOffset", 0); Range("sourceLimit", 1, 100); }
-                    else { Range("offset", 0); Range("limit", 1, 100); }
-                    tool.InputSchema = JsonSerializer.SerializeToElement(schema);
-                }
-                foreach (var tool in result.Tools)
-                    if (McpBatchTools.StandaloneSchema(tool.Name) is { } commandSchema)
-                        tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);
-                foreach (var tool in result.Tools.Where(t => t.Name is not ("list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors")))
-                {
-                    var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
-                    schema["properties"]!["targetDocumentId"] = TargetDocumentSchema();
-                    if (tool.Name is "open_document" or "duplicate_document")
-                    {
-                        var required = schema["required"] as System.Text.Json.Nodes.JsonArray;
-                        if (required is null) schema["required"] = required = new System.Text.Json.Nodes.JsonArray();
-                        required.Add("targetDocumentId");
-                    }
-                    tool.InputSchema = JsonSerializer.SerializeToElement(schema);
-                }
+                result.Tools = result.Tools.Select(McpToolCatalog.Clone).ToArray();
+                PrepareExactSchemas(result.Tools);
+                foreach (var tool in result.Tools) McpToolCatalog.ApplyCompact(tool);
                 return result;
             }))
             .WithTools<McpServerInfoTools>()
@@ -183,6 +96,7 @@ public static class McpServiceRegistration
             .WithTools<McpHistoryTools>()
             .WithTools<McpDocumentTools>()
             .WithTools<McpAuthoringTools>()
+            .WithTools<McpToolDiscovery>()
             .WithTools<McpRenderTools>()
             .WithTools<McpPreviewTools>()
             .WithTools<McpGuidedScenarioTools>()
@@ -191,8 +105,103 @@ public static class McpServiceRegistration
             .WithTools<McpBatchTools>();
     }
 
+    internal static void PrepareExactSchemas(IEnumerable<Tool> tools)
+    {
+        foreach (var tool in tools.Where(t => t.Name is "render_screen" or "get_node" or "get_screen_tree" or "get_screen_layout" or "simulate_preview" or "start_component_playground"))
+        {
+            var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+            schema["properties"]!["theme"] = System.Text.Json.Nodes.JsonNode.Parse(tool.Name == "render_screen"
+                ? """{"description":"Optional render-only theme; defaults to Light.","anyOf":[{"type":"string","enum":["Light","Dark"]},{"type":"null"}]}"""
+                : """{"description":"Theme for this read-only operation.","type":"string","enum":["Light","Dark"],"default":"Light"}""");
+            if (tool.Name == "simulate_preview")
+            {
+                schema["properties"]!["events"] = System.Text.Json.Nodes.JsonNode.Parse(
+                    """{"type":"array","maxItems":128,"items":{"type":"object","properties":{"nodeId":{"type":"string","format":"uuid","description":"Owning control occurrence ID."},"event":{"type":"string","enum":[]},"value":{"description":"Demonstration value for Change or Submit; Split accepts a ratio; SetState accepts comma-separated transient flags; SetCollectionView accepts a JSON string containing the full collectionViewSchema from get_behavior_schema (section=collections), or null to restore the authored view.","type":["string","null"],"maxLength":4096},"role":{"description":"For transient events omit on Button; ClickSurface is its primary role.","anyOf":[{"type":"string","enum":[]},{"type":"null"}]},"tabId":{"type":["string","null"],"format":"uuid","description":"Required for Header."},"pointX":{"type":["number","null"],"description":"Viewport logical X coordinate for ContextMenu event-point placement."},"pointY":{"type":["number","null"],"description":"Viewport logical Y coordinate for ContextMenu event-point placement."},"targetSurfaceId":{"type":["string","null"],"format":"uuid","description":"Surface containing the event target; empty UUID identifies the base screen. Use it to disambiguate repeated screen instances."},"hasValue":{"type":"boolean","description":"True to explicitly supply a null demonstration value."},"partKey":{"type":["string","null"],"maxLength":256,"description":"Dynamic functional part identity."},"collectionAddress":{"anyOf":[{"type":"object","properties":{"repeaterId":{"type":"string","format":"uuid"},"itemKey":{"type":"string","maxLength":258},"nodeId":{"type":"string","format":"uuid"}},"required":["repeaterId","itemKey","nodeId"]},{"type":"null"}],"description":"Semantic record address; use an empty nodeId on the event when supplied."}},"required":["nodeId","event"]}}""");
+                schema["properties"]!["events"]!["items"]!["properties"]!["event"]!["enum"] = JsonSerializer.SerializeToNode(ControlInteractionEngine.SupportedEvents);
+                schema["properties"]!["events"]!["items"]!["properties"]!["role"]!["anyOf"]![0]!["enum"] = FunctionalRolesSchema();
+            }
+            if (tool.Name is "get_screen_layout" or "render_screen")
+            {
+                schema["properties"]!["partStates"] = System.Text.Json.Nodes.JsonNode.Parse(
+                    """{"description":"Transient part states; use owning nodeId and role (optional for Button), plus tabId for Header. State is Default, Hover, Pressed, Focused or a comma-separated combination.","anyOf":[{"type":"null"},{"type":"array","maxItems":128,"items":{"type":"object","properties":{"nodeId":{"type":"string","format":"uuid"},"role":{"description":"Optional for Button; ClickSurface is its primary role.","anyOf":[{"type":"string","enum":[]},{"type":"null"}]},"tabId":{"type":["string","null"],"format":"uuid"},"state":{"type":"string"},"partKey":{"type":["string","null"],"maxLength":256},"surfaceId":{"type":["string","null"],"format":"uuid"}},"required":["nodeId","state"]}}]}""");
+                schema["properties"]!["partStates"]!["anyOf"]![1]!["items"]!["properties"]!["role"]!["anyOf"]![0]!["enum"] = FunctionalRolesSchema();
+            }
+            tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+        }
+        foreach (var tool in tools.Where(t => t.Name == "execute_batch"))
+        {
+            var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+            var operations = schema["properties"]!["operations"]!;
+            operations["minItems"] = 1;
+            operations["maxItems"] = 128;
+            // The SDK exports JsonElement as the unconstrained boolean schema `true`.
+            // Some clients infer a string from it. The batch wire contract is an open
+            // JSON object; command-specific validation and $ref resolution happen later.
+            operations["items"]!["properties"]!["arguments"] = System.Text.Json.Nodes.JsonNode.Parse(
+                """{"type":"object","additionalProperties":true,"description":"Command arguments as a JSON object, not a JSON-encoded string. See get_command_schema (batchInputSchema); values may include nested JSON and single-property $ref objects."}""");
+            tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+        }
+        foreach (var tool in tools.Where(t => t.Name == "manage_preview_session"))
+        {
+            var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+            schema["properties"]!["operation"] = System.Text.Json.Nodes.JsonNode.Parse(
+                """{"type":"string","enum":["Inspect","Back","Restart","SetTheme","SetPresentation","ConfigureComponent","RestoreComponent","InspectJournal","ClearJournal","InspectState","SetPlaygroundVariable","Close"],"default":"Inspect"}""");
+            schema["properties"]!["theme"] = System.Text.Json.Nodes.JsonNode.Parse(
+                """{"anyOf":[{"type":"string","enum":["Light","Dark"]},{"type":"null"}],"description":"Required for SetTheme and SetPresentation."}""");
+            schema["additionalProperties"] = false;
+            schema["allOf"] = System.Text.Json.Nodes.JsonNode.Parse("""[{"if":{"required":["operation"],"properties":{"operation":{"enum":["Back","Restart","SetTheme","SetPresentation","ConfigureComponent","RestoreComponent","ClearJournal","InspectState","SetPlaygroundVariable"]}}},"then":{"required":["sessionVersion","operationId"],"properties":{"sessionVersion":{"type":"integer","minimum":0},"operationId":{"type":"string","format":"uuid"}}},"else":{"properties":{"operationId":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["SetTheme","SetPresentation"]}}},"then":{"required":["theme"],"properties":{"theme":{"enum":["Light","Dark"]}}},"else":{"properties":{"theme":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["SetPresentation"]}}},"then":{"required":["width","height"],"properties":{"width":{"not":{"type":"null"}},"height":{"not":{"type":"null"}}}},"else":{"properties":{"width":{"type":"null"},"height":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["ConfigureComponent"]}}},"then":{"required":["component"],"properties":{"component":{"not":{"type":"null"}}}},"else":{"properties":{"component":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["InspectState"]}}},"then":{"required":[],"properties":{}},"else":{"properties":{"inspectStates":{"type":"null"},"inspectControl":{"type":"null"},"inspectVariant":{"type":"null"}}}},{"if":{"required":["operation"],"properties":{"operation":{"enum":["SetPlaygroundVariable"]}}},"then":{"required":["variableId","variableValue"],"properties":{"variableId":{"not":{"type":"null"}},"variableValue":{"not":{"type":"null"}}}},"else":{"properties":{"variableId":{"type":"null"},"variableValue":{"type":"null"},"variableItem":{"type":"null"},"variableSurfaceId":{"type":"null"}}}}]""");
+            tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+        }
+        foreach (var tool in tools.Where(t => t.Name is "simulate_preview" or "discover_preview_collections" or "get_screen_layout"
+            or "get_document" or "list_pages" or "list_screens" or "list_children" or "get_screen_tree"
+            or "list_components" or "list_tokens" or "get_token_usages" or "list_scenarios" or "list_icons"
+            or "list_guided_scenarios" or "list_datasets" or "get_dataset_usages" or "evaluate_repeater" or "get_component_usages" or "list_variables"
+            or "get_variable_usages" or "get_property_binding" or "list_assets"))
+        {
+            var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+            var properties = schema["properties"]!;
+            void Range(string name, int min, int? max = null)
+            {
+                properties[name]!["minimum"] = System.Text.Json.Nodes.JsonValue.Create(min);
+                if (max is int bound) properties[name]!["maximum"] = System.Text.Json.Nodes.JsonValue.Create(bound);
+            }
+            if (tool.Name == "simulate_preview")
+            {
+                Range("functionalPartOffset", 0); Range("functionalPartLimit", 1, 128);
+                Range("collectionOffset", 0); Range("collectionLimit", 1, 128);
+                properties["effectiveNodeIds"]!["maxItems"] = System.Text.Json.Nodes.JsonValue.Create(32);
+                properties["collectionItemKey"]!["maxLength"] = System.Text.Json.Nodes.JsonValue.Create(258);
+                properties["responseMode"] = System.Text.Json.Nodes.JsonNode.Parse(
+                    """{"type":"string","enum":["Summary","Changes","Inspection","Full"],"default":"Summary"}""");
+            }
+            else if (tool.Name == "discover_preview_collections")
+            {
+                Range("offset", 0); Range("limit", 1, 64);
+                Range("functionalPartOffset", 0); Range("functionalPartLimit", 1, 64);
+            }
+            else if (tool.Name == "get_property_binding") { Range("sourceOffset", 0); Range("sourceLimit", 1, 100); }
+            else { Range("offset", 0); Range("limit", 1, 100); }
+            tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+        }
+        foreach (var tool in tools)
+            if (McpBatchTools.StandaloneSchema(tool.Name) is { } commandSchema)
+                tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);
+        foreach (var tool in tools.Where(t => t.Name is not ("list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors" or "get_tool_schema")))
+        {
+            var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+            schema["properties"]!["targetDocumentId"] = TargetDocumentSchema();
+            if (tool.Name is "open_document" or "duplicate_document")
+            {
+                var required = schema["required"] as System.Text.Json.Nodes.JsonArray;
+                if (required is null) schema["required"] = required = new System.Text.Json.Nodes.JsonArray();
+                required.Add("targetDocumentId");
+            }
+            tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+        }
+    }
+
     internal static System.Text.Json.Nodes.JsonNode TargetDocumentSchema() =>
-        System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","format":"uuid","description":"Explicit request-local document target from list_documents. May be omitted only if a single document is allowed (except open_document and duplicate_document)."}""")!;
+        System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","format":"uuid","description":"Document ID from list_documents; required with multiple allowed."}""")!;
     private static System.Text.Json.Nodes.JsonNode FunctionalRolesSchema() => JsonSerializer.SerializeToNode(
         ControlTemplateContracts.All.SelectMany(contract => contract.Parts).Where(part => part.IsFunctional)
             .Select(part => part.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray())!;

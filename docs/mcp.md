@@ -82,6 +82,9 @@ tunnel-client, а не ChatGPT; в плагине не надо вводить �
 
 ## Инструменты
 
+`tools/list` публикует компактные схемы сложных аргументов. `get_tool_schema(name, full=true)` возвращает точную схему одного инструмента; для команд следует использовать `get_command_schema(command, detail="full")`, в том числе пакетные аргументы. `get_behavior_schema()` по умолчанию выдаёт обзор, а `get_behavior_schema(section="actions", kind="navigate")` — контракт одного действия. `detail="full"` раскрывает вложенные типы. Сокращение описаний не меняет серверную валидацию.
+
+
 Редактирование и восстановление: `rename_document`, `delete_page`, `restore_version` (ID из `list_document_versions`).
 Стили TextStyle/BorderStyle: `list_styles` (поиск или styleId), `get_style_usages`, `upsert_style`, `delete_style`. Варианты экрана: `list_screen_variants(screenId, variantId?)` возвращает сохранённые переопределения; их меняют существующие команды variant.
 `import_design_tokens` использует тот же атомарный импорт DTCG Light/Dark, что редактор. `list_dataset_connectors` выдаёт только разрешённые ID; `set_dataset_connector` и `remove_dataset_connector` не загружают удалённые данные. `get_storage_usage` доступен на уровне аккаунта, включая пустой каталог. `get_asset_preview` возвращает PNG-превью изображения (16–512 px), без изменения документа и без выдачи исходного файла.

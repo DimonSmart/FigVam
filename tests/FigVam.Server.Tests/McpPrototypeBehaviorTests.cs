@@ -44,7 +44,7 @@ public sealed class McpPrototypeBehaviorTests
         }
         async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
         static object Op(string id, string command, object arguments) => new { id, command, arguments };
-        var discovery = await Call("get_behavior_schema");
+        var discovery = await Call("get_behavior_schema", new { section = "all", detail = "full" });
         Assert.True(discovery.TryGetProperty("expressionSchema", out _));
         Assert.True(discovery.TryGetProperty("actionSchema", out _));
         var collectionSchema = await Call("get_behavior_schema", new { section = "collections" });

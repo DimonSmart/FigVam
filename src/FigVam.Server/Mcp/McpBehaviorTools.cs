@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Text.Json;
 using System.Text.Json.Schema;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
@@ -67,19 +68,41 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
                 controlSources = sources.Skip(sourceOffset).Take(sourceLimit).ToArray(), sourceTotal = sources.Count, sourceOffset, sourceLimit });
         }, ct);
 
-    [McpServerTool(Name = "get_behavior_schema", ReadOnly = true), Description("Discover the typed expression AST, variable, action and collection view contracts. Use section=expressions, variables, actions, collections or summary to avoid a large schema response; all preserves the combined format.")]
-    public CallToolResult GetBehaviorSchema(string section = "all")
+    [McpServerTool(Name = "get_behavior_schema", ReadOnly = true), Description("Discover behavior types. Default summary lists action/expression kinds. Use section=actions or expressions and kind (e.g. navigate or literal) for one contract; detail=full requests exact nested schemas. Other sections: variables, collections, all.")]
+    public CallToolResult GetBehaviorSchema(string section = "summary", string? kind = null, string detail = "compact")
     {
-        if (section is not ("all" or "summary" or "expressions" or "variables" or "actions" or "collections"))
+        if (section is not ("all" or "summary" or "expressions" or "variables" or "actions" or "collections") || detail is not ("compact" or "full") || (kind is not null && section is not ("actions" or "expressions")))
             return McpReadTools.Result("INVALID_QUERY", null, "Unknown schema section.");
         var options = new JsonSerializerOptions(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter(allowIntegerValues: false) } };
         options.MakeReadOnly(populateMissingResolver: true);
+        string[] Kinds(Type type) => options.GetTypeInfo(type).PolymorphismOptions!.DerivedTypes
+            .Select(t => (string)t.TypeDiscriminator!).ToArray();
+        JsonNode Project(JsonNode schema) => detail == "full" || schema is not JsonObject obj
+            ? schema : McpSchemaProjection.Outline(obj, "Request detail=full for the exact contract; specify a kind for a single action/expression.");
+        if (kind is not null)
+        {
+            var root = section == "actions" ? typeof(PreviewAction) : typeof(BehaviorExpression);
+            var polymorphism = options.GetTypeInfo(root).PolymorphismOptions!;
+            var derived = polymorphism.DerivedTypes.FirstOrDefault(t => Equals(t.TypeDiscriminator, kind));
+            if (derived.DerivedType is null)
+                return McpReadTools.Result("UNKNOWN_BEHAVIOR_KIND", null, "Choose one of: " + string.Join(", ", Kinds(root)));
+            var schema = options.GetJsonSchemaAsNode(derived.DerivedType).AsObject();
+            var discriminator = polymorphism.TypeDiscriminatorPropertyName;
+            var properties = schema["properties"] as JsonObject;
+            if (properties is null) schema["properties"] = properties = new JsonObject();
+            properties[discriminator] = new JsonObject { ["const"] = kind };
+            var required = schema["required"] as JsonArray;
+            if (required is null) schema["required"] = required = new JsonArray();
+            if (!required.Any(v => v?.GetValue<string>() == discriminator)) required.Add(discriminator);
+            return McpReadTools.Result("OK", new { section, kind, detail, schema = Project(schema) });
+        }
         return McpReadTools.Result("OK", new
         {
-            expressionSchema = section is "all" or "expressions" ? options.GetJsonSchemaAsNode(typeof(BehaviorExpression)) : null,
-            variableSchema = section is "all" or "variables" ? options.GetJsonSchemaAsNode(typeof(PrototypeVariable)) : null,
-            actionSchema = section is "all" or "actions" ? options.GetJsonSchemaAsNode(typeof(PreviewAction)) : null,
-            collectionViewSchema = section is "all" or "collections" ? options.GetJsonSchemaAsNode(typeof(CollectionView)) : null,
+            expressionSchema = section is "all" or "expressions" ? Project(options.GetJsonSchemaAsNode(typeof(BehaviorExpression))) : null,
+            variableSchema = section is "all" or "variables" ? Project(options.GetJsonSchemaAsNode(typeof(PrototypeVariable))) : null,
+            actionSchema = section is "all" or "actions" ? Project(options.GetJsonSchemaAsNode(typeof(PreviewAction))) : null,
+            collectionViewSchema = section is "all" or "collections" ? Project(options.GetJsonSchemaAsNode(typeof(CollectionView))) : null,
+            detail, actionKinds = Kinds(typeof(PreviewAction)), expressionKinds = Kinds(typeof(BehaviorExpression)),
             dataBindingValueConventions = section is "all" or "collections" ? NodeDataBindingEvaluator.ValueConventions : null,
             previewEvents = ControlInteractionEngine.SupportedEvents,
             collectionViewSemantics = "SetCollectionView.value is a JSON string containing a complete CollectionView. Omitted members use model defaults; null restores the authored view. Empty sort/searchFields clear those lists. Use the discovered view for read-modify-write. Declarative SetPage and related operations preserve other members.",
@@ -97,6 +120,6 @@ public sealed class McpBehaviorTools(IHttpContextAccessor accessor, IDocumentSta
             collectionSelectionScopes = Enum.GetNames<CollectionSelectionScope>(),
             groupFields = Enum.GetNames<GroupStateField>(),
             eventValue = "Change or Submit only; protected controls cannot be read."
-        }, availableFilters: ["section"], suggestedArguments: new { section = "summary" });
+        }, availableFilters: ["section", "kind", "detail"], suggestedArguments: new { section = "summary" });
     }
 }

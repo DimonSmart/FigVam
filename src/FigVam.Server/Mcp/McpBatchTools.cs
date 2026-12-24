@@ -1029,7 +1029,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             """);
     }
 
-    [McpServerTool(Name = "list_commands", ReadOnly = true), Description("Discover MCP document mutation commands. Filter by name/description, category and page. Use get_command_schema for the exact typed argument contract.")]
+    [McpServerTool(Name = "list_commands", ReadOnly = true), Description("Discover MCP document mutation commands. Filter by name/description, category and page. Use get_command_schema for typed arguments; detail=full expands recursive schemas.")]
     public CallToolResult ListCommands(string? search = null, string? category = null, int offset = 0, int limit = 50)
     {
         if (offset < 0 || limit is < 1 or > 100 || search?.Length > 256 || category?.Length > 64)
@@ -1043,15 +1043,16 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             requestedLimit: limit, availableFilters: ["search", "category", "offset", "limit"]);
     }
 
-    [McpServerTool(Name = "get_command_schema", ReadOnly = true), Description("Read the typed wire contract and reference fields of one document mutation. Batch arguments are shown after reference resolution and exclude commandId and expectedRevision. Use relatedDiscovery for context-dependent property and token contracts. Set section to summary, input or result for smaller responses.")]
-    public CallToolResult GetCommandSchema(string command, string section = "all")
+    [McpServerTool(Name = "get_command_schema", ReadOnly = true), Description("Read the typed wire contract and reference fields of one document mutation. Batch arguments are shown after reference resolution and exclude commandId and expectedRevision. Use relatedDiscovery for context-dependent property and token contracts. Set section to summary, input or result. detail=full expands recursive arguments; compact is the default.")]
+    public CallToolResult GetCommandSchema(string command, string section = "all", string detail = "compact")
     {
-        if (section is not ("all" or "summary" or "input" or "result")) return McpReadTools.Result("INVALID_QUERY", null);
+        if (section is not ("all" or "summary" or "input" or "result") || detail is not ("compact" or "full")) return McpReadTools.Result("INVALID_QUERY", null);
         if (string.IsNullOrEmpty(command) || !Bindings.TryGetValue(command, out var binding))
             return McpReadTools.Result("COMMAND_NOT_FOUND", null);
+        JsonObject? Project(JsonObject? value, bool batch = false) => value is null || detail == "full" ? value : McpToolCatalog.Compact(command, value, batch);
         return McpReadTools.Result("OK", new { command, binding.Category, binding.SupportsStandalone, binding.SupportsBatch,
-            standaloneInputSchema = section is "all" or "input" ? StandaloneSchema(command) : null,
-            batchInputSchema = (section is "all" or "input") && binding.SupportsBatch ? ArgumentSchema(binding, false) : null,
+            standaloneInputSchema = section is "all" or "input" ? Project(StandaloneSchema(command)) : null,
+            batchInputSchema = (section is "all" or "input") && binding.SupportsBatch ? Project(ArgumentSchema(binding, false), true) : null,
             resultSchema = section is "all" or "result" ? ResultSchema(binding) : null,
             batchResultSchema = (section is "all" or "result") && binding.SupportsBatch ? BatchStepSchema(binding) : null,
             referenceFields = binding.SupportsBatch ? binding.ReferenceFields : [],
