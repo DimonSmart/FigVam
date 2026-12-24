@@ -14,12 +14,14 @@ public sealed class McpDocumentTools(IHttpContextAccessor accessor, IDocumentLis
     private DocumentActor Actor => new(Grant.UserId) { Source = "MCP" };
 
     [McpServerTool(Name = "list_documents", ReadOnly = true),
-     Description("List only the editable documents explicitly selected in account MCP settings (at most eight).")]
-    public async Task<CallToolResult> ListDocuments(int limit = 50, Guid? cursor = null, CancellationToken ct = default)
+     Description("List selected editable documents (at most eight). Default identity/name/role/revision; includeDetails=true adds catalog metadata.")]
+    public async Task<CallToolResult> ListDocuments(int limit = 50, Guid? cursor = null, bool includeDetails = false, CancellationToken ct = default)
     {
         if (limit is < 1 or > 100 || cursor == Guid.Empty) return McpReadTools.Result("INVALID_QUERY", null);
         var page = await documents.ListSelectedAsync(Actor, registry.Documents(Actor.Id), limit, cursor, ct);
-        return McpReadTools.Result("OK", new { items = page.Items.Where(item => item.Role is "Owner" or "Editor").ToArray(), page.NextCursor });
+        var items = page.Items.Where(item => item.Role is "Owner" or "Editor");
+        return McpReadTools.Result("OK", new { items = includeDetails ? items.Cast<object>().ToArray() : items
+            .Select(item => (object)new { item.DocumentId, item.Name, item.Role, item.Revision, item.CompatibilityIssue }).ToArray(), page.NextCursor });
     }
 
     [McpServerTool(Name = "create_document"),

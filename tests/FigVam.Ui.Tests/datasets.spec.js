@@ -280,7 +280,7 @@ test('RadioManager dataset workspace updates real collections and keeps referenc
  await expect(newsProjection).toHaveCount(1);
  await expect(newsProjection).toHaveAttribute('data-design-collection',/RM \/ News · 3 items/);
  await expect(newsProjection.locator('[data-design-occurrence-root]')).toHaveCount(3);
- const layout=(await mcp.call('get_screen_layout',{screenId,revision,designDataPreview:true,limit:100})).structuredContent;
+ const layout=(await mcp.call('get_screen_layout',{includeRenderNodes:true,screenId,revision,designDataPreview:true,limit:100})).structuredContent;
  const generated=layout.renderNodes.find(n=>n.designOccurrence?.repeaterId===news.owner);
  expect(generated).toBeTruthy();
  expect(generated.designOccurrence.occurrenceId).toBe(generated.id);

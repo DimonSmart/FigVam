@@ -65,11 +65,13 @@ public sealed class McpDataReadTools(IHttpContextAccessor accessor, IDocumentDat
         return McpReadTools.Result(result.Code, result.Response);
     }
 
-    [McpServerTool(Name = "get_dataset_fixture", ReadOnly = true), Description("Read the saved local fixture as fixtureJson. No remote data is fetched.")]
-    public async Task<CallToolResult> GetDatasetFixture(Guid datasetId, long? revision = null, CancellationToken ct = default)
+    [McpServerTool(Name = "get_dataset_fixture", ReadOnly = true), Description("Read saved fixture data. Small fixtures return fixtureJson; large objects list child paths, arrays page rows (default 20). Use JSON pointer path, offset, limit and fields to select rows/fields; full=true returns the complete original fixtureJson. No remote fetch.")]
+    public async Task<CallToolResult> GetDatasetFixture(Guid datasetId, long? revision = null, string? path = null,
+        int offset = 0, int? limit = null, string[]? fields = null, bool full = false, CancellationToken ct = default)
     {
         var result = await datasets.ReadFixtureAsync(Grant.DocumentId, datasetId, revision, Actor, ct);
-        return McpReadTools.Result(result.Code, result.Response);
+        return result.Response is { } fixture ? McpDatasetFixtureProjection.Read(fixture, path, offset, limit, fields, full)
+            : McpReadTools.Result(result.Code, null);
     }
 
     [McpServerTool(Name = "get_repeater", ReadOnly = true), Description("Read the saved NodeRepeater configuration; null means the node has no repeater.")]

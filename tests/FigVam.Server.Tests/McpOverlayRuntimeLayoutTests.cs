@@ -131,7 +131,7 @@ public sealed class McpOverlayRuntimeLayoutTests
         Assert.Equal(180d, surfaces[1].GetProperty("bounds").GetProperty("y").GetDouble());
 
         var overlayLayout = await Call("get_screen_layout", new
-        {
+        { includeRenderNodes = true,
             screenId = menu,
             previewSessionId = sessionId,
             previewSessionVersion = sessionVersion,
@@ -149,12 +149,12 @@ public sealed class McpOverlayRuntimeLayoutTests
         Assert.Equal(overlayId, overlayLayout.GetProperty("overlayInstances")[0].GetProperty("id").GetGuid());
 
         var inferredLayout = await Call("get_screen_layout", new
-        {
+        { includeRenderNodes = true,
             previewSessionId = sessionId, previewSessionVersion = sessionVersion, previewSurfaceId = overlayId, limit = 100
         });
         Assert.Equal(overlayLayout.GetProperty("boxes").GetRawText(), inferredLayout.GetProperty("boxes").GetRawText());
         var baseLayout = await Call("get_screen_layout", new
-        {
+        { includeRenderNodes = true,
             screenId = main,
             previewSessionId = sessionId,
             previewSessionVersion = sessionVersion,
@@ -166,7 +166,7 @@ public sealed class McpOverlayRuntimeLayoutTests
         Assert.Equal(600d, baseLayout.GetProperty("previewSurfaceBounds").GetProperty("height").GetDouble());
 
         var stale = await Call("get_screen_layout", new
-        {
+        { includeRenderNodes = true, limit = 50,
             screenId = menu,
             previewSessionId = sessionId,
             previewSessionVersion = sessionVersion - 1,
@@ -174,7 +174,7 @@ public sealed class McpOverlayRuntimeLayoutTests
         }, rejected: true);
         Assert.Equal("PREVIEW_SESSION_VERSION_CONFLICT", stale.GetProperty("code").GetString());
         var missing = await Call("get_screen_layout", new
-        {
+        { includeRenderNodes = true, limit = 50,
             screenId = menu,
             previewSessionId = sessionId,
             previewSessionVersion = sessionVersion,

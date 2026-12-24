@@ -452,7 +452,7 @@ public sealed class McpControlTemplatePreviewTests
         var roleRequired = await Reject(screen, "CONTROL_ROLE_REQUIRED", new { nodeId = standard, @event = "Hover" });
         Assert.Contains("Increment", roleRequired.GetProperty("diagnostics")[0].GetProperty("message").GetString());
         await Reject(screen, "CONTROL_ROLE_NOT_FOUND", Role(composite, "Increment", "Hover"));
-        var buttonLayout = await Call("get_screen_layout", new { screenId = screen, limit = 100 });
+        var buttonLayout = await Call("get_screen_layout", new { includeRenderNodes = true, screenId = screen, limit = 100 });
         var buttonNodes = buttonLayout.GetProperty("renderNodes").EnumerateArray().ToArray();
         Assert.Contains(buttonNodes, n => n.GetProperty("id").GetGuid() == icon);
         Assert.Contains(buttonNodes, n => n.GetProperty("id").GetGuid() == label);
@@ -579,7 +579,7 @@ public sealed class McpControlTemplatePreviewTests
         })
         {
             var partStates = new[] { new { nodeId = imageOwner, role, state } };
-            var layout = await Call("get_screen_layout", new { screenId = imageScreen, revision = pinned, partStates, limit = 100 });
+            var layout = await Call("get_screen_layout", new { includeRenderNodes = true, screenId = imageScreen, revision = pinned, partStates, limit = 100 });
             var projected = layout.GetProperty("renderNodes").EnumerateArray().Single(n =>
                 n.TryGetProperty("numericPart", out var p) && p.GetProperty("role").GetString() == role);
             Assert.Equal(expected, projected.GetProperty("properties").GetProperty(property).GetProperty("value").GetDouble());
@@ -649,7 +649,7 @@ public sealed class McpControlTemplatePreviewTests
             var simulated = Png(await Raw("simulate_preview", new { screenId = plainScreen, revision = pinned, includeImage = true,
                 events = new[] { Visual(plain, "SetState", state) } }));
             await AssertSameImage(rendered, simulated);
-            var layout = await Call("get_screen_layout", new { screenId = plainScreen, revision = pinned, partStates, limit = 100 });
+            var layout = await Call("get_screen_layout", new { includeRenderNodes = true, screenId = plainScreen, revision = pinned, partStates, limit = 100 });
             Assert.Equal(state, layout.GetProperty("renderNodes").EnumerateArray().Single(n => n.GetProperty("id").GetGuid() == plain)
                 .GetProperty("buttonState").GetString());
         }
@@ -756,7 +756,7 @@ public sealed class McpControlTemplatePreviewTests
         foreach (var (state, width) in new[] { ("Default", 30d), ("Focused", 30d), ("Hover", 50d), ("Hover, Pressed", 50d), ("Hover, Focused", 70d), ("Hover, Pressed, Focused", 70d) })
         {
             var partStates = new[] { new { nodeId = authored, state } };
-            var layout = await Call("get_screen_layout", new { screenId = authoredScreen, revision = pinned, partStates, limit = 100 });
+            var layout = await Call("get_screen_layout", new { includeRenderNodes = true, screenId = authoredScreen, revision = pinned, partStates, limit = 100 });
             var shape = layout.GetProperty("renderNodes").EnumerateArray().Single(n => n.GetProperty("kind").GetString() == "Ellipse").GetProperty("id").GetGuid();
             var box = layout.GetProperty("boxes").EnumerateArray().Single(b => b.GetProperty("objectId").GetGuid() == shape);
             Assert.Equal(width, box.GetProperty("bounds").GetProperty("width").GetDouble());
@@ -810,7 +810,7 @@ public sealed class McpControlTemplatePreviewTests
                 assigned.full,
                 partTemplates = new Dictionary<string, object> { [decorative] = Use(replacement) }
             } }));
-            var replacementLayout = await Call("get_screen_layout", new { screenId = toggleScreen, revision = await Revision(), limit = 100 });
+            var replacementLayout = await Call("get_screen_layout", new { includeRenderNodes = true, screenId = toggleScreen, revision = await Revision(), limit = 100 });
             Assert.Contains(replacementLayout.GetProperty("renderNodes").EnumerateArray(),
                 n => n.GetProperty("kind").GetString() == "Frame");
             Assert.True(Part(await Sim(toggleScreen, Role(owner, "ClickSurface")), owner, "ClickSurface").GetProperty("checked").GetBoolean());

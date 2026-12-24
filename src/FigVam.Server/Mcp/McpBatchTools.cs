@@ -1011,6 +1011,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         var schema = ArgumentSchema(binding, true);
         if (command == "upload_asset") ApplyAssetContract(schema);
         schema["properties"]!["targetDocumentId"] = McpServiceRegistration.TargetDocumentSchema();
+        schema["properties"]!["responseFormat"] = McpServiceRegistration.ResponseFormatSchema();
         return schema;
     }
 

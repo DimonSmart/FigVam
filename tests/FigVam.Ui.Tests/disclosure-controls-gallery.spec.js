@@ -40,7 +40,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   expect(selectSurface.dynamicRole).toBe('OptionItem');
   expect(selectSurface.dynamicParts.map(p=>p.key)).toEqual(['basic','pro','enterprise']);
   const popupId=opened.structuredContent.overlayInstances[0].id;
-  const layout=await mcp.call('get_screen_layout',{
+  const layout=await mcp.call('get_screen_layout',{includeRenderNodes:true,
     screenId:g.screenId,revision:g.revision,
     previewSessionId:opened.structuredContent.sessionId,
     previewSessionVersion:opened.structuredContent.sessionVersion,previewSurfaceId:popupId
@@ -160,7 +160,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   assertCompleted(scrollOpen);
   const scrollSurface=scrollOpen.structuredContent.overlaySurfaces[1];
   const scrollSid=scrollOpen.structuredContent.overlayInstances[0].id;
-  const scrollLayout=async session=>(await mcp.call('get_screen_layout',{
+  const scrollLayout=async session=>(await mcp.call('get_screen_layout',{includeRenderNodes:true,
     screenId:g.screenId,revision:g.revision,previewSessionId:session.sessionId,
     previewSessionVersion:session.sessionVersion,previewSurfaceId:scrollSid,limit:100
   })).structuredContent;
@@ -198,7 +198,7 @@ test('Disclosure Controls Gallery works in Browser, HTTP layout and MCP Preview'
   expect(color.structuredContent.overlaySurfaces[1].dynamicRole).toBe('PresetSwatch');
   expect(color.structuredContent.overlaySurfaces[1].dynamicParts).toHaveLength(64);
   const colorSid=color.structuredContent.overlayInstances[0].id;
-  const colorLayout=async session=>(await mcp.call('get_screen_layout',{
+  const colorLayout=async session=>(await mcp.call('get_screen_layout',{includeRenderNodes:true,
     screenId:g.screenId,revision:g.revision,previewSessionId:session.sessionId,
     previewSessionVersion:session.sessionVersion,previewSurfaceId:colorSid,limit:12
   })).structuredContent;

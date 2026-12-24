@@ -47,6 +47,13 @@ public static class McpServiceRegistration
                 }
                 var name = context.Params.Name;
                 var arguments = context.Params.Arguments;
+                var responseFormat = "both";
+                if (arguments?.TryGetValue("responseFormat", out var formatArg) == true)
+                {
+                    if (formatArg.ValueKind != JsonValueKind.String || formatArg.GetString() is not ("both" or "text" or "structured"))
+                        return McpReadTools.Result("INVALID_RESPONSE_FORMAT", null, "Expected both, text or structured.");
+                    responseFormat = formatArg.GetString()!;
+                }
                 if (name == "manage_preview_session" && arguments?.ContainsKey("action") == true)
                     return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null, "Use operation, not action.");
                 var registry = http.RequestServices.GetRequiredService<McpAccessRegistry>();
@@ -75,8 +82,17 @@ public static class McpServiceRegistration
                     }
                     http.Items[GrantKey] = grant.ForDocument(documentId);
                 }
-                try { return await next(context, ct); }
-                finally { http.Items[GrantKey] = grant; }
+                try
+                {
+                    if (arguments?.ContainsKey("responseFormat") == true)
+                        context.Params.Arguments = arguments.Where(p => p.Key != "responseFormat").ToDictionary(p => p.Key, p => p.Value);
+                    return FormatResponse(await next(context, ct), responseFormat);
+                }
+                finally
+                {
+                    context.Params.Arguments = arguments;
+                    http.Items[GrantKey] = grant;
+                }
             }))
             .WithRequestFilters(filters => filters.AddListToolsFilter(next => async (context, ct) =>
             {
@@ -198,6 +214,42 @@ public static class McpServiceRegistration
             }
             tool.InputSchema = JsonSerializer.SerializeToElement(schema);
         }
+        foreach (var tool in tools)
+        {
+            var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+            schema["properties"] ??= new System.Text.Json.Nodes.JsonObject();
+            schema["properties"]!["responseFormat"] = ResponseFormatSchema();
+            tool.InputSchema = JsonSerializer.SerializeToElement(schema);
+        }
+    }
+
+    internal static System.Text.Json.Nodes.JsonNode ResponseFormatSchema() =>
+        System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","enum":["both","text","structured"],"default":"both","description":"JSON format; images remain."}""")!;
+
+    internal static CallToolResult FormatResponse(CallToolResult result, string format)
+    {
+        if (format == "both" || result.StructuredContent is not { } structured) return result;
+        if (format == "text")
+        {
+            if (!result.Content.OfType<TextContentBlock>().Any())
+                result.Content = [.. result.Content, new TextContentBlock { Text = structured.GetRawText() }];
+            result.StructuredContent = null;
+        }
+        else
+        {
+            // Drop only the compatibility copy of the same JSON, never distinct
+            // diagnostics, normal text, or image content.
+            result.Content = result.Content.Where(block => block is not TextContentBlock text ||
+                !SameJson(text.Text, structured)).ToList();
+        }
+        return result;
+    }
+
+    private static bool SameJson(string text, JsonElement structured)
+    {
+        if (text == structured.GetRawText()) return true;
+        try { using var json = JsonDocument.Parse(text); return JsonElement.DeepEquals(json.RootElement, structured); }
+        catch (JsonException) { return false; }
     }
 
     internal static System.Text.Json.Nodes.JsonNode TargetDocumentSchema() =>

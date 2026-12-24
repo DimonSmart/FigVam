@@ -40,7 +40,7 @@ test('Runtime collection editing uses shared session datasets and stable keys',a
   expect((await record(grid,gridOwner,'n:102')).name).toBe('Aaron Martin');
   expect((await record(independent,gridOwner,'n:102')).name).toBe('Bob Martin');
   expect(occurrence(grid,'n:102',c.grid.name)).toBe(bobId);
-  const layout=await call('get_screen_layout',{screenId:g.screens.grid,revision:g.revision,previewSessionId:grid.sessionId,previewSessionVersion:grid.sessionVersion,limit:100});
+  const layout=await call('get_screen_layout',{includeRenderNodes:true,screenId:g.screens.grid,revision:g.revision,previewSessionId:grid.sessionId,previewSessionVersion:grid.sessionVersion,limit:100});
   expect(layout.renderNodes.some(n=>n.id===bobId&&n.properties.text.value==='Aaron Martin')).toBe(true);
   // Add, retry identical operation, select across all pages, delete, reset.
   const args={screenId:g.screens.grid,revision:g.revision,sessionId:grid.sessionId,sessionVersion:grid.sessionVersion,operationId:randomUUID(),events:[click(c.grid.add)],collectionRepeaterId:gridOwner};

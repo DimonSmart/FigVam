@@ -82,6 +82,9 @@ tunnel-client, а не ChatGPT; в плагине не надо вводить �
 
 ## Инструменты
 
+Для снижения нагрузки на контекст передавайте `responseFormat:"structured"` (или `"text"`), чтобы получить только одно JSON-представление; `both` остаётся совместимым значением по умолчанию. Изображения сохраняются в любом режиме. `get_screen_layout` по умолчанию возвращает только bounds; для renderNodes/overrides укажите `includeRenderNodes:true`. Для подробного дерева используйте limit/offset и propertyNames. Большой Dataset читается `get_dataset_fixture(datasetId, path="/products", offset=0, limit=20, fields=["name","price"])`; `full=true` возвращает исходный fixtureJson. В Inspection одинаковые actions/availableActions не дублируются, runtimeAddress сохраняет дополнительный контекст составных/повторяемых узлов; для обычного узла достаточны occurrenceId, role и surfaceId.
+
+
 `tools/list` публикует компактные схемы сложных аргументов. `get_tool_schema(name, full=true)` возвращает точную схему одного инструмента; для команд следует использовать `get_command_schema(command, detail="full")`, в том числе пакетные аргументы. `get_behavior_schema()` по умолчанию выдаёт обзор, а `get_behavior_schema(section="actions", kind="navigate")` — контракт одного действия. `detail="full"` раскрывает вложенные типы. Сокращение описаний не меняет серверную валидацию.
 
 

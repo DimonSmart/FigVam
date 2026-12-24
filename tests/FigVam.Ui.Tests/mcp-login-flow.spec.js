@@ -334,7 +334,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
   expect(failedBatch.structuredContent.rolledBack).toBe(true);
   expect((await call('get_document')).revision).toBe(batch.revision);
   for (const theme of ['Light','Dark']) {
-    const layout = await call('get_screen_layout', {screenId:login,theme});
+    const layout = await call('get_screen_layout', {includeRenderNodes:true,screenId:login,theme});
     expect(layout.theme).toBe(theme);
     expect(layout.boxes.find(box => box.objectId === input).bounds.height).toBe(theme === 'Light' ? 44 : 48);
     const node = (await call('get_node',{nodeId:input,includeResolvedProperties:true,theme})).items[0];
@@ -873,7 +873,7 @@ test('MCP creates and captures the themed nested SplitView demo', async ({page,r
   const result=Object.fromEntries(batch.results.map(item=>[item.id,item]));
   const screenId=result.screen.screenId,outer=result.outer.nodeId,right=result.right.nodeId;
   for(const theme of ['Light','Dark']){
-    const layout=await call('get_screen_layout',{screenId,theme});
+    const layout=await call('get_screen_layout',{includeRenderNodes:true,screenId,theme});
     expect(layout.diagnostics).toEqual([]);
     const main=layout.boxes.find(box=>box.objectId===outer),nested=layout.boxes.find(box=>box.objectId===right);
     expect(main.splitterBounds.width).toBe(theme==='Light'?6:8);

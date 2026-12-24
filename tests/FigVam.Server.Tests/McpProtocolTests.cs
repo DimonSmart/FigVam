@@ -577,8 +577,8 @@ public sealed class McpProtocolTests
         await Call("list_node_types");
         await Call("get_node_schema", new { kind = "Button" });
         await Call("list_tokens");
-        Assert.Equal("Light", (await Call("get_screen_layout", new { screenId })).GetProperty("theme").GetString());
-        Assert.Equal("Dark", (await Call("get_screen_layout", new { screenId, theme = "Dark" })).GetProperty("theme").GetString());
+        Assert.Equal("Light", (await Call("get_screen_layout", new { includeRenderNodes = true, limit = 50, screenId })).GetProperty("theme").GetString());
+        Assert.Equal("Dark", (await Call("get_screen_layout", new { includeRenderNodes = true, limit = 50, screenId, theme = "Dark" })).GetProperty("theme").GetString());
         await Call("move_node", new { nodeId, expectedParentId = screenId, targetParentId = screenId, position = 0 });
         await Call("delete_node", new { nodeId });
         Assert.Equal(updated.GetRawText(), (await Call("set_node_properties", new { nodeId, commandId = updateCommandId, properties = new { text = "Sign in" } })).GetRawText());
@@ -1115,7 +1115,7 @@ public sealed class McpProtocolTests
         await Call("set_token_value", new { tokenId = width, theme = "Light", value = 200.25 });
         await Call("set_token_value", new { tokenId = color, theme = "Light", value = "#112233" });
         await SetStyle(99);
-        var layout = await Call("get_screen_layout", new { screenId });
+        var layout = await Call("get_screen_layout", new { includeRenderNodes = true, limit = 50, screenId });
         foreach (var button in buttons)
         {
             var properties = await Properties(button);

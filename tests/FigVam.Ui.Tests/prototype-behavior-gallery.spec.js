@@ -32,7 +32,7 @@ test('Prototype Behavior Gallery uses the same state transitions in Browser, HTT
     }
   };
   const mcpFooter=session=>footerBounds(async offset=>{
-    const result=await mcp.call('get_screen_layout',{screenId:g.main,revision:g.revision,offset,limit:100,
+    const result=await mcp.call('get_screen_layout',{includeRenderNodes:true,screenId:g.main,revision:g.revision,offset,limit:100,
       previewSessionId:session.sessionId,previewSessionVersion:session.sessionVersion});
     return result.structuredContent;
   });

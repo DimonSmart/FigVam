@@ -144,7 +144,7 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.NotEqual(true, auto.IsError);
         var autoId = auto.StructuredContent!.Value.GetProperty("nodeId").GetGuid();
         var scrollRevision = auto.StructuredContent!.Value.GetProperty("revision").GetInt64();
-        var layout = await Call("get_screen_layout", new { screenId = scrollScreen, revision = scrollRevision });
+        var layout = await Call("get_screen_layout", new { includeRenderNodes = true, limit = 50, screenId = scrollScreen, revision = scrollRevision });
         Assert.NotEqual(true, layout.IsError);
         var bounds = layout.StructuredContent!.Value.GetProperty("boxes").EnumerateArray()
             .Single(box => box.GetProperty("objectId").GetGuid() == autoId).GetProperty("bounds");
@@ -188,7 +188,7 @@ public sealed class McpScreenCaptureProtocolTests
             var changed = await Call("set_node_properties", new { nodeId = stack, properties = new { mainAlignment = mode } });
             Assert.NotEqual(true, changed.IsError);
             var currentRevision = changed.StructuredContent!.Value.GetProperty("revision").GetInt64();
-            var distributed = await Call("get_screen_layout", new { screenId = distributionScreen, revision = currentRevision });
+            var distributed = await Call("get_screen_layout", new { includeRenderNodes = true, limit = 50, screenId = distributionScreen, revision = currentRevision });
             Assert.NotEqual(true, distributed.IsError);
             var boxes = distributed.StructuredContent!.Value.GetProperty("boxes").EnumerateArray().ToArray();
             Assert.Equal(offsets, children.Select(id => boxes.Single(box => box.GetProperty("objectId").GetGuid() == id)
@@ -209,7 +209,7 @@ public sealed class McpScreenCaptureProtocolTests
             .GetProperty("items")[0].GetProperty("properties");
         Assert.True(savedWrap.GetProperty("layoutWrap").GetProperty("value").GetBoolean());
         Assert.Equal(7, savedWrap.GetProperty("lineGap").GetProperty("value").GetDouble());
-        var wrapLayout = await Call("get_screen_layout", new { screenId = distributionScreen, revision = wrapRevision });
+        var wrapLayout = await Call("get_screen_layout", new { includeRenderNodes = true, limit = 50, screenId = distributionScreen, revision = wrapRevision });
         Assert.NotEqual(true, wrapLayout.IsError);
         var wrapBoxes = wrapLayout.StructuredContent!.Value.GetProperty("boxes").EnumerateArray().ToArray();
         Assert.Equal(new[] { 10d, 10d, 37d }, children.Select(id => wrapBoxes.Single(box => box.GetProperty("objectId").GetGuid() == id)
@@ -232,7 +232,7 @@ public sealed class McpScreenCaptureProtocolTests
         var explicitCell = await Call("set_node_properties", new { nodeId = children[1], properties = new { gridRow = 1, gridColumn = 1 } });
         Assert.NotEqual(true, explicitCell.IsError);
         var gridRevision = explicitCell.StructuredContent!.Value.GetProperty("revision").GetInt64();
-        var gridLayout = await Call("get_screen_layout", new { screenId = distributionScreen, revision = gridRevision });
+        var gridLayout = await Call("get_screen_layout", new { includeRenderNodes = true, limit = 50, screenId = distributionScreen, revision = gridRevision });
         Assert.NotEqual(true, gridLayout.IsError);
         var gridBoxes = gridLayout.StructuredContent!.Value.GetProperty("boxes").EnumerateArray().ToArray();
         Assert.Equal(new[] { 70d, 10d, 10d }, children.Select(id => gridBoxes.Single(box => box.GetProperty("objectId").GetGuid() == id)
@@ -247,7 +247,7 @@ public sealed class McpScreenCaptureProtocolTests
         var span = await Call("set_node_properties", new { nodeId = children[1], properties = new { gridColumnSpan = 2, gridRowSpan = 2 } });
         Assert.NotEqual(true, span.IsError);
         var spanRevision = span.StructuredContent!.Value.GetProperty("revision").GetInt64();
-        var spanLayout = await Call("get_screen_layout", new { screenId = distributionScreen, revision = spanRevision });
+        var spanLayout = await Call("get_screen_layout", new { includeRenderNodes = true, limit = 50, screenId = distributionScreen, revision = spanRevision });
         Assert.NotEqual(true, spanLayout.IsError);
         var spanBoxes = spanLayout.StructuredContent!.Value.GetProperty("boxes").EnumerateArray().ToArray();
         Assert.Equal(1, spanBoxes.Single(box => box.GetProperty("objectId").GetGuid() == children[1]).GetProperty("gridColumn").GetInt32());

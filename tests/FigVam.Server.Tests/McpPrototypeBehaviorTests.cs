@@ -202,7 +202,7 @@ public sealed class McpPrototypeBehaviorTests
         var largeBatch = await Call("execute_batch", new { expectedRevision = await Revision(), operations = Enumerable.Range(0, 80).Select(i =>
             Op("text" + i, "create_node", new { parentId = large, kind = "Text", properties = new { text = new string('x', 3800), y = i * 20, width = 600, height = 20 } })).ToArray() });
         var largeRevision = largeBatch.GetProperty("revision").GetInt64();
-        var oversized = await Call("get_screen_layout", new { screenId = large, revision = largeRevision, preview = true, limit = 100 }, rejected: true);
+        var oversized = await Call("get_screen_layout", new { includeRenderNodes = true, screenId = large, revision = largeRevision, preview = true, limit = 100 }, rejected: true);
         Assert.Equal("RESULT_TOO_LARGE", oversized.GetProperty("code").GetString());
         Assert.Equal(100, oversized.GetProperty("requestedLimit").GetInt32());
         var compact = await Call("get_screen_layout", new { screenId = large, revision = largeRevision, preview = true,

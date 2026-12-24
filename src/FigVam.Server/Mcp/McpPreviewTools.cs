@@ -324,7 +324,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 functionalPartsTotal = parts.Count;
                 functionalParts = parts.Skip(functionalPartOffset).Take(functionalPartLimit)
                     .Select(part => DescribeAddressedPart(part.Node, ControlPartStateOverride.ForSurface(partStates.Values.ToArray(), part.Surface) ?? [],
-                        part.Projection, part.Surface)).ToArray();
+                        part.Projection, part.Surface, compact: !full)).ToArray();
                 }
             }
             catch (PreviewInteractionException error)
@@ -628,7 +628,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                 total = matches.Length;
                 var scopedStates = ControlPartStateOverride.ForSurface(snapshot.PartStates, surface) ?? [];
                 parts = matches.Skip(functionalPartOffset).Take(functionalPartLimit)
-                    .Select(node => DescribeAddressedPart(node, scopedStates, projection, surface)).ToArray();
+                    .Select(node => DescribeAddressedPart(node, scopedStates, projection, surface, compact: true)).ToArray();
                 var effective = snapshot.Preview.Data.InspectEffectiveNodes(session, surface,
                     inspection.Controls.Select(control => control.OccurrenceId).ToHashSet(), snapshot.PartStates)
                     .ToDictionary(control => (Guid)control["occurrenceId"]!);
@@ -664,7 +664,7 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         (node.Kind == "Button" && !node.TemplateVisual ? node.Id : (Guid?)null) ?? node.TabHeader?.ControlId;
 
     private static object DescribeAddressedPart(NodeStructure node, IEnumerable<ControlPartStateOverride> states,
-        PreviewRuntimeProjection projection, Guid surfaceId)
+        PreviewRuntimeProjection projection, Guid surfaceId, bool compact = false)
     {
         var part = JsonSerializer.SerializeToElement(DescribePart(node, states), new JsonSerializerOptions(JsonSerializerDefaults.Web));
         var fields = part.EnumerateObject().ToDictionary(property => property.Name, property => (object?)property.Value);
@@ -676,7 +676,26 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
         address["role"] = fields.GetValueOrDefault("role");
         if (fields.TryGetValue("tabId", out var tabId)) address["tabId"] = tabId;
         if (fields.TryGetValue("partKey", out var partKey)) address["partKey"] = partKey;
-        fields["runtimeAddress"] = address;
+        if (compact)
+        {
+            if (fields.TryGetValue("actions", out var actions) && fields.TryGetValue("availableActions", out var available) &&
+                actions is JsonElement a && available is JsonElement b && JsonElement.DeepEquals(a, b))
+                fields.Remove("actions");
+            foreach (var key in fields.Where(p => p.Value is null || p.Value is JsonElement { ValueKind: JsonValueKind.Null }).Select(p => p.Key).ToArray())
+                fields.Remove(key);
+            foreach (var key in address.Where(p => p.Value is null || p.Value is JsonElement { ValueKind: JsonValueKind.Null }).Select(p => p.Key).ToArray())
+                address.Remove(key);
+            // Ordinary controls are addressed directly by the top-level occurrence,
+            // role and surface. Preserve full provenance for composed/collection nodes.
+            var extra = address.Any(p => p.Key switch
+            {
+                "sourceNodeId" or "controlId" => !Equals(p.Value, occurrence),
+                "occurrenceId" or "surfaceId" or "role" or "tabId" or "partKey" => false,
+                _ => true
+            });
+            if (extra) fields["runtimeAddress"] = address;
+        }
+        else fields["runtimeAddress"] = address;
         return fields;
     }
 

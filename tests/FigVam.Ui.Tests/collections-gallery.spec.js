@@ -154,7 +154,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const catalog=await discover('catalog');
   const catalogOwner=g.owners.catalog;
   expect(catalog.collection.sourceCount).toBe(8);
-  const liveLayout=async(screenId,session)=>(await mcp.call('get_screen_layout',{
+  const liveLayout=async(screenId,session)=>(await mcp.call('get_screen_layout',{includeRenderNodes:true,
     screenId,revision:g.revision,previewSessionId:session.sessionId,previewSessionVersion:session.sessionVersion,limit:100
   })).structuredContent;
   const catalogLayout=await liveLayout(g.screens.catalog,catalog);
@@ -424,7 +424,7 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   const stickyCapture=await mcp.call('simulate_preview',{...stickyArgs,responseMode:'Full'});
   const stickySession=stickyCapture.structuredContent;
   expect(stickySession.simulationStatus,JSON.stringify(stickySession.diagnostics)).toBe('Completed');
-  const stickyLayout=(await mcp.call('get_screen_layout',{
+  const stickyLayout=(await mcp.call('get_screen_layout',{includeRenderNodes:true,
     screenId:g.screens.scroll,revision:g.revision,
     previewSessionId:stickySession.sessionId,previewSessionVersion:stickySession.sessionVersion
   })).structuredContent;
