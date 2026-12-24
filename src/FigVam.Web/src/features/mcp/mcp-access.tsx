@@ -80,7 +80,7 @@ function McpView({request, signal}: {request: ApiClient; signal: AbortSignal}) {
       </div>
       {!status.enabled&&<p>При отключении все подключения отозваны. Выбранные документы сохраняются.</p>}
       {!status.endpoint&&<p>Адрес MCP-сервера не настроен.</p>}
-      {status.endpoint&&<p><input aria-label="Адрес MCP-сервера" readOnly value={status.endpoint}/> <Button onClick={()=>void navigator.clipboard.writeText(status.endpoint!)}>Копировать адрес</Button></p>}
+      {status.endpoint&&<div className="mcp-access-actions"><input aria-label="Адрес MCP-сервера" readOnly value={status.endpoint}/><Button onClick={()=>void navigator.clipboard.writeText(status.endpoint!)}>Копировать адрес</Button></div>}
     </section>
     <section className="mcp-access-panel">
       <div className="mcp-access-heading"><strong>Разрешённые документы</strong><span>{chosen.size} / {status.documentLimit}</span></div>

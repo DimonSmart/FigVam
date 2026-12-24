@@ -8,6 +8,21 @@ test('MCP account settings are usable on mobile without any open document',async
   const panel=await openAccountMcp(page);
   const toggle=panel.getByRole('switch',{name:'Разрешить MCP-доступ'});
   await expect(toggle).toHaveAttribute('aria-checked','false');
+  const address=panel.getByLabel('Адрес MCP-сервера');
+  const copy=panel.getByRole('button',{name:'Копировать адрес'});
+  for(const width of [390,1280]){
+    await page.setViewportSize({width,height:844});
+    await address.focus();
+    await expect(address).toBeFocused();
+    const focus=await address.evaluate((input,button)=>{
+      const a=input.getBoundingClientRect(), b=button.getBoundingClientRect(), style=getComputedStyle(input);
+      const outline=parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset);
+      return {visible:style.outlineStyle!=='none'&&outline>0,clearance:Math.max(b.left-a.right,b.top-a.bottom)-outline};
+    },await copy.elementHandle());
+    expect(focus.visible).toBe(true);
+    expect(focus.clearance).toBeGreaterThanOrEqual(0);
+  }
+  await page.setViewportSize({width:390,height:844});
   await expect(panel.getByText('Нет редактируемых документов.')).toBeVisible();
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-checked','true');
