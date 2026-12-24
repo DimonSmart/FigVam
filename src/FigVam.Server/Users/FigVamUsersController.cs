@@ -45,10 +45,12 @@ public sealed class FigVamUsersController(IServiceProvider services) : Controlle
     }
 
     [HttpPost]
-    public async Task<IActionResult> Invite(InviteUserRequest request)
+    public async Task<IActionResult> Invite(InviteUserRequest request, [FromServices] IWebHostEnvironment environment, [FromServices] IConfiguration configuration)
     {
         if (IsIsolatedBearerMode) return NotFound();
         if (!await IsAdminAsync()) return Forbid();
+        if (!environment.IsDevelopment() || !configuration.GetValue<bool>("Authentication:DeveloperAuthentication") ||
+            IdentityBrowserAuthentication.GoogleEnabled(configuration)) return NotFound();
         if (string.IsNullOrWhiteSpace(request.Email)) return BadRequest(new { code = "INVALID_EMAIL" });
         var email = request.Email.Trim();
         if (await Manager.FindByEmailAsync(email) is not null)

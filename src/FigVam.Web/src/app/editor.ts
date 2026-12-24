@@ -1016,7 +1016,7 @@ async function initializeAuthentication() {
     authenticationView.setMode('google');
     authenticationView.setMethods(googleEnabled, passwordEnabled, developerAuthentication, developerUserName, developerUserPassword);
     const authError = new URLSearchParams(location.search).get('auth_error');
-    if (authError) authenticationView.setError('Google-аккаунт не подтверждён или доступ к FigVam не разрешён.');
+    if (authError) authenticationView.setError(authError==='invitation_required'?'Для регистрации нового аккаунта нужна ссылка-приглашение от администратора.':authError==='invalid_invitation'?'Приглашение недействительно, уже использовано, истекло или предназначено для другого email. Запросите новую ссылку.':'Google-аккаунт не подтверждён или доступ к FigVam не разрешён.');
     const session = await restoreGoogleSession();
     if (!session || epoch !== sessionState.sessionEpoch) return;
     auth.setCsrf(session.csrfToken);

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { FormEvent } from 'react';
+import { InvitationsPanel, parseInvitationList, parseCreatedInvitation, type InvitationList, type CreatedInvitation } from './invitations-panel';
 import { createViewModel } from '../../app/view-model';
 import type { AuthPolicy } from '../../api/auth-client';
 import { Button } from '../../ui/Button';
@@ -21,16 +21,25 @@ async function call(auth: AuthPolicy, path: string, signal: AbortSignal, options
     ...options, signal, cache: 'no-store', credentials: auth.credentialsMode(), redirect: 'error',
     headers: { ...auth.authHeaders('', options.method), ...(options.body ? { 'Content-Type': 'application/json' } : {}) },
   });
-  if (!response.ok) throw new Error(response.status === 409
-    ? 'Конфликт: пользователь уже существует или это последний администратор.'
-    : response.status === 403 ? 'Недостаточно прав.' : 'Не удалось выполнить запрос.');
+  if (!response.ok) {
+    const body = await response.json().catch(()=>({})) as {code?:string};
+    if(body.code==='INVITATION_NOT_ACTIVE')throw new Error('Приглашение уже использовано, отозвано или истекло.');
+    if(body.code==='INVALID_INVITATION_LIFETIME')throw new Error('Выберите допустимый срок действия.');
+    if(body.code==='INVALID_EMAIL')throw new Error('Укажите корректный email.');
+    throw new Error(response.status === 409
+      ? 'Конфликт: пользователь уже существует или это последний администратор.'
+      : response.status === 403 ? 'Недостаточно прав.' : 'Не удалось выполнить запрос.');
+  }
   return response.json();
 }
 function errorMessage(error: unknown) { return error instanceof Error ? error.message : String(error); }
 
 interface Props {
   users: User[]; feedback: string;
-  invite(email: string, password: string): Promise<boolean>;
+  invitations: InvitationList|null; created: CreatedInvitation|null; invitationFeedback:string;
+  invite(email: string,lifetimeHours:number): Promise<boolean>;
+  revoke(id:string):Promise<void>;
+  refreshInvitations():Promise<void>;
   save(user: User, enabled: boolean, admin: boolean): Promise<void>;
 }
 function UserRow({ user, save }: { user: User; save: Props['save'] }) {
@@ -54,27 +63,18 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
       onChange={event => void change(user.enabled, event.target.checked)} /></label>
   </li>;
 }
-function UserAdmin({ users, feedback, invite, save }: Props) {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [pending, setPending] = useState(false);
-  async function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); if (pending) return;
-    setPending(true);
-    try { if (await invite(email.trim(), password)) { setEmail(''); setPassword(''); } }
-    finally { setPending(false); }
-  }
+function UserAdmin({ users, feedback, invitations, created, invitationFeedback, invite, revoke, refreshInvitations, save }: Props) {
+  const [tab,setTab]=useState<'users'|'invitations'>('users');
   return <>
     <h2 id="user-admin-title">Пользователи FigVam</h2>
-    <form id="user-invite" onSubmit={event => void submit(event)}>
-      <label htmlFor="user-email">Email приглашённого пользователя<input id="user-email" type="email" required
-        maxLength={254} autoComplete="off" value={email} onChange={event => setEmail(event.target.value)} /></label>
-      <label htmlFor="user-password">Пароль (необязательно)<input id="user-password" type="password"
-        autoComplete="new-password" value={password} onChange={event => setPassword(event.target.value)} /></label>
-      <Button type="submit" disabled={pending}>Добавить</Button>
-    </form>
-    <p id="user-admin-status" role="status">{feedback}</p>
-    <ul id="user-admin-list" aria-label="Пользователи приложения">{users.map(user => <UserRow key={user.id} user={user} save={save} />)}</ul>
+    <nav className="user-admin-tabs" aria-label="Управление пользователями">
+      <Button aria-pressed={tab==='users'} onClick={()=>setTab('users')}>Пользователи</Button>
+      <Button aria-pressed={tab==='invitations'} onClick={()=>{setTab('invitations');void refreshInvitations();}}>Приглашения</Button>
+    </nav>
+    {tab==='users'?<>
+      <p id="user-admin-status" role="status">{feedback}</p>
+      <ul id="user-admin-list" aria-label="Пользователи приложения">{users.map(user => <UserRow key={user.id} user={user} save={save} />)}</ul>
+    </>:<InvitationsPanel list={invitations} created={created} feedback={invitationFeedback} create={invite} revoke={revoke} refresh={refreshInvitations}/>}
   </>;
 }
 
@@ -86,8 +86,9 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
   let visible=false;
   let controller: AbortController | null = null;
   let users: User[] = [], feedback = '';
+  let invitations:InvitationList|null=null, created:CreatedInvitation|null=null, invitationFeedback='';
   let epoch = 0;
-  const render=()=>model.publish({visible,epoch,users,feedback,invite,save});
+  const render=()=>model.publish({visible,epoch,users,feedback,invitations,created,invitationFeedback,invite,revoke,refreshInvitations,save});
   const active = (current: AbortController) => controller === current && !current.signal.aborted;
   async function refresh(current: AbortController) {
     if (!active(current)) return;
@@ -98,19 +99,38 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
     users = value.users;
     render();
   }
-  async function invite(email: string, password: string): Promise<boolean> {
+  async function refreshInvitations() {
+    const current=controller;if(!current)return;
+    try{
+      const value=parseInvitationList(await call(auth,'/api/users/invitations',current.signal));
+      if(!active(current))return;
+      invitations=value;
+      if(created&&value.invitations.some(i=>i.id===created?.invitation.id&&i.status!=='active'))created=null;
+      invitationFeedback='';render();
+    }catch(error){if(active(current)){invitationFeedback=errorMessage(error);render();}}
+  }
+  async function invite(email: string,lifetimeHours:number): Promise<boolean> {
     const current = controller;
     if (!current) return false;
     try {
-      await call(auth, '/api/users', current.signal, { method: 'POST', body: JSON.stringify({ email, password: password || null }) });
+      const result=parseCreatedInvitation(await call(auth, '/api/users/invitations', current.signal, { method: 'POST', body: JSON.stringify({ email:email||null,lifetimeHours }) }));
       if (!active(current)) return false;
-      feedback = 'Приглашение добавлено.';
-      await refresh(current);
+      created=result;invitationFeedback='';render();
+      await refreshInvitations();
       return active(current);
     } catch (error) {
-      if (active(current)) { feedback = errorMessage(error); render(); }
+      if (active(current)) { invitationFeedback = errorMessage(error); render(); }
       return false;
     }
+  }
+  async function revoke(id:string){
+    const current=controller;if(!current)return;
+    try{
+      await call(auth,'/api/users/invitations/'+encodeURIComponent(id),current.signal,{method:'DELETE'});
+      if(!active(current))return;
+      if(created?.invitation.id===id)created=null;
+      await refreshInvitations();
+    }catch(error){if(active(current)){invitationFeedback=errorMessage(error);render();}}
   }
   async function save(user: User, enabled: boolean, admin: boolean) {
     const current = controller;
@@ -126,7 +146,7 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
   }
   function hide() {
     controller?.abort(); controller = null; visible=false;
-    users = []; feedback = ''; epoch++; render();
+    users = []; feedback = ''; invitations=null;created=null;invitationFeedback='';epoch++; render();
   }
   render();
   return {

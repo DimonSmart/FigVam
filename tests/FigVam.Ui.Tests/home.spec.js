@@ -80,6 +80,7 @@ test('administration is a separate navigation section for permitted users', asyn
   } }));
   await page.route('**/api/v1/documents?*', route => route.fulfill({ json: { items: [], nextCursor: null } }));
   await page.route('**/api/users', route => route.fulfill({ json: { users: [] } }));
+  await page.route('**/api/users/invitations', route=>route.fulfill({json:{enabled:true,invitations:[]}}));
   await page.goto('/');
   await expect(page.locator('#home-users')).toBeVisible();
   await expect(page.locator('.home-sidebar')).toBeVisible();
@@ -87,7 +88,8 @@ test('administration is a separate navigation section for permitted users', asyn
   await page.getByRole('button', { name: 'Пользователи' }).click();
   await expect(page.locator('#user-admin')).toBeVisible();
   await expect(page.locator('#home-documents-content')).toBeHidden();
-  await expect(page.getByLabel('Email приглашённого пользователя')).toBeVisible();
+  await page.getByRole('button',{name:'Приглашения',exact:true}).click();
+  await expect(page.getByRole('button',{name:'Создать приглашение',exact:true})).toBeEnabled();
   await page.getByRole('button', { name: 'Документы', exact: true }).click();
   await expect(page.locator('#home-documents-content')).toBeVisible();
   await expect(page.locator('#home-admin-content')).toBeHidden();

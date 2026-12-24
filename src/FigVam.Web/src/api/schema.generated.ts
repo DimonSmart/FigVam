@@ -165,6 +165,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InvitationListResponse"];
+                        "text/json": components["schemas"]["InvitationListResponse"];
+                        "text/plain": components["schemas"]["InvitationListResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CreateInvitationRequest"];
+                    "application/json": components["schemas"]["CreateInvitationRequest"];
+                    "text/json": components["schemas"]["CreateInvitationRequest"];
+                };
+            };
+            responses: {
+                /** @description Created */
+                201: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CreatedInvitation"];
+                        "text/json": components["schemas"]["CreatedInvitation"];
+                        "text/plain": components["schemas"]["CreatedInvitation"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/invitations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/lookup": {
         parameters: {
             query?: never;
@@ -18035,10 +18134,19 @@ export interface components {
             /** Format: uuid */
             before: null | string;
         };
+        CreatedInvitation: {
+            code: string;
+            invitation: components["schemas"]["InvitationSummary"];
+        };
         CreateDocumentRequest: {
             /** Format: uuid */
             documentId: string;
             name: string;
+        };
+        CreateInvitationRequest: {
+            email?: null | string;
+            /** Format: int32 */
+            lifetimeHours: number | string;
         };
         CreateScenarioRequest: {
             /** Format: uuid */
@@ -19283,6 +19391,20 @@ export interface components {
             };
             /** Format: int32 */
             position: number | string;
+        };
+        InvitationListResponse: {
+            enabled: boolean;
+            invitations: components["schemas"]["InvitationSummary"][];
+        };
+        InvitationSummary: {
+            /** Format: date-time */
+            createdUtc: string;
+            email: null | string;
+            /** Format: date-time */
+            expiresUtc: string;
+            id: string;
+            status: string;
+            usedBy: null | string;
         };
         InviteUserRequest: {
             email: string;

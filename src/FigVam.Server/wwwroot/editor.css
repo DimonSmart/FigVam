@@ -29,6 +29,8 @@ p { line-height: 1.6; }
 #authentication #resend-confirmation-form { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--ui-base-border); }
 #resend-confirmation-form p { margin: 0; font-size: .9rem; }
 #resend-confirmation-form p:empty, #authentication-error:empty { display: none; }
+#authentication .registration-actions { display:grid; gap:8px; margin:0 0 16px; }
+#authentication .registration-primary { background:var(--ui-base-accent); color:var(--ui-on-accent); border-color:var(--ui-base-accent); }
 #authentication #google-login { display: block; text-align: center; margin-bottom: 1rem; }
 @media (max-width: 480px) { #authentication { margin: 2rem auto; padding: 1.5rem; } }
 #token-help { margin: 0; color: var(--ui-muted); font-size: .9rem; }

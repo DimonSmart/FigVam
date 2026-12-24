@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
 import type { AuthMode } from '../../api/auth-client';
 import { Button } from '../../ui/Button';
+import { consumeRegistrationCode } from './registration-invitation';
 
 interface AuthenticationState {
   visible: boolean;
@@ -14,6 +15,7 @@ interface AuthenticationState {
   developerAuthentication: boolean;
   developerUserName: string;
   developerUserPassword: string;
+  invitationCode:string|null;
 }
 
 function Authentication({ state, submit }: {
@@ -25,6 +27,8 @@ function Authentication({ state, submit }: {
   const [csrfToken, setCsrfToken] = useState('');
   const [confirmationEmail, setConfirmationEmail] = useState('');
   const [confirmationStatus, setConfirmationStatus] = useState('');
+  const [registering,setRegistering]=useState(false),[registrationError,setRegistrationError]=useState('');
+  const registeringByLink=state.invitationCode!==null&&state.mode==='google';
   useEffect(() => {
     if (state.developerAuthentication && state.developerUserName && state.developerUserPassword) {
       setDraft(state.developerUserName);
@@ -43,9 +47,27 @@ function Authentication({ state, submit }: {
     setCsrfToken(value.csrfToken);
     return value.csrfToken;
   }
+  async function register(){
+    if(registering||state.invitationCode===null||!state.googleEnabled)return;
+    setRegistering(true);setRegistrationError('');
+    try{
+      const csrf=await getLoginCsrf();
+      const response=await fetch('/api/auth/prepare-registration',{method:'POST',credentials:'same-origin',cache:'no-store',redirect:'error',
+        headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf},body:JSON.stringify({code:state.invitationCode})});
+      if(!response.ok){
+        const body=await response.json().catch(()=>({})) as {code?:string};
+        if(body.code==='INVALID_CSRF')setCsrfToken('');
+        setRegistrationError(body.code==='INVALID_CSRF'?'Не удалось проверить защиту формы. Повторите регистрацию.':
+          body.code==='INVALID_INVITATION'?'Приглашение недействительно, уже использовано или истекло. Запросите новую ссылку.':'Не удалось начать регистрацию. Повторите попытку.');
+        return;
+      }
+      location.assign('/api/auth/login?register=true');
+    }catch{setRegistrationError('Не удалось подключиться к серверу входа.');}
+    finally{setRegistering(false);}
+  }
   return <section id="authentication" aria-labelledby="authentication-title" hidden={!state.visible}>
-    <h1 id="authentication-title">Вход</h1>
-    <p id="authentication-help">{state.mode === 'bearer'
+    <h1 id="authentication-title">{registeringByLink?'Регистрация по приглашению':'Вход'}</h1>
+    <p id="authentication-help">{registeringByLink?'Вас пригласили в FigVam. Для регистрации выберите Google-аккаунт.':state.mode === 'bearer'
       ? 'Для API-режима введите выданный Bearer-токен. Вход через Google настроен отдельно.'
       : state.developerAuthentication && state.passwordEnabled
         ? state.googleEnabled
@@ -55,8 +77,13 @@ function Authentication({ state, submit }: {
         ? 'Войдите с помощью Google или имени пользователя и пароля.'
         : state.googleEnabled ? 'Войдите с помощью Google.' : 'Войдите с помощью имени пользователя и пароля.'}</p>
     <InlineError id="authentication-error">{state.error}</InlineError>
-    <a id="google-login" href="/api/auth/login" hidden={state.mode !== 'google' || !state.googleEnabled}>Войти через Google</a>
-    <form id="local-login-form" hidden={state.mode !== 'google' || !state.passwordEnabled} onSubmit={async event => {
+    {registeringByLink&&<div className="registration-actions">
+      <Button type="button" className="registration-primary" disabled={registering||!state.googleEnabled} onClick={()=>void register()}>Зарегистрироваться через Google</Button>
+      {!state.googleEnabled&&<p role="alert">Регистрация через Google недоступна на этом сервере.</p>}
+      <InlineError>{registrationError}</InlineError>
+    </div>}
+    <a id="google-login" href="/api/auth/login" hidden={state.mode !== 'google' || !state.googleEnabled}>{registeringByLink?'Уже есть аккаунт? Войти через Google':'Войти через Google'}</a>
+    <form id="local-login-form" hidden={state.mode !== 'google' || !state.passwordEnabled || registeringByLink} onSubmit={async event => {
       event.preventDefault();
       try {
         const csrf = await getLoginCsrf();
@@ -77,7 +104,7 @@ function Authentication({ state, submit }: {
       <input id="login-password" type="password" autoComplete="current-password" value={password} required onChange={event => setPassword(event.target.value)} />
       <Button type="submit">Войти</Button>
     </form>
-    <form id="resend-confirmation-form" hidden={state.mode !== 'google' || !state.passwordEnabled}
+    <form id="resend-confirmation-form" hidden={state.mode !== 'google' || !state.passwordEnabled || registeringByLink}
       onSubmit={async event => {
         event.preventDefault();
         setConfirmationStatus('');
@@ -123,18 +150,22 @@ export function createAuthenticationModel() { return createViewModel(Authenticat
 export function createAuthenticationView(model: ReturnType<typeof createAuthenticationModel>, submit: (token: string) => void) {
   let state: AuthenticationState = { visible: true, mode: null, error: '', reset: 0,
     googleEnabled: true, passwordEnabled: true, developerAuthentication: false,
-    developerUserName: '', developerUserPassword: '' };
+    developerUserName: '', developerUserPassword: '', invitationCode: consumeRegistrationCode() };
   function update(patch: Partial<AuthenticationState>) {
     state = { ...state, ...patch };
     model.publish({ state, submit });
   }
   update({});
+  window.addEventListener('hashchange',()=>{
+    const code=consumeRegistrationCode();
+    if(code!==null&&state.visible)update({invitationCode:code,error:'',reset:state.reset+1});
+  });
   return {
     setMode: (mode: AuthMode) => update({ mode }),
     setMethods: (googleEnabled: boolean, passwordEnabled: boolean, developerAuthentication: boolean,
       developerUserName = '', developerUserPassword = '') =>
       update({ googleEnabled, passwordEnabled, developerAuthentication, developerUserName, developerUserPassword }),
-    setVisible: (visible: boolean) => update({ visible }),
+    setVisible: (visible: boolean) => update(visible ? {visible} : {visible,invitationCode:null}),
     setError: (error: string) => update({ error }),
     clearToken: () => update({ reset: state.reset + 1 }),
     focusToken: () => requestAnimationFrame(() => document.getElementById('token')?.focus()),

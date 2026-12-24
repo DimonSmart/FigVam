@@ -23,20 +23,31 @@ public sealed class FigVamIdentityUser : IdentityUser
 public sealed class FigVamIdentityDbContext(DbContextOptions<FigVamIdentityDbContext> options)
     : IdentityDbContext<FigVamIdentityUser>(options)
 {
+    public DbSet<RegistrationInvitation> RegistrationInvitations => Set<RegistrationInvitation>();
+    protected override void OnModelCreating(ModelBuilder builder)
+    {
+        base.OnModelCreating(builder);
+        builder.Entity<RegistrationInvitation>().HasIndex(i => i.CodeHash).IsUnique();
+    }
 }
 
 public static class IdentityBrowserAuthentication
 {
     public const string CsrfHeader = "X-CSRF-TOKEN";
 
+    internal static bool GoogleEnabled(IConfiguration configuration)
+    {
+        var config = configuration.GetSection("Authentication");
+        var configured = !string.IsNullOrWhiteSpace(config["Google:ClientId"]) &&
+            !string.IsNullOrWhiteSpace(config["Google:ClientSecret"]);
+        return config.GetValue("GoogleEnabled", config.GetValue<bool>("DeveloperAuthentication") ? configured : true);
+    }
+
     public static void Configure(WebApplicationBuilder builder)
     {
         var config = builder.Configuration.GetSection("Authentication");
         var google = config.GetSection("Google");
-        var googleConfigured = !string.IsNullOrWhiteSpace(google["ClientId"]) &&
-                               !string.IsNullOrWhiteSpace(google["ClientSecret"]);
-        var developerAuthentication = config.GetValue<bool>("DeveloperAuthentication");
-        var googleEnabled = config.GetValue("GoogleEnabled", developerAuthentication ? googleConfigured : true);
+        var googleEnabled = GoogleEnabled(builder.Configuration);
         var passwordEnabled = config.GetValue("PasswordEnabled", true);
         if (!googleEnabled && !passwordEnabled)
             throw new InvalidOperationException("At least one authentication method must be enabled.");
@@ -127,6 +138,7 @@ public static class IdentityBrowserAuthentication
             options.FallbackPolicy = new AuthorizationPolicyBuilder(IdentityConstants.ApplicationScheme)
                 .RequireAuthenticatedUser().Build());
         builder.Services.AddScoped<IdentityUserDirectory>();
+        builder.Services.AddScoped<RegistrationInvitations>();
         builder.Services.AddSingleton<IIdentityEmailSender, SmtpIdentityEmailSender>();
         builder.Services.AddSingleton<EmailConfirmationResendThrottle>();
     }
@@ -143,9 +155,7 @@ public static class IdentityBrowserAuthentication
             return Results.Ok(new
             {
                 mode = "google",
-                googleEnabled = configuration.GetValue("Authentication:GoogleEnabled",
-                    !string.IsNullOrWhiteSpace(configuration["Authentication:Google:ClientId"]) &&
-                    !string.IsNullOrWhiteSpace(configuration["Authentication:Google:ClientSecret"])),
+                googleEnabled = GoogleEnabled(configuration),
                 passwordEnabled,
                 developerAuthentication,
                 developerUserName = seedEnabled ? seed["UserName"] ?? "test user" : null,
@@ -168,63 +178,57 @@ public static class IdentityBrowserAuthentication
             });
         }).AllowAnonymous();
 
-        app.MapGet("/api/auth/login", (IConfiguration config) =>
-            !config.GetValue("Authentication:GoogleEnabled", true) ? Results.NotFound() :
-            Results.Challenge(new AuthenticationProperties { RedirectUri = "/api/auth/google-callback" },
-                [GoogleDefaults.AuthenticationScheme])).AllowAnonymous();
+        app.MapPost("/api/auth/prepare-registration", RegistrationInvitationFlow.Prepare).AllowAnonymous();
+        app.MapGet("/api/auth/login", RegistrationInvitationFlow.Challenge).AllowAnonymous();
 
         app.MapGet("/api/auth/google-callback", async (HttpContext context,
             SignInManager<FigVamIdentityUser> signIn, UserManager<FigVamIdentityUser> users,
-            IConfiguration configuration) =>
+            RegistrationInvitations invitations, IConfiguration configuration, CancellationToken ct) =>
         {
+            context.Response.Headers.CacheControl = "no-store";
             var info = await signIn.GetExternalLoginInfoAsync();
-            if (!configuration.GetValue("Authentication:GoogleEnabled", true) ||
-                info is null || info.LoginProvider != GoogleDefaults.AuthenticationScheme ||
+            if (!GoogleEnabled(configuration) || info is null || info.LoginProvider != GoogleDefaults.AuthenticationScheme ||
                 string.IsNullOrWhiteSpace(info.ProviderKey))
                 return Results.Redirect("/?auth_error=access_denied");
             var emailClaim = info.Principal.FindFirstValue(ClaimTypes.Email);
             if (string.IsNullOrWhiteSpace(emailClaim))
                 return Results.Redirect("/?auth_error=access_denied");
-            var user = await users.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
-            if (user is null)
+            var external = await context.AuthenticateAsync(IdentityConstants.ExternalScheme);
+            string? hash = null;
+            external.Properties?.Items.TryGetValue(RegistrationInvitations.OAuthProperty, out hash);
+            try
             {
-                var email = emailClaim;
-                user = await users.FindByEmailAsync(email);
+                var user = await users.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
                 if (user is null)
                 {
-                    var bootstrap = configuration["Authentication:Google:BootstrapAdminEmail"];
-                    if (string.IsNullOrWhiteSpace(bootstrap) ||
-                        !string.Equals(email, bootstrap, StringComparison.OrdinalIgnoreCase) ||
-                        await users.Users.AnyAsync())
-                        return Results.Redirect("/?auth_error=access_denied");
-                    user = new FigVamIdentityUser { Id = Guid.NewGuid().ToString("N"),
-                        UserName = email, Email = email, EmailConfirmed = true, IsAdmin = true };
-                    if (!(await users.CreateAsync(user)).Succeeded) return Results.Redirect("/?auth_error=access_denied");
+                    user = await users.FindByEmailAsync(emailClaim);
+                    if (user is null)
+                    {
+                        user = await invitations.RegisterGoogleAsync(info, emailClaim, hash,
+                            configuration["Authentication:Google:BootstrapAdminEmail"], ct);
+                        if (user is null) return Results.Redirect(hash is null
+                            ? "/?auth_error=invitation_required" : "/?auth_error=invalid_invitation");
+                    }
+                    else
+                    {
+                        // Only legacy, passwordless accounts provisioned before invitations
+                        // may enroll their first Google login. Do not merge other accounts.
+                        if (!user.Enabled || user.PasswordHash is not null ||
+                            !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user) ||
+                            (await users.GetLoginsAsync(user)).Count != 0 ||
+                            !(await users.AddLoginAsync(user, info)).Succeeded)
+                            return Results.Redirect("/?auth_error=access_denied");
+                    }
                 }
-                else
-                {
-                    // An administrator-provisioned passwordless account may enroll its first Google login.
-                    // Never link accounts that have local credentials or any existing external login.
-                    if (!user.Enabled || user.PasswordHash is not null ||
-                        !await signIn.CanSignInAsync(user) ||
-                        (await users.GetLoginsAsync(user)).Count != 0)
-                        return Results.Redirect("/?auth_error=access_denied");
-                }
-                // Validate the target account before persisting an external login. Otherwise a
-                // locked account can be enrolled even though the callback later rejects sign-in.
                 if (!user.Enabled || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
                     return Results.Redirect("/?auth_error=access_denied");
-                if (!(await users.AddLoginAsync(user, info)).Succeeded)
+                user.LastLoginUtc = DateTime.UtcNow;
+                if (!(await users.UpdateAsync(user)).Succeeded)
                     return Results.Redirect("/?auth_error=access_denied");
+                await signIn.SignInAsync(user, isPersistent: false);
+                return Results.Redirect("/");
             }
-            if (!user.Enabled || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
-                return Results.Redirect("/?auth_error=access_denied");
-            user.LastLoginUtc = DateTime.UtcNow;
-            if (!(await users.UpdateAsync(user)).Succeeded)
-                return Results.Redirect("/?auth_error=access_denied");
-            await signIn.SignInAsync(user, isPersistent: false);
-            await context.SignOutAsync(IdentityConstants.ExternalScheme);
-            return Results.Redirect("/");
+            finally { await context.SignOutAsync(IdentityConstants.ExternalScheme); }
         }).AllowAnonymous();
 
         app.MapPost("/api/auth/password-login", async (PasswordLoginRequest request,
@@ -392,7 +396,8 @@ public static class IdentityBrowserAuthentication
                  HttpMethods.IsPatch(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method)) &&
                 (context.User.Identity?.IsAuthenticated == true ||
                  context.Request.Path.Equals("/api/auth/password-login", StringComparison.OrdinalIgnoreCase) ||
-                 context.Request.Path.Equals("/api/auth/resend-confirmation", StringComparison.OrdinalIgnoreCase)) &&
+                 context.Request.Path.Equals("/api/auth/resend-confirmation", StringComparison.OrdinalIgnoreCase) ||
+                 context.Request.Path.Equals("/api/auth/prepare-registration", StringComparison.OrdinalIgnoreCase)) &&
                 !await context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
             {
                 context.Response.StatusCode = 400;
