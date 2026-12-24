@@ -12,7 +12,7 @@ namespace FigVam.Server.Documents;
 [ProducesResponseType<ApiError>(403), ProducesResponseType<ApiError>(409)]
 [ProducesResponseType<ApiError>(413), ProducesResponseType<ApiError>(415)]
 [ProducesResponseType<ApiError>(429), ProducesResponseType<ApiError>(500)]
-public sealed class DocumentController(IDocumentAccessService access, IDocumentListQuery documents) : ControllerBase
+public sealed class DocumentController(IDocumentAccessService access, IDocumentListQuery documents, UserStorageQuota quota) : ControllerBase
 {
     /// <summary>List documents accessible to the authenticated actor, ordered by document ID.</summary>
     [HttpGet, ProducesResponseType<DocumentListResponse>(200)]
@@ -23,8 +23,18 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
         [FromQuery] Guid? cursor = null, [FromQuery] bool includeStorageUsage = false, CancellationToken cancellationToken = default)
     {
         if (cursor == Guid.Empty) return BadRequest(ApiErrors.Create(400, "INVALID_CURSOR"));
-        return Ok(await documents.ListAsync(User.GetDocumentActor(), limit, cursor, cancellationToken, includeStorageUsage));
+        var result = await documents.ListAsync(User.GetDocumentActor(), limit, cursor, cancellationToken, includeStorageUsage);
+        return Ok(includeStorageUsage ? result with { UserQuotaBytes = quota.Bytes } : result);
     }
+    [HttpGet("storage-usage"), ProducesResponseType<UserStorageUsageResponse>(200)]
+    [EndpointSummary("Read current user's storage usage and advisory quota")]
+    [EndpointDescription("Counts non-deleted documents with Owner role. This is informational; exceeding the quota does not reject writes.")]
+    public async Task<ActionResult<UserStorageUsageResponse>> StorageUsage(CancellationToken cancellationToken)
+    {
+        var result = await documents.ListAsync(User.GetDocumentActor(), 1, null, cancellationToken, includeStorageUsage: true);
+        return Ok(new UserStorageUsageResponse(result.OwnedStorageBytes, quota.Bytes));
+    }
+
     /// <summary>Create an empty document and grant its authenticated creator Owner access.</summary>
     [HttpPost, ProducesResponseType<DocumentAccessResponse>(201)]
     [EndpointSummary("Create an empty document owned by the authenticated actor")]
@@ -78,3 +88,6 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
     }
 }
 
+
+public sealed record UserStorageQuota(long Bytes);
+public sealed record UserStorageUsageResponse(long? OwnedStorageBytes, long UserQuotaBytes);

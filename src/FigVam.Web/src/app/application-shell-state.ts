@@ -1,3 +1,4 @@
+import type { UserStorageUsage } from '../api/document-list';
 import { createPanelStore } from './panel-store';
 
 export interface ApplicationShellState {
@@ -6,7 +7,7 @@ export interface ApplicationShellState {
   homeView: 'documents' | 'users';
   busy: boolean;
   controlsDisabled: boolean;
-  catalog: { count: number; index: number; canGoBack: boolean; canGoForward: boolean; ownedStorageBytes: number | null } | null;
+  catalog: { count: number; index: number; canGoBack: boolean; canGoForward: boolean; ownedStorageBytes: number | null; userQuotaBytes: number | null } | null;
   status: string;
   error: string;
   canRetry: boolean;
@@ -47,4 +48,5 @@ export interface ApplicationShellActions {
   previous(): void;
   next(): void;
   retry(): void;
+  readStorageUsage(signal: AbortSignal): Promise<UserStorageUsage>;
 }

@@ -142,9 +142,11 @@ public sealed class DocumentListTests
     {
         using var key = RSA.Create(2048); var config = Production(key);
         config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-list-api", Guid.NewGuid().ToString("N"));
+        config["Storage__UserQuotaBytes"] = "1024";
         await using var server = new ServerProcess(config); await server.WaitUntilReadyAsync();
         using var client = server.CreateClient();
         Assert.Equal(401, (int)(await client.GetAsync("/api/v1/documents")).StatusCode);
+        Assert.Equal(401, (int)(await client.GetAsync("/api/v1/documents/storage-usage")).StatusCode);
         void Actor(string actor) => client.DefaultRequestHeaders.Authorization = new("Bearer", Token(key, subject: actor));
         Actor("owner"); var id = Guid.NewGuid();
         Assert.Equal(201, (int)(await client.PostAsJsonAsync("/api/v1/documents", new { documentId = id, name = "Before" })).StatusCode);
@@ -159,9 +161,18 @@ public sealed class DocumentListTests
         Assert.Null(json["ownedStorageBytes"]);
         var usage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?includeStorageUsage=true"))!;
         Assert.Equal(0L, (long?)usage["ownedStorageBytes"]);
+        Assert.Equal(1024L, (long?)usage["userQuotaBytes"]);
+        var viewerUsage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents/storage-usage"))!;
+        Assert.Equal(0L, (long?)viewerUsage["ownedStorageBytes"]);
+        Assert.Equal(1024L, (long?)viewerUsage["userQuotaBytes"]);
         Actor("owner");
         usage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?includeStorageUsage=true"))!;
         Assert.Equal((long?)json["items"]![0]!["storageBytes"], (long?)usage["ownedStorageBytes"]);
+        Assert.Equal(1024L, (long?)usage["userQuotaBytes"]);
+        var editorUsage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents/storage-usage"))!;
+        Assert.Equal((long?)usage["ownedStorageBytes"], (long?)editorUsage["ownedStorageBytes"]);
+        Assert.True((long?)editorUsage["ownedStorageBytes"] > (long?)editorUsage["userQuotaBytes"]);
+        Assert.Equal(200, (int)(await client.PostAsJsonAsync($"/api/v1/documents/{id}/commands/rename-document", new { commandId = Guid.NewGuid(), name = "Still editable" })).StatusCode);
         Actor("viewer");
         using var schemaDoc = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync("/api/v1/schemas/DocumentListResponse.json"));
         Assert.True(JsonSchema.Build(schemaDoc.RootElement.Clone()).EvaluateNode(json).IsValid);

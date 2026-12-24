@@ -19,6 +19,7 @@ public sealed record DocumentListResponse(IReadOnlyList<DocumentListItem> Items,
     /// <summary>Total database file size of non-deleted documents with Owner role, across all pages.
     /// Null when not requested or a size is unavailable. Not a quota calculation.</summary>
     public long? OwnedStorageBytes { get; init; }
+    public long? UserQuotaBytes { get; init; }
 }
 
 public interface IDocumentListQuery

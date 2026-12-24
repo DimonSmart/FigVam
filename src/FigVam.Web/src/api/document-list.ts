@@ -18,6 +18,7 @@ export type DocumentListItem = Pick<WireDocumentListItem, 'documentId' | 'name' 
 export type DocumentListResponse = Pick<WireDocumentListResponse, 'nextCursor'> & {
   items: DocumentListItem[];
   ownedStorageBytes: number | null;
+  userQuotaBytes: number | null;
 };
 
 function record(value: unknown): Record<string, unknown> {
@@ -49,6 +50,14 @@ function optionalBytes(value: unknown): number | null {
   return size;
 }
 
+export type UserStorageUsage = { ownedStorageBytes: number | null; userQuotaBytes: number | null };
+export function parseUserStorageUsage(value: unknown): UserStorageUsage {
+  const data = record(value);
+  const userQuotaBytes = optionalBytes(data.userQuotaBytes);
+  if (userQuotaBytes === 0) throw new TypeError('Некорректная квота хранилища');
+  return { ownedStorageBytes: optionalBytes(data.ownedStorageBytes), userQuotaBytes };
+}
+
 export function parseDocumentList(value: unknown): DocumentListResponse {
   const response = record(value);
   if (!Array.isArray(response.items)) throw new TypeError('Некорректный ответ списка документов');
@@ -65,7 +74,7 @@ export function parseDocumentList(value: unknown): DocumentListResponse {
         compatibilityIssue: optionalString(item.compatibilityIssue),
       };
     }),
-    ownedStorageBytes: optionalBytes(response.ownedStorageBytes),
+    ...parseUserStorageUsage(response),
     nextCursor: optionalString(response.nextCursor),
   };
 }

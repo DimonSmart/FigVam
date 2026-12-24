@@ -2325,3 +2325,8 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 /* Interpolate cursor samples, but never animate while adjusting the local viewport. */
 .presence-marker[data-animate=true] { transition:left 80ms linear,top 80ms linear; }
 @media(prefers-reduced-motion:reduce) { .presence-marker[data-animate=true] { transition:none; } }
+
+.storage-quota-warning { display:flex; align-items:center; gap:6px; color:var(--ui-warning-text); }
+.storage-quota-warning svg { flex:none; }
+.storage-quota-warning[data-severity=exceeded] { color:var(--ui-destructive-text); }
+body:has(#editor-view:not([hidden])) .feedback > #editor-storage-warning { pointer-events:none; background:var(--ui-warning-surface); border-color:var(--ui-warning-text); }

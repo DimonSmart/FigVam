@@ -60,6 +60,8 @@ body:has(#documents-view:not([hidden])) > #figvam-app > .brand {
 #documents-view .home-toolbar .home-primary:hover:not(:disabled), .home-dialog .home-primary:hover:not(:disabled) { background: var(--ui-accent-hover); }
 .home-dialog .home-primary:disabled { background: var(--ui-control-disabled-bg); color: var(--ui-control-disabled-text); border-color: var(--ui-border); }
 #documents-view .home-storage { margin: 0 0 14px; color: var(--ui-muted); font-size: 13px; }
+#documents-view .home-storage p { margin: 0; }
+#documents-view .home-storage .storage-quota-warning { margin-top: 6px; }
 #documents-view .home-import-feedback { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; color: var(--ui-muted); margin: 0 0 18px; font-size: 13px; }
 #documents-view #document-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(225px, 100%), 250px));
   align-content: start; gap: 18px; margin: 0; padding: 0; list-style: none; }

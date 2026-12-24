@@ -33,7 +33,7 @@ import { createDocumentShellModel, createDeletionViewModel, canEditDocument, NEW
 import { createApplicationShellState } from './application-shell-state';
 import { createApplicationViews } from './application-views';
 import { aborted, errorMessage } from '../api/decode';
-import type { DocumentListItem } from '../api/document-list';
+import { parseUserStorageUsage, type DocumentListItem } from '../api/document-list';
 import type { DeleteCatalogCommand } from '../features/home/document-list';
 import { createDocumentMutations } from './document-mutations';
 import { createPageCommands } from './page-commands';
@@ -74,6 +74,7 @@ mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views
   previous: () => { const page = catalog.previous(); if (page) void loadList(page.index, page.cursor); },
   next: () => { const page = catalog.next(); if (page) void loadList(page.index, page.cursor); },
   retry: () => { void requestRunner.retry(); },
+  readStorageUsage: async signal => parseUserStorageUsage(await request("/api/v1/documents/storage-usage", {}, signal)),
 } }));
 const authenticationView = createAuthenticationView(views.authentication, submitBearerToken);
 const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument, (path,signal)=>request.readPng(path,{},signal));
@@ -859,9 +860,9 @@ const workspaceNavigation = createWorkspaceNavigation({
     shellState.patch({view:'documents'});selectHomeView('documents');documentListView.clear();
     shellState.patch({catalog:null});document.title='FigVam — документы';
   },
-  publishCatalog:(items,index,canGoBack,canGoForward,ownedStorageBytes)=>{
+  publishCatalog:(items,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes)=>{
     pendingBearerSignIn = false;
-    documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward,ownedStorageBytes}});
+    documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes}});
   },
   prepareDocument:(name,role)=>{
     pendingBearerSignIn = false;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatBytes } from '../src/core/format-bytes';
-import { parseDocumentList } from '../src/api/document-list';
+import { parseDocumentList, parseUserStorageUsage } from '../src/api/document-list';
 
 describe('document catalog contract', () => {
   it('preserves nullable metadata and unknown compatibility codes', () => {
@@ -24,6 +24,12 @@ describe('document catalog contract', () => {
     for (const storageBytes of [-1, 1.5, '1024', Number.MAX_SAFE_INTEGER+1])
       expect(()=>parseDocumentList({items:[{...item,storageBytes}]})).toThrow(TypeError);
     expect(()=>parseDocumentList({items:[],ownedStorageBytes:-1})).toThrow(TypeError);
+  });
+  it('validates the optional positive quota separately from measured usage', () => {
+    expect(parseUserStorageUsage({ownedStorageBytes:80,userQuotaBytes:100})).toEqual({ownedStorageBytes:80,userQuotaBytes:100});
+    expect(parseUserStorageUsage({})).toEqual({ownedStorageBytes:null,userQuotaBytes:null});
+    expect(()=>parseUserStorageUsage({userQuotaBytes:0})).toThrow(TypeError);
+    expect(()=>parseUserStorageUsage({userQuotaBytes:-1})).toThrow(TypeError);
   });
   it('formats byte sizes in readable binary units', () => {
     expect(formatBytes(0)).toBe('0 Б');

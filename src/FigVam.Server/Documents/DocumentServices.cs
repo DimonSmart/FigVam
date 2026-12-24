@@ -11,6 +11,10 @@ public static class DocumentServices
         var directory = builder.Configuration["Storage:Directory"];
         if (string.IsNullOrWhiteSpace(directory))
             throw new InvalidOperationException("Storage:Directory is required.");
+        var quotaBytes = builder.Configuration.GetValue("Storage:UserQuotaBytes", 1024L * 1024 * 1024);
+        if (quotaBytes is <= 0 or > 9_007_199_254_740_991L)
+            throw new InvalidOperationException("Storage:UserQuotaBytes must be a positive safe integer.");
+        builder.Services.AddSingleton(new UserStorageQuota(quotaBytes));
         var fullPath = Path.GetFullPath(directory, builder.Environment.ContentRootPath);
         var catalogPath = Path.Combine(AppContext.BaseDirectory, "wwwroot", "lucide-icon-names.json");
         var names = System.Text.Json.JsonSerializer.Deserialize<string[]>(File.ReadAllText(catalogPath));

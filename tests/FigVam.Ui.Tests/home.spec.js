@@ -13,7 +13,7 @@ test('document dashboard preserves the primary create and import actions', async
   await expect(page.getByRole('heading', { name: 'Документы', exact: true })).toBeVisible();
   await expect(page.locator('.home-sidebar')).toBeHidden();
   await expect(page.locator('#home-empty')).toBeVisible();
-  await expect(page.locator('#home-storage')).toHaveText('Мои документы: 0 Б');
+  await expect(page.locator('#home-storage')).toHaveText('Мои документы: 0 Б / 1.0 ГиБ');
   await expect(page.locator('#home-users')).toBeHidden();
   await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toBeHidden();
   await expect(page.getByLabel('Имя нового документа')).toBeHidden();
@@ -38,7 +38,7 @@ test('document dashboard preserves the primary create and import actions', async
   await expect(page.getByRole('link', { name: 'My first design' })).toBeVisible();
   const size=page.locator('#document-list .document-size');
   await expect(size).toHaveText(/^[1-9]\d*(?:\.\d+)? КиБ$/);
-  await expect(page.locator('#home-storage')).toHaveText('Мои документы: '+await size.innerText());
+  await expect(page.locator('#home-storage')).toHaveText('Мои документы: '+await size.innerText()+' / 1.0 ГиБ');
 });
 
 test('small screens keep the document actions within the viewport', async ({ page }) => {
@@ -291,4 +291,43 @@ test('catalog details are available on demand while ordinary cards stay compact'
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(menu).toBeFocused();
+});
+
+
+test('quota warning is informational in catalog and editor and refreshes without interrupting editing', async ({page})=>{
+  const quota=10*1024*1024;
+  let used=8*1024*1024;
+  let usageRequests=0;
+  await page.route('**/api/v1/documents?*',async route=>{
+    const response=await route.fetch();
+    const json=await response.json();
+    if(new URL(route.request().url()).searchParams.get('includeStorageUsage')==='true'){
+      json.ownedStorageBytes=used;
+      json.userQuotaBytes=quota;
+    }
+    await route.fulfill({response,json});
+  });
+  await page.route('**/api/v1/documents/storage-usage',route=>{
+    usageRequests++;
+    return route.fulfill({json:{ownedStorageBytes:used,userQuotaBytes:quota}});
+  });
+  await login(page);
+  await expect(page.locator('#home-storage')).toHaveText('Мои документы: 8.0 МиБ / 10.0 МиБ');
+  await expect(page.locator('.home-storage .storage-quota-warning')).toContainText('Хранилище почти заполнено');
+  await openCreateDocument(page);
+  await page.getByLabel('Имя нового документа').fill('Quota example');
+  await page.getByRole('button',{name:'Создать документ'}).click();
+  await expect(page.getByRole('heading',{name:'Quota example'})).toBeVisible();
+  await expect(page.locator('#editor-storage-warning')).toContainText('8.0 МиБ из 10.0 МиБ');
+  await expect(page.locator('#editor-storage-warning')).toContainText('Редактирование доступно');
+  used=11*1024*1024;
+  await expect(page.locator('#editor-storage-warning')).toContainText('Квота хранилища превышена',{timeout:22000});
+  expect(usageRequests).toBeGreaterThanOrEqual(2);
+  await page.setViewportSize({width:390,height:844});
+  const warning=await page.locator('#editor-storage-warning').boundingBox();
+  expect(warning.x).toBeGreaterThanOrEqual(0);
+  expect(warning.x+warning.width).toBeLessThanOrEqual(390);
+  await page.getByRole('link',{name:'← Документы'}).click();
+  await expect(page.locator('#editor-storage-warning')).toHaveCount(0);
+  await expect(page.locator('.home-storage .storage-quota-warning')).toContainText('11.0 МиБ из 10.0 МиБ');
 });
