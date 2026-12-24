@@ -5,7 +5,8 @@ using System.Text.Json.Nodes;
 namespace FigVam.Server.Mcp;
 
 // Model-facing outline of the exact registered JSON Schema. Validation still uses
-// the typed command and SDK contracts. Only large/recursive subtrees are widened.
+// the typed command and SDK contracts. Large/recursive subtrees and top-level
+// alternative requirements on shared object properties are simplified for clients.
 internal static class McpSchemaProjection
 {
     internal const int LargeSchemaBytes = 6000;
@@ -14,9 +15,16 @@ internal static class McpSchemaProjection
 
     internal static JsonObject CompactInput(JsonObject exact, string hint)
     {
-        if (Bytes(exact) <= LargeSchemaBytes || exact["properties"] is not JsonObject source)
-            return (JsonObject)exact.DeepClone();
         var result = (JsonObject)exact.DeepClone();
+        if (exact["properties"] is not JsonObject source) return result;
+        // A tool with common object properties must not advertise root oneOf branches:
+        // clients can flatten the branches and discard shared properties (including the
+        // document target and MIME type). Preserve the full contract on explicit discovery.
+        if (result["oneOf"] is JsonArray alternatives && alternatives.All(branch =>
+            branch is JsonObject alternative && alternative["properties"] is JsonObject fields &&
+            fields.All(field => source.ContainsKey(field.Key))))
+            result.Remove("oneOf");
+        if (Bytes(exact) <= LargeSchemaBytes) return result;
         var properties = result["properties"]!.AsObject();
         foreach (var (name, value) in source)
         {

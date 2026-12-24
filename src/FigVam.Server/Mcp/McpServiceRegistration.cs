@@ -229,8 +229,15 @@ public static class McpServiceRegistration
             tool.InputSchema = JsonSerializer.SerializeToElement(schema);
         }
         foreach (var tool in tools)
+        {
             if (McpBatchTools.StandaloneSchema(tool.Name) is { } commandSchema)
                 tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);
+            if (tool.Name == "upload_asset")
+            {
+                tool.Meta ??= new System.Text.Json.Nodes.JsonObject();
+                tool.Meta["openai/fileParams"] = new System.Text.Json.Nodes.JsonArray("file");
+            }
+        }
         foreach (var tool in tools.Where(t => !IsAccountTool(t.Name)))
         {
             var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();

@@ -3,12 +3,20 @@ using System.Text;
 using System.Text.RegularExpressions;
 using FigVam.Server.Documents;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using FigVam.Application.Documents;
 using FigVam.Domain.Documents;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
 namespace FigVam.Server.Mcp;
+
+// ChatGPT's file input contract is a short-lived URL plus file metadata.
+public sealed record McpAssetFile(
+    [property: JsonPropertyName("download_url")] string DownloadUrl,
+    [property: JsonPropertyName("file_id")] string FileId,
+    [property: JsonPropertyName("mime_type")] string? MimeType = null,
+    [property: JsonPropertyName("file_name")] string? FileName = null);
 
 [McpServerToolType]
 public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets assets, IDocumentCommandHandler handler, DocumentImageImport imageImport, IDocumentAssetUploadResultReader uploads)
@@ -46,9 +54,9 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
             McpReadTools.Result("OK", new { response.DocumentId, response.Revision, asset = DisplayAsset(asset) });
     }
 
-    [McpServerTool(Name = "upload_asset"), Description("Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Use list_assets for supported MIME types and size limits. Original image bytes are preserved without conversion. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.")]
+    [McpServerTool(Name = "upload_asset"), Description("Upload exactly one source: file (ChatGPT file reference with download_url and file_id), url (HTTP(S) image URL), svg (raw SVG), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Prefer file for images attached in ChatGPT; do not convert the file to text. Use list_assets for supported MIME types and size limits. Original bytes are preserved. Use commandId for retries; use returned assetId in Image.properties.asset. Fonts require Base64 and font metadata.")]
     public async Task<CallToolResult> UploadAsset(string? contentType = null, string? contentBase64 = null,
-        Guid? assetId = null, Guid? commandId = null, FontUploadMetadata? font = null, string? svg = null, string? url = null, string? name = null, CancellationToken ct = default)
+        Guid? assetId = null, Guid? commandId = null, FontUploadMetadata? font = null, string? svg = null, string? url = null, string? name = null, McpAssetFile? file = null, CancellationToken ct = default)
     {
         var id = commandId ?? Guid.NewGuid();
         var requestedAsset = assetId ?? Guid.NewGuid();
@@ -60,11 +68,27 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         }
         if (id == Guid.Empty || requestedAsset == Guid.Empty)
             return Error("INVALID_ID", "commandId and assetId must be nonempty UUIDs.");
-        var sources = (svg is null ? 0 : 1) + (url is null ? 0 : 1) + (contentBase64 is null ? 0 : 1);
-        if (sources == 0) return Error("ASSET_SOURCE_REQUIRED", "Specify svg, url or contentBase64.");
+        var sources = (svg is null ? 0 : 1) + (url is null ? 0 : 1) + (contentBase64 is null ? 0 : 1) + (file is null ? 0 : 1);
+        if (sources == 0) return Error("ASSET_SOURCE_REQUIRED", "Specify file, url, svg or contentBase64.");
         if (sources != 1) return Error("ASSET_SOURCE_CONFLICT", "Specify exactly one source.");
         if (font is not null && contentBase64 is null)
             return Error("INVALID_ASSET", "Font metadata is only valid for Base64 font uploads.");
+        // File references use the same bounded, SSRF-protected image downloader as URL imports.
+        // Never fetch an invented file ID or use it for authorization; only the supplied URL is downloaded.
+        if (file is not null)
+        {
+            if (string.IsNullOrWhiteSpace(file.FileId) || file.FileId.Length > 256 ||
+                !Uri.TryCreate(file.DownloadUrl, UriKind.Absolute, out var fileUri) || fileUri.Scheme != Uri.UriSchemeHttps)
+                return Error("INVALID_ASSET_URL", "Expected an HTTPS file download_url and a nonempty file_id.");
+            url = file.DownloadUrl;
+            if (DocumentAssetValidator.IsImageContentType(file.MimeType ?? string.Empty))
+                contentType ??= file.MimeType;
+            if (name is null && !string.IsNullOrEmpty(file.FileName))
+            {
+                var suggested = Path.GetFileNameWithoutExtension(file.FileName.Replace('\\', '/'));
+                if (ImageAssetNames.IsValid(suggested)) name = suggested;
+            }
+        }
         CommandResult result;
         if (url is not null)
         {

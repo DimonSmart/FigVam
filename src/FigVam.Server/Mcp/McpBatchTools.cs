@@ -424,7 +424,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<GroupEditCommand, UngroupNodesArguments>("ungroup_nodes", "Layout", "Atomically remove one Group level and preserve its children's transforms.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, ConvertFrameToGroupArguments>("convert_frame_to_group", "Layout", "Convert a neutral nonempty Frame to a structural Group in all screen variants. The command rejects conversions that would lose properties or move layers.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, DuplicateGroupArguments>("duplicate_group", "Layout", "Copy a Group and its entire subtree, including variant overrides and interactions, next to the source.", true, StandaloneRevision.Required, ["nodeId"], []);
-        RegisterStandalone<UploadDocumentAssetCommand, UploadAssetArguments>("upload_asset", "Asset", "Upload one source: svg (raw SVG), url (import image), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Use list_assets for supported MIME types and size limits. Original image bytes are preserved without conversion. Use commandId for safe retries; use returned assetId in Image.properties.asset. Font metadata is required for Base64 font uploads.", true, StandaloneRevision.None, ["assetId"], ["list_assets"]);
+        RegisterStandalone<UploadDocumentAssetCommand, UploadAssetArguments>("upload_asset", "Asset", "Upload exactly one source: file (ChatGPT file reference with download_url and file_id), url (HTTP(S) image URL), svg (raw SVG), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Prefer file for images attached in ChatGPT; do not convert the file to text. Use list_assets for supported MIME types and size limits. Original bytes are preserved. Use commandId for retries; use returned assetId in Image.properties.asset. Fonts require Base64 and font metadata.", true, StandaloneRevision.None, ["assetId"], ["list_assets"]);
         RegisterStandalone<EditResourceFoldersCommand, EditResourceFoldersArguments>("edit_resource_folders", "Resource", "Atomically edit virtual resource folders or move resources. Folder paths are slash-separated; empty destination means root.", true, StandaloneRevision.Required, [], ["get_resource_folders"]);
         RegisterStandalone<UpdateImageAssetMetadataCommand, UpdateAssetMetadataArguments>("update_asset_metadata", "Asset", "Atomically rename or move images.", true, StandaloneRevision.Required, [], ["list_assets"]);
         RegisterStandalone<DeleteImageAssetsCommand, DeleteAssetArguments>("delete_asset", "Asset", "Delete unused images atomically.", true, StandaloneRevision.Required, [], ["list_assets", "find_asset_usages"]);
@@ -901,6 +901,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public string? Svg { get; init; }
         public string? Url { get; init; }
         public string? Name { get; init; }
+        public McpAssetFile? File { get; init; }
     }
 
     private sealed class EditResourceFoldersArguments
@@ -1021,11 +1022,16 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         schema["properties"]!["contentBase64"]!["maxLength"] = McpAssetTools.MaxEncodedAssetLength;
         schema["properties"]!["svg"]!["maxLength"] = DocumentAssetValidator.MaxAssetBytes;
         schema["properties"]!["url"]!["maxLength"] = 8192;
+        // A file parameter has the OpenAI-prescribed object shape. The field itself is optional.
+        schema["properties"]!["file"] = JsonNode.Parse("""
+            {"type":"object","description":"An image file supplied by ChatGPT or another client with a temporary HTTPS download URL.","properties":{"download_url":{"type":"string","format":"uri","maxLength":8192},"file_id":{"type":"string","minLength":1,"maxLength":256},"mime_type":{"type":"string"},"file_name":{"type":"string"}},"required":["download_url","file_id"],"additionalProperties":false}
+            """);
         schema["oneOf"] = JsonNode.Parse("""
             [
-              {"required":["svg"],"properties":{"svg":{"type":"string"},"contentType":{"enum":["image/svg+xml",null]},"font":{"type":"null"},"url":{"type":"null"},"contentBase64":{"type":"null"}}},
-              {"required":["url"],"properties":{"url":{"type":"string"},"font":{"type":"null"},"svg":{"type":"null"},"contentBase64":{"type":"null"}}},
-              {"required":["contentBase64","contentType"],"properties":{"contentBase64":{"type":"string"},"font":{},"svg":{"type":"null"},"url":{"type":"null"}}}
+              {"required":["svg"],"properties":{"svg":{"type":"string"},"contentType":{"enum":["image/svg+xml",null]},"font":{"type":"null"},"url":{"type":"null"},"contentBase64":{"type":"null"},"file":{"type":"null"}}},
+              {"required":["url"],"properties":{"url":{"type":"string"},"font":{"type":"null"},"svg":{"type":"null"},"contentBase64":{"type":"null"},"file":{"type":"null"}}},
+              {"required":["contentBase64","contentType"],"properties":{"contentBase64":{"type":"string"},"font":{},"svg":{"type":"null"},"url":{"type":"null"},"file":{"type":"null"}}},
+              {"required":["file"],"properties":{"file":{"type":"object"},"font":{"type":"null"},"svg":{"type":"null"},"url":{"type":"null"},"contentBase64":{"type":"null"}}}
             ]
             """);
     }

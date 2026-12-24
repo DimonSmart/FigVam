@@ -1,6 +1,8 @@
 using System.Buffers.Binary;
 using System.Net;
 using FigVam.Server.Documents;
+using FigVam.Server.Mcp;
+using Microsoft.AspNetCore.Http;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
@@ -169,6 +171,30 @@ public sealed class DocumentAssetTests : IDisposable
         Assert.True((await Handler().HandleAsync(new UndoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
         Assert.True((await Handler().HandleAsync(new RedoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
         Assert.Equal(original, (await Assets().ReadAsync(doc, Assert.Single(receipts[0].AffectedIds!), owner)).Content!.Content);
+    }
+
+    [Fact]
+    public async Task McpFileReferenceDownloadsAndStoresOriginalImageThroughExistingImport()
+    {
+        await Initialize();
+        var original = Png();
+        using var downloader = new ExternalImageDownloader(new ImageResponseHandler((request, _) =>
+        {
+            Assert.Equal("https://example.com/temporary-image?token=fixture", request.RequestUri!.AbsoluteUri);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(original) });
+        }));
+        var journal = Journal();
+        var importer = new DocumentImageImport(downloader, journal, Handler(), journal, journal, new AssetImportLocks(directory));
+        var http = new DefaultHttpContext();
+        http.Items[McpServiceRegistration.GrantKey] = new McpDocumentGrant(doc, owner.Id);
+        var tools = new McpAssetTools(new HttpContextAccessor { HttpContext = http }, Assets(), Handler(), importer, journal);
+        var result = await tools.UploadAsset(assetId: asset,
+            file: new McpAssetFile("https://example.com/temporary-image?token=fixture", "file_fixture", "image/png", "cover.png"));
+        Assert.NotEqual(true, result.IsError);
+        Assert.Equal(asset, result.StructuredContent!.Value.GetProperty("assetId").GetGuid());
+        var saved = (await Assets().ReadAsync(doc, asset, owner)).Content!;
+        Assert.Equal("cover", saved.Asset.Name);
+        Assert.Equal(original, saved.Content);
     }
 
     [Theory]

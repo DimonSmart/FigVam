@@ -1299,12 +1299,33 @@ public sealed class McpProtocolTests
         Assert.Empty(initial.GetProperty("assets").EnumerateArray());
         var supported = initial.GetProperty("supportedContentTypes").EnumerateArray()
             .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
-        var uploadContract = tools.Single(t => t.Name == "upload_asset").JsonSchema;
+        var uploadTool = tools.Single(t => t.Name == "upload_asset");
+        var publication = uploadTool.JsonSchema;
+        // ChatGPT's connector flattens root unions and drops common fields. Keep
+        // a single published object, with the exact source alternatives on demand.
+        Assert.False(publication.TryGetProperty("oneOf", out _));
+        var publicProperties = publication.GetProperty("properties");
+        foreach (var field in new[] { "contentType", "contentBase64", "targetDocumentId", "assetId", "commandId", "name", "url", "svg", "file" })
+            Assert.True(publicProperties.TryGetProperty(field, out _), field);
+        var meta = JsonSerializer.SerializeToElement(uploadTool.ProtocolTool).GetProperty("_meta");
+        Assert.Equal("file", Assert.Single(meta.GetProperty("openai/fileParams").EnumerateArray()).GetString());
+        var fileSchema = publicProperties.GetProperty("file");
+        Assert.Equal("object", fileSchema.GetProperty("type").GetString());
+        Assert.Equal(new[] { "download_url", "file_id" }, fileSchema.GetProperty("required").EnumerateArray().Select(e => e.GetString()));
+        Assert.Equal(new[] { "download_url", "file_id", "file_name", "mime_type" }, fileSchema.GetProperty("properties").EnumerateObject().Select(e => e.Name).Order());
+        Assert.False(fileSchema.GetProperty("additionalProperties").GetBoolean());
+        var compact = await Call("get_command_schema", new { command = "upload_asset" });
+        Assert.True(JsonElement.DeepEquals(publication, compact.GetProperty("standaloneInputSchema")));
+        var uploadContract = (await Call("get_tool_schema", new { name = "upload_asset", full = true })).GetProperty("inputSchema");
+        Assert.True(uploadContract.TryGetProperty("oneOf", out _));
         var validator = JsonSchema.Build(uploadContract, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
         bool ValidUpload(string json) => validator.EvaluateNode(System.Text.Json.Nodes.JsonNode.Parse(json)!).IsValid;
         Assert.True(ValidUpload("""{"svg":"<svg/>"}"""));
         Assert.True(ValidUpload("""{"url":"https://example.com/image"}"""));
         Assert.True(ValidUpload("""{"contentType":"image/png","contentBase64":"AAAA"}"""));
+        Assert.True(ValidUpload("""{"file":{"download_url":"https://example.com/image.png","file_id":"file_example","mime_type":"image/png","file_name":"cover.png"}}"""));
+        Assert.False(ValidUpload("""{"file":{"download_url":"https://example.com/image.png"}}"""));
+        Assert.False(ValidUpload("""{"file":{"download_url":"https://example.com/image.png","file_id":"file_example"},"url":"https://example.com/other.png"}"""));
         Assert.False(ValidUpload("""{}"""));
         Assert.False(ValidUpload("""{"svg":"<svg/>","url":"https://example.com/image"}"""));
         Assert.False(ValidUpload("""{"contentBase64":"AAAA"}"""));
@@ -1380,6 +1401,8 @@ public sealed class McpProtocolTests
         Assert.Equal("ASSET_SOURCE_REQUIRED", (await Call("upload_asset", new Dictionary<string, object>(), true)).GetProperty("code").GetString());
         Assert.Equal("ASSET_SOURCE_CONFLICT", (await Call("upload_asset", new { svg = svgSource, contentBase64 }, true)).GetProperty("code").GetString());
         Assert.Equal("ASSET_URL_FORBIDDEN", (await Call("upload_asset", new { url = "http://127.0.0.1/image" }, true)).GetProperty("code").GetString());
+        Assert.Equal("ASSET_URL_FORBIDDEN", (await Call("upload_asset", new { file = new { download_url = "https://127.0.0.1/image.png", file_id = "file_example" } }, true)).GetProperty("code").GetString());
+        Assert.Equal("ASSET_SOURCE_CONFLICT", (await Call("upload_asset", new { url = "https://example.com/image", file = new { download_url = "https://example.com/image.png", file_id = "file_example" } }, true)).GetProperty("code").GetString());
         Assert.Equal(revision + 2, (await Call("list_assets")).GetProperty("revision").GetInt64());
 
         using (var otherUpload = new ByteArrayContent(png))
