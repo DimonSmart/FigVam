@@ -32,7 +32,7 @@ public sealed class DocumentFileImportController(IDocumentFileImporter importer)
         if (result.Code == "ACCEPTED") return StatusCode(201, new DocumentImportResponse(result.Code, result.DocumentId, 0));
         var status = result.Code switch
         {
-            "FORBIDDEN" => 403, "DOCUMENT_EXISTS" => 409, "FILE_TOO_LARGE" => 413, _ => 400
+            "FORBIDDEN" => 403, "STORAGE_QUOTA_EXCEEDED" or "DOCUMENT_EXISTS" => 409, "FILE_TOO_LARGE" => 413, _ => 400
         };
         return status == 400 && result.Diagnostics is { } diagnostics
             ? StatusCode(status, new DocumentImportFailure(result.Code, diagnostics))

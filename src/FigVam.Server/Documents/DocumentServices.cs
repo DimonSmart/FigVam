@@ -21,7 +21,7 @@ public static class DocumentServices
         if (names is not { Length: > 0 } || !names.Contains("circle", StringComparer.Ordinal))
             throw new InvalidOperationException("The generated Lucide catalog is missing or invalid.");
         var profile = new VisualNodeProfile(names);
-        var journal = new SqliteDocumentJournal(fullPath, profile);
+        var journal = new SqliteDocumentJournal(fullPath, profile, quotaBytes);
         builder.Services.AddSingleton<INodeProfile>(profile);
         builder.Services.AddSingleton(journal);
         builder.Services.AddSingleton<IDocumentAssetStore>(journal);
@@ -32,6 +32,8 @@ public static class DocumentServices
         builder.Services.AddSingleton<DocumentImageImport>();
         builder.Services.AddSingleton<IDocumentAccessService>(journal);
         builder.Services.AddSingleton<IDocumentListQuery>(journal);
+        builder.Services.AddSingleton<IDocumentStorage>(journal);
+        builder.Services.AddHostedService<DocumentStorageMaintenanceService>();
         builder.Services.AddSingleton<IDocumentAuthorization>(journal);
         builder.Services.AddSingleton<IDocumentCommandJournal>(journal);
         builder.Services.AddSingleton<IDocumentBatchJournal>(journal);

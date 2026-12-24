@@ -69,7 +69,8 @@ public sealed partial class SqliteDocumentJournal
         => Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var connection = Open(documentId);
+            if (!File.Exists(DatabasePath(documentId))) return null;
+            using var connection = OpenRead(documentId);
             using var transaction = connection.BeginTransaction(deferred: true);
             return IsDeleted(connection, transaction) ? null : ReadAssetContent(connection, transaction, asset);
         }, cancellationToken);

@@ -80,7 +80,7 @@ public sealed class ComponentPackageController(ComponentPackageExporter exporter
     {
         "FORBIDDEN" => 403,
         "DOCUMENT_NOT_FOUND" or "REVISION_UNAVAILABLE" => 404,
-        "REVISION_CONFLICT" => 409,
+        "STORAGE_QUOTA_EXCEEDED" or "REVISION_CONFLICT" => 409,
         "FILE_TOO_LARGE" or "EXPORT_TOO_LARGE" => 413,
         _ => 400
     };

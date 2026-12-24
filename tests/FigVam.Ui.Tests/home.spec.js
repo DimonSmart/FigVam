@@ -294,7 +294,7 @@ test('catalog details are available on demand while ordinary cards stay compact'
 });
 
 
-test('quota warning is informational in catalog and editor and refreshes without interrupting editing', async ({page})=>{
+test('quota status bar updates to read-only and maintenance restores usage', async ({page})=>{
   const quota=10*1024*1024;
   let used=8*1024*1024;
   let usageRequests=0;
@@ -307,9 +307,9 @@ test('quota warning is informational in catalog and editor and refreshes without
     }
     await route.fulfill({response,json});
   });
-  await page.route('**/api/v1/documents/storage-usage',route=>{
+  await page.route('**/api/v1/documents/*/storage-usage',route=>{
     usageRequests++;
-    return route.fulfill({json:{ownedStorageBytes:used,userQuotaBytes:quota}});
+    return route.fulfill({json:{ownedStorageBytes:used,userQuotaBytes:quota,readOnly:used>=quota,canMaintain:true}});
   });
   await login(page);
   await expect(page.locator('#home-storage')).toHaveText('Мои документы: 8.0 МиБ / 10.0 МиБ');
@@ -318,16 +318,30 @@ test('quota warning is informational in catalog and editor and refreshes without
   await page.getByLabel('Имя нового документа').fill('Quota example');
   await page.getByRole('button',{name:'Создать документ'}).click();
   await expect(page.getByRole('heading',{name:'Quota example'})).toBeVisible();
-  await expect(page.locator('#editor-storage-warning')).toContainText('8.0 МиБ из 10.0 МиБ');
-  await expect(page.locator('#editor-storage-warning')).toContainText('Редактирование доступно');
+  await expect(page.locator('#editor-storage-warning')).toContainText('8.0 МиБ / 10.0 МиБ');
+  await expect(page.locator('.workspace-status-bar #editor-storage-warning')).toBeVisible();
   used=11*1024*1024;
-  await expect(page.locator('#editor-storage-warning')).toContainText('Квота хранилища превышена',{timeout:22000});
+  await expect(page.locator('#editor-storage-warning')).toContainText('Только чтение',{timeout:22000});
   expect(usageRequests).toBeGreaterThanOrEqual(2);
   await page.setViewportSize({width:390,height:844});
   const warning=await page.locator('#editor-storage-warning').boundingBox();
   expect(warning.x).toBeGreaterThanOrEqual(0);
   expect(warning.x+warning.width).toBeLessThanOrEqual(390);
+  await page.route('**/storage-maintenance',route=>{
+    expect(route.request().postDataJSON().clearHistory).toBe(true);
+    expect(route.request().postDataJSON().deleteSavedVersions).toBe(false);
+    used=4*1024*1024;
+    return route.fulfill({json:{code:'OK',beforeBytes:11*1024*1024,afterBytes:used,compacted:true}});
+  });
+  await page.locator('#editor-storage-warning').click();
+  const dialog=page.getByRole('dialog',{name:'Освободить место'});
+  await dialog.getByLabel('Очистить историю изменений и Undo/Redo этого документа. Старые ревизии восстановить будет нельзя.').check();
+  await dialog.getByRole('button',{name:'Очистить и сжать'}).click();
+  await expect(dialog).toContainText('После: 4.0 МиБ');
+  await dialog.getByRole('button',{name:'Закрыть'}).click();
+  await expect(page.locator('#editor-storage-warning')).toHaveText('4.0 МиБ / 10.0 МиБ');
+  used=11*1024*1024;
   await page.getByRole('link',{name:'← Документы'}).click();
-  await expect(page.locator('#editor-storage-warning')).toHaveCount(0);
+  await expect(page.locator('#editor-storage-warning')).toBeHidden();
   await expect(page.locator('.home-storage .storage-quota-warning')).toContainText('11.0 МиБ из 10.0 МиБ');
 });

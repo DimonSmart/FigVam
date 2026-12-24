@@ -17,6 +17,7 @@ import { DrawingTools, type DrawingToolKind } from './drawing-tools';
 import { Button } from '../../ui/Button';
 import { useWorkspacePanels } from './workspace-panels';
 import { WorkspaceDivider } from './workspace-divider';
+import { EditorStorageIndicator, type StorageControls } from '../home/storage-usage';
 import { StatusBar } from '../../ui/StatusBar';
 import { SettingsWorkspace, PresenceShortcut, type SettingsSection, type AccountIdentity } from './settings-workspace';
 import { ScreenVariantManagementContext } from './screen-variants';
@@ -56,6 +57,7 @@ interface ShellActions {
   retryDeletion():void;
   createScreen():void;
   refreshPages():void;
+  storage:StorageControls;
 }
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
@@ -175,7 +177,7 @@ function CanvasToolbar({shell,theme,previewUnavailable,active}:{shell:EditorShel
     {active&&<PreviewAction shell={shell} unavailable={previewUnavailable}/>}
   </div>;
 }
-export function EditorShell({shell,views}:{shell:EditorShellController;views:ApplicationViews}){
+export function EditorShell({shell,views,active}:{shell:EditorShellController;views:ApplicationViews;active:boolean}){
   const state=useSyncExternalStore(shell.document.subscribe,shell.document.getSnapshot);
   const authoring=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot).authoring;
   const activeMenu=useSyncExternalStore(shell.menu.subscribe,shell.menu.getSnapshot);
@@ -188,8 +190,8 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
   function closeDocumentPanel(){shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById('file-menu-trigger')?.focus());}
   function cancelRename(){const current=shell.document.getSnapshot();if(!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});closeDocumentPanel();}
   useEffect(()=>{const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':documentPanel==='details'?'close-document-details':null;if(!id)return;const frame=requestAnimationFrame(()=>document.getElementById(id)?.focus());return()=>cancelAnimationFrame(frame);},[documentPanel]);
-  useEffect(()=>{if(documentPanel==='rename'&&!canEditDocument(state.role))shell.documentPanel.publish(null);},[documentPanel,state.role,shell]);
-  const canEdit=canEditDocument(state.role);
+  useEffect(()=>{if(documentPanel==='rename'&&(!canEditDocument(state.role)||state.quotaReadOnly))shell.documentPanel.publish(null);},[documentPanel,state.role,state.quotaReadOnly,shell]);
+  const canEdit=canEditDocument(state.role)&&!state.quotaReadOnly;
   const connectionLabel=state.connectionState==='connected'?'Подключено':state.connectionState==='recovering'?'Восстановление соединения':state.connectionState==='offline'?'Связь прервана':'Соединение…';
   const documentRole=state.role==='Owner'?'Владелец':state.role==='Editor'?'Редактор':state.role==='Viewer'?'Просмотр':state.role;
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
@@ -556,13 +558,13 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         {mode==='editor'&&!preview.active&&!documentPanel&&<views.propertyFields.visualActions.MenuComponent/>}
       </div>
       </ComponentPropertyPickerContext.Provider>
-      {mode==='editor'?<StatusBar start={<>{!authoring&&state.hasScreen&&<views.diagnostics.Component/>}<PresenceShortcut views={views} open={()=>openSettings('collaboration')}/></>}
+      {mode==='editor'?<StatusBar start={<>{!authoring&&state.hasScreen&&<views.diagnostics.Component/>}<PresenceShortcut views={views} open={()=>openSettings('collaboration')}/><EditorStorageIndicator active={active} controls={shell.storage}/></>}
         middle={<CanvasHint shell={shell}/>}
         end={authoring?<span>{authoring.name}</span>:state.hasScreen?
           <><span className="screen-status-context" title={state.screenName}>{state.screenName||'Экран'} ·</span>
             {variantInInspector?<strong data-variant-active={!!variant?.selected}>{variant?.selected?variant.selectedName||'Сохранённый вариант':'Базовый'}</strong>:
               <ScreenVariantManagementContext.Provider value={false}><views.screenVariants.Component/></ScreenVariantManagementContext.Provider>}</>:<span>Экран не выбран</span>}/>
-        :mode!=='settings'?<div className="workspace-command-bar" role="group" aria-label="Действия документа"><views.history.toolbar.Component/><PreviewAction shell={shell} unavailable={previewUnavailable}/></div>:null}
+        :<><StatusBar start={<EditorStorageIndicator active={active} controls={shell.storage}/>}/>{mode!=='settings'&&<div className="workspace-command-bar" role="group" aria-label="Действия документа"><views.history.toolbar.Component/><PreviewAction shell={shell} unavailable={previewUnavailable}/></div>}</>}
       <section id="library-workspace" className="document-library" role="tabpanel" aria-labelledby="document-mode-library" hidden={mode!=='library'}>
         <nav className="document-library-nav" aria-label="Разделы библиотеки">
           <h2>Библиотека</h2>

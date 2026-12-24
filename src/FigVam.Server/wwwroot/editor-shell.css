@@ -141,7 +141,7 @@ body:has(#editor-view:not([hidden])) { height: 100dvh; overflow: hidden; backgro
 body:has(#editor-view:not([hidden])) > #figvam-app > .brand { display: none; }
 body:has(#editor-view:not([hidden])) #content { height: 100dvh; min-height: 0; }
 body:has(#editor-view:not([hidden])) .feedback {
-  position: fixed; z-index: 30; bottom: 12px; left: 50%; transform: translateX(-50%);
+  position: fixed; z-index: 30; bottom: 36px; left: 50%; transform: translateX(-50%);
   width: max-content; max-width: min(90vw, 740px); margin: 0; padding: 0;
   pointer-events: none;
 }
@@ -2329,4 +2329,13 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .storage-quota-warning { display:flex; align-items:center; gap:6px; color:var(--ui-warning-text); }
 .storage-quota-warning svg { flex:none; }
 .storage-quota-warning[data-severity=exceeded] { color:var(--ui-destructive-text); }
-body:has(#editor-view:not([hidden])) .feedback > #editor-storage-warning { pointer-events:none; background:var(--ui-warning-surface); border-color:var(--ui-warning-text); }
+ .editor-storage-indicator { display:inline-flex; min-width:0; align-items:center; white-space:nowrap; }
+.app-shell #editor-storage-warning { display:inline-flex; align-items:center; gap:4px; min-height:22px; height:22px; padding:0 3px; border:1px solid transparent; background:transparent; color:var(--ui-muted); font-size:11px; }
+.app-shell #editor-storage-warning:hover { border-color:var(--ui-border); }
+.editor-storage-indicator[data-severity=near] #editor-storage-warning { color:var(--ui-warning-text); }
+.editor-storage-indicator[data-severity=exceeded] #editor-storage-warning { color:var(--ui-destructive-text); }
+.storage-maintenance-option { display:flex; align-items:flex-start; gap:7px; margin:12px 0; }
+.storage-maintenance-option input { flex:none; margin-top:3px; }
+
+/* The quota status already explains read-only mode; avoid a redundant persistent toast. */
+body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { display:none; }

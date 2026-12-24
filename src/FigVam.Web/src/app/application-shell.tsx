@@ -1,4 +1,4 @@
-import { CatalogStorageUsage, EditorStorageWarning } from '../features/home/storage-usage';
+import { CatalogStorageUsage } from '../features/home/storage-usage';
 import { GuidedBanner } from '../features/guided/guided-banner';
 import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, PanelRight, Ellipsis, X } from 'lucide-react';
@@ -373,6 +373,7 @@ const RenameFeedback = memo(function RenameFeedback({shell}:{shell:EditorShellCo
 export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellController;views:ApplicationViews;model:ApplicationShellModel;actions:ApplicationShellActions}){
   const state=useSyncExternalStore(model.subscribe,model.getSnapshot);
   const catalog=state.catalog;
+  const quotaFull=!!catalog&&catalog.ownedStorageBytes!==null&&catalog.userQuotaBytes!==null&&catalog.ownedStorageBytes>=catalog.userQuotaBytes;
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
   const deletion=useSyncExternalStore(shell.deletion.subscribe,shell.deletion.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
@@ -421,7 +422,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                 <div className="home-toolbar" aria-label="Действия с документами" role="group">
                   <Button id="refresh" className="home-refresh" aria-label="Обновить список" title="Обновить список" onClick={actions.refresh}><RefreshCw size={17} aria-hidden="true"/></Button>
                   <Dialog.Root open={importOpen} onOpenChange={open=>setHomeDialog(open?'import':null)}>
-                    <Dialog.Trigger render={<Button id="open-import-document"/>}>Импорт…</Dialog.Trigger>
+                    <Dialog.Trigger render={<Button id="open-import-document" disabled={quotaFull}/>}>Импорт…</Dialog.Trigger>
                     <Dialog.Portal keepMounted>
                       <Dialog.Backdrop className="home-dialog-backdrop"/>
                       <Dialog.Popup className="home-dialog" initialFocus={fileInput}>
@@ -446,7 +447,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                     </Dialog.Portal>
                   </Dialog.Root>
                   <Dialog.Root open={createOpen} onOpenChange={open=>{if(open)setCreateAttempted(false);setHomeDialog(open?'create':null);}}>
-                    <Dialog.Trigger render={<Button id="open-create-document" className="home-primary"/>}>+ Новый документ</Dialog.Trigger>
+                    <Dialog.Trigger render={<Button id="open-create-document" className="home-primary" disabled={quotaFull}/>}>+ Новый документ</Dialog.Trigger>
                     <Dialog.Portal>
                       <Dialog.Backdrop className="home-dialog-backdrop"/>
                       <Dialog.Popup className="home-dialog" initialFocus={nameInput}>
@@ -495,12 +496,11 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
         </div>
       </div>
       <div id="editor-view" hidden={state.view !== 'editor'}>
-        <StableEditorShell shell={shell} views={views}/>
+        <StableEditorShell shell={shell} views={views} active={state.authenticated&&state.view==='editor'}/>
         <DocumentPreview shell={shell} preview={preview}/>
       </div>
     </main>
     <div className="feedback" hidden={!!preview.guided}>
-      <EditorStorageWarning active={state.authenticated&&state.view==='editor'} read={actions.readStorageUsage}/>
       {state.view==='editor'&&<><views.documentExport.Feedback/><views.history.feedback.Component/><RenameFeedback shell={shell}/></>}
       <p id="status" className={homeActive&&state.status===`Документов на странице: ${catalog?.count}`?'visually-hidden':undefined} role="status" aria-live="polite">{state.status}</p>
       <p id="error" role="alert">{state.error}</p>

@@ -10,6 +10,7 @@ export function parseNewScreenDimension(value: string) {
 
 export interface DocumentShellState {
   role: string | null;
+  quotaReadOnly: boolean;
   title: string;
   revisionLabel: string;
   connectionStatus: string;
@@ -34,7 +35,7 @@ export interface DocumentShellState {
 export function canEditDocument(role: string | null) { return role === 'Owner' || role === 'Editor'; }
 export function createDocumentShellModel() {
   const initial: DocumentShellState = {
-    role: null, title: '', revisionLabel: '', connectionStatus: '', connectionState: 'idle', renameName: '', renameBusy: false, renameRetry: false, renameStatus: '', renameError: '',
+    role: null, quotaReadOnly:false, title: '', revisionLabel: '', connectionStatus: '', connectionState: 'idle', renameName: '', renameBusy: false, renameRetry: false, renameStatus: '', renameError: '',
     pageBusy: false, layerMoveEnabled: false, structureLoading: true, selectedPageEmpty: false, hasPage: false, hasScreen: false, screenName: '', layersTitle: 'Слои выбранного экрана', screenPreset: '1440x900', screenWidth: '1440', screenHeight: '900',
   };
   const store = createPanelStore(initial);

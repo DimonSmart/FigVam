@@ -19,10 +19,12 @@ public sealed partial class SqliteDocumentJournal : IDocumentDeletionJournal
                 return Result("FORBIDDEN");
             if (request.DocumentId == Guid.Empty || request.CommandId == Guid.Empty) return Result("INVALID_ID");
             if (request.ExpectedRevision < 0) return Result("INVALID_REVISION");
-            using var connection = request.ExpectedRevision is null
-                ? Open(request.DocumentId, validateSchema: false, writable: true)
-                : Open(request.DocumentId);
-            using var transaction = connection.BeginTransaction(deferred: false);
+            using var lease = EnterWrite(request.DocumentId, cancellationToken);
+            try
+            {
+            using var connection = lease.Denied ? OpenRead(request.DocumentId, validateSchema: false)
+                : OpenWrite(request.DocumentId, lease.Limit, validateSchema: request.ExpectedRevision is not null);
+            using var transaction = connection.BeginTransaction(deferred: lease.Denied);
             if (ReadRole(connection, transaction, actor.Id) != DocumentRole.Owner) return Result("FORBIDDEN");
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -30,6 +32,8 @@ public sealed partial class SqliteDocumentJournal : IDocumentDeletionJournal
             command.CommandText = "SELECT result FROM results WHERE command_id=$id";
             if (command.ExecuteScalar() is string original)
                 return JsonSerializer.Deserialize<CommandResult>(original)!;
+            if (lease.Denied) return Result(QuotaExceeded);
+            EnsureStorageOwner(connection, transaction, lease.Owner);
 
             var deleted = IsDeleted(connection, transaction);
             var recovery = request.ExpectedRevision is null;
@@ -79,6 +83,8 @@ public sealed partial class SqliteDocumentJournal : IDocumentDeletionJournal
             transaction.Commit();
             if (result.Accepted) readStates.RemoveDocument(request.DocumentId);
             return result;
+            }
+            catch (Exception error) when (IsQuotaFailure(error, lease)) { return Result(QuotaExceeded); }
         }, cancellationToken);
 
     private static bool HasUsableCatalogRevision(SqliteConnection connection, SqliteTransaction transaction, Guid id)

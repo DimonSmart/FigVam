@@ -72,7 +72,7 @@ public sealed class DocumentListTests
             Assert.True(Size(ids[0]) > before);
             Assert.True((await handler.HandleAsync(new DeleteDocumentCommand(ids[2], Guid.NewGuid(), 0), owner)).Accepted);
             Assert.True(File.Exists(Path.Combine(directory, $"{ids[2]:N}.sqlite")));
-            var total = Size(ids[0]) + Size(ids[1]);
+            var total = Size(ids[0]) + Size(ids[1]) + Size(ids[2]);
             var first = await store.ListAsync(owner, limit: 1, includeStorageUsage: true);
             Assert.Equal(total, first.OwnedStorageBytes);
             Assert.Equal(Size(ids[0]), Assert.Single(first.Items).StorageBytes);
@@ -138,11 +138,53 @@ public sealed class DocumentListTests
     }
 
     [Fact]
+    public async Task HttpHardQuotaKeepsReadsAndMaintenanceAvailableAfterRestart()
+    {
+        using var key = RSA.Create(2048);
+        var config = Production(key);
+        var directory = Path.Combine(Path.GetTempPath(), "figvam-quota-api-" + Guid.NewGuid().ToString("N"));
+        config["Storage__Directory"] = directory;
+        var id = Guid.NewGuid();
+        try
+        {
+            await using (var first = new ServerProcess(config))
+            {
+                await first.WaitUntilReadyAsync();
+                using var client = first.CreateClient();
+                client.DefaultRequestHeaders.Authorization = new("Bearer", Token(key, subject: "owner"));
+                Assert.Equal(201, (int)(await client.PostAsJsonAsync("/api/v1/documents", new { documentId = id, name = "Quota" })).StatusCode);
+                for (int i = 0; i < 20; i++)
+                    Assert.Equal(200, (int)(await client.PostAsJsonAsync($"/api/v1/documents/{id}/commands/rename-document", new { commandId = Guid.NewGuid(), name = new string('a',200)+i })).StatusCode);
+            }
+            config["Storage__UserQuotaBytes"] = new FileInfo(Path.Combine(directory, $"{id:N}.sqlite")).Length.ToString();
+            await using var server = new ServerProcess(config);
+            await server.WaitUntilReadyAsync();
+            using var api = server.CreateClient();
+            api.DefaultRequestHeaders.Authorization = new("Bearer", Token(key, subject: "owner"));
+            var usage = (await api.GetFromJsonAsync<DocumentStorageUsage>($"/api/v1/documents/{id}/storage-usage"))!;
+            Assert.True(usage.ReadOnly);
+            Assert.True(usage.CanMaintain);
+            var blocked = await api.PostAsJsonAsync($"/api/v1/documents/{id}/commands/rename-document",new {commandId=Guid.NewGuid(),name="Blocked"});
+            Assert.Equal(409, (int)blocked.StatusCode);
+            Assert.Equal("STORAGE_QUOTA_EXCEEDED", (string?)JsonNode.Parse(await blocked.Content.ReadAsStringAsync())!["code"]);
+            Assert.Equal(409, (int)(await api.PostAsJsonAsync("/api/v1/documents", new { documentId=Guid.NewGuid(), name="Blocked" })).StatusCode);
+            Assert.Equal(200, (int)(await api.GetAsync("/api/v1/documents")).StatusCode);
+            var maintenance = await api.PostAsJsonAsync($"/api/v1/documents/{id}/storage-maintenance",new {expectedRevision=20,clearHistory=true,deleteSavedVersions=false});
+            Assert.Equal(200, (int)maintenance.StatusCode);
+            var cleaned=(await maintenance.Content.ReadFromJsonAsync<DocumentStorageMaintenanceResult>())!;
+            Assert.True(cleaned.AfterBytes < cleaned.BeforeBytes);
+            Assert.False((await api.GetFromJsonAsync<DocumentStorageUsage>($"/api/v1/documents/{id}/storage-usage"))!.ReadOnly);
+            Assert.Equal(200, (int)(await api.PostAsJsonAsync($"/api/v1/documents/{id}/commands/rename-document",new {commandId=Guid.NewGuid(),name="Writable"})).StatusCode);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public async Task HttpListRequiresAuthenticationAndPublishesContract()
     {
         using var key = RSA.Create(2048); var config = Production(key);
         config["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-list-api", Guid.NewGuid().ToString("N"));
-        config["Storage__UserQuotaBytes"] = "1024";
+        config["Storage__UserQuotaBytes"] = "10485760";
         await using var server = new ServerProcess(config); await server.WaitUntilReadyAsync();
         using var client = server.CreateClient();
         Assert.Equal(401, (int)(await client.GetAsync("/api/v1/documents")).StatusCode);
@@ -161,17 +203,17 @@ public sealed class DocumentListTests
         Assert.Null(json["ownedStorageBytes"]);
         var usage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?includeStorageUsage=true"))!;
         Assert.Equal(0L, (long?)usage["ownedStorageBytes"]);
-        Assert.Equal(1024L, (long?)usage["userQuotaBytes"]);
+        Assert.Equal(10485760L, (long?)usage["userQuotaBytes"]);
         var viewerUsage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents/storage-usage"))!;
         Assert.Equal(0L, (long?)viewerUsage["ownedStorageBytes"]);
-        Assert.Equal(1024L, (long?)viewerUsage["userQuotaBytes"]);
+        Assert.Equal(10485760L, (long?)viewerUsage["userQuotaBytes"]);
         Actor("owner");
         usage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?includeStorageUsage=true"))!;
         Assert.Equal((long?)json["items"]![0]!["storageBytes"], (long?)usage["ownedStorageBytes"]);
-        Assert.Equal(1024L, (long?)usage["userQuotaBytes"]);
+        Assert.Equal(10485760L, (long?)usage["userQuotaBytes"]);
         var editorUsage = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents/storage-usage"))!;
         Assert.Equal((long?)usage["ownedStorageBytes"], (long?)editorUsage["ownedStorageBytes"]);
-        Assert.True((long?)editorUsage["ownedStorageBytes"] > (long?)editorUsage["userQuotaBytes"]);
+        Assert.True((long?)editorUsage["ownedStorageBytes"] < (long?)editorUsage["userQuotaBytes"]);
         Assert.Equal(200, (int)(await client.PostAsJsonAsync($"/api/v1/documents/{id}/commands/rename-document", new { commandId = Guid.NewGuid(), name = "Still editable" })).StatusCode);
         Actor("viewer");
         using var schemaDoc = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync("/api/v1/schemas/DocumentListResponse.json"));

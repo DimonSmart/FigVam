@@ -88,6 +88,7 @@ public sealed class DocumentApiTests
             using var client = restarted.CreateClient();
             Authorize(client, key, "successor");
             await Success(client.DeleteAsync($"/api/v1/documents/{first}/members/owner"));
+            Assert.True((await client.GetFromJsonAsync<DocumentStorageUsage>($"/api/v1/documents/{first}/storage-usage"))!.CanMaintain);
             Authorize(client, key, "owner");
             await Error(await client.PutAsJsonAsync($"/api/v1/documents/{first}/members", new { memberId = "owner", role = "Owner" }), 403, "FORBIDDEN");
         }

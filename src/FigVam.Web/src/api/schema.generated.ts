@@ -306,7 +306,7 @@ export interface paths {
         };
         /**
          * List accessible documents
-         * @description Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total across all non-deleted documents with Owner role, independently of pagination.
+         * @description Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total charged to the stable storage owner, independently of pagination.
          */
         get: {
             parameters: {
@@ -16346,6 +16346,232 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/storage-maintenance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compact a document; optionally discard edit history and saved versions */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["StorageMaintenanceRequest"];
+                    "application/json": components["schemas"]["StorageMaintenanceRequest"];
+                    "text/json": components["schemas"]["StorageMaintenanceRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentStorageMaintenanceResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/storage-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read effective storage availability of a document */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentStorageUsage"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/styles": {
         parameters: {
             query?: never;
@@ -17262,10 +17488,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /**
-         * Read current user's storage usage and advisory quota
-         * @description Counts non-deleted documents with Owner role. This is informational; exceeding the quota does not reject writes.
-         */
+        /** Read current user's storage usage and quota */
         get: {
             parameters: {
                 query?: never;
@@ -17281,7 +17504,7 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["UserStorageUsageResponse"];
+                        "application/json": components["schemas"]["DocumentStorageUsage"];
                     };
                 };
                 /** @description Bad Request */
@@ -19156,6 +19379,36 @@ export interface components {
             document: components["schemas"]["DocumentStructure"];
             /** Format: int64 */
             revision: number | string;
+        };
+        DocumentStorageMaintenanceResult: {
+            /**
+             * Format: int64
+             * @default 0
+             */
+            afterBytes: number | string;
+            /**
+             * Format: int64
+             * @default 0
+             */
+            beforeBytes: number | string;
+            code: string;
+            /** @default false */
+            compacted: boolean;
+        };
+        DocumentStorageUsage: {
+            canMaintain: boolean;
+            code: string;
+            /** Format: int64 */
+            documentBytes?: null | number | string;
+            /** Format: int64 */
+            freePageBytes?: null | number | string;
+            /** Format: int64 */
+            ownedStorageBytes: null | number | string;
+            readOnly: boolean;
+            /** Format: int32 */
+            savedVersionCount?: null | number | string;
+            /** Format: int64 */
+            userQuotaBytes: null | number | string;
         };
         DocumentStructure: {
             assets: components["schemas"]["DocumentAsset"][];
@@ -21062,6 +21315,14 @@ export interface components {
             tokenId: string;
             value: components["schemas"]["TokenExpression"];
         };
+        StorageMaintenanceRequest: {
+            /** @default false */
+            clearHistory: boolean;
+            /** @default false */
+            deleteSavedVersions: boolean;
+            /** Format: int64 */
+            expectedRevision: number | string;
+        };
         StringSegment: {
             buffer?: null | string;
             hasValue?: boolean;
@@ -21491,12 +21752,6 @@ export interface components {
             /** Format: int64 */
             expectedRevision: number | string;
             style: components["schemas"]["DesignStyle"];
-        };
-        UserStorageUsageResponse: {
-            /** Format: int64 */
-            ownedStorageBytes: null | number | string;
-            /** Format: int64 */
-            userQuotaBytes: number | string;
         };
         VersionHistoryResponse: {
             /** Format: int64 */

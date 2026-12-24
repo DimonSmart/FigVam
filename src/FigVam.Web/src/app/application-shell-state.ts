@@ -1,4 +1,3 @@
-import type { UserStorageUsage } from '../api/document-list';
 import { createPanelStore } from './panel-store';
 
 export interface ApplicationShellState {
@@ -48,5 +47,4 @@ export interface ApplicationShellActions {
   previous(): void;
   next(): void;
   retry(): void;
-  readStorageUsage(signal: AbortSignal): Promise<UserStorageUsage>;
 }

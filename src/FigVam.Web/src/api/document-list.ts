@@ -50,12 +50,17 @@ function optionalBytes(value: unknown): number | null {
   return size;
 }
 
-export type UserStorageUsage = { ownedStorageBytes: number | null; userQuotaBytes: number | null };
+export type UserStorageUsage = { ownedStorageBytes: number | null; userQuotaBytes: number | null; readOnly?: boolean; canMaintain?: boolean; documentBytes?: number; freePageBytes?: number; savedVersionCount?: number };
 export function parseUserStorageUsage(value: unknown): UserStorageUsage {
   const data = record(value);
   const userQuotaBytes = optionalBytes(data.userQuotaBytes);
   if (userQuotaBytes === 0) throw new TypeError('Некорректная квота хранилища');
-  return { ownedStorageBytes: optionalBytes(data.ownedStorageBytes), userQuotaBytes };
+  return { ownedStorageBytes: optionalBytes(data.ownedStorageBytes), userQuotaBytes,
+    ...(typeof data.readOnly === 'boolean' ? {readOnly:data.readOnly} : {}),
+    ...(typeof data.canMaintain === 'boolean' ? {canMaintain:data.canMaintain} : {}),
+    ...(data.documentBytes == null ? {} : {documentBytes:optionalBytes(data.documentBytes)!}),
+    ...(data.freePageBytes == null ? {} : {freePageBytes:optionalBytes(data.freePageBytes)!}),
+    ...(data.savedVersionCount == null ? {} : {savedVersionCount:optionalBytes(data.savedVersionCount)!}) };
 }
 
 export function parseDocumentList(value: unknown): DocumentListResponse {

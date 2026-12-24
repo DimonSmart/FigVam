@@ -12,12 +12,12 @@ namespace FigVam.Server.Documents;
 [ProducesResponseType<ApiError>(403), ProducesResponseType<ApiError>(409)]
 [ProducesResponseType<ApiError>(413), ProducesResponseType<ApiError>(415)]
 [ProducesResponseType<ApiError>(429), ProducesResponseType<ApiError>(500)]
-public sealed class DocumentController(IDocumentAccessService access, IDocumentListQuery documents, UserStorageQuota quota) : ControllerBase
+public sealed class DocumentController(IDocumentAccessService access, IDocumentListQuery documents, IDocumentStorage storage, UserStorageQuota quota) : ControllerBase
 {
     /// <summary>List documents accessible to the authenticated actor, ordered by document ID.</summary>
     [HttpGet, ProducesResponseType<DocumentListResponse>(200)]
     [EndpointSummary("List accessible documents")]
-    [EndpointDescription("Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total across all non-deleted documents with Owner role, independently of pagination.")]
+    [EndpointDescription("Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total charged to the stable storage owner, independently of pagination.")]
     public async Task<ActionResult<DocumentListResponse>> List(
         [FromQuery, System.ComponentModel.DataAnnotations.Range(1, 100)] int limit = 50,
         [FromQuery] Guid? cursor = null, [FromQuery] bool includeStorageUsage = false, CancellationToken cancellationToken = default)
@@ -26,13 +26,32 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
         var result = await documents.ListAsync(User.GetDocumentActor(), limit, cursor, cancellationToken, includeStorageUsage);
         return Ok(includeStorageUsage ? result with { UserQuotaBytes = quota.Bytes } : result);
     }
-    [HttpGet("storage-usage"), ProducesResponseType<UserStorageUsageResponse>(200)]
-    [EndpointSummary("Read current user's storage usage and advisory quota")]
-    [EndpointDescription("Counts non-deleted documents with Owner role. This is informational; exceeding the quota does not reject writes.")]
-    public async Task<ActionResult<UserStorageUsageResponse>> StorageUsage(CancellationToken cancellationToken)
+    [HttpGet("storage-usage"), ProducesResponseType<DocumentStorageUsage>(200)]
+    [EndpointSummary("Read current user's storage usage and quota")]
+    public async Task<ActionResult<DocumentStorageUsage>> StorageUsage(CancellationToken cancellationToken)
+        => Ok(await storage.ReadStorageUsageAsync(User.GetDocumentActor(), ct: cancellationToken));
+
+    [HttpGet("{documentId:guid}/storage-usage"), ProducesResponseType<DocumentStorageUsage>(200)]
+    [EndpointSummary("Read effective storage availability of a document")]
+    public async Task<ActionResult<DocumentStorageUsage>> DocumentUsage(Guid documentId, CancellationToken ct)
     {
-        var result = await documents.ListAsync(User.GetDocumentActor(), 1, null, cancellationToken, includeStorageUsage: true);
-        return Ok(new UserStorageUsageResponse(result.OwnedStorageBytes, quota.Bytes));
+        var result = await storage.ReadStorageUsageAsync(User.GetDocumentActor(), documentId, ct);
+        return result.Code == "OK" ? Ok(result) : Forbid();
+    }
+
+    [HttpPost("{documentId:guid}/storage-maintenance"), ProducesResponseType<DocumentStorageMaintenanceResult>(200)]
+    [EndpointSummary("Compact a document; optionally discard edit history and saved versions")]
+    public async Task<ActionResult<DocumentStorageMaintenanceResult>> Maintain(Guid documentId, StorageMaintenanceRequest request, CancellationToken ct)
+    {
+        var result = await storage.MaintainAsync(documentId, User.GetDocumentActor(), request.ExpectedRevision,
+            request.ClearHistory, request.DeleteSavedVersions, ct);
+        return result.Code switch
+        {
+            "OK" => Ok(result),
+            "FORBIDDEN" => Forbid(),
+            "REVISION_CONFLICT" => Conflict(ApiErrors.Create(409, result.Code)),
+            _ => BadRequest(ApiErrors.Create(400, result.Code))
+        };
     }
 
     /// <summary>Create an empty document and grant its authenticated creator Owner access.</summary>
@@ -80,7 +99,7 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
         var status = result.Code switch
         {
             "FORBIDDEN" => 403,
-            "DOCUMENT_EXISTS" or "LAST_OWNER" => 409,
+            "DOCUMENT_EXISTS" or "LAST_OWNER" or "STORAGE_OWNER_REQUIRED" or "STORAGE_QUOTA_EXCEEDED" => 409,
             "INVALID_DOCUMENT_NAME" or "INVALID_ID" or "INVALID_MEMBER" or "INVALID_ROLE" => 400,
             _ => 500
         };
@@ -90,4 +109,4 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
 
 
 public sealed record UserStorageQuota(long Bytes);
-public sealed record UserStorageUsageResponse(long? OwnedStorageBytes, long UserQuotaBytes);
+public sealed record StorageMaintenanceRequest(long ExpectedRevision, bool ClearHistory = false, bool DeleteSavedVersions = false);

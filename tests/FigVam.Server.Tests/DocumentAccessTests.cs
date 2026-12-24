@@ -93,7 +93,8 @@ public sealed class DocumentAccessTests : IDisposable
             Journal().RemoveMemberAsync(id, owner.Id, owner),
             Journal().RemoveMemberAsync(id, "second-owner", new("second-owner")));
         Assert.Single(results, r => r.Accepted);
-        Assert.Single(results, r => r.Code == "LAST_OWNER");
+        Assert.Single(results, r => r.Code is "LAST_OWNER" or "STORAGE_OWNER_REQUIRED");
+        Assert.True(await Journal().CanEditAsync(owner, id, default));
         Assert.Equal(0, (await Journal().ReadAsync(id))!.Revision);
     }
 
@@ -128,13 +129,15 @@ public sealed class DocumentAccessTests : IDisposable
     {
         var store = Journal();
         var id = Guid.NewGuid();
-        // Open the schema without a document, then inject a database failure between both writes.
+        // Read paths no longer initialize schema. Explicitly prepare an empty database fixture.
         Assert.Null(await store.ReadAsync(id));
+        Assert.False(File.Exists(Path.Combine(directory, $"{id:N}.sqlite")));
+        Assert.True((await store.CreateAsync(new(id), owner)).Accepted);
         using (var connection = new SqliteConnection($"Data Source={Path.Combine(directory, $"{id:N}.sqlite")};Pooling=False"))
         {
             connection.Open();
             using var command = connection.CreateCommand();
-            command.CommandText = "CREATE TRIGGER fail_creation BEFORE INSERT ON members BEGIN SELECT RAISE(ABORT,'test failure'); END";
+            command.CommandText = "DELETE FROM snapshots; DELETE FROM members; DELETE FROM document_metadata; DELETE FROM storage_owner; CREATE TRIGGER fail_creation BEFORE INSERT ON members BEGIN SELECT RAISE(ABORT,'test failure'); END";
             command.ExecuteNonQuery();
         }
         await Assert.ThrowsAsync<SqliteException>(() => store.CreateAsync(new(id), owner));

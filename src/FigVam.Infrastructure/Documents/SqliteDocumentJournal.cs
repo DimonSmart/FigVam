@@ -42,21 +42,28 @@ public sealed partial class SqliteDocumentJournal
     private readonly DocumentEventApplier eventApplier;
     private readonly DocumentStateCache readStates = new();
 
-    public SqliteDocumentJournal(string directory, INodeProfile profile)
+    public SqliteDocumentJournal(string directory, INodeProfile profile, long? quotaBytes = null)
     {
         this.directory = Path.GetFullPath(directory);
         this.profile = profile;
+        this.quotaBytes = quotaBytes;
         eventApplier = new DocumentEventApplier(profile);
         Directory.CreateDirectory(this.directory);
     }
 
-    private SqliteConnection Open(Guid id, bool validateSchema = true, bool writable = false)
+    private SqliteConnection OpenRead(Guid id, bool validateSchema = true)
+        => Open(id, SqliteOpenMode.ReadOnly, validateSchema);
+    private SqliteConnection OpenWrite(Guid id, long? limit = null, bool validateSchema = true)
+        => Open(id, SqliteOpenMode.ReadWriteCreate, validateSchema, limit);
+    private SqliteConnection OpenMaintenance(Guid id, bool validateSchema = true)
+        => Open(id, SqliteOpenMode.ReadWrite, validateSchema);
+    private SqliteConnection Open(Guid id, SqliteOpenMode mode, bool validateSchema, long? limit = null)
     {
         var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(directory, $"{id:N}.sqlite"), Pooling = false,
             DefaultTimeout = 30,
-            Mode = validateSchema ? SqliteOpenMode.ReadWriteCreate : writable ? SqliteOpenMode.ReadWrite : SqliteOpenMode.ReadOnly
+            Mode = mode
         }.ToString());
         try
         {
@@ -64,10 +71,12 @@ public sealed partial class SqliteDocumentJournal
             using var command = connection.CreateCommand();
             command.CommandText = "PRAGMA synchronous=FULL";
             command.ExecuteNonQuery();
+            if (mode != SqliteOpenMode.ReadOnly) ApplyPageLimit(connection, limit);
             if (!validateSchema) return connection;
 
             var physicalVersion = ReadSqliteSchemaVersion(connection);
             if (physicalVersion == SqliteSchemaVersion) return connection;
+            if (mode != SqliteOpenMode.ReadWriteCreate) RequireSqliteSchemaVersion(physicalVersion);
             if (physicalVersion != 0) RequireSqliteSchemaVersion(physicalVersion);
 
             // Only a genuinely empty database may be initialized. Recheck under the
@@ -121,7 +130,7 @@ public sealed partial class SqliteDocumentJournal
         => Task.Run(() =>
         {
             Validate(document);
-            using var connection = Open(document.Id);
+            using var connection = OpenWrite(document.Id);
             using var transaction = connection.BeginTransaction(deferred: false);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -143,7 +152,8 @@ public sealed partial class SqliteDocumentJournal
     private Task<DocumentStateReadResult> ReadCommittedState(Guid documentId, long? revision, CancellationToken cancellationToken)
     {
         if (revision < 0) return Task.FromResult(new DocumentStateReadResult("INVALID_REVISION"));
-        using var connection = Open(documentId);
+        if (!File.Exists(DatabasePath(documentId))) return Task.FromResult(new DocumentStateReadResult("DOCUMENT_NOT_FOUND"));
+        using var connection = OpenRead(documentId);
         using var transaction = connection.BeginTransaction(deferred: true);
         if (ReadActiveRevision(connection, transaction, documentId) is not long currentRevision)
             return Task.FromResult(new DocumentStateReadResult("DOCUMENT_NOT_FOUND"));
@@ -218,7 +228,8 @@ public sealed partial class SqliteDocumentJournal
         {
             if (documentId == Guid.Empty) return new DocumentReconnectResult("INVALID_ID");
             if (lastSeenRevision < 0) return new DocumentReconnectResult("INVALID_REVISION");
-            using var connection = Open(documentId);
+            if (!File.Exists(DatabasePath(documentId))) return new DocumentReconnectResult("DOCUMENT_NOT_FOUND");
+            using var connection = OpenRead(documentId);
             // Recovery and event selection share one read transaction, including during concurrent commits.
             using var transaction = connection.BeginTransaction(deferred: true);
             if (ReadActiveRevision(connection, transaction, documentId) is not long currentRevision)
@@ -373,7 +384,7 @@ public sealed partial class SqliteDocumentJournal
     public async Task<CommandResult?> ReadResultAsync(Guid documentId, Guid commandId, DocumentActor actor, CancellationToken cancellationToken = default)
     {
         if (!await CanEditAsync(actor, documentId, cancellationToken)) return null;
-        using var connection = Open(documentId);
+        using var connection = OpenRead(documentId);
         using var transaction = connection.BeginTransaction(deferred: true);
         RequireDocumentStorage(connection, transaction);
         using var command = connection.CreateCommand();
@@ -388,7 +399,7 @@ public sealed partial class SqliteDocumentJournal
         if (!result.Accepted || result.ActorId != actor.Id || result.Revision is not { } revision ||
             result.AffectedIds is not { Count: 1 } affected ||
             !await CanEditAsync(actor, result.DocumentId, cancellationToken)) return false;
-        using var connection = Open(result.DocumentId);
+        using var connection = OpenRead(result.DocumentId);
         using var command = connection.CreateCommand();
         command.CommandText = """
             SELECT EXISTS(SELECT 1 FROM events WHERE command_id=$id AND type='UPLOAD_ASSET'
@@ -398,6 +409,10 @@ public sealed partial class SqliteDocumentJournal
         command.Parameters.AddWithValue("$actor", actor.Id);
         command.Parameters.AddWithValue("$revision", revision);
         command.Parameters.AddWithValue("$asset", affected[0].ToString());
+        if ((long)command.ExecuteScalar()! != 0) return true;
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='asset_upload_receipts')";
+        if ((long)command.ExecuteScalar()! == 0) return false;
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM asset_upload_receipts WHERE command_id=$id AND actor_id=$actor AND revision=$revision AND subject_id=$asset)";
         return (long)command.ExecuteScalar()! != 0;
     }
 
@@ -417,9 +432,14 @@ public sealed partial class SqliteDocumentJournal
         => Task.Run(async () =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var connection = Open(documentId);
+            CommandResult Full() => new(documentId, commandId, QuotaExceeded, null, "", null, DateTimeOffset.UtcNow);
+            if (!File.Exists(DatabasePath(documentId))) return new(documentId, commandId, "DOCUMENT_NOT_FOUND", null, "", null, DateTimeOffset.UtcNow);
+            using var lease = EnterWrite(documentId, cancellationToken);
+            try
+            {
+            using var connection = lease.Denied ? OpenRead(documentId) : OpenWrite(documentId, lease.Limit);
             // BEGIN IMMEDIATE takes the cross-process writer lock before recovery or deduplication.
-            using var transaction = connection.BeginTransaction(deferred: false);
+            using var transaction = connection.BeginTransaction(deferred: lease.Denied);
             var transactionStarted = System.Diagnostics.Stopwatch.GetTimestamp();
             var committedTransaction = false;
             try
@@ -432,6 +452,8 @@ public sealed partial class SqliteDocumentJournal
             command.Parameters.AddWithValue("$id", commandId.ToString());
             if (command.ExecuteScalar() is string original)
                 return JsonSerializer.Deserialize<CommandResult>(original)!;
+            if (lease.Denied) return Full();
+            EnsureStorageOwner(connection, transaction, lease.Owner);
 
             var previous = ReadActiveRevision(connection, transaction, documentId) is long committedRevision
                 ? (await RecoverReadState(connection, transaction, documentId, committedRevision))?.State : null;
@@ -723,13 +745,16 @@ public sealed partial class SqliteDocumentJournal
                     DocumentMutationMetrics.TransactionCompleted(transactionStarted);
                 }
             }
+            }
+            catch (Exception error) when (IsQuotaFailure(error, lease)) { return Full(); }
         }, cancellationToken);
 
     public Task<DocumentCommandHistoryResult> ReadHistoryAsync(Guid documentId, string actorId, CancellationToken cancellationToken = default)
         => Task.Run(() =>
         {
             cancellationToken.ThrowIfCancellationRequested();
-            using var connection = Open(documentId);
+            if (!File.Exists(DatabasePath(documentId))) return new DocumentCommandHistoryResult("DOCUMENT_NOT_FOUND");
+            using var connection = OpenRead(documentId);
             using var transaction = connection.BeginTransaction(deferred: true);
             if (Recover(connection, transaction, documentId) is null) return new DocumentCommandHistoryResult("DOCUMENT_NOT_FOUND");
             return new DocumentCommandHistoryResult("HISTORY", ReadHistory(connection, transaction, actorId));
@@ -756,7 +781,8 @@ public sealed partial class SqliteDocumentJournal
         {
             if (documentId == Guid.Empty) return new DocumentVersionListResult("INVALID_ID");
             if (limit is < 1 or > 100 || beforeRevision is <= 0) return new DocumentVersionListResult("INVALID_PAGE");
-            using var connection = Open(documentId);
+            if (!File.Exists(DatabasePath(documentId))) return new DocumentVersionListResult("VERSIONS", []);
+            using var connection = OpenRead(documentId);
             using var transaction = connection.BeginTransaction(deferred: true);
             if (IsDeleted(connection, transaction)) return new DocumentVersionListResult("DOCUMENT_NOT_FOUND");
             RequireDocumentStorage(connection, transaction);
@@ -789,7 +815,8 @@ public sealed partial class SqliteDocumentJournal
         CancellationToken cancellationToken = default)
         => Task.Run(() =>
         {
-            using var connection = Open(documentId);
+            if (!File.Exists(DatabasePath(documentId))) return new DocumentVersionResult("VERSION_NOT_FOUND");
+            using var connection = OpenRead(documentId);
             using var transaction = connection.BeginTransaction(deferred: true);
             return IsDeleted(connection, transaction) ? new DocumentVersionResult("DOCUMENT_NOT_FOUND") : ReadVersion(connection, transaction, documentId, versionId);
         }, cancellationToken);

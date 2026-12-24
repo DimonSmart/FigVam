@@ -31,6 +31,102 @@ public sealed class DocumentAssetTests : IDisposable
         await Journal().SetMemberAsync(doc, editor.Id, DocumentRole.Editor, owner);
     }
 
+    private static byte[] LargePng(int seed)
+    {
+        const int width = 512, height = 512, stride = width * 3 + 1;
+        var raw = new byte[stride * height];
+        new Random(seed).NextBytes(raw);
+        for (var y = 0; y < height; y++) raw[y * stride] = 0;
+        return Png(width, height, raw: raw);
+    }
+
+    [Fact]
+    public async Task HardQuotaProtectsAllWritesAndMaintenanceRestoresSpaceWithoutLosingRetainedVersions()
+    {
+        await Initialize();
+        var original = Upload() with { Content = LargePng(1) };
+        var upload = await Handler().HandleAsync(original, owner);
+        Assert.True(upload.Accepted, upload.Code);
+        var saved = await Handler().HandleAsync(new SaveDocumentCommand(doc, Guid.NewGuid(), "Keep"), owner);
+        Assert.True(saved.Accepted);
+        var removed = await Handler().HandleAsync(new DeleteImageAssetsCommand(doc, Guid.NewGuid(), saved.Revision!.Value, [asset]), owner);
+        Assert.True(removed.Accepted);
+        long Size(Guid id) => new FileInfo(Path.Combine(directory, $"{id:N}.sqlite")).Length;
+        var fullSize = Size(doc);
+        var quota = new SqliteDocumentJournal(directory, profile, fullSize);
+        var handler = new DocumentCommandHandler(quota, quota, profile);
+        Assert.True((await quota.ReadStorageUsageAsync(owner, doc)).ReadOnly);
+        var shared = await quota.ReadStorageUsageAsync(editor, doc);
+        Assert.True(shared.ReadOnly);
+        Assert.Null(shared.OwnedStorageBytes);
+        Assert.False(shared.CanMaintain);
+        Assert.Equal("FORBIDDEN", (await quota.MaintainAsync(doc, editor, removed.Revision!.Value, true, true)).Code);
+        Assert.Equal("STORAGE_QUOTA_EXCEEDED", (await handler.HandleAsync(new RenameDocumentCommand(doc, Guid.NewGuid(), "Blocked"), editor)).Code);
+        Assert.Equal("STORAGE_QUOTA_EXCEEDED", (await handler.HandleAsync(new DeleteDocumentCommand(doc, Guid.NewGuid(), removed.Revision.Value), owner)).Code);
+        Assert.Equal("STORAGE_QUOTA_EXCEEDED", (await quota.SetMemberAsync(doc, "new", DocumentRole.Viewer, owner)).Code);
+        Assert.Equal("STORAGE_QUOTA_EXCEEDED", (await quota.CreateAsync(new(Guid.NewGuid(), "Blocked"), owner)).Code);
+        Assert.Equal(upload, await handler.HandleAsync(original, owner)); // lost ACK retry still readable
+        Assert.Equal(removed.Revision, (await quota.ReadAsync(doc))!.Revision);
+        Assert.Equal(fullSize, Size(doc));
+        var compact = await quota.MaintainAsync(doc, owner, removed.Revision.Value, true, false);
+        Assert.Equal("OK", compact.Code);
+        Assert.NotNull((await quota.ReadVersionAsync(doc, saved.VersionId!.Value)).Version);
+        Assert.Equal("REVISION_UNAVAILABLE", (await quota.ReadAsync(doc, upload.Revision)).Code);
+        Assert.Equal("SNAPSHOT", (await quota.ReadEventsAsync(doc, 0)).Code);
+        var preserved = await new DocumentAssets(quota, quota, quota, quota, profile).ReadAsync(doc, asset, viewer, versionId: saved.VersionId);
+        Assert.Equal(original.Content, preserved.Content!.Content);
+        Assert.Equal("VERSION", (await quota.ReadVersionAsync(doc, saved.VersionId.Value)).Code);
+        var cleared = await quota.MaintainAsync(doc, owner, removed.Revision.Value, true, true);
+        Assert.Equal("OK", cleared.Code);
+        Assert.True(cleared.Compacted);
+        Assert.True(Size(doc) < fullSize / 2);
+        Assert.False((await quota.ReadStorageUsageAsync(owner, doc)).ReadOnly);
+        Assert.Equal("VERSION_NOT_FOUND", (await quota.ReadVersionAsync(doc, saved.VersionId.Value)).Code);
+        Assert.Equal(upload, await handler.HandleAsync(original, owner));
+        Assert.True(await quota.IsAssetUploadResultAsync(upload, owner));
+        Assert.True((await handler.HandleAsync(new RenameDocumentCommand(doc, Guid.NewGuid(), "Writable again"), owner)).Accepted);
+        Assert.True((await quota.SetMemberAsync(doc, "new", DocumentRole.Owner, owner)).Accepted);
+        Assert.Equal("STORAGE_OWNER_REQUIRED", (await quota.RemoveMemberAsync(doc, owner.Id, owner)).Code);
+    }
+
+    [Fact]
+    public async Task IdleCleanupCompactsIrreversiblyDeletedDocumentWithoutLosingDeletionReceipt()
+    {
+        await Initialize();
+        Assert.True((await Handler().HandleAsync(Upload() with {Content=LargePng(5)},owner)).Accepted);
+        var deletion = new DeleteDocumentCommand(doc, Guid.NewGuid(), 1);
+        var receipt = await Handler().HandleAsync(deletion, owner);
+        Assert.True(receipt.Accepted);
+        var path = Path.Combine(directory, $"{doc:N}.sqlite");
+        var before = new FileInfo(path).Length;
+        File.SetLastWriteTimeUtc(path, DateTime.UtcNow.AddMinutes(-3));
+        await Journal().CompactIdleDocumentsAsync(default);
+        Assert.True(new FileInfo(path).Length < before / 2);
+        Assert.Equal(receipt, await Handler().HandleAsync(deletion, owner));
+        Assert.Equal("DOCUMENT_EXISTS", (await Journal().CreateAsync(new(doc), owner)).Code);
+        Assert.Null(await Journal().ReadAsync(doc));
+    }
+
+    [Fact]
+    public async Task ConcurrentUploadsInDifferentDocumentsShareOneOwnerBudget()
+    {
+        await Initialize();
+        var second = Guid.NewGuid();
+        Assert.True((await Journal().CreateAsync(new(second), owner)).Accepted);
+        long Size(Guid id) => new FileInfo(Path.Combine(directory, $"{id:N}.sqlite")).Length;
+        var one = LargePng(2); var two = LargePng(3);
+        var limit = Size(doc) + Size(second) + one.Length + 128 * 1024;
+        var quota = new SqliteDocumentJournal(directory, profile, limit);
+        var handler = new DocumentCommandHandler(quota, quota, profile);
+        var a = Upload() with { Content = one };
+        var b = new UploadDocumentAssetCommand(second, Guid.NewGuid(), Guid.NewGuid(), "image/png", two);
+        var receipts = await Task.WhenAll(handler.HandleAsync(a, editor), handler.HandleAsync(b, owner));
+        Assert.Single(receipts, x => x.Accepted);
+        Assert.Single(receipts, x => x.Code == "STORAGE_QUOTA_EXCEEDED");
+        Assert.True(Size(doc) + Size(second) <= limit);
+        Assert.True((await quota.CreateAsync(new(Guid.NewGuid(), "Other"), new("other-owner"))).Accepted);
+    }
+
     [Fact]
     public async Task ExternalImageImportUsesDurableCommandAndDoesNotDownloadTwice()
     {

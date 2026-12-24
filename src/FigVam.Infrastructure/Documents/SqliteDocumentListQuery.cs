@@ -13,7 +13,7 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
         return Task.Run(() =>
         {
             var items = new List<DocumentListItem>();
-            long? ownedStorageBytes = includeStorageUsage ? 0 : null;
+            long? ownedStorageBytes = includeStorageUsage ? OwnedBytes(actor.Id) : null;
             Guid? nextCursor = null;
             if (string.IsNullOrWhiteSpace(actor.Id)) return new DocumentListResponse(items, null);
             var after = cursor?.ToString("N");
@@ -21,7 +21,7 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
                 .Select(Path.GetFileNameWithoutExtension)
                 .Where(name => name is not null && Guid.TryParseExact(name, "N", out var id) && id != Guid.Empty &&
                     string.Equals(name, id.ToString("N"), StringComparison.Ordinal) &&
-                    (includeStorageUsage || after is null || string.CompareOrdinal(name, after) > 0))
+                    (after is null || string.CompareOrdinal(name, after) > 0))
                 .Order(StringComparer.Ordinal);
             foreach (var name in paths)
             {
@@ -30,14 +30,12 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
                 var item = ReadCatalogItem(id, actor.Id);
                 if (item is null) continue;
                 item = item with { StorageBytes = ReadStorageBytes(id) };
-                if (includeStorageUsage && item.Role == nameof(DocumentRole.Owner))
-                    ownedStorageBytes += item.StorageBytes;
+
                 if (after is not null && string.CompareOrdinal(name, after) <= 0) continue;
                 if (items.Count == limit)
                 {
                     nextCursor = items[^1].DocumentId;
-                    if (!includeStorageUsage) break;
-                    continue;
+                    break;
                 }
                 items.Add(item);
             }
@@ -63,7 +61,7 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
         long? revision = null;
         try
         {
-            using var connection = Open(id, validateSchema: false);
+            using var connection = OpenRead(id, validateSchema: false);
             using var transaction = connection.BeginTransaction(deferred: true);
             if (IsDeleted(connection, transaction)) return null;
             role = ReadRole(connection, transaction, actorId);

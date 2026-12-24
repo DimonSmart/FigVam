@@ -37,12 +37,20 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
             if (importedAssets.Length != document.Assets.Count || importedAssets.Select(a => a.Asset.Id).Distinct().Count() != importedAssets.Length ||
                 importedAssets.Any(a => !document.Assets.Contains(a.Asset) || !DocumentAssetContentFormat.Matches(a.Asset, a.Content)))
                 return new DocumentAccessResult("INVALID_ASSET", id);
-            using var connection = Open(id);
+            using var creation = new GateLease(creationLock, cancellationToken);
+            bool alreadyExists = File.Exists(DatabasePath(id));
+            using var lease = EnterWrite(id, cancellationToken, actor.Id);
+            if (lease.Denied) return new DocumentAccessResult(QuotaExceeded, id);
+            bool accepted = false;
+            try
+            {
+            using var connection = OpenWrite(id, lease.Limit);
             using var transaction = connection.BeginTransaction(deferred: false);
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "SELECT EXISTS(SELECT 1 FROM snapshots)";
-            if ((long)command.ExecuteScalar()! != 0) return new DocumentAccessResult("DOCUMENT_EXISTS", id);
+            if ((long)command.ExecuteScalar()! != 0 || IsDeleted(connection, transaction)) return new DocumentAccessResult("DOCUMENT_EXISTS", id);
+            EnsureStorageOwner(connection, transaction, actor.Id);
             foreach (var asset in importedAssets)
             {
                 using var insert = connection.CreateCommand();
@@ -61,7 +69,14 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
             WriteMetadata(connection, transaction, document, 0, now, now);
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
+            accepted = true;
             return new DocumentAccessResult("ACCEPTED", id);
+            }
+            catch (Exception error) when (IsQuotaFailure(error, lease)) { return new DocumentAccessResult(QuotaExceeded, id); }
+            finally
+            {
+                if (!alreadyExists && !accepted && File.Exists(DatabasePath(id))) File.Delete(DatabasePath(id));
+            }
         }, cancellationToken);
     }
 
@@ -124,7 +139,7 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
         {
             if (documentId == Guid.Empty || string.IsNullOrWhiteSpace(actor.Id) ||
                 !File.Exists(Path.Combine(directory, $"{documentId:N}.sqlite"))) return null;
-            using var connection = Open(documentId, validateSchema: false);
+            using var connection = OpenRead(documentId, validateSchema: false);
             using var transaction = connection.BeginTransaction(deferred: true);
             if (!includeDeleted && IsDeleted(connection, transaction)) return null;
             return ReadRole(connection, transaction, actor.Id);
@@ -157,10 +172,22 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
             DocumentAccessResult Result(string code) => new(code, documentId);
             if (documentId == Guid.Empty || string.IsNullOrWhiteSpace(actor.Id) ||
                 !File.Exists(Path.Combine(directory, $"{documentId:N}.sqlite"))) return Result("FORBIDDEN");
-            using var connection = Open(documentId);
-            using var transaction = connection.BeginTransaction(deferred: false);
+            // Only another existing Owner can explicitly accept storage ownership by
+            // removing/demoting the previous storage owner. Serialize transfers, not edits.
+            using var transfer = new GateLease(transferLock, cancellationToken);
+            using var lease = EnterWrite(documentId, cancellationToken);
+            bool transferring = role != DocumentRole.Owner && memberId == lease.Owner && actor.Id != lease.Owner;
+            using var successor = transferring ? EnterSuccessorWrite(documentId, actor.Id, cancellationToken) : null;
+            var denied = lease.Denied || successor?.Denied == true;
+            var limit = successor?.Limit is long nextLimit && lease.Limit is long oldLimit ? Math.Min(nextLimit, oldLimit) : lease.Limit;
+            try
+            {
+            using var connection = denied ? OpenRead(documentId) : OpenWrite(documentId, limit);
+            using var transaction = connection.BeginTransaction(deferred: denied);
             if (IsDeleted(connection, transaction) || ReadRole(connection, transaction, actor.Id) != DocumentRole.Owner) return Result("FORBIDDEN");
+            if (denied) return Result(QuotaExceeded);
             if (string.IsNullOrWhiteSpace(memberId)) return Result("INVALID_MEMBER");
+            EnsureStorageOwner(connection, transaction, lease.Owner);
             if (role is { } value && !Enum.IsDefined(value)) return Result("INVALID_ROLE");
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
@@ -168,6 +195,13 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
             {
                 command.CommandText = "SELECT COUNT(*) FROM members WHERE role='Owner'";
                 if ((long)command.ExecuteScalar()! == 1) return Result("LAST_OWNER");
+            }
+            if (role != DocumentRole.Owner && memberId == lease.Owner)
+            {
+                if (!transferring) return Result("STORAGE_OWNER_REQUIRED");
+                command.CommandText = "UPDATE storage_owner SET actor_id=$successor WHERE singleton=1";
+                command.Parameters.AddWithValue("$successor", actor.Id);
+                command.ExecuteNonQuery();
             }
             command.CommandText = role is null ? "DELETE FROM members WHERE actor_id=$member"
                 : "INSERT INTO members(actor_id,role) VALUES($member,$role) ON CONFLICT(actor_id) DO UPDATE SET role=excluded.role";
@@ -177,6 +211,8 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
             return Result("ACCEPTED");
+            }
+            catch (Exception error) when (IsQuotaFailure(error, lease)) { return Result(QuotaExceeded); }
         }, cancellationToken);
     }
 }
