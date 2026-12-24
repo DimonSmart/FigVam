@@ -23,7 +23,10 @@ export async function connection(url,bearer,documentId,name='Collection & Comple
     return res.json();
   }
   if(create)await send('/api/v1/documents','POST',{documentId,name});
-  const access=await send('/api/v1/documents/'+documentId+'/mcp-access','POST');
+  const root='/api/v1/account/mcp-access';
+  await send(root,'PUT',{enabled:true});
+  await send(root+'/documents/'+documentId,'PUT',{enabled:true});
+  const access=await send(root+'/tokens','POST',{name:'Collections gallery'});
   const endpoint=new URL(access.endpoint);
   // Never send a locally supplied bearer or grant to a different origin.
   if(endpoint.origin!==new URL(url).origin)throw Error('Expected the direct MCP endpoint on the supplied server.');
@@ -54,7 +57,7 @@ export async function connection(url,bearer,documentId,name='Collection & Comple
   protocolVersion=initialized.protocolVersion;
   if(!protocolVersion)throw Error('MCP protocol negotiation failed');
   await rpc('notifications/initialized',{},true);
-  return {call:(name,args={})=>rpc('tools/call',{name,arguments:args})};
+  return {call:(name,args={})=>rpc('tools/call',{name,arguments:{...args,targetDocumentId:documentId}})};
 }
 
 // Every document mutation after the initial document/grant bootstrap uses MCP.
