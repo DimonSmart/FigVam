@@ -30,6 +30,14 @@ dotnet build FigVam.sln --no-restore
 dotnet test FigVam.sln --no-build --no-restore
 ```
 
+## Публикация на dev-сервер
+
+Тег `vMAJOR.MINOR.PATCH`, отправленный в GitHub, запускает существующие проверки CI и затем публикацию на dev-сервер. Aspire формирует Docker Compose для FigVam и отдельного Aspire Dashboard; контейнер FigVam хранит документы, базу Identity и ключи Data Protection в постоянном томе `figvam-data`. Dashboard и сервер слушают только loopback сервера. Не удаляйте том при обновлении.
+
+Адреса и credentials хранятся в GitHub Secrets: `DEV_SSH_HOST`, `DEV_SSH_USER`, `DEV_SSH_PRIVATE_KEY`, `DEV_SSH_KNOWN_HOSTS`, `DEV_PUBLIC_ORIGIN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` и `GOOGLE_BOOTSTRAP_ADMIN_EMAIL`. Google OAuth-клиент должен разрешать `<public origin>/signin-google`. Секреты Dashboard создаются один раз на сервере в защищённом `/opt/figvam/dashboard.env`. Настройки из необязательного `/opt/figvam/.env` имеют приоритет над значениями GitHub и сохраняются при публикации.
+
+Первоначальная настройка HTTPS выполняется на сервере: заполните домены в `deploy/nginx-acme.conf`, `deploy/nginx.conf` и `deploy/nginx-dashboard.conf`, установите конфигурации Nginx и сертификаты для обоих доменов и настройте их продление. `deploy/playwright-seccomp.json` — [официальный профиль Playwright 1.65.1](https://github.com/microsoft/playwright/blob/v1.65.1/utils/docker/seccomp_profile.json) для Chromium с включённой песочницей; публикация устанавливает его в `/opt/figvam/`. Доступ к Dashboard защищён отдельным browser token из серверного `dashboard.env`.
+
 Тест запускает сервер отдельным процессом в окружении Production и проверяет оба health endpoint.
 
 Классы тестов, запускающие дочерние процессы, входят в общую xUnit-коллекцию `ProcessTestCollection`: холодные старты HTTP-серверов и вложенных crash-writer runner выполняются последовательно, остальные классы сохраняют параллельное выполнение. Это изолирует функциональные проверки с короткими тайм-аутами от конкурирующих стартов процессов; нагрузочное тестирование требует отдельного воспроизводимого сценария. При ошибке запуска или HTTP-запроса тестовый host выводит PID, адрес, время работы, состояние выхода и захваченные stdout/stderr сервера.

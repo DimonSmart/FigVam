@@ -7,8 +7,21 @@ using FigVam.Server.Mcp;
 using Microsoft.AspNetCore.Mvc;
 using System.Threading.RateLimiting;
 using Microsoft.OpenApi;
+using Microsoft.AspNetCore.HttpOverrides;
+using System.Net;
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Configuration["ReverseProxy:KnownProxy"] is { Length: > 0 } knownProxy)
+{
+    var proxyAddress = IPAddress.Parse(knownProxy);
+    builder.Services.Configure<ForwardedHeadersOptions>(options =>
+    {
+        options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+        options.KnownProxies.Clear();
+        options.KnownIPNetworks.Clear();
+        options.KnownProxies.Add(proxyAddress);
+    });
+}
 builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole();
 builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.Warning);
@@ -139,6 +152,8 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = 429;
 });
 var app = builder.Build();
+if (builder.Configuration["ReverseProxy:KnownProxy"] is { Length: > 0 })
+    app.UseForwardedHeaders();
 var googleMode = (builder.Configuration["Authentication:Mode"] ?? "Google") == "Google";
 app.UseExceptionHandler(handler => handler.Run(async context =>
 {

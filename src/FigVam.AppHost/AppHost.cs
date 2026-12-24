@@ -3,6 +3,60 @@ using Aspire.Hosting;
 using Aspire.Hosting.ApplicationModel;
 
 var builder = DistributedApplication.CreateBuilder(args);
+
+if (builder.ExecutionContext.IsPublishMode)
+{
+    var dashboardOtlpKey = builder.AddParameter("dashboard-otlp-key", secret: true);
+    var dashboardBrowserToken = builder.AddParameter("dashboard-browser-token", secret: true);
+    var googleClientId = builder.AddParameter("google-client-id", secret: true);
+    var googleClientSecret = builder.AddParameter("google-client-secret", secret: true);
+    var bootstrapAdminEmail = builder.AddParameter("bootstrap-admin-email", secret: true);
+    var publicOrigin = builder.AddParameter("public-origin");
+
+    builder.AddDockerComposeEnvironment("compose").WithDashboard(dashboard =>
+    {
+        dashboard.PublishAsDockerComposeService((_, service) =>
+        {
+            service.Ports = ["127.0.0.1:18898:18888", "127.0.0.1:18899:18889"];
+            service.Restart = "unless-stopped";
+        });
+        dashboard.WithEnvironment("Dashboard__Otlp__AuthMode", "ApiKey")
+            .WithEnvironment("Dashboard__Otlp__PrimaryApiKey", dashboardOtlpKey)
+            .WithEnvironment("Dashboard__Frontend__BrowserToken", dashboardBrowserToken)
+            .WithForwardedHeaders();
+    });
+
+    builder.AddDockerfile("server", "../..", "src/FigVam.Server/Dockerfile")
+        .WithEnvironment("ASPNETCORE_URLS", "http://127.0.0.1:18083")
+        .WithEnvironment("ASPNETCORE_ENVIRONMENT", "Production")
+        .WithEnvironment("Storage__Directory", "/app/data")
+        .WithEnvironment("Authentication__Mode", "Google")
+        .WithEnvironment("Authentication__GoogleEnabled", "true")
+        .WithEnvironment("Authentication__DeveloperAuthentication", "false")
+        .WithEnvironment("Authentication__Google__ClientId", googleClientId)
+        .WithEnvironment("Authentication__Google__ClientSecret", googleClientSecret)
+        .WithEnvironment("Authentication__Google__BootstrapAdminEmail", bootstrapAdminEmail)
+        .WithEnvironment("Authentication__PublicOrigin", publicOrigin)
+        .WithEnvironment("Mcp__PublicEndpoint", ReferenceExpression.Create($"{publicOrigin}/mcp"))
+        .WithEnvironment("ReverseProxy__KnownProxy", "127.0.0.1")
+        .WithEnvironment("OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:18899")
+        .WithEnvironment("OTEL_EXPORTER_OTLP_HEADERS", ReferenceExpression.Create($"x-otlp-api-key={dashboardOtlpKey}"))
+        .WithEnvironment("OTEL_SERVICE_NAME", "figvam-server")
+        .WithVolume("figvam-data", "/app/data")
+        .PublishAsDockerComposeService((_, service) =>
+        {
+            service.Init = true;
+            service.ShmSize = "512mb";
+            service.SecurityOpt = ["seccomp=/opt/figvam/playwright-seccomp.json"];
+            service.NetworkMode = "host";
+            service.Networks = [];
+            service.Ports = [];
+            service.Restart = "unless-stopped";
+        });
+
+    builder.Build().Run();
+    return;
+}
 var storageDirectory = Path.GetFullPath(builder.Configuration["Storage:Directory"] ??
     Path.Combine(builder.AppHostDirectory, "..", "FigVam.Server", "data", "documents"));
 var developerAuthenticationDefault = bool.TryParse(

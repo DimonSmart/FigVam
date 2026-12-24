@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.WebUtilities;
 
 namespace FigVam.Server.Tests;
 
@@ -17,6 +18,31 @@ public sealed class IdentityAuthenticationTests
         ["Authentication__DevelopmentUser__Email"] = "test@example.invalid",
         ["Authentication__DevelopmentUser__Password"] = "TestPassword123!"
     };
+
+    [Theory]
+    [InlineData("127.0.0.1", "https")]
+    [InlineData("192.0.2.1", "http")]
+    public async Task GoogleLoginUsesForwardedSchemeOnlyFromConfiguredProxy(string proxy, string expectedScheme)
+    {
+        var settings = Configuration(googleEnabled: true);
+        settings["Authentication__Google__ClientId"] = "test-client";
+        settings["Authentication__Google__ClientSecret"] = "test-secret";
+        settings["ReverseProxy__KnownProxy"] = proxy;
+        await using var server = new ServerProcess(settings, isolateUserSecrets: true);
+        await server.WaitUntilReadyAsync();
+        using var root = server.CreateClient();
+        using var client = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = root.BaseAddress };
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth/login");
+        request.Headers.Host = "figvam.example.invalid";
+        request.Headers.Add("X-Forwarded-Proto", "https");
+        request.Headers.Add("X-Forwarded-For", "198.51.100.10");
+        using var response = await client.SendAsync(request);
+        Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+        var redirect = new Uri(QueryHelpers.ParseQuery(response.Headers.Location!.Query)["redirect_uri"].ToString());
+        Assert.Equal(expectedScheme, redirect.Scheme);
+        Assert.Equal("figvam.example.invalid", redirect.Host);
+        Assert.Equal("/signin-google", redirect.AbsolutePath);
+    }
 
     [Fact]
     public async Task PasswordLoginRequiresCsrfAndAcceptsDevelopmentSeed()

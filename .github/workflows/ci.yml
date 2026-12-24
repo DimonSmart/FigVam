@@ -484,3 +484,103 @@ jobs:
   wave2-benchmark:
     if: github.event_name == 'workflow_dispatch' && inputs.suite == 'benchmark'
     uses: ./.github/workflows/wave2-benchmark.yml
+
+  deploy-dev:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [frontend, server, playwright, aspire-tunnel]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: figvam-dev-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Validate release version
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected vMAJOR.MINOR.PATCH'; exit 1; }
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Install Aspire CLI
+        run: dotnet tool install --global Aspire.Cli --version 17.0.2
+      - name: Publish Aspire topology
+        run: aspire publish --apphost src/FigVam.AppHost --output-path artifacts/compose --non-interactive
+      - name: Build versioned image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build -f src/FigVam.Server/Dockerfile -t "figvam-server:$GITHUB_REF_NAME" .
+          docker run --rm --init --security-opt seccomp=deploy/playwright-seccomp.json \
+            --entrypoint sh "figvam-server:$GITHUB_REF_NAME" -c \
+            'browser=$(find /ms-playwright -path "*/chrome-headless-shell-linux64/chrome-headless-shell" -print -quit); test -n "$browser"; "$browser" --headless --disable-dev-shm-usage --dump-dom about:blank' \
+            | grep -q '<html>'
+          docker save "figvam-server:$GITHUB_REF_NAME" | gzip > "$RUNNER_TEMP/figvam-image.tar.gz"
+      - name: Configure SSH
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEV_SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          : "${SSH_PRIVATE_KEY:?Missing SSH private key}"
+          : "${SSH_KNOWN_HOSTS:?Missing SSH host keys}"
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+      - name: Deploy to dev server
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEV_SSH_HOST }}
+          DEPLOY_USER: ${{ secrets.DEV_SSH_USER }}
+          PUBLIC_ORIGIN: ${{ secrets.DEV_PUBLIC_ORIGIN }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+          BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.GOOGLE_BOOTSTRAP_ADMIN_EMAIL }}
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo 'Invalid SSH destination'; exit 1; }
+          [[ "$PUBLIC_ORIGIN" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Invalid public origin'; exit 1; }
+          [[ "$GOOGLE_CLIENT_ID" =~ ^[a-zA-Z0-9._-]+$ && "$GOOGLE_CLIENT_SECRET" =~ ^[a-zA-Z0-9._-]+$ ]] || { echo 'Missing or invalid Google credentials'; exit 1; }
+          [[ "$BOOTSTRAP_ADMIN_EMAIL" =~ ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+$ ]] || { echo 'Invalid bootstrap administrator email'; exit 1; }
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/figvam/releases/$GITHUB_REF_NAME"
+          umask 077
+          settings="$RUNNER_TEMP/figvam.env"
+          trap 'rm -f "$settings"' EXIT
+          printf 'PUBLIC_ORIGIN=%s\nGOOGLE_CLIENT_ID=%s\nGOOGLE_CLIENT_SECRET=%s\nBOOTSTRAP_ADMIN_EMAIL=%s\n' \
+            "$PUBLIC_ORIGIN" "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET" "$BOOTSTRAP_ADMIN_EMAIL" > "$settings"
+          ssh -o StrictHostKeyChecking=yes "$target" "install -d -m 700 '$remote'"
+          scp -o StrictHostKeyChecking=yes artifacts/compose/docker-compose.yaml deploy/playwright-seccomp.json \
+            "$RUNNER_TEMP/figvam-image.tar.gz" "$settings" "$target:$remote/"
+          ssh -o StrictHostKeyChecking=yes "$target" bash -s -- "$GITHUB_REF_NAME" <<'REMOTE'
+          set -euo pipefail
+          version="$1"
+          cd /opt/figvam
+          release="releases/$version"
+          install -m 600 "$release/figvam.env" github.env
+          rm "$release/figvam.env"
+          install -m 644 "$release/playwright-seccomp.json" playwright-seccomp.json
+          if [ ! -e dashboard.env ]; then
+            umask 077
+            printf 'DASHBOARD_OTLP_KEY=%s\nDASHBOARD_BROWSER_TOKEN=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > dashboard.env
+          fi
+          if [ ! -e .env ]; then install -m 600 /dev/null .env; fi
+          docker load -i "$release/figvam-image.tar.gz"
+          export SERVER_IMAGE="figvam-server:$version"
+          compose=(docker compose --env-file github.env --env-file dashboard.env --env-file .env -f "$release/docker-compose.yaml" -p figvam)
+          "${compose[@]}" config -q
+          "${compose[@]}" up -d --no-build
+          for attempt in $(seq 1 36); do
+            if curl -fsS http://127.0.0.1:18083/health >/dev/null && curl -fsS http://127.0.0.1:18898/ >/dev/null; then
+              printf '%s\n' "$version" > current-version
+              "${compose[@]}" ps
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'FigVam did not become ready' >&2
+          exit 1
+          REMOTE

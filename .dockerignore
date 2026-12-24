@@ -1,0 +1,15 @@
+.git
+.github
+.idd
+**/bin
+**/obj
+**/node_modules
+**/dist
+**/data
+**/TestResults
+**/.env
+**/secrets.json
+**/*.pfx
+**/*.key
+**/*.pem
+.local
