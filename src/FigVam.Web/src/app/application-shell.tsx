@@ -482,8 +482,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                 </nav>
               </section>
             </section>
-            <section id="home-mcp-content" aria-labelledby="home-mcp-title" hidden={state.homeView !== 'mcp'}>
-              <div className="home-heading"><div><p className="eyebrow">Настройки аккаунта</p><h1 id="home-mcp-title">MCP-доступ</h1></div></div>
+            <section id="home-mcp-content" aria-label="MCP-доступ" hidden={state.homeView !== 'mcp'}>
               {state.authenticated&&state.homeView==='mcp'&&state.view==='documents'&&<views.mcp.Component/>}
             </section>
             <section id="home-admin-content" aria-labelledby="home-admin-title" hidden={state.homeView !== 'users'}>

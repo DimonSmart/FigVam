@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
+import { IconButton } from '../../ui/IconButton';
+import { Switch } from '@base-ui/react/switch';
+import { Check, Copy } from 'lucide-react';
 import { Checkbox } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
 import { array, requiredRecord, text, errorMessage } from '../../api/decode';
@@ -29,6 +32,7 @@ function McpView({request, signal}: {request: ApiClient; signal: AbortSignal}) {
   const [name,setName] = useState('API Token');
   const [search,setSearch] = useState('');
   const [copied,setCopied] = useState(false);
+  const [addressCopied,setAddressCopied] = useState(false);
   const [revealed,setRevealed] = useState(false);
   async function load() {
     setPending(true); setError('');
@@ -75,12 +79,18 @@ function McpView({request, signal}: {request: ApiClient; signal: AbortSignal}) {
   return <div className="mcp-access-content" aria-busy={pending}>
     <section className="mcp-access-panel">
       <div className="mcp-access-heading"><div><strong>Разрешить MCP-доступ</strong><p className="mcp-access-hint">Общий доступ к выбранным документам для всех подключений аккаунта.</p></div>
-        <Button className="mcp-access-switch" role="switch" aria-label="Разрешить MCP-доступ" aria-checked={status.enabled}
-          disabled={pending||(!status.endpoint&&!status.enabled)} onClick={()=>void change('','PUT',{enabled:!status.enabled})}>{status.enabled?'Включён':'Выключен'}</Button>
+        <Switch.Root className="mcp-access-switch" aria-label="Разрешить MCP-доступ" checked={status.enabled}
+          disabled={pending||(!status.endpoint&&!status.enabled)} onCheckedChange={enabled=>void change('','PUT',{enabled})}>
+          <span aria-hidden="true">{status.enabled?'Включён':'Выключен'}</span>
+          <span className="mcp-access-switch-track" aria-hidden="true"><Switch.Thumb className="mcp-access-switch-thumb"/></span>
+        </Switch.Root>
       </div>
       {!status.enabled&&<p>При отключении все подключения отозваны. Выбранные документы сохраняются.</p>}
       {!status.endpoint&&<p>Адрес MCP-сервера не настроен.</p>}
-      {status.endpoint&&<div className="mcp-access-actions"><input aria-label="Адрес MCP-сервера" readOnly value={status.endpoint}/><Button onClick={()=>void navigator.clipboard.writeText(status.endpoint!)}>Копировать адрес</Button></div>}
+      {status.endpoint&&<div className="mcp-access-actions"><input aria-label="Адрес MCP-сервера" readOnly value={status.endpoint}/>
+        <IconButton className="mcp-access-copy" icon={addressCopied?Check:Copy} iconSize={18} label="Копировать адрес"
+          title={addressCopied?'Скопировано':'Копировать адрес'} onBlur={()=>setAddressCopied(false)}
+          onClick={async()=>{try{await navigator.clipboard.writeText(status.endpoint!);setAddressCopied(true);}catch(e){setError(errorMessage(e));}}}/></div>}
     </section>
     <section className="mcp-access-panel">
       <div className="mcp-access-heading"><strong>Разрешённые документы</strong><span>{chosen.size} / {status.documentLimit}</span></div>

@@ -6,10 +6,15 @@ test('MCP account settings are usable on mobile without any open document',async
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   const panel=await openAccountMcp(page);
+  await expect(panel.getByRole('heading',{name:'MCP-доступ',exact:true})).toHaveCount(0);
   const toggle=panel.getByRole('switch',{name:'Разрешить MCP-доступ'});
   await expect(toggle).toHaveAttribute('aria-checked','false');
   const address=panel.getByLabel('Адрес MCP-сервера');
   const copy=panel.getByRole('button',{name:'Копировать адрес'});
+  await expect(copy.locator('svg')).toBeVisible();
+  await expect(copy).toHaveText('');
+  await expect(toggle.getByText('Выключен',{exact:true})).toBeVisible();
+  await expect(toggle.locator('.mcp-access-switch-thumb')).toBeVisible();
   for(const width of [390,1280]){
     await page.setViewportSize({width,height:844});
     await address.focus();
@@ -23,9 +28,15 @@ test('MCP account settings are usable on mobile without any open document',async
     expect(focus.clearance).toBeGreaterThanOrEqual(0);
   }
   await page.setViewportSize({width:390,height:844});
+  await page.context().grantPermissions(['clipboard-read','clipboard-write']);
+  await copy.click();
+  await expect(copy).toHaveAttribute('title','Скопировано');
+  await expect.poll(()=>page.evaluate(()=>navigator.clipboard.readText())).toBe(await address.inputValue());
   await expect(panel.getByText('Нет редактируемых документов.')).toBeVisible();
-  await toggle.click();
+  await toggle.focus();
+  await page.keyboard.press('Space');
   await expect(toggle).toHaveAttribute('aria-checked','true');
+  await expect(toggle.getByText('Включён',{exact:true})).toBeVisible();
   await panel.getByRole('button',{name:'Создать API-токен'}).click();
   const secret=panel.getByLabel('Новый API-токен');
   await expect(secret).toBeVisible();
