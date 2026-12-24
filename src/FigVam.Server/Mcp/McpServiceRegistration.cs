@@ -57,12 +57,12 @@ public static class McpServiceRegistration
                 if (name == "manage_preview_session" && arguments?.ContainsKey("action") == true)
                     return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null, "Use operation, not action.");
                 var registry = http.RequestServices.GetRequiredService<McpAccessRegistry>();
-                var global = name is "list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors" or "get_tool_schema";
+                var global = IsAccountTool(name);
                 var allowed = registry.Documents(grant.UserId);
                 Guid documentId = Guid.Empty;
                 if (arguments?.TryGetValue("targetDocumentId", out var target) == true)
                 {
-                    if (target.ValueKind != JsonValueKind.String || !target.TryGetGuid(out documentId) || documentId == Guid.Empty || global)
+                    if (target.ValueKind != JsonValueKind.String || !target.TryGetGuid(out documentId) || documentId == Guid.Empty || global && !IsStaticDiscoveryTool(name))
                         return McpReadTools.Result("INVALID_DOCUMENT_TARGET", null);
                 }
                 else if (!global)
@@ -71,6 +71,8 @@ public static class McpServiceRegistration
                         return McpReadTools.Result("DOCUMENT_TARGET_REQUIRED", null, "Select a document from list_documents and pass targetDocumentId.");
                     documentId = allowed[0];
                 }
+                if (global && documentId != Guid.Empty && !allowed.Contains(documentId))
+                    return McpReadTools.Result("DOCUMENT_SCOPE_MISMATCH", null);
                 if (!global)
                 {
                     if (!allowed.Contains(documentId))
@@ -86,7 +88,36 @@ public static class McpServiceRegistration
                 {
                     if (arguments?.ContainsKey("responseFormat") == true)
                         context.Params.Arguments = arguments.Where(p => p.Key != "responseFormat").ToDictionary(p => p.Key, p => p.Value);
-                    return FormatResponse(await next(context, ct), responseFormat);
+                    CallToolResult? ExplainArgumentError()
+                    {
+                        var exact = http.RequestServices.GetRequiredService<McpToolCatalog>().Get(name, full: true);
+                        if (exact is null || McpBatchArgumentDiagnostics.ExplainStandalone(
+                            JsonSerializer.SerializeToElement(arguments ?? new Dictionary<string, JsonElement>()),
+                            System.Text.Json.Nodes.JsonNode.Parse(exact.InputSchema.GetRawText())!.AsObject()) is not { } diagnostic)
+                            return null;
+                        var error = McpReadTools.Result(diagnostic.Code, new { status = "REJECTED", code = diagnostic.Code,
+                            propertyPath = diagnostic.Property, diagnostic.Expected, diagnostic.Actual, message = diagnostic.Message });
+                        error.IsError = true;
+                        return error;
+                    }
+
+                    CallToolResult result;
+                    try
+                    {
+                        result = await next(context, ct);
+                        if (result.IsError == true && result.StructuredContent is null)
+                            result = ExplainArgumentError() ?? result;
+                    }
+                    catch (Exception ex) when (ex is ArgumentException or JsonException)
+                    {
+                        // SDK argument binding throws before invoking the typed method.
+                        // Only replace the error when the exact published schema identifies
+                        // an offending argument; unrelated application failures still propagate.
+                        var diagnostic = ExplainArgumentError();
+                        if (diagnostic is null) throw;
+                        result = diagnostic;
+                    }
+                    return FormatResponse(result, responseFormat);
                 }
                 finally
                 {
@@ -202,7 +233,7 @@ public static class McpServiceRegistration
         foreach (var tool in tools)
             if (McpBatchTools.StandaloneSchema(tool.Name) is { } commandSchema)
                 tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);
-        foreach (var tool in tools.Where(t => t.Name is not ("list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors" or "get_tool_schema")))
+        foreach (var tool in tools.Where(t => !IsAccountTool(t.Name)))
         {
             var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
             schema["properties"]!["targetDocumentId"] = TargetDocumentSchema();
@@ -222,6 +253,11 @@ public static class McpServiceRegistration
             tool.InputSchema = JsonSerializer.SerializeToElement(schema);
         }
     }
+
+    internal static bool IsStaticDiscoveryTool(string name) => name is "list_commands" or "get_command_schema" or
+        "get_tool_schema" or "get_behavior_schema" or "get_guided_scenario_schema" or "list_token_types" or "get_token_schema" or "list_icons";
+    internal static bool IsAccountTool(string name) => IsStaticDiscoveryTool(name) ||
+        name is "list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors";
 
     internal static System.Text.Json.Nodes.JsonNode ResponseFormatSchema() =>
         System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","enum":["both","text","structured"],"default":"both","description":"JSON format; images remain."}""")!;

@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Text.Json;
 using ModelContextProtocol.Server;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
 using FigVam.Domain.Preview;
 using FigVam.Domain.Tokens;
 using FigVam.Application.Documents;
@@ -11,6 +13,13 @@ namespace FigVam.Server.Tests;
 
 public sealed class DocumentCommandRegistryTests
 {
+    private static ServiceProvider CreateMcpServices()
+    {
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
+        builder.AddDocumentMcp();
+        return builder.Services.BuildServiceProvider();
+    }
+
     [Fact]
     public void RegistryCoversTheTypedCommandContractWithoutDuplicates()
     {
@@ -35,8 +44,9 @@ public sealed class DocumentCommandRegistryTests
     [Fact]
     public void DiscoveryCoversExecutableBindings()
     {
-        var tools = new McpBatchTools(null!, null!, null!);
-        var discovered = tools.ListCommands(limit: 100).StructuredContent!.Value.GetProperty("items").EnumerateArray()
+        using var services = CreateMcpServices();
+        var tools = new McpBatchTools(null!, null!, null!, services.GetRequiredService<McpToolCatalog>());
+        var discovered = tools.ListCommands(limit: 100, mutationsOnly: true).StructuredContent!.Value.GetProperty("items").EnumerateArray()
             .Where(item => item.GetProperty("supportsBatch").GetBoolean())
             .Select(item => item.GetProperty("name").GetString()).ToArray();
         Assert.Equal(discovered.OrderBy(x => x), McpBatchTools.SupportedCommands.OrderBy(x => x));
@@ -53,21 +63,22 @@ public sealed class DocumentCommandRegistryTests
     [Fact]
     public void StandaloneDiscoveryMatchesEveryPublishedMutationSignature()
     {
-        var tools = new McpBatchTools(null!, null!, null!);
-        var methods = new[] { typeof(McpWriteTools), typeof(McpGroupTools), typeof(McpAssetTools) }
+        using var services = CreateMcpServices();
+        var tools = new McpBatchTools(null!, null!, null!, services.GetRequiredService<McpToolCatalog>());
+        var methods = new[] { typeof(McpWriteTools), typeof(McpGroupTools), typeof(McpAssetTools), typeof(McpAuthoringTools) }
             .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Public))
             .Select(m => (Method: m, Tool: m.GetCustomAttribute<McpServerToolAttribute>()))
-            .Where(item => item.Tool is not null && item.Tool.Name is not ("list_assets" or "get_asset_info" or "find_asset_usages"))
+            .Where(item => item.Tool is not null && item.Tool.ReadOnly != true)
             .ToDictionary(item => item.Tool!.Name!, item => item.Method);
-        var commands = tools.ListCommands(limit: 100).StructuredContent!.Value.GetProperty("items").EnumerateArray()
+        var commands = tools.ListCommands(limit: 100, mutationsOnly: true).StructuredContent!.Value.GetProperty("items").EnumerateArray()
             .Where(item => item.GetProperty("supportsStandalone").GetBoolean())
             .Select(item => item.GetProperty("name").GetString()!).ToArray();
-        Assert.Equal(methods.Keys.Order(StringComparer.Ordinal), commands.Order(StringComparer.Ordinal));
-        foreach (var command in commands)
+        Assert.All(methods.Keys, name => Assert.Contains(name, commands));
+        foreach (var command in methods.Keys)
         {
             var parameters = methods[command].GetParameters().Where(p => p.ParameterType != typeof(CancellationToken)).ToArray();
             var schema = tools.GetCommandSchema(command).StructuredContent!.Value.GetProperty("standaloneInputSchema");
-            Assert.Equal(parameters.Select(p => p.Name).Append("targetDocumentId").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal),
+            Assert.Equal(parameters.Select(p => p.Name).Append("targetDocumentId").Append("responseFormat").Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal),
                 schema.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
             Assert.Equal(parameters.Where(p => !p.HasDefaultValue).Select(p => p.Name).Order(StringComparer.Ordinal),
                 schema.GetProperty("required").EnumerateArray().Select(p => p.GetString()).Order(StringComparer.Ordinal));
@@ -77,7 +88,8 @@ public sealed class DocumentCommandRegistryTests
     [Fact]
     public void DiscoveryPublishesExactNamedEnumsAndBatchResultReferences()
     {
-        var tools = new McpBatchTools(null!, null!, null!);
+        using var services = CreateMcpServices();
+        var tools = new McpBatchTools(null!, null!, null!, services.GetRequiredService<McpToolCatalog>());
         JsonElement Schema(string command) => tools.GetCommandSchema(command).StructuredContent!.Value;
         Assert.Equal(Enum.GetNames<PreviewEvent>(), Schema("create_scenario").GetProperty("batchInputSchema")
             .GetProperty("properties").GetProperty("event").GetProperty("enum").EnumerateArray().Select(v => v.GetString()));

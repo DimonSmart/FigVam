@@ -82,6 +82,9 @@ tunnel-client, а не ChatGPT; в плагине не надо вводить �
 
 ## Инструменты
 
+`list_commands` обнаруживает опубликованные инструменты и пакетные команды, включая управление документом и историю; используйте `search`, `category`, `mutationsOnly=true`, offset/limit. `get_command_schema` понимает имя любой опубликованной операции. Статические discovery-инструменты доступны с активной авторизацией даже до создания первого документа. Ошибки привязки аргументов сообщают propertyPath, expected и actual без исходных секретных значений.
+
+
 Для снижения нагрузки на контекст передавайте `responseFormat:"structured"` (или `"text"`), чтобы получить только одно JSON-представление; `both` остаётся совместимым значением по умолчанию. Изображения сохраняются в любом режиме. `get_screen_layout` по умолчанию возвращает только bounds; для renderNodes/overrides укажите `includeRenderNodes:true`. Для подробного дерева используйте limit/offset и propertyNames. Большой Dataset читается `get_dataset_fixture(datasetId, path="/products", offset=0, limit=20, fields=["name","price"])`; `full=true` возвращает исходный fixtureJson. В Inspection одинаковые actions/availableActions не дублируются, runtimeAddress сохраняет дополнительный контекст составных/повторяемых узлов; для обычного узла достаточны occurrenceId, role и surfaceId.
 
 

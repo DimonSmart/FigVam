@@ -103,7 +103,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             ? Read(query with { Theme = Enum.Parse<TokenTheme>(theme) }, ct)
             : Task.FromResult(Result("INVALID_THEME", null, "Theme must be Light or Dark."));
 
-    [McpServerTool(Name = "get_document"), Description("Read document name, revision and first pages. Use list_pages for more. Use list_assets for the current coverAssetId and set_document_cover to change it.")]
+    [McpServerTool(Name = "get_document", ReadOnly = true), Description("Read document name, revision and first pages. Use list_pages for more. Use list_assets for the current coverAssetId and set_document_cover to change it.")]
     public async Task<CallToolResult> GetDocument(CancellationToken ct, int offset = 0, int limit = 50, long? revision = null)
     {
         if (ValidatePage(offset, limit) is { } invalid) return invalid;
@@ -115,11 +115,11 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             hasMore = (long)offset + limit < pages.Response.Total });
     }
 
-    [McpServerTool(Name = "list_pages"), Description("List pages at a document revision.")]
+    [McpServerTool(Name = "list_pages", ReadOnly = true), Description("List pages at a document revision.")]
     public Task<CallToolResult> ListPages(int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default) =>
         Read(new("pages", Offset: offset, Limit: limit, Fields: "name,childCount", Revision: revision), ct);
 
-    [McpServerTool(Name = "list_screens"), Description("List screens on the specified page.")]
+    [McpServerTool(Name = "list_screens", ReadOnly = true), Description("List screens on the specified page.")]
     public Task<CallToolResult> ListScreens(Guid pageId, int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default) =>
         Read(new("page-screens", pageId, offset, limit, Fields: "name,dimensions,childCount", Revision: revision), ct);
 
@@ -127,7 +127,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     public Task<CallToolResult> ListGuides(Guid screenId, long? revision = null, CancellationToken ct = default) =>
         Read(new("screen", screenId, Fields: "guides", Revision: revision), ct);
 
-    [McpServerTool(Name = "get_screen"), Description("Read screen dimensions and root nodes.")]
+    [McpServerTool(Name = "get_screen", ReadOnly = true), Description("Read screen dimensions and root nodes.")]
     public Task<CallToolResult> GetScreen(Guid screenId, long? revision = null, CancellationToken ct = default) =>
         Read(new("screen", screenId, Depth: 1, Fields: "name,dimensions,kind,childCount,parentId", Revision: revision), ct);
 
@@ -135,7 +135,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     public Task<CallToolResult> GetNode(Guid nodeId, long? revision = null, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default, int depth = 1, string? fields = null, string[]? propertyNames = null) =>
         ReadThemed(new("node", nodeId, Depth: depth, Fields: fields ?? "name,kind,properties,childCount,parentId,tabControl,controlTemplate,semanticKey", Revision: revision, IncludeResolvedProperties: includeResolvedProperties) { PropertyNames = propertyNames }, theme, ct);
 
-    [McpServerTool(Name = "list_children"), Description("List ordered children of a screen or container.")]
+    [McpServerTool(Name = "list_children", ReadOnly = true), Description("List ordered children of a screen or container.")]
     public Task<CallToolResult> ListChildren(Guid parentId, int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default) =>
         Read(new("children", parentId, offset, limit, Fields: "name,kind,childCount,parentId", Revision: revision), ct);
 
@@ -143,7 +143,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     public Task<CallToolResult> GetScreenTree(Guid screenId, int? depth = null, int offset = 0, int limit = 25, long? revision = null, bool includeProperties = false, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default, Guid? rootNodeId = null, string[]? propertyNames = null, string? semanticKey = null) =>
         ReadThemed(new("nodes", rootNodeId, Offset: offset, Limit: limit, Fields: includeProperties ? "name,kind,childCount,parentId,properties,tabControl,controlTemplate,semanticKey" : "name,kind,childCount,parentId,semanticKey", ScreenId: screenId, SemanticKey: semanticKey, Revision: revision, MaxDepth: depth ?? (semanticKey is null ? 3 : (int?)null), IncludeResolvedProperties: includeResolvedProperties) { PropertyNames = propertyNames }, theme, ct);
 
-    [McpServerTool(Name = "list_node_types"), Description("List node kinds supported by the document profile.")]
+    [McpServerTool(Name = "list_node_types", ReadOnly = true), Description("List node kinds supported by the document profile.")]
     public async Task<CallToolResult> ListNodeTypes(CancellationToken ct)
     {
         var r = await queries.ReadProfileAsync(Grant.DocumentId, null, Actor, ct);
@@ -232,7 +232,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result("OK", McpTokenSchemas.Describe(tokenType, compact));
     }
 
-    [McpServerTool(Name = "list_tokens"), Description("List design tokens and Light/Dark values.")]
+    [McpServerTool(Name = "list_tokens", ReadOnly = true), Description("List design tokens and Light/Dark values.")]
     public async Task<CallToolResult> ListTokens(int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default)
     {
         if (ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
@@ -248,7 +248,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response);
     }
 
-    [McpServerTool(Name = "list_scenarios"), Description("List interactive scenarios on a screen.")]
+    [McpServerTool(Name = "list_scenarios", ReadOnly = true), Description("List interactive scenarios on a screen.")]
     public async Task<CallToolResult> ListScenarios(Guid screenId, int offset = 0, int limit = 50, long? revision = null, CancellationToken ct = default)
     {
         if (ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
@@ -256,7 +256,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response);
     }
 
-    [McpServerTool(Name = "get_screen_layout"), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. Bounds only by default; set includeRenderNodes=true for renderer nodes and overrides; nodeId selects one authored or runtime layout occurrence before pagination. designDataPreview=true returns read-only design collection occurrences using saved data; preview=true or runtime overrides use the full Preview projection. To read a live Preview stack, pass previewSessionId and previewSessionVersion from simulate_preview; omit previewSurfaceId (or use the empty UUID) for the base screen or pass a runtime surface ID for an overlay or popup. With a session, screenId may be omitted and is resolved from the surface; a supplied screenId must match. The session theme and viewport are authoritative. The detailed response includes all overlaySurfaces and overlayInstances; bounds-only mode omits overlayInstances and dynamic part details. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
+    [McpServerTool(Name = "get_screen_layout", ReadOnly = true), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. Bounds only by default; set includeRenderNodes=true for renderer nodes and overrides; nodeId selects one authored or runtime layout occurrence before pagination. designDataPreview=true returns read-only design collection occurrences using saved data; preview=true or runtime overrides use the full Preview projection. To read a live Preview stack, pass previewSessionId and previewSessionVersion from simulate_preview; omit previewSurfaceId (or use the empty UUID) for the base screen or pass a runtime surface ID for an overlay or popup. With a session, screenId may be omitted and is resolved from the surface; a supplied screenId must match. The session theme and viewport are authoritative. The detailed response includes all overlaySurfaces and overlayInstances; bounds-only mode omits overlayInstances and dynamic part details. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
     public async Task<CallToolResult> GetScreenLayout(Guid screenId = default, int offset = 0, int limit = 25, long? revision = null, string theme = "Light", Dictionary<Guid, double>? numericValues = null,
         Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,

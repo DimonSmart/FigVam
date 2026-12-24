@@ -306,7 +306,7 @@ public sealed class McpProtocolTests
         } }, true);
         Assert.Equal("ICON_NOT_FOUND", invalidIconBatch.GetProperty("code").GetString());
         Assert.True(invalidIconBatch.GetProperty("rolledBack").GetBoolean());
-        var commands = await Call("list_commands", new { limit = 100 });
+        var commands = await Call("list_commands", new { limit = 100, mutationsOnly = true });
         foreach (var item in commands.GetProperty("items").EnumerateArray().Where(x => x.GetProperty("supportsStandalone").GetBoolean()))
         {
             var name = item.GetProperty("name").GetString()!;

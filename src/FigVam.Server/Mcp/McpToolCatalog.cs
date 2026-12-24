@@ -28,7 +28,11 @@ public sealed class McpToolCatalog
     internal static void ApplyCompact(Tool tool)
     {
         tool.InputSchema = JsonSerializer.SerializeToElement(Compact(tool.Name, JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject()));
-        tool.Description = tool.Name switch
+        tool.Description = CompactDescription(tool);
+    }
+
+    private static string? CompactDescription(Tool tool) =>
+        tool.Name switch
         {
             "simulate_preview" => "Start a Preview with screenId and events, or continue with sessionId, sessionVersion, operationId and events (omit screenId). Summary is default; Changes reports changes, Inspection lists addressable controls/collections, Full is diagnostic. Use get_tool_schema(full=true) for runtime address and paging details.",
             "manage_preview_session" => "Inspect or manage an isolated Preview/Playground session. operation selects the action; sessionVersion and operationId guard changes. Use get_tool_schema(full=true) for operation-specific arguments.",
@@ -36,7 +40,10 @@ public sealed class McpToolCatalog
             "get_screen_layout" => "Read computed bounds and diagnostics. Filter with nodeId, offset, limit; includeRenderNodes controls renderer details. A Preview session uses previewSessionId and previewSessionVersion; optionally select a surface. Full details: get_tool_schema(full=true).",
             _ => tool.Description
         };
-    }
+
+    internal sealed record PublishedTool(string Name, string Description, bool ReadOnly);
+    internal PublishedTool[] Describe() => exact.Values.Select(t => new PublishedTool(t.Name,
+        CompactDescription(t) ?? "", t.Annotations?.ReadOnlyHint == true)).OrderBy(t => t.Name, StringComparer.Ordinal).ToArray();
 
     internal Tool[] List() => exact.Values.OrderBy(t => t.Name, StringComparer.Ordinal).Select(Clone).ToArray();
 

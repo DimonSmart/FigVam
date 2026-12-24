@@ -46,6 +46,18 @@ public sealed class McpAuthoringCompletenessTests
         Assert.Equal("products", connectorList.GetProperty("connectorIds")[0].GetString());
         Assert.DoesNotContain("does-not-exist", connectorList.GetRawText());
         Assert.DoesNotContain("secret-marker", connectorList.GetRawText());
+        // Discovery is available even when no document exists.
+        var firstPage = await Call("list_commands", new { limit = 100 });
+        var secondPage = await Call("list_commands", new { offset = 100, limit = 100 });
+        var discovered = firstPage.GetProperty("items").EnumerateArray().Concat(secondPage.GetProperty("items").EnumerateArray()).ToArray();
+        Assert.Equal(discovered.Length, firstPage.GetProperty("total").GetInt32());
+        Assert.Equal(published.Select(t => t.Name).Order(), discovered.Where(d => d.GetProperty("supportsStandalone").GetBoolean()).Select(d => d.GetProperty("name").GetString()).Order());
+        Assert.Equal(McpBatchTools.SupportedCommands.Order(), discovered.Where(d => d.GetProperty("supportsBatch").GetBoolean()).Select(d => d.GetProperty("name").GetString()).Order());
+        Assert.Equal("account", (await Call("get_command_schema", new { command = "create_document" })).GetProperty("scope").GetString());
+        Assert.True((await Call("get_command_schema", new { command = "get_document" })).GetProperty("readOnly").GetBoolean());
+        Assert.True((await Call("get_command_schema", new { command = "undo_document" })).GetProperty("mutatesDocument").GetBoolean());
+        Assert.Contains((await Call("get_behavior_schema")).GetProperty("actionKinds").EnumerateArray(), k => k.GetString() == "navigate");
+        await Call("list_commands", new { targetDocumentId = Guid.NewGuid() }, true);
         var documentId = Guid.NewGuid();
         await Call("create_document", new { newDocumentId = documentId, name = "Before" });
         await Call("rename_document", new { name = "Renamed" });
@@ -69,6 +81,16 @@ public sealed class McpAuthoringCompletenessTests
         await Call("remove_node_properties", new { nodeId, properties = new[] { "textStyle" }, expectedRevision = await Revision() });
         await Call("delete_style", new { styleId, expectedRevision = await Revision() });
         Assert.Empty((await Call("list_styles")).GetProperty("items").EnumerateArray());
+        var beforeInvalidVariant = await Revision();
+        var missingVariant = await Call("create_screen_variant", new { screenId, name = "Missing" }, true);
+        Assert.Equal("INVALID_TOOL_ARGUMENTS", missingVariant.GetProperty("code").GetString());
+        Assert.Equal("arguments.variantId", missingVariant.GetProperty("propertyPath").GetString());
+        Assert.Equal("Missing", missingVariant.GetProperty("actual").GetString());
+        var invalidVariant = await Call("create_screen_variant", new { screenId, variantId = "not-a-guid", name = "Invalid" }, true);
+        Assert.Equal("INVALID_TOOL_ARGUMENTS", invalidVariant.GetProperty("code").GetString());
+        Assert.Equal("arguments.variantId", invalidVariant.GetProperty("propertyPath").GetString());
+        Assert.DoesNotContain("not-a-guid", invalidVariant.GetRawText());
+        Assert.Equal(beforeInvalidVariant, await Revision());
         var variantId = Guid.NewGuid();
         await Call("create_screen_variant", new { screenId, variantId, name = "Option" });
         await Call("set_screen_variant_properties", new { screenId, variantId, nodeId, properties = new { text = "Variant" }, expectedRevision = await Revision() });
