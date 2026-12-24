@@ -106,9 +106,10 @@ public sealed class DocumentFileImportTests : IDisposable
     public async Task OwnerWriteFailureRollsBackSnapshotAndAllowsLaterCleanImport()
     {
         var journal = Journal(); var document = Document();
-        Assert.Null(await journal.ReadAsync(document.Id)); // Create empty storage schema for fault injection.
+        await journal.InitializeAsync(document);
         using var connection = new SqliteConnection($"Data Source={Path.Combine(directory, $"{document.Id:N}.sqlite")};Pooling=False");
         connection.Open(); using var sql = connection.CreateCommand();
+        sql.CommandText = "DELETE FROM snapshots; DELETE FROM document_metadata;"; sql.ExecuteNonQuery();
         sql.CommandText = "CREATE TRIGGER fail_owner BEFORE INSERT ON members BEGIN SELECT RAISE(ABORT,'injected failure'); END;";
         sql.ExecuteNonQuery();
         var bytes = await File(new(1, 0, null, document), DocumentFileFormat.Json);

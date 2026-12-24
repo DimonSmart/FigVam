@@ -711,7 +711,11 @@ public sealed class McpProtocolTests
         Assert.False(disabled.GetProperty("enabled").GetBoolean());
         Assert.False(server.LogContains(token), "MCP secret appeared in server logs.");
         foreach (var file in Directory.EnumerateFiles(directory, "*", SearchOption.AllDirectories))
-            Assert.False(System.Text.Encoding.UTF8.GetString(await File.ReadAllBytesAsync(file)).Contains(token, StringComparison.Ordinal), "MCP secret persisted on disk.");
+        {
+            await using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            Assert.False((await reader.ReadToEndAsync()).Contains(token, StringComparison.Ordinal), "MCP secret persisted on disk.");
+        }
     }
 
     [Fact]

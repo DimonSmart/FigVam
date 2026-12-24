@@ -22,7 +22,9 @@ public sealed class McpAccessRegistryTests
         Assert.Equal("alice", registry.Resolve(first.Token)!.UserId);
         Assert.Equal("bob", registry.Resolve(bob.Token)!.UserId);
         Assert.Null(registry.ResolveOAuth("bob", oauth.Id));
-        Assert.DoesNotContain(first.Token, System.Text.Encoding.UTF8.GetString(File.ReadAllBytes(path)));
+        using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+        using (var reader = new StreamReader(stream))
+            Assert.DoesNotContain(first.Token, reader.ReadToEnd());
         registry = new McpAccessRegistry(path);
         Assert.Equal(new[]{doc}, registry.Documents("alice"));
         Assert.NotNull(registry.Resolve(first.Token));

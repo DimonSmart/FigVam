@@ -69,7 +69,9 @@ public sealed class DocumentFileImportApiTests
                 Assert.Equal(415, (int)(await Post(client, "/api/v1/documents/import/document.json", [], "text/plain")).StatusCode);
                 Assert.Equal(413, (int)(await Post(client, "/api/v1/documents/import/document.json", new byte[DocumentJsonFormat.MaxBytes + 1], "application/json")).StatusCode);
                 Assert.Equal(413, (int)(await Post(client, "/api/v1/documents/import/container.figvam", new byte[DocumentFileReader.MaxContainerBytes + 1], "application/zip")).StatusCode);
-                Assert.Equal(2, Directory.GetFiles(directory, "*.sqlite").Length);
+                Assert.Equal(ids.Count, Directory.GetFiles(directory, "*.sqlite")
+                    .Count(file => Guid.TryParseExact(Path.GetFileNameWithoutExtension(file), "N", out _)));
+                Assert.All(ids, id => Assert.True(System.IO.File.Exists(Path.Combine(directory, $"{id:N}.sqlite"))));
                 foreach (var name in new[] { nameof(DocumentImportResponse), nameof(DocumentImportFailure), nameof(DocumentReadDiagnostic) })
                     Assert.Equal(200, (int)(await client.GetAsync($"/api/v1/schemas/{name}.json")).StatusCode);
                 var openapi = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;

@@ -251,9 +251,10 @@ public sealed class DocumentAssetContainerTests : IDisposable
     public async Task AnyStorageFailureRollsBackAssetsSnapshotAndOwner(string table)
     {
         var document = Document(); var journal = Journal("rollback");
-        Assert.Null(await journal.ReadAsync(document.Id));
+        await journal.InitializeAsync(document);
         using var connection = new SqliteConnection($"Data Source={Path.Combine(directory, "rollback", $"{document.Id:N}.sqlite")};Pooling=False");
         connection.Open(); using var sql = connection.CreateCommand();
+        sql.CommandText = "DELETE FROM snapshots; DELETE FROM document_metadata;"; sql.ExecuteNonQuery();
         sql.CommandText = $"CREATE TRIGGER fail_import BEFORE INSERT ON {table} BEGIN SELECT RAISE(ABORT,'injected failure'); END;"; sql.ExecuteNonQuery();
         var bytes = Archive(Files(document));
         await Assert.ThrowsAsync<SqliteException>(() => new DocumentFileImporter(Reader(), journal).ImportAsync(new(DocumentFileFormat.FigVam, new MemoryStream(bytes)), importer));

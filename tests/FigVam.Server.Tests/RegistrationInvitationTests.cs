@@ -146,7 +146,7 @@ public sealed class RegistrationInvitationTests
                 Assert.DoesNotContain(RegistrationInvitations.HashCode(created.Code)!,json);
                 Assert.Contains(created.Invitation.Id,json);
             }
-            using (var db=new SqliteConnection("Data Source="+Path.Combine(storage,"figvam-identity.sqlite")))
+            using (var db=new SqliteConnection("Data Source="+Path.Combine(storage,"figvam-identity.sqlite")+";Pooling=False"))
             {
                 await db.OpenAsync();
                 using var query=db.CreateCommand();query.CommandText="SELECT CodeHash FROM RegistrationInvitations WHERE Id=$id";
@@ -197,7 +197,7 @@ public sealed class RegistrationInvitationTests
             using(var response=await first.Post("/api/auth/prepare-registration",new {code=revoked.Code})) Assert.Equal(HttpStatusCode.BadRequest,response.StatusCode);
             var expired=await Create();
             var priorExpiredState=await Prepare(first,expired.Code);
-            using(var db=new SqliteConnection("Data Source="+Path.Combine(storage,"figvam-identity.sqlite")))
+            using(var db=new SqliteConnection("Data Source="+Path.Combine(storage,"figvam-identity.sqlite")+";Pooling=False"))
             {
                 await db.OpenAsync();using var query=db.CreateCommand();
                 query.CommandText="UPDATE RegistrationInvitations SET ExpiresUtc='2000-01-01 00:00:00' WHERE Id=$id";
@@ -228,7 +228,7 @@ public sealed class RegistrationInvitationTests
             }
             // Simulate the prior database version: its Identity tables exist, but
             // there is no invitation table yet.
-            using(var db=new SqliteConnection("Data Source="+Path.Combine(storage,"figvam-identity.sqlite")))
+            using(var db=new SqliteConnection("Data Source="+Path.Combine(storage,"figvam-identity.sqlite")+";Pooling=False"))
             {
                 await db.OpenAsync();using var command=db.CreateCommand();
                 command.CommandText="DROP TABLE RegistrationInvitations";await command.ExecuteNonQueryAsync();
