@@ -49,7 +49,7 @@ public static class McpServiceRegistration
                 if (name == "manage_preview_session" && arguments?.ContainsKey("action") == true)
                     return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null, "Use operation, not action.");
                 var registry = http.RequestServices.GetRequiredService<McpAccessRegistry>();
-                var global = name is "list_documents" or "create_document" or "get_server_info";
+                var global = name is "list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors";
                 var allowed = registry.Documents(grant.UserId);
                 Guid documentId = Guid.Empty;
                 if (arguments?.TryGetValue("targetDocumentId", out var target) == true)
@@ -159,7 +159,7 @@ public static class McpServiceRegistration
                 foreach (var tool in result.Tools)
                     if (McpBatchTools.StandaloneSchema(tool.Name) is { } commandSchema)
                         tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);
-                foreach (var tool in result.Tools.Where(t => t.Name is not ("list_documents" or "create_document" or "get_server_info")))
+                foreach (var tool in result.Tools.Where(t => t.Name is not ("list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors")))
                 {
                     var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
                     schema["properties"]!["targetDocumentId"] = TargetDocumentSchema();
@@ -182,6 +182,7 @@ public static class McpServiceRegistration
             .WithTools<McpPackageTools>()
             .WithTools<McpHistoryTools>()
             .WithTools<McpDocumentTools>()
+            .WithTools<McpAuthoringTools>()
             .WithTools<McpRenderTools>()
             .WithTools<McpPreviewTools>()
             .WithTools<McpGuidedScenarioTools>()

@@ -56,6 +56,7 @@ public sealed class RemoteJsonReader : IRemoteJsonReader, IRemoteJsonConnectorCa
         }
     }
 
+    public IReadOnlyList<string> ListAllowedIds() => destinations.Keys.Order(StringComparer.Ordinal).ToArray();
     public bool IsAllowed(string connectorId) => connectorId is not null && destinations.ContainsKey(connectorId);
 
     public async Task<RemoteJsonResult> ReadAsync(string connectorId, CancellationToken cancellationToken = default)

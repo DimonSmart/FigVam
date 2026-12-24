@@ -410,6 +410,14 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<EditScreenGuidesCommand, MoveGuideArguments>("move_guide", "Layout", "Move a shared guide without changing its orientation.", true, StandaloneRevision.Required, ["screenId"], []);
         RegisterStandalone<EditScreenGuidesCommand, DeleteGuideArguments>("delete_guide", "Layout", "Delete a shared screen guide.", true, StandaloneRevision.Required, ["screenId"], []);
         RegisterStandalone<DeleteScreenCommand, DeleteScreenArguments>("delete_screen", "Screen", "Delete a screen and its contents at the expected revision. Retained references block deletion.", true, StandaloneRevision.Required, ["screenId"], []);
+        RegisterStandalone<UpsertStyleCommand, UpsertStyleArguments>("upsert_style", "Style", "Create or replace a reusable text or border style.", true, StandaloneRevision.Required, [], ["list_styles", "get_style_usages"]);
+        RegisterStandalone<DeleteStyleCommand, DeleteStyleArguments>("delete_style", "Style", "Delete an unused style.", true, StandaloneRevision.Required, [], ["get_style_usages"]);
+        RegisterStandalone<RenameDocumentCommand, RenameDocumentArguments>("rename_document", "Document", "Rename the selected document.", true, StandaloneRevision.None, [], ["get_document"]);
+        RegisterStandalone<DeletePageCommand, DeletePageArguments>("delete_page", "Document", "Delete a page and its contents at an exact revision.", true, StandaloneRevision.Required, ["pageId"], ["list_pages"]);
+        RegisterStandalone<RestoreDocumentVersionCommand, RestoreVersionArguments>("restore_version", "Document", "Restore an immutable saved version as a new revision.", true, StandaloneRevision.None, ["versionId"], ["list_document_versions"]);
+        RegisterStandalone<ImportDesignTokensCommand, ImportDesignTokensArguments>("import_design_tokens", "Token", "Import DTCG Light and Dark tokens atomically.", true, StandaloneRevision.Required, [], ["get_token_schema", "list_tokens"]);
+        RegisterStandalone<SetDatasetConnectorCommand, SetDatasetConnectorArguments>("set_dataset_connector", "Dataset", "Attach a configured connector without fetching data.", true, StandaloneRevision.Required, [], ["list_dataset_connectors", "get_dataset"]);
+        RegisterStandalone<RemoveDatasetConnectorCommand, RemoveDatasetConnectorArguments>("remove_dataset_connector", "Dataset", "Remove a connector while preserving the fixture.", true, StandaloneRevision.Required, [], ["get_dataset"]);
         RegisterStandalone<SetDocumentCoverCommand, SetDocumentCoverArguments>("set_document_cover", "Document", "Set or replace the document cover with an existing image asset; explicit null clears it.", true, StandaloneRevision.Required, [], ["list_assets"]);
         RegisterStandalone<SaveDocumentCommand, SaveVersionArguments>("save_version", "Document", "Save a named immutable version of the document.", true, StandaloneRevision.None, ["versionId"], []);
         RegisterStandalone<GroupEditCommand, GroupNodesArguments>("group_nodes", "Layout", "Atomically group sibling nodes into a structural Group in all screen variants. The new node ID may be supplied or generated. Supply an optional name to name the group in the same operation; omit it or pass null for the default Group name.", true, StandaloneRevision.Required, ["nodeId"], []);
@@ -433,6 +441,22 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public Guid? PageId { get; init; }
         public string? Name { get; init; }
     }
+
+    private sealed class UpsertStyleArguments { public required DesignStyle Style { get; init; } }
+    private sealed class DeleteStyleArguments { public required Guid StyleId { get; init; } }
+    private sealed class RenameDocumentArguments { public required string Name { get; init; } }
+    private sealed class DeletePageArguments { public required Guid PageId { get; init; } }
+    private sealed class RestoreVersionArguments { public required Guid VersionId { get; init; } }
+    private sealed class ImportDesignTokensArguments
+    {
+        public required string LightJson { get; init; }
+        public required string DarkJson { get; init; }
+        public required IReadOnlyDictionary<string, TokenType> DimensionTypes { get; init; }
+        public IReadOnlyDictionary<string, TokenCategory>? DimensionCategories { get; init; }
+        public IReadOnlyDictionary<string, TokenCategory>? NumberCategories { get; init; }
+    }
+    private sealed class SetDatasetConnectorArguments { public required Guid DatasetId { get; init; } public required string ConnectorId { get; init; } }
+    private sealed class RemoveDatasetConnectorArguments { public required Guid DatasetId { get; init; } }
 
     private sealed class RenamePageArguments
     {

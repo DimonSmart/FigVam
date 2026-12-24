@@ -16,6 +16,36 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
     private readonly SemaphoreSlim slots = new(Math.Clamp(configuration.GetValue("Mcp:RenderConcurrency", 2), 1, 16));
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    internal async Task<(ScreenCaptureResult Capture, long? Revision)> CaptureAssetAsync(McpDocumentGrant grant, Guid assetId,
+        int maxSize, long? revision, Guid? versionId, CancellationToken ct)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct, grant.CaptureRevoked);
+        timeout.CancelAfter(TimeSpan.FromSeconds(45));
+        var token = timeout.Token;
+        var acquired = false;
+        try
+        {
+            await slots.WaitAsync(token);
+            acquired = true;
+            var read = await assets.ReadAsync(grant.DocumentId, assetId, new DocumentActor(grant.UserId), revision, versionId, token);
+            if (read.Content is not { } asset) return (new(read.Code), read.Revision);
+            if (!DocumentAssetValidator.IsImageContentType(asset.Asset.ContentType) || asset.Asset.Width <= 0 || asset.Asset.Height <= 0)
+                return (new("INVALID_IMAGE_ASSET"), read.Revision);
+            var scale = Math.Min(1d, (double)maxSize / Math.Max(asset.Asset.Width, asset.Asset.Height));
+            var width = Math.Max(1, (int)Math.Round(asset.Asset.Width * scale));
+            var height = Math.Max(1, (int)Math.Round(asset.Asset.Height * scale));
+            var bytes = await browser.ScreenshotAssetAsync(asset.Content, asset.Asset.ContentType, width, height, token);
+            token.ThrowIfCancellationRequested();
+            return (ScreenCaptureResult.FromPng(bytes), read.Revision);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        { return (new(grant.CaptureRevoked.IsCancellationRequested ? "ACCESS_DENIED" : "CAPTURE_TIMEOUT"), null); }
+        catch (PreviewBrowserUnavailableException) { return (new("RENDER_UNAVAILABLE"), null); }
+        catch (Exception error) when (error is IOException or Microsoft.Playwright.PlaywrightException or InvalidOperationException or TimeoutException)
+        { return (new("CAPTURE_FAILED"), null); }
+        finally { if (acquired) slots.Release(); }
+    }
+
     public async Task<ScreenCaptureResult> CaptureAsync(McpDocumentGrant grant, Guid screenId, long revision,
         CancellationToken ct, string? theme = null, int width = 0, int height = 0)
         => await CaptureWithOverridesAsync(grant, screenId, revision, new(), ct, theme, width, height);

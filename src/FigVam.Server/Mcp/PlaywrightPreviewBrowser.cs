@@ -102,6 +102,35 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
         }).WaitAsync(ct);
     }
 
+    internal async Task<byte[]> ScreenshotAssetAsync(byte[] content, string contentType, int width, int height, CancellationToken ct)
+    {
+        var instance = await GetBrowserAsync(ct);
+        await using var context = await instance.NewContextAsync(new()
+        {
+            ViewportSize = new() { Width = width, Height = height },
+            DeviceScaleFactor = 1, ServiceWorkers = ServiceWorkerPolicy.Block, AcceptDownloads = false
+        });
+        context.SetDefaultTimeout(15000);
+        const string html = """
+            <!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; style-src 'unsafe-inline'">
+            <style>html,body{margin:0;width:100%;height:100%;overflow:hidden}img{display:block;width:100%;height:100%;object-fit:contain}</style>
+            <img src="/asset">
+            """;
+        await context.RouteAsync("**/*", async route =>
+        {
+            if (route.Request.Method == "GET" && route.Request.Url == Origin + "asset-preview")
+                await route.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = html });
+            else if (route.Request.Method == "GET" && route.Request.Url == Origin + "asset")
+                await route.FulfillAsync(new() { ContentType = contentType, BodyBytes = content, Headers = new Dictionary<string, string> { ["X-Content-Type-Options"] = "nosniff" } });
+            else await route.AbortAsync();
+        }).WaitAsync(ct);
+        var page = await context.NewPageAsync().WaitAsync(ct);
+        await page.GotoAsync(Origin + "asset-preview").WaitAsync(ct);
+        await page.Locator("img").EvaluateAsync("image => image.decode()").WaitAsync(ct);
+        return await page.ScreenshotAsync(new() { Type = ScreenshotType.Png, Scale = ScreenshotScale.Css,
+            Animations = ScreenshotAnimations.Disabled, OmitBackground = true }).WaitAsync(ct);
+    }
+
     public async ValueTask DisposeAsync()
     {
         await lifecycle.WaitAsync();

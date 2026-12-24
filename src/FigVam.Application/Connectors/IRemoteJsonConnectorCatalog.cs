@@ -4,4 +4,5 @@ namespace FigVam.Application.Connectors;
 public interface IRemoteJsonConnectorCatalog
 {
     bool IsAllowed(string connectorId);
+    IReadOnlyList<string> ListAllowedIds();
 }

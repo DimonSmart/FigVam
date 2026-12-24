@@ -82,6 +82,11 @@ tunnel-client, а не ChatGPT; в плагине не надо вводить �
 
 ## Инструменты
 
+Редактирование и восстановление: `rename_document`, `delete_page`, `restore_version` (ID из `list_document_versions`).
+Стили TextStyle/BorderStyle: `list_styles` (поиск или styleId), `get_style_usages`, `upsert_style`, `delete_style`. Варианты экрана: `list_screen_variants(screenId, variantId?)` возвращает сохранённые переопределения; их меняют существующие команды variant.
+`import_design_tokens` использует тот же атомарный импорт DTCG Light/Dark, что редактор. `list_dataset_connectors` выдаёт только разрешённые ID; `set_dataset_connector` и `remove_dataset_connector` не загружают удалённые данные. `get_storage_usage` доступен на уровне аккаунта, включая пустой каталог. `get_asset_preview` возвращает PNG-превью изображения (16–512 px), без изменения документа и без выдачи исходного файла.
+
+
 Ресурсы документа: `list_assets`, `get_asset_info`, `upload_asset`.
 
 Виртуальные папки токенов и изображений: `get_resource_folders(kind, revision?)` читает дерево и явно сохранённые пути; `edit_resource_folders(kind, action, expectedRevision, source?, destination?, resourceIds?, promote?, commandId?)` атомарно изменяет их. `kind`: `tokens` или `images`; `action`: `create`, `rename`, `move-folder`, `delete`, `move-resources`. Пути папок используют `/`, пустой путь означает корень; `rename` принимает полный новый путь в прежнем родителе, `move-folder` — путь целевого родителя. Удаление непустой папки требует `promote: true` и сохраняет ресурсы. Идентификаторы ресурсов не меняются. Операция самостоятельная, одна ревизия и запись Undo/Redo; конфликт отклоняется целиком.

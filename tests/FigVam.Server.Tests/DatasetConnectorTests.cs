@@ -19,6 +19,7 @@ public sealed class DatasetConnectorTests
     private sealed class Catalog : IRemoteJsonConnectorCatalog
     {
         public bool IsAllowed(string connectorId) => connectorId is "customers" or "other";
+        public IReadOnlyList<string> ListAllowedIds() => ["customers", "other"];
     }
 
     [Fact]
