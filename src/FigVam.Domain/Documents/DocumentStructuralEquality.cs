@@ -16,7 +16,7 @@ public static class DocumentStructuralEquality
         return (left, right) switch
         {
             (DocumentStructure a, DocumentStructure b) =>
-                a.Id == b.Id && a.Name == b.Name && a.Profile == b.Profile &&
+                a.Id == b.Id && a.Name == b.Name && a.CoverAssetId == b.CoverAssetId && a.Profile == b.Profile &&
                 Seq(a.Pages, b.Pages) && Seq(a.Screens, b.Screens) && Seq(a.Nodes, b.Nodes) &&
                 Seq(ResourceFolders.Explicit(a, ResourceFolders.Tokens), ResourceFolders.Explicit(b, ResourceFolders.Tokens)) &&
                 Seq(ResourceFolders.Explicit(a, ResourceFolders.Images), ResourceFolders.Explicit(b, ResourceFolders.Images)) &&

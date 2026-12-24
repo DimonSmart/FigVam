@@ -1,5 +1,5 @@
 import { requestConfirmation } from '../../ui/confirmation';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
 import type { DocumentListItem } from '../../api/document-list';
 import { Menu } from '@base-ui/react/menu';
@@ -12,6 +12,7 @@ export interface DeleteCatalogCommand {
   expectedRevision: number | null;
 }
 
+type LoadCover = (path:string, signal:AbortSignal)=>Promise<Blob>;
 type DeleteDocument = (item: DocumentListItem, command: DeleteCatalogCommand) => Promise<void>;
 
 const roleLabels: Readonly<Partial<Record<string, string>>> = {
@@ -22,7 +23,36 @@ const compatibilityLabels: Readonly<Partial<Record<string, string>>> = {
   UNSUPPORTED_STORAGE_SCHEMA: 'Несовместимый формат хранения', METADATA_UNAVAILABLE: 'Метаданные недоступны',
 };
 
-function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: DeleteDocument }) {
+function DocumentCover({item,loadCover}:{item:DocumentListItem;loadCover:LoadCover}){
+  const target=useRef<HTMLImageElement>(null);
+  const [url,setUrl]=useState<string>();
+  const [failed,setFailed]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    let objectUrl:string|undefined;
+    const element=target.current;
+    if(!element||!item.coverAssetId||item.compatibilityIssue)return;
+    const observer=new IntersectionObserver(entries=>{
+      if(!entries.some(entry=>entry.isIntersecting))return;
+      observer.disconnect();
+      const path='/api/v1/documents/'+encodeURIComponent(item.documentId)+'/assets/'+encodeURIComponent(item.coverAssetId!)+'?thumbnail=true'+(item.revision===null?'':'&revision='+item.revision);
+      void loadCover(path,controller.signal).then(blob=>{
+        if(controller.signal.aborted)return;
+        objectUrl=URL.createObjectURL(blob);setUrl(objectUrl);
+      },()=>{if(!controller.signal.aborted)setFailed(true);});
+    },{rootMargin:'100px'});
+    observer.observe(element);
+    return()=>{observer.disconnect();controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
+  },[item.documentId,item.coverAssetId,item.revision,item.compatibilityIssue,loadCover]);
+  return <div className="document-art" aria-hidden="true">
+    {(!url||failed)&&<div className="document-art-window"><div className="document-art-content">
+      <div className="document-art-rail"/><div className="document-art-lines"><span/><span/><span/></div>
+    </div></div>}
+    {item.coverAssetId&&!failed&&!item.compatibilityIssue&&<img ref={target} className="document-cover-image" data-loaded={!!url} alt="" src={url} onError={()=>setFailed(true)}/>}
+  </div>;
+}
+
+function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; onDelete: DeleteDocument;loadCover:LoadCover }) {
   const command = useRef<DeleteCatalogCommand | null>(null);
   const [busy, setBusy] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -40,11 +70,7 @@ function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: De
     finally { setBusy(false); }
   }
   return <li>
-    <div className="document-art" aria-hidden="true">
-      <div className="document-art-window"><div className="document-art-content">
-        <div className="document-art-rail" /><div className="document-art-lines"><span /><span /><span /></div>
-      </div></div>
-    </div>
+    <DocumentCover key={item.documentId+':'+item.coverAssetId+':'+item.revision} item={item} loadCover={loadCover}/>
     <div className="document-card-meta">
       {item.compatibilityIssue
         ? <span className="document-unavailable-name">{item.name}</span>
@@ -90,11 +116,11 @@ function DocumentCard({ item, onDelete }: { item: DocumentListItem; onDelete: De
   </li>;
 }
 
-function DocumentList({items,onDelete}:{items:DocumentListItem[];onDelete:DeleteDocument}){
-  return <>{items.map(item=><DocumentCard key={item.documentId} item={item} onDelete={onDelete}/>)}</>;
+function DocumentList({items,onDelete,loadCover}:{items:DocumentListItem[];onDelete:DeleteDocument;loadCover:LoadCover}){
+  return <>{items.map(item=><DocumentCard key={item.documentId} item={item} onDelete={onDelete} loadCover={loadCover}/>)}</>;
 }
 export function createDocumentListModel(){return createViewModel(DocumentList);}
-export function createDocumentListView(model: ReturnType<typeof createDocumentListModel>, onDelete: DeleteDocument) {
-  const render = (items: DocumentListItem[]) => model.publish({items,onDelete});
+export function createDocumentListView(model: ReturnType<typeof createDocumentListModel>, onDelete: DeleteDocument,loadCover:LoadCover) {
+  const render = (items: DocumentListItem[]) => model.publish({items,onDelete,loadCover});
   return { render, clear: () => render([]) };
 }

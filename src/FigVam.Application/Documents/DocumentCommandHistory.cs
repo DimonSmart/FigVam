@@ -46,6 +46,10 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         return changes.Length == 0 ? null : changes;
     }
 
+    public sealed record CoverChange(Guid? Before, Guid? After);
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public CoverChange? Cover { get; init; }
+
     public sealed record NameChange(string Before, string After);
     [System.Text.Json.Serialization.JsonRequired]
     public NameChange? Name { get; init; }
@@ -59,6 +63,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     {
         FolderChanges = DiffFolders(before, after),
         Name = before.Name == after.Name ? null : new(before.Name, after.Name),
+        Cover = before.CoverAssetId == after.CoverAssetId ? null : new(before.CoverAssetId, after.CoverAssetId),
         Assets = Diff(before.Assets, after.Assets, a => a.Id),
         Fonts = Diff(before.Fonts, after.Fonts, f => f.Id),
         Guides = Diff(before.Guides, after.Guides, g => g.Id),
@@ -118,6 +123,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     {
         FolderChanges = FolderChanges?.Select(change => new FolderChange(change.Kind, change.After, change.Before)).ToArray(),
         Name = Name is null ? null : new(Name.After, Name.Before),
+        Cover = Cover is null ? null : new(Cover.After, Cover.Before),
         Assets = Reverse(Assets),
         Fonts = Reverse(Fonts),
         Guides = Reverse(Guides),
@@ -135,6 +141,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     public DocumentStructure? Apply(DocumentStructure current)
     {
         if (Name is not null && current.Name != Name.Before) return null;
+        if (Cover is not null && current.CoverAssetId != Cover.Before) return null;
         foreach (var change in FolderChanges ?? [])
         {
             if (!ResourceFolders.IsKind(change.Kind)) return null;
@@ -172,6 +179,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         return guides is null || variables is null || fonts is null || assets is null || scenarios is null || datasets is null || instances is null || components is null || tokens is null || styles is null || pages is null || screens is null || nodes is null ? null : current with
         {
             Name = Name?.After ?? current.Name,
+            CoverAssetId = Cover is null ? current.CoverAssetId : Cover.After,
             Assets = assets,
             Fonts = fonts,
             Guides = guides,

@@ -89,6 +89,7 @@ public static class DocumentSchemas
         [nameof(DeleteDocumentRequest)] = typeof(DeleteDocumentRequest),
         [nameof(DeletePageRequest)] = typeof(DeletePageRequest),
         [nameof(DeleteScreenRequest)] = typeof(DeleteScreenRequest),
+        [nameof(SetDocumentCoverRequest)] = typeof(SetDocumentCoverRequest),
         [nameof(RenameDocumentRequest)] = typeof(RenameDocumentRequest),
         [nameof(RenamePageRequest)] = typeof(RenamePageRequest),
         [nameof(RenameScreenRequest)] = typeof(RenameScreenRequest),

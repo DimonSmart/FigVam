@@ -173,6 +173,40 @@ public sealed class DocumentAssetTests : IDisposable
     }
 
     [Fact]
+    public async Task DocumentCoverIsVersionedAndCatalogProjectionTracksUndoAndDeletion()
+    {
+        await Initialize();
+        Assert.Null(Assert.Single((await Journal().ListAsync(owner)).Items).CoverAssetId);
+        Assert.True((await Handler().HandleAsync(Upload(), owner)).Accepted);
+        var set = new SetDocumentCoverCommand(doc, Guid.NewGuid(), 1, asset);
+        Assert.Equal("FORBIDDEN", (await Handler().HandleAsync(set with { CommandId = Guid.NewGuid() }, viewer)).Code);
+        Assert.Equal("ASSET_NOT_FOUND", (await Handler().HandleAsync(set with { AssetId = Guid.NewGuid(), CommandId = Guid.NewGuid() }, editor)).Code);
+        Assert.Equal("REVISION_CONFLICT", (await Handler().HandleAsync(set with { ExpectedRevision = 0, CommandId = Guid.NewGuid() }, editor)).Code);
+        var receipt = await Handler().HandleAsync(set, owner);
+        Assert.True(receipt.Accepted, receipt.Code);
+        Assert.Equal(receipt, await Handler().HandleAsync(set, owner));
+        Assert.Equal(asset, Assert.Single((await Journal().ListAsync(viewer)).Items).CoverAssetId);
+        Assert.Empty((await Journal().ListAsync(new("outsider"))).Items);
+        Assert.Equal(asset, (await Assets().ListAsync(doc, viewer)).Response!.CoverAssetId);
+        Assert.Null((await Assets().ListAsync(doc, viewer, 1)).Response!.CoverAssetId);
+        Assert.Single((await Assets().ListAsync(doc, owner)).Response!.Assets);
+        Assert.True((await Handler().HandleAsync(new UndoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
+        Assert.Null(Assert.Single((await Journal().ListAsync(owner)).Items).CoverAssetId);
+        Assert.True((await Handler().HandleAsync(new RedoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
+        Assert.Equal(asset, Assert.Single((await Journal().ListAsync(owner)).Items).CoverAssetId);
+        var current = (await Assets().ListAsync(doc, owner)).Response!;
+        Assert.True((await Handler().HandleAsync(new DeleteImageAssetsCommand(doc, Guid.NewGuid(), current.Revision, [asset]), owner)).Accepted);
+        Assert.Null(Assert.Single((await Journal().ListAsync(owner)).Items).CoverAssetId);
+        Assert.True((await Handler().HandleAsync(new UndoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
+        Assert.Equal(asset, Assert.Single((await Journal().ListAsync(owner)).Items).CoverAssetId);
+        current = (await Assets().ListAsync(doc, owner)).Response!;
+        var clear = await Handler().HandleAsync(new SetDocumentCoverCommand(doc, Guid.NewGuid(), current.Revision, null), editor);
+        Assert.True(clear.Accepted, clear.Code);
+        Assert.Null(Assert.Single((await Journal().ListAsync(owner)).Items).CoverAssetId);
+        Assert.Single((await Assets().ListAsync(doc, viewer)).Response!.Assets);
+    }
+
+    [Fact]
     public async Task AuthorizationIsolationAndIdCollisionsDoNotChangeRevision()
     {
         await Initialize();

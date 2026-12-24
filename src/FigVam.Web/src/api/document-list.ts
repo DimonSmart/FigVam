@@ -5,6 +5,7 @@ type WireDocumentListItem = components['schemas']['DocumentListItem'];
 type WireDocumentListResponse = components['schemas']['DocumentListResponse'];
 
 export type DocumentListItem = Pick<WireDocumentListItem, 'documentId' | 'name' | 'role'> & {
+  coverAssetId: string | null;
   storageSchemaVersion: number | null;
   profileId: string | null;
   profileVersion: number | null;
@@ -47,6 +48,7 @@ export function parseDocumentList(value: unknown): DocumentListResponse {
       const item = record(value);
       return {
         documentId: string(item.documentId), name: string(item.name), role: string(item.role),
+        coverAssetId: optionalString(item.coverAssetId),
         storageSchemaVersion: optionalNumber(item.storageSchemaVersion),
         profileId: optionalString(item.profileId), profileVersion: optionalNumber(item.profileVersion),
         currentProfileVersion: optionalNumber(item.currentProfileVersion), revision: optionalNumber(item.revision),

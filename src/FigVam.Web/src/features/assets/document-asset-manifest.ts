@@ -3,7 +3,7 @@ import type { ImageLibraryContext } from './image-library';
 import type { Asset } from './catalog';
 
 export type FontFamily=components['schemas']['DocumentFontFamily'];
-export type DocumentAssetManifest={documentId:string;revision:number|string;fonts?:FontFamily[];assets:Asset[]};
+export type DocumentAssetManifest={documentId:string;revision:number|string;fonts?:FontFamily[];coverAssetId?:string|null;assets:Asset[]};
 export const assetManifestUrl=(context:ImageLibraryContext)=>'/api/v1/documents/'+encodeURIComponent(context.documentId)+'/assets';
 
 const manifests=new WeakMap<AbortSignal,{revision:number;request:Promise<DocumentAssetManifest>}>();
@@ -16,7 +16,7 @@ export function readDocumentAssetManifest(context:ImageLibraryContext):Promise<D
   const request=context.request(assetManifestUrl(context)+'?revision='+context.revision,{},context.signal).then(raw=>{
     const manifest=raw as DocumentAssetManifest;
     if(manifest.documentId!==context.documentId||Number(manifest.revision)!==context.revision||
-      !Array.isArray(manifest.assets)||(manifest.fonts!=null&&!Array.isArray(manifest.fonts)))throw Error('Некорректный каталог ресурсов.');
+      !Array.isArray(manifest.assets)||(manifest.fonts!=null&&!Array.isArray(manifest.fonts))||(manifest.coverAssetId!=null&&typeof manifest.coverAssetId!=="string"))throw Error('Некорректный каталог ресурсов.');
     return manifest;
   });
   manifests.set(context.signal,{revision:context.revision,request});

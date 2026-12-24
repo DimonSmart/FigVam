@@ -12,8 +12,48 @@ public sealed partial class SqliteDocumentJournal
 
     private static void WriteMetadata(SqliteConnection connection, SqliteTransaction transaction,
         DocumentStructure document, long revision, DateTimeOffset? created, DateTimeOffset? updated)
-        => WriteMetadata(connection, transaction, new(StorageSchemaVersion, document.Id, document.Name, document.Profile.Id,
+    {
+        WriteMetadata(connection, transaction, new(StorageSchemaVersion, document.Id, document.Name, document.Profile.Id,
             document.Profile.Version, revision, created, updated));
+        WriteCoverProjection(connection, transaction, document.CoverAssetId);
+    }
+
+    // Optional catalog-only projection: old databases without the table have no cover.
+    // The source of truth is the versioned document, not this table.
+    private static bool HasCoverProjection(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='document_cover')";
+        return (long)command.ExecuteScalar()! != 0;
+    }
+
+    private static void WriteCoverProjection(SqliteConnection connection, SqliteTransaction transaction, Guid? assetId)
+    {
+        if (assetId is null && !HasCoverProjection(connection, transaction)) return;
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        if (assetId is Guid id)
+        {
+            command.CommandText = """
+                CREATE TABLE IF NOT EXISTS document_cover(singleton INTEGER PRIMARY KEY CHECK(singleton=1), asset_id TEXT NOT NULL);
+                INSERT INTO document_cover(singleton,asset_id) VALUES(1,$assetId)
+                ON CONFLICT(singleton) DO UPDATE SET asset_id=excluded.asset_id
+                """;
+            command.Parameters.AddWithValue("$assetId", id.ToString("D"));
+        }
+        else command.CommandText = "DELETE FROM document_cover WHERE singleton=1";
+        command.ExecuteNonQuery();
+    }
+
+    private static Guid? ReadCoverProjection(SqliteConnection connection, SqliteTransaction transaction)
+    {
+        if (!HasCoverProjection(connection, transaction)) return null;
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT asset_id FROM document_cover WHERE singleton=1";
+        return command.ExecuteScalar() is string value && Guid.TryParse(value, out var id) ? id : null;
+    }
 
     private static void WriteMetadata(SqliteConnection connection, SqliteTransaction transaction, CatalogMetadata metadata)
     {

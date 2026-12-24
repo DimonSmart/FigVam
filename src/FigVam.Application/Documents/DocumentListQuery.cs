@@ -2,6 +2,7 @@ namespace FigVam.Application.Documents;
 
 public sealed record DocumentListItem(Guid DocumentId, string Name, string Role)
 {
+    public Guid? CoverAssetId { get; init; }
     public int? StorageSchemaVersion { get; init; }
     public string? ProfileId { get; init; }
     public int? ProfileVersion { get; init; }

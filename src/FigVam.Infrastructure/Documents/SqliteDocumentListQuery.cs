@@ -49,7 +49,10 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
             try
             {
                 if (ReadMetadata(connection, transaction) is { } metadata)
-                    return CatalogItem(id, role.Value, metadata);
+                {
+                    var item = CatalogItem(id, role.Value, metadata);
+                    return item.CompatibilityIssue is null ? item with { CoverAssetId = ReadCoverProjection(connection, transaction) } : item;
+                }
             }
             catch (Exception error) when (IsCatalogReadError(error))
             {

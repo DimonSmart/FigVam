@@ -581,7 +581,7 @@ export function EditorShell({shell,views}:{shell:EditorShellController;views:App
         actions={shell.guided} active={mode==='guided'} editable={canEdit}/>}
       <section id="dataset-workspace" className="dataset-workspace" role="tabpanel" aria-labelledby="document-mode-datasets" hidden={mode!=='datasets'}><views.datasets.Component/></section>
       <SettingsWorkspace active={mode==='settings'} selected={settingsSection} select={shell.settingsSection.publish} views={views}
-        accountIdentity={accountIdentity} signoutLabel={signoutLabel} signOut={shell.signOut}/>
+        accountIdentity={accountIdentity} signoutLabel={signoutLabel} signOut={shell.signOut} assetContext={assetContext} canEdit={canEdit}/>
     </div>
   );
 }

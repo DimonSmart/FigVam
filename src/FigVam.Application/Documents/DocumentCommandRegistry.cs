@@ -39,6 +39,8 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct), CommandAuthorizationPolicy.Owner);
         Register<EditResourceFoldersCommand>("EditResourceFolders", DocumentCommandChannel.Single,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<SetDocumentCoverCommand>("SetDocumentCover", DocumentCommandChannel.Single,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<UpdateImageAssetMetadataCommand>("UpdateImageAssetMetadata", DocumentCommandChannel.Single,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<DeleteImageAssetsCommand>("DeleteImageAssets", DocumentCommandChannel.Single,

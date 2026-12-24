@@ -2,12 +2,21 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
+public sealed record SetDocumentCoverCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, Guid? AssetId) : IDocumentCommand;
 public sealed record UpdateImageAssetMetadataCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, IReadOnlyDictionary<Guid, string> Names) : IDocumentCommand;
 public sealed record DeleteImageAssetsCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, IReadOnlyList<Guid> AssetIds) : IDocumentCommand;
 public sealed record ReplaceImageAssetCommand(Guid DocumentId, Guid CommandId, long ExpectedRevision, Guid AssetId, string ContentType, byte[] Content) : IDocumentCommand;
 
 internal sealed partial class DocumentCommandOperations
 {
+    public Task<CommandResult> HandleAsync(SetDocumentCoverCommand command, DocumentActor actor, CancellationToken ct = default)
+        => EditImages(command.DocumentId, command.CommandId, command.ExpectedRevision, actor, ct, document =>
+        {
+            if (command.AssetId is Guid id && !document.Assets.Any(a => a.Id == id && DocumentAssetValidator.IsImageContentType(a.ContentType)))
+                return ("ASSET_NOT_FOUND", null, [], null);
+            return ("OK", document with { CoverAssetId = command.AssetId }, [], null);
+        });
+
     public Task<CommandResult> HandleAsync(UpdateImageAssetMetadataCommand command, DocumentActor actor, CancellationToken ct = default)
     {
         var names = command.Names?.ToDictionary(p => p.Key, p => p.Value);
@@ -34,7 +43,11 @@ internal sealed partial class DocumentCommandOperations
                 return ("ASSET_NOT_FOUND", null, [], null);
             if (ids.Any(id => ImageAssetDependencies.HasSavedReference(document, id, ProfileFor(document))))
                 return ("ASSET_IN_USE", null, [], null);
-            var next = document with { Assets = document.Assets.Where(a => !ids.Contains(a.Id)).ToArray() };
+            var next = document with
+            {
+                Assets = document.Assets.Where(a => !ids.Contains(a.Id)).ToArray(),
+                CoverAssetId = document.CoverAssetId is Guid cover && ids.Contains(cover) ? null : document.CoverAssetId
+            };
             // Validation is the final authority even if a future reference kind is
             // not yet represented by the usage UI.
             if (DocumentStructureValidator.Validate(next, profile).Count != 0) return ("ASSET_IN_USE", null, [], null);

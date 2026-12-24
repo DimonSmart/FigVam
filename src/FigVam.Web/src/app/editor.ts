@@ -76,7 +76,7 @@ mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views
   retry: () => { void requestRunner.retry(); },
 } }));
 const authenticationView = createAuthenticationView(views.authentication, submitBearerToken);
-const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument);
+const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument, (path,signal)=>request.readPng(path,{},signal));
 const homeNavigation = createHomeNavigation(views.homeNavigation, selectHomeView);
 const userAdmin = createUserAdmin(views.userAdmin, auth);
 function selectHomeView(view: 'users' | 'documents') {

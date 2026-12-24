@@ -156,6 +156,9 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
     [HttpPost("delete-screen"), EndpointSummary("Delete a screen and its node subtrees at an expected revision")]
     [EndpointDescription("Requires edit permission and expectedRevision matching the current draft. Deletes contained nodes, component instances and screen variants. Retained references cause SCREEN_IN_USE (409); remove those references explicitly first. Missing screen returns SCREEN_NOT_FOUND (404), stale revision REVISION_CONFLICT (409). Refusal preserves the document and revision. Reusing commandId returns its original result. Undo/Redo use the shared safe compensation history.")]
     public async Task<IActionResult> DeleteScreen(Guid documentId, DeleteScreenRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new DeleteScreenCommand(documentId, request.CommandId, request.ScreenId, request.ExpectedRevision), User.GetDocumentActor(), ct));
+    [HttpPost("set-document-cover"), EndpointSummary("Set or clear the document catalog cover using an existing document image")]
+    public async Task<IActionResult> SetDocumentCover(Guid documentId, SetDocumentCoverRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new SetDocumentCoverCommand(documentId, request.CommandId, request.ExpectedRevision, request.AssetId), User.GetDocumentActor(), ct));
     [HttpPost("rename-document"), EndpointSummary("Rename a document without changing its technical ID")]
     [EndpointDescription("Names must be nonblank, at most 256 characters and contain no control characters.")]
     public async Task<IActionResult> RenameDocument(Guid documentId, RenameDocumentRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new RenameDocumentCommand(documentId, request.CommandId, request.Name), User.GetDocumentActor(), ct));

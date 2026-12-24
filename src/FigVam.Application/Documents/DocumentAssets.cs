@@ -28,6 +28,7 @@ public interface IDocumentAssetStore
 public sealed record DocumentAssetsResponse(Guid DocumentId, long Revision, IReadOnlyList<DocumentAsset> Assets)
 {
     public IReadOnlyList<DocumentFontFamily> Fonts { get; init; } = [];
+    public Guid? CoverAssetId { get; init; }
 }
 public sealed record DocumentAssetsResult(string Code, DocumentAssetsResponse? Response = null);
 public sealed record DocumentAssetReadResult(string Code, long? Revision = null, DocumentAssetContent? Content = null);
@@ -45,7 +46,7 @@ public sealed class DocumentAssets(IDocumentAuthorization authorization, IDocume
     {
         var read = await ReadStateAsync(documentId, actor, revision, versionId, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
-        return new("OK", new(documentId, state.Revision, state.Document.Assets) { Fonts = state.Document.Fonts });
+        return new("OK", new(documentId, state.Revision, state.Document.Assets) { Fonts = state.Document.Fonts, CoverAssetId = state.Document.CoverAssetId });
     }
 
     public async Task<DocumentAssetReadResult> ReadAsync(Guid documentId, Guid assetId, DocumentActor actor, long? revision = null, Guid? versionId = null, CancellationToken cancellationToken = default)

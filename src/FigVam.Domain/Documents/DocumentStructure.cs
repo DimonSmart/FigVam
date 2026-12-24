@@ -24,6 +24,8 @@ public sealed record DocumentStructure(Guid Id, IReadOnlyList<PageStructure> Pag
 {
     [System.Text.Json.Serialization.JsonRequired]
     public string Name { get; init; } = "Document";
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? CoverAssetId { get; init; }
     [System.Text.Json.Serialization.JsonRequired]
     public PortableUiProfileReference Profile { get; init; } = PortableUiProfileReference.Current;
     [System.Text.Json.Serialization.JsonRequired]
@@ -438,6 +440,8 @@ public static class DocumentStructureValidator
         if (!ResourceFolders.ValidState(document.ResourceFolders)) return [new("INVALID_RESOURCE_PATH", document.Id, null, "Explicit resource folders are invalid.")];
         if (!DocumentAssetValidator.IsValid(document.Assets)) return [new("INVALID_ASSET_MANIFEST", document.Id, null, "Asset manifest is invalid or exceeds its limits.")];
         foreach (var asset in document.Assets) Register(asset.Id, "asset");
+        if (document.CoverAssetId is Guid cover && !document.Assets.Any(a => a.Id == cover && DocumentAssetValidator.IsImageContentType(a.ContentType)))
+            return [new("INVALID_ASSET_MANIFEST", document.Id, cover, "Document cover must reference an image in the document.", "coverAssetId")];
         if (!DocumentFontValidator.IsValid(document.Fonts, document.Assets)) return [new("INVALID_FONT_MANIFEST", document.Id, null, "Document font manifest is invalid or exceeds its limits.")];
         foreach (var family in document.Fonts)
         {

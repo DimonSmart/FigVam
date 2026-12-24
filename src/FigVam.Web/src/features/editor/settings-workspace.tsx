@@ -1,10 +1,12 @@
 import { useSyncExternalStore } from 'react';
+import { DocumentCoverSettings } from './document-cover-settings';
+import type { ImageLibraryContext } from '../assets/image-library';
 import { UsersRound } from 'lucide-react';
 import type { ApplicationViews } from '../../app/application-views';
 import { ApplicationThemeSwitch } from '../../ui/ApplicationTheme';
 import { Button } from '../../ui/Button';
 
-const documentSections=[['collaboration','Совместная работа'],['mcp','MCP']] as const;
+const documentSections=[['general','Общие'],['collaboration','Совместная работа'],['mcp','MCP']] as const;
 const applicationSections=[['appearance','Интерфейс'],['account','Учётная запись']] as const;
 export type SettingsSection=(typeof documentSections|typeof applicationSections)[number][0];
 export type AccountIdentity={email:string;name:string|null}|'bearer'|null;
@@ -18,9 +20,10 @@ export function PresenceShortcut({views,open}:{views:ApplicationViews;open():voi
   </Button>;
 }
 
-export function SettingsWorkspace({active,selected,select,views,accountIdentity,signoutLabel,signOut}:{
+export function SettingsWorkspace({active,selected,select,views,accountIdentity,signoutLabel,signOut,assetContext,canEdit}:{
   active:boolean;selected:SettingsSection;select(section:SettingsSection):void;
   views:ApplicationViews;accountIdentity:AccountIdentity;signoutLabel:string;signOut():void;
+  assetContext:ImageLibraryContext|null;canEdit:boolean;
 }){
   const sections=(entries:readonly (readonly [SettingsSection,string])[])=>entries.map(([key,label])=>
     <Button key={key} id={'settings-section-'+key} aria-pressed={selected===key}
@@ -31,6 +34,11 @@ export function SettingsWorkspace({active,selected,select,views,accountIdentity,
       <div className="settings-nav-group"><h2>Документ</h2>{sections(documentSections)}</div>
       <div className="settings-nav-group"><h2>Приложение</h2>{sections(applicationSections)}</div>
     </nav>
+    <section id="settings-panel-general" className="settings-panel" aria-labelledby="settings-section-general" hidden={selected!=='general'}>
+      <div className="settings-panel-inner">
+        {active&&selected==='general'&&assetContext&&<DocumentCoverSettings key={assetContext.scope} context={assetContext} canEdit={canEdit}/>}
+      </div>
+    </section>
     <section id="settings-panel-collaboration" className="settings-panel" aria-labelledby="settings-section-collaboration" hidden={selected!=='collaboration'}>
       <div className="settings-panel-inner">
         <views.members.Component/>
