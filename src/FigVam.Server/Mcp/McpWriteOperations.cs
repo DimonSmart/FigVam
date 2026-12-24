@@ -254,6 +254,9 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
     public Task<McpWriteOutcome> DeleteScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new DeleteScenarioCommand(DocumentId, id, scenarioId, expectedRevision), Actor, ct), "scenarioId");
 
+    public Task<McpWriteOutcome> SetDocumentCover(Guid? assetId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run(commandId, id => handler.HandleAsync(new SetDocumentCoverCommand(DocumentId, id, expectedRevision, assetId), Actor, ct));
+
     public Task<McpWriteOutcome> SaveVersion(string name, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new SaveDocumentCommand(DocumentId, id, name), Actor, ct));
 

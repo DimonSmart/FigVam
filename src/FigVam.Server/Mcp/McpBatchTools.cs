@@ -410,6 +410,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<EditScreenGuidesCommand, MoveGuideArguments>("move_guide", "Layout", "Move a shared guide without changing its orientation.", true, StandaloneRevision.Required, ["screenId"], []);
         RegisterStandalone<EditScreenGuidesCommand, DeleteGuideArguments>("delete_guide", "Layout", "Delete a shared screen guide.", true, StandaloneRevision.Required, ["screenId"], []);
         RegisterStandalone<DeleteScreenCommand, DeleteScreenArguments>("delete_screen", "Screen", "Delete a screen and its contents at the expected revision. Retained references block deletion.", true, StandaloneRevision.Required, ["screenId"], []);
+        RegisterStandalone<SetDocumentCoverCommand, SetDocumentCoverArguments>("set_document_cover", "Document", "Set or replace the document cover with an existing image asset; explicit null clears it.", true, StandaloneRevision.Required, [], ["list_assets"]);
         RegisterStandalone<SaveDocumentCommand, SaveVersionArguments>("save_version", "Document", "Save a named immutable version of the document.", true, StandaloneRevision.None, ["versionId"], []);
         RegisterStandalone<GroupEditCommand, GroupNodesArguments>("group_nodes", "Layout", "Atomically group sibling nodes into a structural Group in all screen variants. The new node ID may be supplied or generated. Supply an optional name to name the group in the same operation; omit it or pass null for the default Group name.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, UngroupNodesArguments>("ungroup_nodes", "Layout", "Atomically remove one Group level and preserve its children's transforms.", true, StandaloneRevision.Required, ["nodeId"], []);
@@ -826,6 +827,11 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     {
         public DeleteScreenArguments() { }
         public required Guid ScreenId { get; init; }
+    }
+
+    private sealed class SetDocumentCoverArguments
+    {
+        public required Guid? AssetId { get; init; }
     }
 
     private sealed class SaveVersionArguments

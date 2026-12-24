@@ -1287,8 +1287,17 @@ public sealed class McpProtocolTests
         Assert.Contains(tools, t => t.Name == "upload_asset");
         Assert.Contains(tools, t => t.Name == "list_assets");
         Assert.Contains(tools, t => t.Name == "get_asset_info");
+        var coverContract = tools.Single(t => t.Name == "set_document_cover").JsonSchema;
+        var coverSchema = await Call("get_command_schema", new { command = "set_document_cover" });
+        Assert.True(JsonElement.DeepEquals(coverContract, coverSchema.GetProperty("standaloneInputSchema")));
+        Assert.True(coverSchema.GetProperty("supportsStandalone").GetBoolean());
+        var coverValidator = JsonSchema.Build(coverContract, new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        Assert.True(coverValidator.EvaluateNode(JsonSerializer.SerializeToNode(new { assetId = (Guid?)null, expectedRevision = 0 })!).IsValid);
+        Assert.True(coverValidator.EvaluateNode(JsonSerializer.SerializeToNode(new { assetId = Guid.NewGuid(), expectedRevision = 0 })!).IsValid);
+        Assert.False(coverValidator.EvaluateNode(JsonSerializer.SerializeToNode(new { expectedRevision = 0 })!).IsValid);
 
         var initial = await Call("list_assets");
+        Assert.False(initial.TryGetProperty("coverAssetId", out _));
         Assert.Empty(initial.GetProperty("assets").EnumerateArray());
         var supported = initial.GetProperty("supportedContentTypes").EnumerateArray()
             .Select(t => t.GetString()!).Order(StringComparer.Ordinal).ToArray();
@@ -1381,6 +1390,8 @@ public sealed class McpProtocolTests
             var foreignAsset = Guid.NewGuid();
             (await user.PutAsync(otherRoot + $"/assets/{foreignAsset}?commandId={Guid.NewGuid()}", otherUpload)).EnsureSuccessStatusCode();
             Assert.Equal("ASSET_NOT_FOUND", (await Call("get_asset_info", new { assetId = foreignAsset }, true)).GetProperty("code").GetString());
+            Assert.Equal("ASSET_NOT_FOUND", (await Call("set_document_cover", new { assetId = foreignAsset, expectedRevision = revision + 2 }, true)).GetProperty("code").GetString());
+            Assert.Equal(revision + 2, (await Call("list_assets")).GetProperty("revision").GetInt64());
         }
         using (var absent = await user.GetAsync(otherRoot + $"/assets/{assetId}"))
             Assert.Equal(HttpStatusCode.NotFound, absent.StatusCode);
@@ -1426,9 +1437,31 @@ public sealed class McpProtocolTests
             var family = (await Call("list_assets")).GetProperty("fonts").EnumerateArray()
                 .Single(f => f.GetProperty("id").GetGuid() == familyId);
             Assert.Equal(uploadedId, Assert.Single(family.GetProperty("faces").EnumerateArray()).GetProperty("assetId").GetGuid());
+            Assert.Equal("ASSET_NOT_FOUND", (await Call("set_document_cover", new { assetId = uploadedId,
+                expectedRevision = uploaded.GetProperty("revision").GetInt64() }, true)).GetProperty("code").GetString());
         }
+        var coverBefore = (await Call("list_assets")).GetProperty("revision").GetInt64();
+        var coverArgs = new { assetId, expectedRevision = coverBefore, commandId = Guid.NewGuid() };
+        var cover = await Call("set_document_cover", coverArgs);
+        Assert.Equal(coverBefore + 1, cover.GetProperty("revision").GetInt64());
+        Assert.Equal(cover.GetRawText(), (await Call("set_document_cover", coverArgs)).GetRawText());
+        Assert.Equal(assetId, (await Call("list_assets")).GetProperty("coverAssetId").GetGuid());
+        Assert.False((await Call("list_assets", new { revision = coverBefore })).TryGetProperty("coverAssetId", out _));
+        Assert.Equal("REVISION_CONFLICT", (await Call("set_document_cover", new { assetId = (Guid?)null, expectedRevision = coverBefore }, true)).GetProperty("code").GetString());
+        var secondCover = svgUploaded.GetProperty("assetId").GetGuid();
+        var replacedCover = await Call("set_document_cover", new { assetId = secondCover, expectedRevision = coverBefore + 1 });
+        Assert.Equal(secondCover, (await Call("list_assets")).GetProperty("coverAssetId").GetGuid());
+        var catalog = await user.GetFromJsonAsync<JsonElement>("/api/v1/documents");
+        Assert.Equal(secondCover, catalog.GetProperty("items").EnumerateArray().Single(d => d.GetProperty("documentId").GetGuid() == documentId).GetProperty("coverAssetId").GetGuid());
         var versionId = (await Call("save_version", new { name = "Resource gallery" })).GetProperty("versionId").GetGuid();
-        var savedManifest = (await Call("list_assets", new { versionId })).GetProperty("assets").EnumerateArray().ToArray();
+        var savedCoverManifest = await Call("list_assets", new { versionId });
+        Assert.Equal(secondCover, savedCoverManifest.GetProperty("coverAssetId").GetGuid());
+        var savedManifest = savedCoverManifest.GetProperty("assets").EnumerateArray().ToArray();
+        var currentCoverRevision = (await Call("list_assets")).GetProperty("revision").GetInt64();
+        await Call("set_document_cover", new { assetId = (Guid?)null, expectedRevision = currentCoverRevision });
+        Assert.False((await Call("list_assets")).TryGetProperty("coverAssetId", out _));
+        Assert.Equal(secondCover, (await Call("list_assets", new { versionId })).GetProperty("coverAssetId").GetGuid());
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(svgSource), await user.GetByteArrayAsync(root + $"/assets/{secondCover}"));
         foreach (var (savedId, bytes) in savedAssets)
         {
             Assert.Contains(savedManifest, asset => asset.GetProperty("id").GetGuid() == savedId);

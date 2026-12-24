@@ -185,6 +185,10 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> DeleteGuidedScenario(Guid scenarioId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.DeleteGuidedScenario(scenarioId, expectedRevision, commandId, ct));
 
+    [McpServerTool(Name = "set_document_cover"), Description("Set or replace the document cover using an existing image assetId in this document. Use list_assets to find eligible uploaded images and the current coverAssetId. Pass explicit null to clear the cover without deleting the image. Requires expectedRevision; use commandId for safe retries.")]
+    public async Task<CallToolResult> SetDocumentCover(Guid? assetId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetDocumentCover(assetId, expectedRevision, commandId, ct));
+
     [McpServerTool(Name = "save_version"), Description("Save a named immutable version of the document.")]
     public async Task<CallToolResult> SaveVersion(string name, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SaveVersion(name, commandId, ct));

@@ -103,7 +103,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             ? Read(query with { Theme = Enum.Parse<TokenTheme>(theme) }, ct)
             : Task.FromResult(Result("INVALID_THEME", null, "Theme must be Light or Dark."));
 
-    [McpServerTool(Name = "get_document"), Description("Read document name, revision and first pages. Use list_pages for more.")]
+    [McpServerTool(Name = "get_document"), Description("Read document name, revision and first pages. Use list_pages for more. Use list_assets for the current coverAssetId and set_document_cover to change it.")]
     public async Task<CallToolResult> GetDocument(CancellationToken ct, int offset = 0, int limit = 50, long? revision = null)
     {
         if (ValidatePage(offset, limit) is { } invalid) return invalid;
