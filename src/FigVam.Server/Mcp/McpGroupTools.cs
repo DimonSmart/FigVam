@@ -45,6 +45,6 @@ public sealed class McpGroupTools(IHttpContextAccessor accessor, DocumentBatchEx
                 code = result.Code, commandId = result.CommandId, nodeId = result.Batch!.NodeId, revision = result.Revision })
             : JsonSerializer.SerializeToElement(new { status = "REJECTED", code = result.Accepted ? "COMMAND_ID_IN_USE" : result.Code, commandId = id, revision = result.Revision });
         return new CallToolResult { IsError = !result.Accepted || !correct, StructuredContent = payload,
-            Content = [new TextContentBlock { Text = payload.GetRawText() }] };
+            Content = [] };
     }
 }

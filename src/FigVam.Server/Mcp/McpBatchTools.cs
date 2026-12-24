@@ -1034,17 +1034,32 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         bool SupportsBatch, bool MutatesDocument, bool ReadOnly, string Scope, CommandRevisionPolicy? RevisionPolicy);
 
     private static bool DocumentMutation(string name) => Bindings.ContainsKey(name) ||
-        name is "create_document" or "duplicate_document" or "undo_document" or "redo_document" or "import_component_package";
+        name is "create_document" or "duplicate_document" or "undo_document" or "redo_document" or "import_component_package" or "execute_batch";
 
     private static string Category(string name, bool readOnly) => Bindings.TryGetValue(name, out var binding) ? binding.Category :
         McpServiceRegistration.IsStaticDiscoveryTool(name) ? "Discovery" :
         name is "simulate_preview" or "manage_preview_session" or "start_component_playground" or "render_screen" or "run_guided_scenario" ? "Preview" :
         DocumentMutation(name) ? "Document" : readOnly ? "Read" : "Transfer";
 
+    private static int SearchRank(string name, string? search)
+    {
+        if (string.IsNullOrEmpty(search) || name.Equals(search, StringComparison.OrdinalIgnoreCase)) return 0;
+        if (name.Split('_').Contains(search, StringComparer.OrdinalIgnoreCase)) return 1;
+        return name.Contains(search, StringComparison.OrdinalIgnoreCase) ? 2 : 3;
+    }
+
+    private static string ShortDescription(string description)
+    {
+        const int max = 240;
+        if (description.Length <= max) return description;
+        var end = description.LastIndexOf(' ', max - 1);
+        return description[..(end > 0 ? end : max - 1)] + "…";
+    }
+
     private static string Scope(string name) => McpServiceRegistration.IsAccountTool(name) ? "account" : "document";
 
     [McpServerTool(Name = "list_commands", ReadOnly = true), Description("Page through all available MCP tools and batch-only commands. Search by name/description or category; mutationsOnly=true excludes read and transient operations. Use get_command_schema for arguments.")]
-    public CallToolResult ListCommands(string? search = null, string? category = null, int offset = 0, int limit = 20, bool mutationsOnly = false)
+    public CallToolResult ListCommands(string? search = null, string? category = null, int offset = 0, int limit = 10, bool mutationsOnly = false)
     {
         if (offset < 0 || limit is < 1 or > 100 || search?.Length > 256 || category?.Length > 64)
             return McpReadTools.Result("INVALID_QUERY", null);
@@ -1060,9 +1075,9 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         var matches = rows.Where(p => (!mutationsOnly || p.MutatesDocument) &&
             (category is null || p.Category.Equals(category, StringComparison.OrdinalIgnoreCase)) &&
             (search is null || p.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || p.Description.Contains(search, StringComparison.OrdinalIgnoreCase)))
-            .OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+            .OrderBy(p => SearchRank(p.Name, search)).ThenBy(p => p.Name, StringComparer.Ordinal).ToArray();
         return McpReadTools.Result("OK", new { offset, limit, total = matches.Length,
-            items = matches.Skip(offset).Take(limit).ToArray(),
+            items = matches.Skip(offset).Take(limit).Select(p => p with { Description = ShortDescription(p.Description) }).ToArray(),
             categories = rows.Select(p => p.Category).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray(),
             hasMore = (long)offset + limit < matches.Length },
             requestedLimit: limit, availableFilters: ["search", "category", "mutationsOnly", "offset", "limit"]);
@@ -1078,13 +1093,13 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var tool = catalog.Get(command, detail == "full");
             if (tool is null) return McpReadTools.Result("COMMAND_NOT_FOUND", null);
             var readOnly = tool.Annotations?.ReadOnlyHint == true;
-            return McpReadTools.Result("OK", new { command, category = Category(command, readOnly), supportsStandalone = true,
+            return McpReadTools.Result("OK", new { command, description = tool.Description, category = Category(command, readOnly), supportsStandalone = true,
                 supportsBatch = false, mutatesDocument = DocumentMutation(command), readOnly, scope = Scope(command),
                 standaloneInputSchema = section is "all" or "input" ? (JsonElement?)tool.InputSchema : null,
                 referenceFields = Array.Empty<string>(), relatedDiscovery = Array.Empty<string>() });
         }
         JsonObject? Project(JsonObject? value, bool batch = false) => value is null || detail == "full" ? value : McpToolCatalog.Compact(command, value, batch);
-        return McpReadTools.Result("OK", new { command, binding.Category, binding.SupportsStandalone, binding.SupportsBatch, mutatesDocument = true, readOnly = false, scope = "document",
+        return McpReadTools.Result("OK", new { command, description = binding.Description, binding.Category, binding.SupportsStandalone, binding.SupportsBatch, mutatesDocument = true, readOnly = false, scope = "document",
             standaloneInputSchema = section is "all" or "input" ? Project(StandaloneSchema(command)) : null,
             batchInputSchema = (section is "all" or "input") && binding.SupportsBatch ? Project(ArgumentSchema(binding, false), true) : null,
             resultSchema = section is "all" or "result" ? ResultSchema(binding) : null,
@@ -1290,5 +1305,5 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
     }
 
     private static CallToolResult Respond(JsonElement value, bool error) =>
-        new() { IsError = error, StructuredContent = value, Content = [new TextContentBlock { Text = value.GetRawText() }] };
+        new() { IsError = error, StructuredContent = value, Content = [] };
 }

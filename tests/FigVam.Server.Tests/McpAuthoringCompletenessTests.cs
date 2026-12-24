@@ -35,7 +35,7 @@ public sealed class McpAuthoringCompletenessTests
         async Task<JsonElement> Call(string name, object? arguments = null, bool error = false)
         {
             var result = await Raw(name, arguments);
-            Assert.True((result.IsError == true) == error, name + ": " + string.Join(" ", result.Content.OfType<TextContentBlock>().Select(t => t.Text)));
+            Assert.True((result.IsError == true) == error, name + ": " + result.StructuredContent?.GetRawText() + " " + string.Join(" ", result.Content.OfType<TextContentBlock>().Select(t => t.Text)));
             return result.StructuredContent!.Value;
         }
         var published = await mcp.ListToolsAsync();

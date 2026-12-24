@@ -168,7 +168,7 @@ public sealed class McpScreenCaptureProtocolTests
             Assert.NotEqual(true, createdChild.IsError);
             children.Add(createdChild.StructuredContent!.Value.GetProperty("nodeId").GetGuid());
         }
-        var schema = (await Call("get_node_schema", new { kind = "Frame", compact = true })).StructuredContent!.Value.GetProperty("properties");
+        var schema = (await Call("get_node_schema", new { kind = "Frame", detail = "full" })).StructuredContent!.Value.GetProperty("properties");
         Assert.Equal(new[] { "Start", "Center", "End", "SpaceBetween", "SpaceAround", "SpaceEvenly" },
             schema.GetProperty("mainAlignment").GetProperty("enumValues").EnumerateArray().Select(v => v.GetString()));
         Assert.Equal(new[] { "Start", "Center", "End" },

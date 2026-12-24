@@ -863,7 +863,7 @@ test('MCP creates and captures the themed nested SplitView demo', async ({page,r
   await signIn(page,server);
   await createDocument(page,'SplitView IDE demo');
   const access=await grant(page),call=await connect(request,access.endpoint,access.token);
-  const schema=await call('get_node_schema',{kind:'Frame',compact:true});
+  const schema=await call('get_node_schema',{kind:'Frame',detail:'full'});
   for(const property of ['splitOrientation','splitRatio','splitterThickness','splitterColor'])
     expect(schema.properties[property]).toBeDefined();
   const {operations}=require('../../docs/examples/split-view-batch.json');

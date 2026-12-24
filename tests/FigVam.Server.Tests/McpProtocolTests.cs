@@ -126,7 +126,7 @@ public sealed class McpProtocolTests
         var batchRevision = doc.GetProperty("revision").GetInt64();
         var info = await Call("get_server_info");
         Assert.False(string.IsNullOrWhiteSpace(info.GetProperty("applicationVersion").GetString()));
-        Assert.Equal("2", info.GetProperty("mcpContractVersion").GetString());
+        Assert.Equal("3", info.GetProperty("mcpContractVersion").GetString());
         Assert.NotEqual(Guid.Empty, info.GetProperty("buildId").GetGuid());
         Assert.True(info.TryGetProperty("gitCommit", out var gitCommit));
         if (gitCommit.ValueKind != JsonValueKind.Null)
@@ -355,16 +355,14 @@ public sealed class McpProtocolTests
 
         foreach (var kind in new[] { "Frame", "Text", "Button", "TextInput" })
         {
-            var full = await Call("get_node_schema", new { kind, compact = false });
-            var compact = await Call("get_node_schema", new { kind, compact = true });
+            var full = await Call("get_node_schema", new { kind, detail = "full" });
+            var compact = await Call("get_node_schema", new { kind, detail = "compact" });
             Assert.True(compact.GetRawText().Length * 2 <= full.GetRawText().Length,
                 $"{kind}: compact {compact.GetRawText().Length}, full {full.GetRawText().Length}");
-            foreach (var p in full.GetProperty("properties").EnumerateObject())
-            {
-                var shortProperty = compact.GetProperty("properties").GetProperty(p.Name);
-                foreach (var field in p.Value.EnumerateObject().Where(f => f.Name != "inputSchema"))
-                    Assert.Equal(field.Value.GetRawText(), shortProperty.GetProperty(field.Name).GetRawText());
-            }
+            var compactNames = compact.GetProperty("propertyGroups").EnumerateArray()
+                .SelectMany(section => section.GetProperty("properties").EnumerateArray())
+                .SelectMany(group => group.GetProperty("names").EnumerateArray()).Select(n => n.GetString()).Order();
+            Assert.Equal(full.GetProperty("properties").EnumerateObject().Select(p => p.Name).Order(), compactNames);
         }
         var discovery = await Call("get_node_schema", new { kinds = new[] { "Frame", "Text", "Button", "TextInput", "Image", "Checkbox" } });
         Assert.Equal("summary", discovery.GetProperty("detail").GetString());
@@ -1485,11 +1483,7 @@ public sealed class McpProtocolTests
         if (name == "simulate_preview") values.TryAdd("responseMode", "Full");
         var result = await mcp.CallToolAsync(name, values);
         Assert.True(error == (result.IsError == true), $"{name}: expected error={error}, received {result.StructuredContent?.GetRawText()}");
-        if (error)
-        {
-            using var errorText = JsonDocument.Parse(Assert.Single(result.Content.OfType<TextContentBlock>()).Text);
-            Assert.Equal(result.StructuredContent!.Value.GetRawText(), errorText.RootElement.GetRawText());
-        }
+        if (error) Assert.Empty(result.Content.OfType<TextContentBlock>());
         return result.StructuredContent!.Value;
     }
 

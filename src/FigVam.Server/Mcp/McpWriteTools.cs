@@ -35,7 +35,7 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
                 message = outcome.Message, commandId = outcome.CommandId, revision = outcome.Revision,
                 property = outcome.Property, propertyPath = outcome.PropertyPath ?? outcome.Property, expected = outcome.Expected, actual = outcome.Actual },
                 new JsonSerializerOptions(JsonSerializerDefaults.Web) { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull });
-            return new CallToolResult { IsError = true, StructuredContent = json, Content = [new TextContentBlock { Text = json.GetRawText() }] };
+            return new CallToolResult { IsError = true, StructuredContent = json, Content = [] };
         }
         var data = new Dictionary<string, object?> { ["status"] = outcome.Code, ["revision"] = outcome.Revision, ["commandId"] = outcome.CommandId };
         if (outcome.ReferenceIds is { } references)

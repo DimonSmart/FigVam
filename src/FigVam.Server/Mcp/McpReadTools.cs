@@ -42,16 +42,16 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 requestedLimit, suggestedLimit = requestedLimit is > 1 ? Math.Max(1, requestedLimit.Value / 2) : (int?)null,
                 availableFilters, suggestedArguments
             }, ResponseOptions);
-            return new CallToolResult { Content = [new TextContentBlock { Text = small.GetRawText() }], StructuredContent = small, IsError = true };
+            return new CallToolResult { Content = [], StructuredContent = small, IsError = true };
         }
-        return new CallToolResult { Content = [new TextContentBlock { Text = value.GetRawText() }], StructuredContent = value, IsError = failed };
+        return new CallToolResult { Content = [], StructuredContent = value, IsError = failed };
     }
 
     internal static CallToolResult StateError(SemanticStateDiagnostic diagnostic)
     {
         var data = JsonSerializer.SerializeToElement(new { status = "REJECTED", diagnostic.Code,
             diagnostic.NodeId, diagnostic.Role, diagnostic.TabId, diagnostic.Message }, ResponseOptions);
-        return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
+        return new CallToolResult { IsError = true, StructuredContent = data, Content = [] };
     }
 
     internal static object[] OverlayInstanceSummaries(PreviewSession session) =>
@@ -69,7 +69,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             expected = new { minimum = offset < 0 ? 0 : 1, maximum = offset < 0 ? (int?)null : maximum },
             actual = offset < 0 ? offset : limit
         }, ResponseOptions);
-        return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
+        return new CallToolResult { IsError = true, StructuredContent = data, Content = [] };
     }
 
     internal static CallToolResult? ValidatePartStates(IReadOnlyList<ControlPartStateOverride>? states)
@@ -150,21 +150,16 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response is null ? null : new { r.Response.Revision, kinds = r.Response.Kinds.Select(k => k.Kind) });
     }
 
-    [McpServerTool(Name = "get_node_schema", ReadOnly = true), Description("Discover node properties for create_node/set_node_properties. Supply kind or kinds (batch). Default detail=summary: propertyGroups sections (optional kinds, properties array of descriptors with names, type and constraints); omitted kinds means all requested kinds. detail=compact adds defaultGroups (optional kinds, values map) and complex formats; detail=full returns exact JSON input schemas. Filter with properties or fields (properties, controlTemplate, functionalActions, behaviorBindings, dataBindings). Request fields=[dataBindings] for accepted Dataset JSON types and value conventions. Legacy compact=true/false retains the previous single-kind format; prefer detail. responseFormat=text or structured avoids duplicate payloads; default both for compatibility.")]
-    public async Task<CallToolResult> GetNodeSchema(CancellationToken ct, string? kind = null, bool? compact = null,
-        string[]? kinds = null, string? detail = null, string[]? fields = null, string[]? properties = null,
-        string responseFormat = "both")
+    [McpServerTool(Name = "get_node_schema", ReadOnly = true), Description("Discover node properties for create_node/set_node_properties. Supply kind or kinds (batch). Default detail=summary: propertyGroups sections (optional kinds, properties array of descriptors with names, type and constraints); omitted kinds means all requested kinds. detail=compact adds defaultGroups (optional kinds, values map) and complex formats; detail=full returns exact JSON input schemas. Filter with properties or fields (properties, controlTemplate, functionalActions, behaviorBindings, dataBindings). Request fields=[dataBindings] for accepted Dataset JSON types and value conventions.")]
+    public async Task<CallToolResult> GetNodeSchema(CancellationToken ct, string? kind = null,
+        string[]? kinds = null, string? detail = null, string[]? fields = null, string[]? properties = null)
     {
-        if (responseFormat is not ("both" or "text" or "structured"))
-            return Result("INVALID_RESPONSE_FORMAT", null, "Expected both, text or structured.");
         if ((kind is null) == (kinds is null) || (kind is not null && string.IsNullOrWhiteSpace(kind)) ||
             (kinds is not null && (kinds.Length is < 1 or > 32 || kinds.Any(string.IsNullOrWhiteSpace) ||
                 kinds.Distinct(StringComparer.Ordinal).Count() != kinds.Length)))
             return Result("INVALID_SCHEMA_REQUEST", null, "Supply one kind or 1-32 distinct kinds.");
         if (detail is not null && detail is not ("summary" or "compact" or "full"))
             return Result("INVALID_SCHEMA_DETAIL", null, "Expected summary, compact or full.");
-        if (compact.HasValue && (detail is not null || kinds is not null || fields is not null || properties is not null))
-            return Result("INVALID_SCHEMA_REQUEST", null, "Legacy compact is only supported with kind. Use detail for filters and batches.");
         if (fields is not null && (fields.Length == 0 || fields.Any(f => f is not ("properties" or "controlTemplate" or "functionalActions" or "behaviorBindings" or "dataBindings"))))
             return Result("INVALID_SCHEMA_FIELDS", null, "Expected properties, controlTemplate, functionalActions, behaviorBindings or dataBindings.");
         if (properties is not null && (properties.Length is < 1 or > 128 || properties.Any(string.IsNullOrWhiteSpace) ||
@@ -183,16 +178,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         if (properties is not null && properties.Any(p => !selected.Any(k => k.Properties.ContainsKey(p))))
             return Result("UNSUPPORTED_PROPERTY", null, "At least one requested property is not supported by any selected kind.");
 
-        var response = compact.HasValue
-            ? McpNodeSchemaDiscovery.Legacy(selected[0], r.Response.ControlTemplates, compact.Value)
-            : McpNodeSchemaDiscovery.Describe(selected, r.Response.ControlTemplates, detail ?? "summary",
-                fields, properties, batch: kinds is not null);
-        var result = Result("OK", response, availableFilters: ["kind", "kinds", "detail", "fields", "properties"],
+        var response = McpNodeSchemaDiscovery.Describe(selected, r.Response.ControlTemplates, detail ?? "summary",
+            fields, properties, batch: kinds is not null);
+        return Result("OK", response, availableFilters: ["kind", "kinds", "detail", "fields", "properties"],
             suggestedArguments: new { detail = "summary" });
-        if (result.IsError == true || responseFormat == "both") return result;
-        return responseFormat == "text"
-            ? new CallToolResult { Content = result.Content, IsError = false }
-            : new CallToolResult { Content = [], StructuredContent = result.StructuredContent, IsError = false };
     }
 
     [McpServerTool(Name = "list_components", ReadOnly = true), Description("List ordinary components, including template role metadata, parameters and variants.")]

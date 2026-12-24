@@ -52,14 +52,14 @@ public sealed class McpNodeSchemaDiscoveryTests
         {
             var expanded = Expand(schema, definition.Kind);
             var defaults = ExpandDefaults(schema, definition.Kind);
-            var legacy = McpNodeSchemaDiscovery.Legacy(definition, ControlTemplateContracts.All, compact: true)["properties"]!.AsObject();
-            Assert.Equal(legacy.Select(p => p.Key).Order(StringComparer.Ordinal), expanded.Keys.Order(StringComparer.Ordinal));
-            foreach (var (name, value) in legacy)
+            var exact = Describe([definition], "full")["nodes"]![0]!["properties"]!.AsObject();
+            Assert.Equal(exact.Select(p => p.Key).Order(StringComparer.Ordinal), expanded.Keys.Order(StringComparer.Ordinal));
+            foreach (var (name, value) in exact)
             {
                 var group = expanded[name];
                 foreach (var (key, field) in value!.AsObject())
                 {
-                    if (key is "defaultValue" or "format") continue;
+                    if (key is "defaultValue" or "inputSchema") continue;
                     if (key == "required" && field!.GetValue<bool>() == false)
                     {
                         Assert.False(group.ContainsKey("required"));
@@ -92,11 +92,7 @@ public sealed class McpNodeSchemaDiscoveryTests
         Assert.Null(summary["nodes"]![0]!["dataBindings"]);
         var full = Describe(image, "full");
         Assert.Null(full["nodes"]![0]!["properties"]!["asset"]!["dataBindingExpectedTypes"]);
-        foreach (var compact in new[] { false, true })
-        {
-            var legacy = McpNodeSchemaDiscovery.Legacy(image[0], ControlTemplateContracts.All, compact);
-            Assert.Null(legacy["properties"]!["asset"]!["dataBindingExpectedTypes"]);
-        }
+        Assert.False(Expand(Describe(image, "compact"), "Image")["asset"].ContainsKey("dataBindingExpectedTypes"));
         var bindings = Describe(image, "summary", ["dataBindings"], ["asset", "fit"]);
         var fields = bindings["nodes"]![0]!["dataBindings"]!.AsObject();
         Assert.Equal("Object", fields["asset"]![0]!.GetValue<string>());
@@ -136,19 +132,19 @@ public sealed class McpNodeSchemaDiscoveryTests
     {
         var kinds = Profile.Kinds.Where(k => SixKinds.Contains(k.Kind)).ToArray();
         int Bytes(JsonObject value) => Encoding.UTF8.GetByteCount(value.ToJsonString());
-        var legacyBytes = kinds.Sum(k => Bytes(McpNodeSchemaDiscovery.Legacy(k, ControlTemplateContracts.All, compact: true)));
+        var exactBytes = kinds.Sum(k => Bytes(Describe([k], "full")));
         var summaryBytes = Bytes(Describe(kinds, "summary"));
         var compactBytes = Bytes(Describe(kinds, "compact"));
         var summaryProperties = Bytes(Describe(kinds, "summary", ["properties"]));
         var compactProperties = Bytes(Describe(kinds, "compact", ["properties"]));
-        var sizes = $"summary={summaryBytes} (properties={summaryProperties}) compact={compactBytes} (properties={compactProperties}) legacy={legacyBytes} UTF-8 bytes";
+        var sizes = $"summary={summaryBytes} (properties={summaryProperties}) compact={compactBytes} (properties={compactProperties}) full={exactBytes} UTF-8 bytes";
         // Keep separate absolute budgets for property discovery and total metadata.
         // Allow up to 500 bytes for the two newly discoverable text decorations;
         // the relative budgets remain unchanged.
         Assert.True(summaryProperties <= 9500, sizes);
         Assert.True(compactProperties <= 16500, sizes);
-        Assert.True(summaryBytes <= 14500 && summaryBytes <= legacyBytes * .30, sizes);
-        Assert.True(compactBytes <= 20000 && compactBytes <= legacyBytes * .50, sizes);
+        Assert.True(summaryBytes <= 14500 && summaryBytes <= exactBytes * .30, sizes);
+        Assert.True(compactBytes <= 20000 && compactBytes <= exactBytes * .50, sizes);
     }
 
     [Fact]
@@ -157,7 +153,7 @@ public sealed class McpNodeSchemaDiscoveryTests
         var kinds = new[] { "Checkbox", "RadioButton", "Switch", "TextInput", "Slider", "ProgressBar" };
         foreach (var kind in kinds)
         {
-            var schema = McpNodeSchemaDiscovery.Legacy(Profile.Kinds.Single(k => k.Kind == kind), ControlTemplateContracts.All, compact: true);
+            var schema = Describe([Profile.Kinds.Single(k => k.Kind == kind)], "summary")["nodes"]![0]!.AsObject();
             var contract = schema["controlTemplate"]!.AsObject();
             var actions = schema["functionalActions"]!.AsObject();
             var expected = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == kind);

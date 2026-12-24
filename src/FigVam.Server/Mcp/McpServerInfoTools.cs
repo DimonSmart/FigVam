@@ -13,7 +13,7 @@ public sealed class McpServerInfoTools
 {
     // Bump for incompatible MCP wire contract changes. The build ID identifies
     // the actual loaded assembly even when the compatibility version is unchanged.
-    internal const string ContractVersion = "2";
+    internal const string ContractVersion = "3";
     private static readonly JsonElement Info = ReadBuildIdentity();
 
     [McpServerTool(Name = "get_server_info", ReadOnly = true),
@@ -21,7 +21,7 @@ public sealed class McpServerInfoTools
     public CallToolResult GetServerInfo() => new()
     {
         StructuredContent = Info,
-        Content = [new TextContentBlock { Text = Info.GetRawText() }]
+        Content = []
     };
 
     private static JsonElement ReadBuildIdentity()

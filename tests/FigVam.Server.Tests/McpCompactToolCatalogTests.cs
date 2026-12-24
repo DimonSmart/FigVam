@@ -38,8 +38,16 @@ public sealed class McpCompactToolCatalogTests
         }
         var tools=await mcp.ListToolsAsync();
         Assert.Contains(tools,t=>t.Name=="get_tool_schema");
-        var catalogBytes=tools.Sum(t=>Encoding.UTF8.GetByteCount(t.JsonSchema.GetRawText())+Encoding.UTF8.GetByteCount(t.Description??""));
-        Assert.True(catalogBytes<140*1024,"Catalogue bytes: "+catalogBytes);
+        // A byte budget is deterministic and does not add a tokenizer dependency to the server.
+        var catalogBytes=JsonSerializer.SerializeToUtf8Bytes(tools.Select(t=>t.ProtocolTool)).Length;
+        Assert.True(catalogBytes<150*1024,"Catalogue bytes: "+catalogBytes);
+        var coreNames = new[] { "list_documents", "create_document", "get_document", "list_screens", "get_screen_tree", "get_node",
+            "list_node_types", "get_node_schema", "list_commands", "get_command_schema", "execute_batch", "create_page", "create_screen",
+            "create_node", "set_node_properties", "move_node", "delete_node", "render_screen" };
+        var core = tools.Where(t=>coreNames.Contains(t.Name)).ToArray();
+        Assert.Equal(coreNames.Length, core.Length);
+        var coreBytes=JsonSerializer.SerializeToUtf8Bytes(core.Select(t=>t.ProtocolTool)).Length;
+        Assert.True(coreBytes<=20*1024,"Core catalogue bytes: "+coreBytes);
         var published=tools.Single(t=>t.Name=="create_scenario").JsonSchema;
         var compact=(await Call("get_tool_schema",new{name="create_scenario"})).GetProperty("inputSchema");
         var exact=(await Call("get_tool_schema",new{name="create_scenario",full=true})).GetProperty("inputSchema");

@@ -87,7 +87,7 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
         var metadata = JsonSerializer.SerializeToElement(new { screenId, revision = target, theme = result.Theme, width = result.Width, height = result.Height });
         return new CallToolResult
         {
-            Content = [ImageContentBlock.FromBytes(result.Png, "image/png"), new TextContentBlock { Text = metadata.GetRawText() }],
+            Content = [ImageContentBlock.FromBytes(result.Png, "image/png")],
             StructuredContent = metadata
         };
     }
@@ -108,6 +108,6 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
             _ => "Screen capture failed. Retry the render request."
         };
         var data = JsonSerializer.SerializeToElement(new { status = "REJECTED", code, message });
-        return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
+        return new CallToolResult { IsError = true, StructuredContent = data, Content = [] };
     }
 }

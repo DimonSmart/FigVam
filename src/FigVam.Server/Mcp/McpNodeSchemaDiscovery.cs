@@ -55,33 +55,6 @@ internal static class McpNodeSchemaDiscovery
     private static bool Complex(NodePropertyDefinition property) =>
         property.Type is NodePropertyType.Color or NodePropertyType.Shadow or NodePropertyType.LinearGradient;
 
-    internal static JsonObject Legacy(NodeKindDefinition definition, IReadOnlyList<ControlTemplateContract>? templates,
-        bool compact)
-    {
-        var result = Metadata(definition, templates);
-        var properties = JsonSerializer.SerializeToNode(definition.Properties, Options)!.AsObject();
-        result["properties"] = properties;
-        var formats = new JsonObject();
-        foreach (var (name, property) in definition.Properties)
-        {
-            properties[name]!.AsObject().Remove("dataBindingExpectedTypes");
-            if (!compact)
-                properties[name]!.AsObject()["inputSchema"] = McpPropertyContracts.InputSchema(property);
-            else if (Complex(property))
-            {
-                var key = property.Type.ToString();
-                if (!formats.ContainsKey(key)) formats[key] = McpPropertyContracts.CompactLiteralSchema(property);
-                properties[name]!.AsObject()["format"] = key;
-            }
-        }
-        if (compact)
-        {
-            result["formats"] = formats;
-            result["inputConventions"] = "Use JSON strings, numbers, booleans or declared enum strings; numericFontWeight also accepts an integer. Use {tokenId: UUID} for tokenType, {styleId: UUID} for styleType, {assetId: UUID} for Asset. TokenReference requires a token ID. Complex literal formats are defined in formats. Defaults use canonical typed values.";
-        }
-        return result;
-    }
-
     internal static JsonObject Describe(IReadOnlyList<NodeKindDefinition> definitions,
         IReadOnlyList<ControlTemplateContract>? templates, string detail, string[]? fields,
         string[]? propertyNames, bool batch)

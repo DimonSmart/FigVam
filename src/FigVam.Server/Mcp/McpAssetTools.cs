@@ -56,7 +56,7 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         {
             var data = JsonSerializer.SerializeToElement(new { status = "REJECTED", code, message, commandId = id });
             return new CallToolResult { IsError = true, StructuredContent = data,
-                Content = [new TextContentBlock { Text = data.GetRawText() }] };
+                Content = [] };
         }
         if (id == Guid.Empty || requestedAsset == Guid.Empty)
             return Error("INVALID_ID", "commandId and assetId must be nonempty UUIDs.");

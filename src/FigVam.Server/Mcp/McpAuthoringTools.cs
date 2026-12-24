@@ -93,7 +93,7 @@ public sealed class McpAuthoringTools(IHttpContextAccessor accessor, IDocumentCo
         if (Grant.CaptureRevoked.IsCancellationRequested || !await authorization.CanEditAsync(Actor, Grant.DocumentId, ct))
             return McpReadTools.Result("ACCESS_DENIED", null);
         var metadata = JsonSerializer.SerializeToElement(new { assetId, result.Revision, width = result.Capture.Width, height = result.Capture.Height });
-        return new CallToolResult { StructuredContent = metadata, Content = [ImageContentBlock.FromBytes(png, "image/png"), new TextContentBlock { Text = metadata.GetRawText() }] };
+        return new CallToolResult { StructuredContent = metadata, Content = [ImageContentBlock.FromBytes(png, "image/png")] };
     }
 
     private async Task<CallToolResult> Write<T>(T command, CancellationToken ct) where T : IDocumentCommand

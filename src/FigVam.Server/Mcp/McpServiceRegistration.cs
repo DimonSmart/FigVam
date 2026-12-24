@@ -39,23 +39,21 @@ public static class McpServiceRegistration
             {
                 // The gateway may discover static tool schemas without a document. No tool may run without an admitted grant.
                 var http = context.Services?.GetService<IHttpContextAccessor>()?.HttpContext;
-                if (http?.Items[GrantKey] is not McpDocumentGrant grant)
-                {
-                    var data = JsonSerializer.SerializeToElement(new { status = "REJECTED", code = "MCP_TUNNEL_ACCESS_REQUIRED",
-                        message = "Open account settings in FigVam and connect the local tunnel." });
-                    return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
-                }
                 var name = context.Params.Name;
                 var arguments = context.Params.Arguments;
-                var responseFormat = "both";
+                var responseFormat = "structured";
                 if (arguments?.TryGetValue("responseFormat", out var formatArg) == true)
                 {
-                    if (formatArg.ValueKind != JsonValueKind.String || formatArg.GetString() is not ("both" or "text" or "structured"))
-                        return McpReadTools.Result("INVALID_RESPONSE_FORMAT", null, "Expected both, text or structured.");
+                    if (formatArg.ValueKind != JsonValueKind.String || formatArg.GetString() is not ("text" or "structured"))
+                        return McpReadTools.Result("INVALID_RESPONSE_FORMAT", null, "Expected text or structured.");
                     responseFormat = formatArg.GetString()!;
                 }
+                CallToolResult Reject(string code, string? message = null) =>
+                    FormatResponse(McpReadTools.Result(code, null, message), responseFormat);
+                if (http?.Items[GrantKey] is not McpDocumentGrant grant)
+                    return Reject("MCP_TUNNEL_ACCESS_REQUIRED", "Open account settings in FigVam and connect the local tunnel.");
                 if (name == "manage_preview_session" && arguments?.ContainsKey("action") == true)
-                    return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null, "Use operation, not action.");
+                    return Reject("INVALID_PREVIEW_REQUEST", "Use operation, not action.");
                 var registry = http.RequestServices.GetRequiredService<McpAccessRegistry>();
                 var global = IsAccountTool(name);
                 var allowed = registry.Documents(grant.UserId);
@@ -63,24 +61,24 @@ public static class McpServiceRegistration
                 if (arguments?.TryGetValue("targetDocumentId", out var target) == true)
                 {
                     if (target.ValueKind != JsonValueKind.String || !target.TryGetGuid(out documentId) || documentId == Guid.Empty || global && !IsStaticDiscoveryTool(name))
-                        return McpReadTools.Result("INVALID_DOCUMENT_TARGET", null);
+                        return Reject("INVALID_DOCUMENT_TARGET");
                 }
                 else if (!global)
                 {
                     if (allowed.Length != 1 || name is "open_document" or "duplicate_document")
-                        return McpReadTools.Result("DOCUMENT_TARGET_REQUIRED", null, "Select a document from list_documents and pass targetDocumentId.");
+                        return Reject("DOCUMENT_TARGET_REQUIRED", "Select a document from list_documents and pass targetDocumentId.");
                     documentId = allowed[0];
                 }
                 if (global && documentId != Guid.Empty && !allowed.Contains(documentId))
-                    return McpReadTools.Result("DOCUMENT_SCOPE_MISMATCH", null);
+                    return Reject("DOCUMENT_SCOPE_MISMATCH");
                 if (!global)
                 {
                     if (!allowed.Contains(documentId))
-                        return McpReadTools.Result("DOCUMENT_SCOPE_MISMATCH", null);
+                        return Reject("DOCUMENT_SCOPE_MISMATCH");
                     if (!await CanEditAsync(http.RequestServices, documentId, grant.UserId, ct))
                     {
                         registry.SetDocuments(grant.UserId, allowed.Where(id => id != documentId).ToArray());
-                        return McpReadTools.Result("FORBIDDEN", null);
+                        return Reject("FORBIDDEN");
                     }
                     http.Items[GrantKey] = grant.ForDocument(documentId);
                 }
@@ -260,32 +258,16 @@ public static class McpServiceRegistration
         name is "list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors";
 
     internal static System.Text.Json.Nodes.JsonNode ResponseFormatSchema() =>
-        System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","enum":["both","text","structured"],"default":"both","description":"JSON format; images remain."}""")!;
+        System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","enum":["text","structured"],"default":"structured","description":"JSON format; images remain."}""")!;
 
     internal static CallToolResult FormatResponse(CallToolResult result, string format)
     {
-        if (format == "both" || result.StructuredContent is not { } structured) return result;
-        if (format == "text")
+        if (format == "text" && result.StructuredContent is { } structured)
         {
-            if (!result.Content.OfType<TextContentBlock>().Any())
-                result.Content = [.. result.Content, new TextContentBlock { Text = structured.GetRawText() }];
+            result.Content = [.. result.Content, new TextContentBlock { Text = structured.GetRawText() }];
             result.StructuredContent = null;
         }
-        else
-        {
-            // Drop only the compatibility copy of the same JSON, never distinct
-            // diagnostics, normal text, or image content.
-            result.Content = result.Content.Where(block => block is not TextContentBlock text ||
-                !SameJson(text.Text, structured)).ToList();
-        }
         return result;
-    }
-
-    private static bool SameJson(string text, JsonElement structured)
-    {
-        if (text == structured.GetRawText()) return true;
-        try { using var json = JsonDocument.Parse(text); return JsonElement.DeepEquals(json.RootElement, structured); }
-        catch (JsonException) { return false; }
     }
 
     internal static System.Text.Json.Nodes.JsonNode TargetDocumentSchema() =>
