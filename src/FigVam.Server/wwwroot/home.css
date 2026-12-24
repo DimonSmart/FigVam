@@ -20,8 +20,6 @@ body:has(#documents-view:not([hidden])) > #figvam-app > .brand {
   margin: 0; padding: 0; color: var(--ui-text); }
 #documents-view .home-layout { display: grid; grid-template-columns: 225px minmax(0, 1fr);
   min-height: calc(100dvh - 64px); }
-#documents-view .home-layout:not(:has(#home-users:not([hidden]))) { grid-template-columns: minmax(0, 1fr); }
-#documents-view .home-sidebar:not(:has(#home-users:not([hidden]))) { display: none; }
 #documents-view .home-sidebar { background: var(--ui-surface); border-right: 1px solid var(--ui-border);
   padding: 38px 14px 22px; display: flex; flex-direction: column; }
 #documents-view .home-sidebar-title { margin: 0 13px 15px; color: var(--ui-catalog-muted);
@@ -195,7 +193,7 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
   #documents-view .home-layout { display: block; }
   #documents-view .home-sidebar { padding: 9px 18px; border-right: 0; border-bottom: 1px solid var(--ui-border); }
   #documents-view .home-sidebar-title, #documents-view .home-sidebar-footer { display: none; }
-  #documents-view .home-navigation { display: flex; gap: 8px; }
+  #documents-view .home-navigation { display: flex; flex-wrap: wrap; gap: 8px; }
   #documents-view .home-navigation button { width: auto; padding: 9px 12px; }
   #documents-view .home-main { padding: 26px 20px 50px; }
   body:has(#documents-view:not([hidden])) .feedback, body:has(#documents-view:not([hidden]) #home-users:not([hidden])) .feedback { margin: -24px 0 0; padding-inline: 20px; }
@@ -237,3 +235,21 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 .document-card-menu-delete[data-disabled] { color: var(--ui-muted); cursor: default; opacity: .65; }
 .document-card-menu-note { padding: 4px 10px 6px; font-size: 11px; color: var(--ui-muted); }
 }
+
+.mcp-account-documents{display:grid;gap:8px;max-height:24rem;overflow:auto;padding:8px 0}
+.mcp-account-documents label{display:flex;align-items:center;gap:8px}
+#home-mcp-content .mcp-access-content{max-width:760px;gap:14px}
+#home-mcp-content .mcp-access-panel{background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:8px;padding:14px;gap:12px}
+#home-mcp-content .mcp-access-heading{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+#home-mcp-content .mcp-access-heading>div{flex:1;min-width:0}
+#home-mcp-content input{max-width:100%;min-width:0}
+
+#home-mcp-content .mcp-access-content,#home-mcp-content .mcp-access-panel,#home-mcp-content .mcp-access-details{display:grid;min-width:0}
+#home-mcp-content .mcp-access-content p{margin:0;overflow-wrap:anywhere}
+#home-mcp-content .mcp-access-hint{font-size:12px;color:var(--ui-muted)}
+#home-mcp-content .mcp-access-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+#home-mcp-content .mcp-access-details{gap:8px;background:var(--ui-muted-surface);border:1px solid var(--ui-border);border-radius:8px;padding:10px}
+#home-mcp-content .mcp-access-details input{width:100%;box-sizing:border-box}
+#home-mcp-content .mcp-access-switch[aria-checked=true]{background:var(--ui-accent);color:var(--ui-on-accent);border-color:var(--ui-accent)}
+#home-mcp-content .mcp-access-switch{white-space:nowrap;min-width:96px}
+#home-mcp-content .mcp-account-documents label span{overflow-wrap:anywhere}

@@ -64,10 +64,9 @@ public sealed class McpScreenCaptureTests
         IScreenCaptureService service = new HeadlessPreviewCapture(configuration, new TestQueries(), null!, assets, null!, browser);
         var doc = Guid.NewGuid();
         var screen = Guid.NewGuid();
-        var registry = new McpAccessRegistry();
-        var firstGrant = registry.Grant(doc, "one");
-        var secondGrant = registry.Grant(doc, "two");
-        var thirdGrant = registry.Grant(doc, "three");
+        var firstGrant = new McpDocumentGrant(doc, "one");
+        var secondGrant = new McpDocumentGrant(doc, "two");
+        var thirdGrant = new McpDocumentGrant(doc, "three");
         var session = PreviewSession.Start(new([new(screen, [])], [], [], [],
             new(screen, null, null, TokenTheme.Light, new(100, 100))));
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -84,7 +83,7 @@ public sealed class McpScreenCaptureTests
         Assert.False(assets.Entered.Reader.TryRead(out _));
         Assert.False(third.IsCompleted);
 
-        await registry.RevokeAsync(firstGrant, deadline.Token);
+        firstGrant.CancelCapture();
         Assert.Equal("ACCESS_DENIED", (await first.WaitAsync(deadline.Token)).Code);
         Assert.Equal("three", await assets.Entered.Reader.ReadAsync(deadline.Token));
         secondCancellation.Cancel();

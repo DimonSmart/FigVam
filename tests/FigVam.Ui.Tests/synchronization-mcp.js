@@ -3,17 +3,9 @@ const { expect } = require('@playwright/test');
 const { show } = require('./ui-panels');
 
 async function openMcp(page, server, timeout) {
-  const menu=page.locator('#settings-panel-mcp');
-  await show(page,'mcp');
-  await menu.getByRole('switch',{name:'Прямое MCP-подключение'}).click();
-  const secret = menu.getByLabel('Токен доступа', { exact: true });
-  await expect(secret).toBeVisible();
-  const token = await secret.inputValue();
-  const endpoint = new URL(await menu.getByLabel('Адрес MCP-сервера').inputValue());
-  if (endpoint.origin !== server.url || endpoint.pathname !== '/mcp' || endpoint.search || endpoint.hash) {
-    throw new Error('Expected the direct loopback MCP endpoint');
-  }
-  await page.locator('#document-mode-editor').click();
+  const access=await require('./mcp-account-helpers').issueDocumentToken(page);
+  const token=access.token,endpoint=new URL(access.endpoint);
+  if(endpoint.origin!==server.url||endpoint.pathname!=='/mcp')throw new Error('Expected the direct loopback MCP endpoint');
 
   let nextId = 0;
   let protocolVersion;

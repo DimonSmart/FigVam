@@ -11,6 +11,8 @@
 
   <ItemGroup>
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.4.0" />
+    <PackageReference Include="OpenIddict.AspNetCore" Version="7.10.1" />
+    <PackageReference Include="OpenIddict.EntityFrameworkCore" Version="7.10.1" />
     <PackageReference Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageReference Include="Microsoft.Playwright" Version="[1.65.1]" />
     <PackageReference Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.16" />

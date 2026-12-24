@@ -23,7 +23,7 @@ public sealed class McpScreenCaptureProtocolTests
         var doc = Guid.NewGuid();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Capture" })).EnsureSuccessStatusCode();
         var path = $"/api/v1/documents/{doc}";
-        using var grant = await user.PostAsync(path + "/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(doc);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions

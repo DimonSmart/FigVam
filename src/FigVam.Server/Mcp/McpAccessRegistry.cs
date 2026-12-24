@@ -1,218 +1,302 @@
 using FigVam.Application.Documents;
+using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Data.Sqlite;
 using System.Security.Cryptography;
 using System.Text;
-using Microsoft.AspNetCore.WebUtilities;
+using System.Text.Json;
 
 namespace FigVam.Server.Mcp;
 
-// Secrets exist exclusively in this process. Never serialize or log a grant.
-public sealed class McpDocumentGrant
+// A credential has an independent runtime scope per document. No secret is retained here.
+public sealed class McpDocumentGrant(Guid documentId, string userId)
 {
-    internal McpDocumentGrant(Guid documentId, string userId, bool workspaceAccess = false)
-    {
-        DocumentId = documentId;
-        UserId = userId;
-        WorkspaceAccess = workspaceAccess;
-        Token = "fvm_" + WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
-        CreatedAt = DateTimeOffset.UtcNow;
-    }
-
-    // A request-local view of the same explicitly authorized workspace grant.
-    // It never becomes a registered token or changes the origin selection.
-    private McpDocumentGrant(McpDocumentGrant origin, Guid documentId)
-    {
-        DocumentId = documentId; UserId = origin.UserId; WorkspaceAccess = origin.WorkspaceAccess;
-        Token = origin.Token; CreatedAt = origin.CreatedAt; PreviewScope = origin.PreviewScope; SelectionId = origin.SelectionId;
-        captureRevocation = origin.captureRevocation;
-        PackageUpload = origin.PackageUpload;
-    }
-    internal McpDocumentGrant ForDocument(Guid documentId) => documentId == DocumentId ? this :
-        WorkspaceAccess ? new(this, documentId) : throw new InvalidOperationException("Document scope mismatch.");
-    internal McpPackageUpload PackageUpload { get; } = new();
-    // Non-secret identity of a particular authorization, not a document ID or credential.
-    public Guid SelectionId { get; } = Guid.NewGuid();
-    public bool WorkspaceAccess { get; }
-    public Guid DocumentId { get; }
-    public string UserId { get; }
-    public string Token { get; }
-    public DateTimeOffset CreatedAt { get; }
+    public Guid DocumentId { get; } = documentId;
+    public string UserId { get; } = userId;
+    public Guid SelectionId { get; init; } = Guid.NewGuid();
+    internal DateTimeOffset CreatedAt { get; } = DateTimeOffset.UtcNow;
     internal Guid PreviewScope { get; } = Guid.NewGuid();
-    internal SemaphoreSlim Gate { get; } = new(1, 1);
-    internal volatile bool Revoking;
+    internal McpPackageUpload PackageUpload { get; } = new();
     private readonly CancellationTokenSource captureRevocation = new();
     public CancellationToken CaptureRevoked => captureRevocation.Token;
     internal void CancelCapture() => captureRevocation.Cancel();
+    private readonly Dictionary<Guid, McpDocumentGrant> documents = new();
+
+    // Called only under the account operation lease.
+    internal McpDocumentGrant ForDocument(Guid id) =>
+        documents.TryGetValue(id, out var grant) ? grant :
+        documents[id] = new(id, UserId) { SelectionId = SelectionId };
+
+    internal void ReleaseDocument(Guid id, PreviewSessionStore? sessions)
+    {
+        if (documents.Remove(id, out var grant)) grant.Release(sessions);
+    }
+
+    internal void Release(PreviewSessionStore? sessions)
+    {
+        CancelCapture();
+        sessions?.ReleaseScope(PreviewScope);
+        PackageUpload.Clear();
+        foreach (var grant in documents.Values) grant.Release(sessions);
+        documents.Clear();
+    }
 }
 
-public sealed class McpAccessRegistry(PreviewSessionStore? sessions = null)
+public sealed record McpConnectionInfo(Guid Id, string Name, string Kind, DateTimeOffset CreatedAt, DateTimeOffset? ExpiresAt);
+public sealed record McpIssuedToken(McpConnectionInfo Connection, string Token, string? Endpoint = null);
+
+internal sealed record StoredMcpConnection(McpConnectionInfo Info, string? TokenHash);
+internal sealed record StoredMcpAccount(bool Enabled, Guid[] Documents, StoredMcpConnection[] Connections)
 {
+    public static StoredMcpAccount Empty { get; } = new(false, [], []);
+}
+
+// Single-server account state lives in SQLite, independent of the document databases.
+// Each account's lease serializes MCP calls and permission changes. The database never
+// contains a recoverable API token; the local tunnel remains process-scoped.
+public sealed class McpAccessRegistry
+{
+    public const int DocumentLimit = 8;
     private readonly object sync = new();
-    private readonly Dictionary<(Guid, string), McpDocumentGrant> grants = new();
-    private readonly Dictionary<string, McpDocumentGrant> tokens = new(StringComparer.Ordinal);
-    private McpDocumentGrant? tunnelGrant;
+    private readonly Dictionary<string, Account> accounts = new(StringComparer.Ordinal);
+    private readonly string? connectionString;
+    private readonly PreviewSessionStore? sessions;
+    private McpDocumentGrant? tunnel;
 
-    public McpDocumentGrant? GetTunnelGrant()
+    private sealed class Account(StoredMcpAccount state)
     {
-        lock (sync) return tunnelGrant;
+        internal readonly SemaphoreSlim Gate = new(1, 1);
+        internal StoredMcpAccount State = state;
+        internal readonly Dictionary<Guid, McpDocumentGrant> Grants = new();
     }
 
-    // Exactly one explicit selection, independent of direct client grants.
-    public McpDocumentGrant? GrantTunnel(Guid documentId, string userId, bool workspaceAccess = false)
+    public McpAccessRegistry(string? databasePath = null, PreviewSessionStore? sessions = null)
+    {
+        this.sessions = sessions;
+        if (databasePath is null) return;
+        Directory.CreateDirectory(Path.GetDirectoryName(databasePath)!);
+        connectionString = new SqliteConnectionStringBuilder { DataSource = databasePath }.ToString();
+        using var db = Open();
+        using var command = db.CreateCommand();
+        command.CommandText = "CREATE TABLE IF NOT EXISTS McpAccounts (UserId TEXT PRIMARY KEY, State TEXT NOT NULL)";
+        command.ExecuteNonQuery();
+        command.CommandText = "SELECT UserId, State FROM McpAccounts";
+        using var rows = command.ExecuteReader();
+        while (rows.Read())
+            accounts.Add(rows.GetString(0), new(JsonSerializer.Deserialize<StoredMcpAccount>(rows.GetString(1))!));
+    }
+
+    private SqliteConnection Open()
+    {
+        var connection = new SqliteConnection(connectionString);
+        connection.Open();
+        return connection;
+    }
+
+    private Account Get(string userId)
+    {
+        lock (sync)
+            return accounts.TryGetValue(userId, out var account) ? account : accounts[userId] = new(StoredMcpAccount.Empty);
+    }
+
+    private void Save(string userId, Account account, StoredMcpAccount state)
+    {
+        // Publish only after successful storage. All callers hold the account lease.
+        if (connectionString is not null)
+        {
+            using var db = Open();
+            using var command = db.CreateCommand();
+            command.CommandText = "INSERT INTO McpAccounts (UserId, State) VALUES ($user, $state) ON CONFLICT(UserId) DO UPDATE SET State=excluded.State";
+            command.Parameters.AddWithValue("$user", userId);
+            command.Parameters.AddWithValue("$state", JsonSerializer.Serialize(state));
+            command.ExecuteNonQuery();
+        }
+        lock (sync) account.State = state;
+    }
+
+    public bool IsEnabled(string userId) { lock (sync) return Get(userId).State.Enabled; }
+    public Guid[] Documents(string userId) { lock (sync) return [.. Get(userId).State.Documents]; }
+    public McpConnectionInfo[] Connections(string userId)
     {
         lock (sync)
         {
-            if (tunnelGrant is not null)
-                return !tunnelGrant.Revoking && tunnelGrant.DocumentId == documentId && tunnelGrant.UserId == userId && tunnelGrant.WorkspaceAccess == workspaceAccess ? tunnelGrant : null;
-            return tunnelGrant = new McpDocumentGrant(documentId, userId, workspaceAccess);
+            var entries = Get(userId).State.Connections.Select(c => c.Info);
+            if (tunnel?.UserId == userId)
+                entries = entries.Append(new(tunnel.SelectionId, "ChatGPT Tunnel (local)", "tunnel", tunnel.CreatedAt, null));
+            return entries.ToArray();
         }
     }
 
-    // Only the owner of the exact selection shown in the confirmation may replace it.
-    public async Task<McpDocumentGrant?> SwitchTunnelAsync(Guid documentId, string userId,
-        bool workspaceAccess, Guid expectedSelectionId, CancellationToken ct)
+    public async Task<IDisposable> LockAccountAsync(string userId, CancellationToken ct)
     {
-        McpDocumentGrant previous;
-        McpDocumentGrant replacement;
-        lock (sync)
-        {
-            ct.ThrowIfCancellationRequested();
-            if (tunnelGrant is not { Revoking: false } current || current.UserId != userId ||
-                current.SelectionId != expectedSelectionId || current.DocumentId == documentId)
-                return null;
-
-            previous = current;
-            replacement = new McpDocumentGrant(documentId, userId, workspaceAccess);
-            previous.Revoking = true;
-        }
-
-        // Keep the old selection reserved while admitted operations drain. Publish the
-        // replacement only during removal of that exact selection, without an empty slot.
-        await DrainRevocationAsync(previous, replacement);
-        return ReferenceEquals(GetTunnelGrant(), replacement) ? replacement : null;
+        var gate = Get(userId).Gate;
+        await gate.WaitAsync(ct);
+        return new Lease(gate);
     }
 
-    public async Task RevokeTunnelAsync(Guid documentId, string userId, CancellationToken ct)
+    public async Task SetEnabledAsync(string userId, bool enabled, CancellationToken ct)
     {
-        var grant = GetTunnelGrant();
-        if (grant is not null && grant.DocumentId == documentId && grant.UserId == userId)
-            await RevokeAsync(grant, ct);
+        using var lease = await LockAccountAsync(userId, ct);
+        var account = Get(userId);
+        Save(userId, account, account.State with { Enabled = enabled, Connections = enabled ? account.State.Connections : [] });
+        if (!enabled) ReleaseAll(userId, account);
     }
 
-    private static string Fingerprint(string token) =>
-        Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
-
-    public McpDocumentGrant Grant(Guid documentId, string userId, bool workspaceAccess = false)
+    // The controller checks editor rights within the account lease before calling this.
+    internal bool SetDocuments(string userId, Guid[] documents)
     {
-        lock (sync)
-        {
-            if (grants.TryGetValue((documentId, userId), out var existing))
-                return existing;
-            var grant = new McpDocumentGrant(documentId, userId, workspaceAccess);
-            tokens.Add(Fingerprint(grant.Token), grant);
-            grants.Add((documentId, userId), grant);
-            return grant;
-        }
+        if (documents.Length > DocumentLimit || documents.Contains(Guid.Empty) ||
+            documents.Distinct().Count() != documents.Length) return false;
+        var account = Get(userId);
+        var removed = account.State.Documents.Except(documents).ToArray();
+        Save(userId, account, account.State with { Documents = [.. documents] });
+        foreach (var id in removed) ReleaseDocument(userId, account, id);
+        return true;
     }
 
-    public McpDocumentGrant? GetStatus(Guid documentId, string userId)
+    internal bool AddDocument(string userId, Guid documentId) =>
+        Documents(userId).Contains(documentId) || SetDocuments(userId, [.. Documents(userId), documentId]);
+
+    internal bool CanAddDocument(string userId, Guid id) =>
+        Documents(userId).Contains(id) || Documents(userId).Length < DocumentLimit;
+
+    public async Task<McpIssuedToken?> IssueTokenAsync(string userId, string name, CancellationToken ct)
     {
-        lock (sync) return grants.GetValueOrDefault((documentId, userId)) is { Revoking: false } grant ? grant : null;
+        using var lease = await LockAccountAsync(userId, ct);
+        var account = Get(userId);
+        if (!account.State.Enabled) return null;
+        var token = "fvm_" + WebEncoders.Base64UrlEncode(RandomNumberGenerator.GetBytes(32));
+        var info = new McpConnectionInfo(Guid.NewGuid(), name, "token", DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddDays(90));
+        Save(userId, account, account.State with { Connections = [.. account.State.Connections, new(info, Fingerprint(token))] });
+        return new(info, token);
     }
+
+    public async Task<McpConnectionInfo?> IssueOAuthAsync(string userId, string name, CancellationToken ct)
+    {
+        using var lease = await LockAccountAsync(userId, ct);
+        var account = Get(userId);
+        if (!account.State.Enabled) return null;
+        var info = new McpConnectionInfo(Guid.NewGuid(), name, "oauth", DateTimeOffset.UtcNow, null);
+        Save(userId, account, account.State with { Connections = [.. account.State.Connections, new(info, null)] });
+        return info;
+    }
+
+    private static string Fingerprint(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)));
+    private static bool Active(StoredMcpConnection c) => c.Info.ExpiresAt is null || c.Info.ExpiresAt > DateTimeOffset.UtcNow;
+    private McpDocumentGrant ResolveGrant(Account account, string userId, Guid id) =>
+        account.Grants.TryGetValue(id, out var grant) ? grant :
+        account.Grants[id] = new(Guid.Empty, userId) { SelectionId = id };
 
     public McpDocumentGrant? Resolve(string token)
     {
         if (token.Length != 47 || !token.StartsWith("fvm_", StringComparison.Ordinal)) return null;
-        lock (sync) return tokens.GetValueOrDefault(Fingerprint(token)) is { Revoking: false } grant ? grant : null;
-    }
-
-    // Hold the lease until the domain operation has completed, including its durable commit.
-    // Revocation waits for an admitted operation and prevents queued operations from starting.
-    public async Task<IDisposable?> EnterAsync(McpDocumentGrant grant, CancellationToken ct)
-    {
-        if (grant.Revoking) return null;
-        await grant.Gate.WaitAsync(ct);
+        var hash = Fingerprint(token);
         lock (sync)
         {
-            if (!grant.Revoking && (ReferenceEquals(tunnelGrant, grant) || ReferenceEquals(grants.GetValueOrDefault((grant.DocumentId, grant.UserId)), grant)))
-                return new Lease(grant.Gate);
+            foreach (var (id, account) in accounts)
+                if (account.State.Enabled && account.State.Connections.FirstOrDefault(c => c.TokenHash == hash && Active(c)) is { } connection)
+                    return ResolveGrant(account, id, connection.Info.Id);
+            return null;
         }
-        grant.Gate.Release();
+    }
+
+    public McpDocumentGrant? ResolveOAuth(string userId, Guid id)
+    {
+        lock (sync)
+        {
+            var account = Get(userId);
+            return account.State.Enabled && account.State.Connections.Any(c => c.Info.Id == id && c.Info.Kind == "oauth" && Active(c))
+                ? ResolveGrant(account, userId, id) : null;
+        }
+    }
+
+    public McpDocumentGrant? GetTunnelGrant()
+    {
+        lock (sync) return tunnel;
+    }
+
+    public async Task<bool> ConnectTunnelAsync(string userId, CancellationToken ct)
+    {
+        using var lease = await LockAccountAsync(userId, ct);
+        lock (sync)
+        {
+            if (!Get(userId).State.Enabled || (tunnel is not null && tunnel.UserId != userId)) return false;
+            tunnel ??= new(Guid.Empty, userId);
+            return true;
+        }
+    }
+
+    public async Task<IDisposable?> EnterAsync(McpDocumentGrant grant, CancellationToken ct)
+    {
+        var lease = await LockAccountAsync(grant.UserId, ct);
+        lock (sync)
+        {
+            var account = Get(grant.UserId);
+            if (account.State.Enabled && (ReferenceEquals(tunnel, grant) ||
+                account.State.Connections.Any(c => c.Info.Id == grant.SelectionId && Active(c)) &&
+                ReferenceEquals(account.Grants.GetValueOrDefault(grant.SelectionId), grant)))
+                return lease;
+        }
+        lease.Dispose();
         return null;
     }
 
-    // Membership changes revoke both kinds of access. The direct UI uses RevokeDirectAsync.
-    public Task RevokeAsync(Guid documentId, string userId, CancellationToken ct) =>
-        RevokeMatchingAsync(g => g.UserId == userId && (g.DocumentId == documentId || g.WorkspaceAccess), ct);
-
-    public async Task RevokeDirectAsync(Guid documentId, string userId, CancellationToken ct)
+    public async Task RevokeConnectionAsync(string userId, Guid id, CancellationToken ct)
     {
-        McpDocumentGrant? grant;
-        lock (sync) grant = grants.GetValueOrDefault((documentId, userId));
-        if (grant is not null) await RevokeAsync(grant, ct);
-    }
-
-    public async Task RevokeAsync(McpDocumentGrant grant, CancellationToken ct)
-    {
-        // Once revocation starts, finish even if the HTTP caller disconnects.
-        // Mark before waiting so queued operations cannot acquire a new lease.
+        using var lease = await LockAccountAsync(userId, ct);
+        var account = Get(userId);
+        Save(userId, account, account.State with { Connections = account.State.Connections.Where(c => c.Info.Id != id).ToArray() });
         lock (sync)
         {
-            ct.ThrowIfCancellationRequested();
-            grant.Revoking = true;
-        }
-        await DrainRevocationAsync(grant);
-    }
-
-    private async Task DrainRevocationAsync(McpDocumentGrant grant, McpDocumentGrant? replacement = null)
-    {
-        try { grant.CancelCapture(); }
-        finally
-        {
-            await grant.Gate.WaitAsync(CancellationToken.None);
-            try { Remove(grant, replacement); }
-            finally { grant.Gate.Release(); }
-        }
-    }
-
-    public Task RevokeDocumentAsync(Guid documentId, CancellationToken ct) => RevokeMatchingAsync(g => g.DocumentId == documentId, ct);
-
-    public Task RevokeUserAsync(string userId, CancellationToken ct) => RevokeMatchingAsync(g => g.UserId == userId, ct);
-
-    private async Task RevokeMatchingAsync(Func<McpDocumentGrant, bool> matches, CancellationToken ct)
-    {
-        McpDocumentGrant[] snapshot;
-        lock (sync)
-        {
-            var active = grants.Values.AsEnumerable();
-            if (tunnelGrant is { } tunnel) active = active.Append(tunnel);
-            ct.ThrowIfCancellationRequested();
-            snapshot = active.Where(matches).ToArray();
-            foreach (var grant in snapshot) grant.Revoking = true;
-        }
-        await Task.WhenAll(snapshot.Select(grant => DrainRevocationAsync(grant)));
-    }
-
-    // Only call while holding this grant's operation lease.
-    internal void Remove(McpDocumentGrant grant, McpDocumentGrant? replacement = null)
-    {
-        grant.Revoking = true;
-        grant.CancelCapture();
-        // No operation with this grant can register a new session after the lease drains.
-        sessions?.ReleaseScope(grant.PreviewScope);
-        grant.PackageUpload.Clear();
-        lock (sync)
-        {
-            if (ReferenceEquals(tunnelGrant, grant))
+            if (account.Grants.Remove(id, out var grant)) grant.Release(sessions);
+            if (tunnel?.UserId == userId && tunnel.SelectionId == id)
             {
-                tunnelGrant = replacement;
-                return;
+                tunnel.Release(sessions);
+                tunnel = null;
             }
-            if (!ReferenceEquals(grants.GetValueOrDefault((grant.DocumentId, grant.UserId)), grant))
-                return;
-            grants.Remove((grant.DocumentId, grant.UserId));
-            tokens.Remove(Fingerprint(grant.Token));
         }
     }
+
+    public async Task RevokeAllAsync(string userId, CancellationToken ct)
+    {
+        using var lease = await LockAccountAsync(userId, ct);
+        var account = Get(userId);
+        Save(userId, account, account.State with { Connections = [] });
+        ReleaseAll(userId, account);
+    }
+
+    private void ReleaseAll(string userId, Account account)
+    {
+        lock (sync)
+        {
+            foreach (var grant in account.Grants.Values) grant.Release(sessions);
+            account.Grants.Clear();
+            if (tunnel?.UserId == userId) { tunnel.Release(sessions); tunnel = null; }
+        }
+    }
+
+    private void ReleaseDocument(string userId, Account account, Guid documentId)
+    {
+        lock (sync)
+        {
+            foreach (var grant in account.Grants.Values) grant.ReleaseDocument(documentId, sessions);
+            if (tunnel?.UserId == userId) tunnel.ReleaseDocument(documentId, sessions);
+        }
+    }
+
+    public async Task RevokeAsync(Guid documentId, string userId, CancellationToken ct)
+    {
+        using var lease = await LockAccountAsync(userId, ct);
+        SetDocuments(userId, Documents(userId).Where(id => id != documentId).ToArray());
+    }
+
+    public async Task RevokeDocumentAsync(Guid documentId, CancellationToken ct)
+    {
+        string[] users;
+        lock (sync) users = accounts.Where(pair => pair.Value.State.Documents.Contains(documentId)).Select(pair => pair.Key).ToArray();
+        foreach (var user in users) await RevokeAsync(documentId, user, ct);
+    }
+
+    public Task RevokeUserAsync(string userId, CancellationToken ct) => SetEnabledAsync(userId, false, ct);
 
     private sealed class Lease(SemaphoreSlim gate) : IDisposable
     {

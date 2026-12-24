@@ -164,10 +164,12 @@ if (googleMode) app.MapIdentityAuth();
 else app.MapGet("/api/auth/config", () => Results.Ok(new { mode = "bearer" })).AllowAnonymous();
 app.MapControllers();
 app.MapDocumentMcp();
+app.MapMcpOAuth();
 app.MapOpenApi();
 app.MapDocumentSchemas();
 app.MapEditor();
 if (googleMode) await app.InitializeIdentityAsync();
+await app.InitializeMcpOAuthAsync();
 app.Run();
 
 public partial class Program;

@@ -5,7 +5,10 @@ const { randomUUID } = require('node:crypto');
 
 async function openMcp(request, baseURL, documentId) {
   const headers = { Authorization: `Bearer ${bearer}` };
-  const response = await request.get(`${baseURL}/api/v1/documents/${documentId}/mcp-access`, { headers });
+  const root=`${baseURL}/api/v1/account/mcp-access`;
+  expect((await request.put(root,{headers,data:{enabled:true}})).ok()).toBeTruthy();
+  expect((await request.put(root+'/documents',{headers,data:{documentIds:[documentId]}})).ok()).toBeTruthy();
+  const response = await request.post(root+'/tokens', { headers,data:{name:'UI test'} });
   expect(response.ok(), await response.text()).toBeTruthy();
   const grant = await response.json();
   const endpoint = new URL(grant.endpoint);

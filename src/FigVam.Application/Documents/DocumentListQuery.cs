@@ -24,5 +24,6 @@ public sealed record DocumentListResponse(IReadOnlyList<DocumentListItem> Items,
 
 public interface IDocumentListQuery
 {
+    Task<DocumentListResponse> ListSelectedAsync(DocumentActor actor, IReadOnlyCollection<Guid> selected, int limit, Guid? cursor, CancellationToken cancellationToken);
     Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default, bool includeStorageUsage = false);
 }

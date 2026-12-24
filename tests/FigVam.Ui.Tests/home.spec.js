@@ -11,7 +11,8 @@ async function login(page) {
 test('document dashboard preserves the primary create and import actions', async ({ page }) => {
   await login(page);
   await expect(page.getByRole('heading', { name: 'Документы', exact: true })).toBeVisible();
-  await expect(page.locator('.home-sidebar')).toBeHidden();
+  await expect(page.locator('.home-sidebar')).toBeVisible();
+  await expect(page.locator('#home-mcp')).toBeVisible();
   await expect(page.locator('#home-empty')).toBeVisible();
   await expect(page.locator('#home-storage')).toHaveText('Мои документы: 0 Б / 1.0 ГиБ');
   await expect(page.locator('#home-users')).toBeHidden();
@@ -122,8 +123,9 @@ test('desktop dashboard loads layout CSS and keeps navigation and actions separa
     };
   });
   expect(failedStyles).toEqual([]);
-  expect(geometry.sidebar.width).toBe(0);
-  expect(geometry.main.width).toBeGreaterThan(1300);
+  expect(geometry.sidebar.width).toBeGreaterThan(0);
+  expect(geometry.main.x).toBeGreaterThanOrEqual(geometry.sidebar.right);
+  expect(geometry.main.width).toBeGreaterThan(1000);
   expect(geometry.title.y).toBeLessThan(geometry.actions.bottom);
   expect(geometry.title.right).toBeLessThan(geometry.actions.x);
   expect(geometry.projects.y).toBeGreaterThan(geometry.actions.bottom);

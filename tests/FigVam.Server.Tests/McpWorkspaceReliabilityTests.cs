@@ -25,10 +25,10 @@ public sealed class McpWorkspaceReliabilityTests
         var foreignId = Guid.NewGuid();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = source, name = "Source" })).EnsureSuccessStatusCode();
         (await foreign.PostAsJsonAsync("/api/v1/documents", new { documentId = foreignId, name = "Foreign" })).EnsureSuccessStatusCode();
-        var route = $"/api/v1/documents/{source}/mcp-access";
-        async Task<McpClient> Grant(bool workspace)
+        var route = McpTestAccess.Path;
+        async Task<McpClient> Grant()
         {
-            using var response = await user.PostAsync(route + (workspace ? "?workspaceAccess=true" : ""), null);
+            using var response = await user.GrantDocumentAsync(source);
             response.EnsureSuccessStatusCode();
             var access = await response.Content.ReadFromJsonAsync<JsonElement>();
             return await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
@@ -45,19 +45,18 @@ public sealed class McpWorkspaceReliabilityTests
             Assert.Equal(error, result.IsError == true);
             return result.StructuredContent!.Value;
         }
-        await using (var ordinary = await Grant(false))
+        await using (var ordinary = await Grant())
         {
-            Assert.Equal("MCP_WORKSPACE_ACCESS_REQUIRED", (await Call(ordinary, "list_documents", error: true)).GetProperty("code").GetString());
+            Assert.Single((await Call(ordinary, "list_documents")).GetProperty("items").EnumerateArray());
             Assert.Equal("DOCUMENT_SCOPE_MISMATCH", (await Call(ordinary, "get_document", new { targetDocumentId = foreignId }, true)).GetProperty("code").GetString());
             Assert.Equal(source, (await Call(ordinary, "get_document")).GetProperty("documentId").GetGuid());
         }
-        (await user.DeleteAsync(route)).EnsureSuccessStatusCode();
-        await using var mcp = await Grant(true);
+        (await user.DeleteAsync(route + "/connections")).EnsureSuccessStatusCode();
+        await using var mcp = await Grant();
         var documents = await Call(mcp, "list_documents");
         Assert.Contains(documents.GetProperty("items").EnumerateArray(), item => item.GetProperty("documentId").GetGuid() == source);
         Assert.DoesNotContain(documents.GetProperty("items").EnumerateArray(), item => item.GetProperty("documentId").GetGuid() == foreignId);
-        Assert.Equal("DOCUMENT_TARGET_REQUIRED", (await Call(mcp, "create_page", new { name = "wrong" }, true)).GetProperty("code").GetString());
-        Assert.Equal("FORBIDDEN", (await Call(mcp, "get_document", new { targetDocumentId = foreignId }, true)).GetProperty("code").GetString());
+        Assert.Equal("DOCUMENT_SCOPE_MISMATCH", (await Call(mcp, "get_document", new { targetDocumentId = foreignId }, true)).GetProperty("code").GetString());
         var page = (await Call(mcp, "create_page", new { targetDocumentId = source, name = "Library" })).GetProperty("pageId").GetGuid();
         var screen = (await Call(mcp, "create_screen", new { targetDocumentId = source, pageId = page, width = 400, height = 300 })).GetProperty("screenId").GetGuid();
         var root = (await Call(mcp, "create_node", new { targetDocumentId = source, parentId = screen, kind = "Button", properties = new { text = "Sample" } })).GetProperty("nodeId").GetGuid();
@@ -70,6 +69,7 @@ public sealed class McpWorkspaceReliabilityTests
         var revision = await Revision(source);
         var copy = Guid.NewGuid();
         await Call(mcp, "duplicate_document", new { targetDocumentId = source, newDocumentId = copy, sourceRevision = revision });
+        Assert.Equal("DOCUMENT_TARGET_REQUIRED", (await Call(mcp, "create_page", new { name = "wrong" }, true)).GetProperty("code").GetString());
         Assert.Equal(copy, (await Call(mcp, "open_document", new { targetDocumentId = copy })).GetProperty("documentId").GetGuid());
         Assert.Equal(0, await Revision(copy));
         Assert.Equal(revision, await Revision(source));

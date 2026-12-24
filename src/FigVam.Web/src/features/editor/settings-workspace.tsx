@@ -6,7 +6,7 @@ import type { ApplicationViews } from '../../app/application-views';
 import { ApplicationThemeSwitch } from '../../ui/ApplicationTheme';
 import { Button } from '../../ui/Button';
 
-const documentSections=[['general','Общие'],['collaboration','Совместная работа'],['mcp','MCP']] as const;
+const documentSections=[['general','Общие'],['collaboration','Совместная работа']] as const;
 const applicationSections=[['appearance','Интерфейс'],['account','Учётная запись']] as const;
 export type SettingsSection=(typeof documentSections|typeof applicationSections)[number][0];
 export type AccountIdentity={email:string;name:string|null}|'bearer'|null;
@@ -51,9 +51,6 @@ export function SettingsWorkspace({active,selected,select,views,accountIdentity,
           <div className="settings-presence-form"><views.presence.settings.Component/></div>
         </section>
       </div>
-    </section>
-    <section id="settings-panel-mcp" className="settings-panel" aria-labelledby="settings-section-mcp" hidden={selected!=='mcp'}>
-      <div id="mcp-access-body" className="settings-panel-inner"><views.mcp.Component/></div>
     </section>
     <section id="settings-panel-appearance" className="settings-panel" aria-labelledby="settings-section-appearance" hidden={selected!=='appearance'}>
       <div className="settings-panel-inner"><section className="settings-block settings-theme" aria-label="Тема приложения">

@@ -95,10 +95,11 @@ const authenticationView = createAuthenticationView(views.authentication, submit
 const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument, (path,signal)=>request.readPng(path,{},signal));
 const homeNavigation = createHomeNavigation(views.homeNavigation, selectHomeView);
 const userAdmin = createUserAdmin(views.userAdmin, auth);
-function selectHomeView(view: 'users' | 'documents') {
-  const users = view === 'users' && homeNavigation.isAdmin();
-  shellState.patch({ homeView: users ? 'users' : 'documents' });
-  homeNavigation.select(users ? 'users' : 'documents');
+function selectHomeView(view: 'users' | 'documents' | 'mcp') {
+  const selected = view==='users'&&!homeNavigation.isAdmin()?'documents':view;
+  shellState.patch({ homeView: selected });
+  homeNavigation.select(selected);
+  if (selected==='mcp') mcpAccess.show(); else mcpAccess.reset();
 }
 const pageSize = 20;
 const workspace = createDocumentWorkspace(sessionState, resetWorkspaceViews, {
@@ -187,8 +188,7 @@ const componentCreation=createComponentCreation({request,
   run,synchronize:(signal,revision,current)=>synchronizeConfirmation(signal,revision,current,[],true),openSource:(id)=>componentNavigation.open(id)});
 const findRole = documentQueries.findRole;
 
-const mcpContext = () => ({ documentId: workspace.documentId, token: sessionState.token, navigationEpoch: sessionState.navigationEpoch, role: documentShell.getSnapshot().role, title: documentShell.getSnapshot().title, theme: visualScreens.currentTheme });
-const mcpAccess: ReturnType<typeof createMcpAccess> = createMcpAccess({ model: views.mcp, request, surface: editorShell.mcpSurface, getContext: mcpContext });
+const mcpAccess = createMcpAccess(views.mcp, request);
 
 const { start: startLive, stop: stopLive } = createDocumentCollaboration({
   auth,
@@ -298,7 +298,7 @@ function setDocumentRole(role: string) {
   if(canEditDocument(previous)&&!canEditDocument(role)){
     discardDocumentEdits(workspace.documentId);
     scenarios.reset(); datasets.reset(); tokens.reset(); styles.reset();
-    screenResize.resetDraft(); documentExport.reset(); mcpAccess.reset(); resetDocumentRename(); documentHistory.reset();
+    screenResize.resetDraft(); documentExport.reset(); resetDocumentRename(); documentHistory.reset();
     documentShell.patch({pageBusy:false,renameBusy:false});
   }
   // Reload read-only data on demotion and restore controls on promotion.
@@ -335,7 +335,7 @@ function resetWorkspaceViews(previousDocument: string | null) {
   if (previousDocument) discardDocumentEdits(previousDocument, true);
   cancelScreenRead();
   presence.stop();
-  mcpAccess.reset(); diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset();
+  diagnostics.reset(); scenarios.reset(); members.reset(); documentExport.reset();
   documentHistory.reset(); tokens.reset(); styles.reset(); components.reset(); datasets.reset();
   screenVariants.reset(); screenResize.resetDraft(); resetDocumentRename();
   visualScreens.clearPropertyPreviews();
@@ -871,7 +871,7 @@ const pageCommand=pageCommands.start;
 const workspaceNavigation = createWorkspaceNavigation({
   request,queries:documentQueries,catalog,run,pageSize,message,
   authenticated:()=>Boolean(sessionState.token),
-  leaveDeletion:()=>{mcpAccess.reset();documentMutations.leaveDeletion();},
+  leaveDeletion:()=>{documentMutations.leaveDeletion();},
   deletingId:()=>documentMutations.deletingId,
   replaceCatalogRoute:()=>history.replaceState(null,'','/'),
   transition:id=>{
@@ -1026,6 +1026,8 @@ window.addEventListener('pagehide', event => {
   }
 });
 window.addEventListener('pageshow',event=>{if(event.persisted)void initializeAuthentication();});
+const mcpAuthorize = new URLSearchParams(location.search).get('mcpAuthorize');
+if (mcpAuthorize?.startsWith('/connect/authorize?')) sessionStorage.setItem('figvam-mcp-authorize',mcpAuthorize);
 async function initializeAuthentication() {
   const epoch = sessionState.sessionEpoch;
   try {
@@ -1043,6 +1045,10 @@ async function initializeAuthentication() {
     if (authError) authenticationView.setError(authError==='invitation_required'?'Для регистрации нового аккаунта нужна ссылка-приглашение от администратора.':authError==='invalid_invitation'?'Приглашение недействительно, уже использовано, истекло или предназначено для другого email. Запросите новую ссылку.':'Google-аккаунт не подтверждён или доступ к FigVam не разрешён.');
     const session = await restoreGoogleSession();
     if (!session || epoch !== sessionState.sessionEpoch) return;
+    const resumeOAuth = sessionStorage.getItem('figvam-mcp-authorize');
+    if (resumeOAuth?.startsWith('/connect/authorize?')) {
+      sessionStorage.removeItem('figvam-mcp-authorize'); location.replace(resumeOAuth); return;
+    }
     auth.setCsrf(session.csrfToken);
     setToken('__figvam_browser_session__');
     editorShell.accountIdentity.publish({ email: session.email, name: session.name });

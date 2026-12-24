@@ -5,6 +5,19 @@ namespace FigVam.Infrastructure.Documents;
 
 public sealed partial class SqliteDocumentJournal : IDocumentListQuery
 {
+    public Task<DocumentListResponse> ListSelectedAsync(DocumentActor actor, IReadOnlyCollection<Guid> selected, int limit, Guid? cursor, CancellationToken cancellationToken)
+    {
+        var items = new List<DocumentListItem>();
+        foreach (var id in selected.OrderBy(id => id.ToString("N"), StringComparer.Ordinal))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (cursor is Guid after && string.CompareOrdinal(id.ToString("N"), after.ToString("N")) <= 0) continue;
+            if (ReadCatalogItem(id, actor.Id) is not { Role: "Owner" or "Editor" } item) continue;
+            if (items.Count == limit) return Task.FromResult(new DocumentListResponse(items, items[^1].DocumentId));
+            items.Add(item);
+        }
+        return Task.FromResult(new DocumentListResponse(items, null));
+    }
     public Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default, bool includeStorageUsage = false)
     {
         ArgumentNullException.ThrowIfNull(actor);

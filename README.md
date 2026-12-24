@@ -695,11 +695,11 @@ Server logs are attached to each result. Browser tests use one worker and no ret
 
 ## MCP-доступ для AI-агентов
 
-В открытом документе Owner или Editor может выдать временный токен в меню **MCP-доступ** и подключить клиент через Streamable HTTP. См. [настройку, инструменты и проверку Login Flow](docs/mcp.md).
+На главной странице пользователь может включить **MCP-доступ**, выбрать до восьми редактируемых документов и подключить MCP-клиент через Streamable HTTP. Выдача токена и OAuth работают на уровне аккаунта; создать документ через MCP можно даже при пустом списке. См. [настройку, инструменты и проверку Login Flow](docs/mcp.md).
 
 ### ChatGPT MCP Tunnel
 
-Настройка приватного туннеля, ручной запуск из Aspire Dashboard и разрешение конкретного документа описаны в [docs/mcp.md](docs/mcp.md#chatgpt-через-openai-secure-mcp-tunnel-локальный-aspire).
+Настройка приватного туннеля, ручной запуск из Aspire Dashboard и подключение аккаунта описаны в [docs/mcp.md](docs/mcp.md#chatgpt-через-openai-secure-mcp-tunnel-локальный-aspire).
 
 ### Frontend architecture verification
 

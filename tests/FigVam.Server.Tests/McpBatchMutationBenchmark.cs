@@ -42,7 +42,7 @@ public sealed class McpBatchMutationBenchmark
                 await server.WaitUntilReadyAsync();
                 using var user = server.CreateClient();
                 user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner", expires: DateTime.UtcNow.AddHours(2)));
-                using var grant = await user.PostAsync($"/api/v1/documents/{documentId}/mcp-access", null);
+                using var grant = await user.GrantDocumentAsync(documentId);
                 grant.EnsureSuccessStatusCode();
                 var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
                 await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions

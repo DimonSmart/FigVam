@@ -986,7 +986,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         if (!Bindings.TryGetValue(command, out var binding) || !binding.SupportsStandalone) return null;
         var schema = ArgumentSchema(binding, true);
         if (command == "upload_asset") ApplyAssetContract(schema);
-        schema["properties"]!["targetDocumentId"] = JsonNode.Parse("""{"type":"string","format":"uuid","description":"Required for workspace access. Explicit request-local document target; ordinary document grants may omit it."}""");
+        schema["properties"]!["targetDocumentId"] = McpServiceRegistration.TargetDocumentSchema();
         return schema;
     }
 

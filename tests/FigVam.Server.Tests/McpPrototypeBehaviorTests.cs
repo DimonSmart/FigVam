@@ -25,7 +25,7 @@ public sealed class McpPrototypeBehaviorTests
         user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
         var documentId = Guid.NewGuid();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "MCP behavior" })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync($"/api/v1/documents/{documentId}/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(documentId);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions

@@ -45,7 +45,7 @@ opened.
 | IDD-0013 | Spec | Эксплуатация | Среды и измерения |
 | IDD-0014 | Spike | Переносимость | Проверка профиля |
 | IDD-0015 | Spec | Релизы | Минимальный состав MVP и V1 |
-| IDD-0016 | Spec | MCP | Временный доступ AI-агента к одному документу, typed binding discovery; Progressive Discovery, эффективные свойства, Summary/Changes/Inspection/Full, runtime-адресация |
+| IDD-0016 | Spec | MCP | Доступ AI-агента на уровне аккаунта к выбранным документам, typed binding discovery; Progressive Discovery, эффективные свойства, Summary/Changes/Inspection/Full, runtime-адресация |
 | IDD-0017 | Spec | Группировка | Group, дерево слоёв, геометрия, варианты; визуальные примеры |
 | IDD-0018 | Spec | Компоновка / размеры | Fixed, Content, Fill, веса, min/max, измерение содержимого |
 | IDD-0019 | Spec | Компоновка / прокрутка | Scroll Container, Overflow, видимость полос, Design и Preview |

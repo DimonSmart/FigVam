@@ -21,7 +21,10 @@ public static class McpServiceRegistration
 
     public static void AddDocumentMcp(this WebApplicationBuilder builder)
     {
-        builder.Services.AddSingleton<McpAccessRegistry>();
+        builder.Services.AddSingleton(sp => new McpAccessRegistry(
+            Path.Combine(Path.GetFullPath(builder.Configuration["Storage:Directory"]!, builder.Environment.ContentRootPath), "figvam-mcp.sqlite"),
+            sp.GetRequiredService<PreviewSessionStore>()));
+        builder.AddMcpOAuth();
         builder.Services.AddSingleton<PlaywrightPreviewBrowser>();
         builder.Services.AddSingleton<HeadlessPreviewCapture>();
         builder.Services.AddSingleton<IScreenCaptureService>(sp => sp.GetRequiredService<HeadlessPreviewCapture>());
@@ -38,30 +41,39 @@ public static class McpServiceRegistration
                 if (http?.Items[GrantKey] is not McpDocumentGrant grant)
                 {
                     var data = JsonSerializer.SerializeToElement(new { status = "REJECTED", code = "MCP_TUNNEL_ACCESS_REQUIRED",
-                        message = "Open the intended document in FigVam and explicitly allow ChatGPT tunnel access." });
+                        message = "Open account settings in FigVam and connect the local tunnel." });
                     return new CallToolResult { IsError = true, StructuredContent = data, Content = [new TextContentBlock { Text = data.GetRawText() }] };
                 }
                 var name = context.Params.Name;
                 var arguments = context.Params.Arguments;
                 if (name == "manage_preview_session" && arguments?.ContainsKey("action") == true)
                     return McpReadTools.Result("INVALID_PREVIEW_REQUEST", null, "Use operation, not action.");
-                var management = name is "list_documents" or "create_document" or "open_document" or "duplicate_document";
-                if (management && !grant.WorkspaceAccess)
-                    return McpReadTools.Result("MCP_WORKSPACE_ACCESS_REQUIRED", null, "Explicitly grant workspace access in the FigVam editor; existing document grants cannot be expanded by MCP.");
+                var registry = http.RequestServices.GetRequiredService<McpAccessRegistry>();
                 var global = name is "list_documents" or "create_document" or "get_server_info";
+                var allowed = registry.Documents(grant.UserId);
+                Guid documentId = Guid.Empty;
                 if (arguments?.TryGetValue("targetDocumentId", out var target) == true)
                 {
-                    if (target.ValueKind != JsonValueKind.String || !target.TryGetGuid(out var documentId) || documentId == Guid.Empty || global)
+                    if (target.ValueKind != JsonValueKind.String || !target.TryGetGuid(out documentId) || documentId == Guid.Empty || global)
                         return McpReadTools.Result("INVALID_DOCUMENT_TARGET", null);
-                    if (documentId != grant.DocumentId && !grant.WorkspaceAccess)
+                }
+                else if (!global)
+                {
+                    if (allowed.Length != 1 || name is "open_document" or "duplicate_document")
+                        return McpReadTools.Result("DOCUMENT_TARGET_REQUIRED", null, "Select a document from list_documents and pass targetDocumentId.");
+                    documentId = allowed[0];
+                }
+                if (!global)
+                {
+                    if (!allowed.Contains(documentId))
                         return McpReadTools.Result("DOCUMENT_SCOPE_MISMATCH", null);
                     if (!await CanEditAsync(http.RequestServices, documentId, grant.UserId, ct))
+                    {
+                        registry.SetDocuments(grant.UserId, allowed.Where(id => id != documentId).ToArray());
                         return McpReadTools.Result("FORBIDDEN", null);
-                    // The scope is bound to this call only; no mutable current-document state.
+                    }
                     http.Items[GrantKey] = grant.ForDocument(documentId);
                 }
-                else if (grant.WorkspaceAccess && !global)
-                    return McpReadTools.Result("DOCUMENT_TARGET_REQUIRED", null, "Workspace calls require an explicit targetDocumentId, including reads and writes.");
                 try { return await next(context, ct); }
                 finally { http.Items[GrantKey] = grant; }
             }))
@@ -150,7 +162,7 @@ public static class McpServiceRegistration
                 foreach (var tool in result.Tools.Where(t => t.Name is not ("list_documents" or "create_document" or "get_server_info")))
                 {
                     var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
-                    schema["properties"]!["targetDocumentId"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","format":"uuid","description":"Required for workspace access. Explicit request-local document target; ordinary document grants may omit it."}""");
+                    schema["properties"]!["targetDocumentId"] = TargetDocumentSchema();
                     if (tool.Name is "open_document" or "duplicate_document")
                     {
                         var required = schema["required"] as System.Text.Json.Nodes.JsonArray;
@@ -178,6 +190,8 @@ public static class McpServiceRegistration
             .WithTools<McpBatchTools>();
     }
 
+    internal static System.Text.Json.Nodes.JsonNode TargetDocumentSchema() =>
+        System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","format":"uuid","description":"Explicit request-local document target from list_documents. May be omitted only if a single document is allowed (except open_document and duplicate_document)."}""")!;
     private static System.Text.Json.Nodes.JsonNode FunctionalRolesSchema() => JsonSerializer.SerializeToNode(
         ControlTemplateContracts.All.SelectMany(contract => contract.Parts).Where(part => part.IsFunctional)
             .Select(part => part.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray())!;
@@ -246,9 +260,8 @@ public static class McpServiceRegistration
                 await context.ChallengeAsync(Scheme);
                 return;
             }
-            if (!await CanEditAsync(context.RequestServices, grant.DocumentId, grant.UserId, context.RequestAborted))
+            if (!await IsEnabledUserAsync(context.RequestServices, grant.UserId))
             {
-                registry.Remove(grant);
                 await context.ChallengeAsync(Scheme);
                 return;
             }
@@ -261,11 +274,15 @@ public static class McpServiceRegistration
         });
     }
 
+    internal static async ValueTask<bool> IsEnabledUserAsync(IServiceProvider services, string userId)
+    {
+        if (services.GetService<Microsoft.AspNetCore.Identity.UserManager<FigVamIdentityUser>>() is not { } users) return true;
+        var user = await users.FindByIdAsync(userId);
+        return user is not null && user.Enabled && !await users.IsLockedOutAsync(user);
+    }
     internal static async ValueTask<bool> CanEditAsync(IServiceProvider services, Guid documentId, string userId, CancellationToken ct)
     {
-        if (services.GetService<IdentityUserDirectory>() is { } users &&
-            await users.ResolveMemberAsync(userId) != userId)
-            return false;
+        if (!await IsEnabledUserAsync(services, userId)) return false;
         return await services.GetRequiredService<IDocumentAuthorization>()
             .CanEditAsync(new DocumentActor(userId), documentId, ct);
     }
@@ -294,34 +311,44 @@ public static class McpServiceRegistration
 public sealed class McpBearerHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger,
     UrlEncoder encoder, McpAccessRegistry registry, McpTunnelCredential tunnel) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
-    protected override Task<AuthenticateResult> HandleAuthenticateAsync()
+    protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (Request.Headers.TryGetValue(McpTunnelCredential.Header, out var serviceKey))
         {
             if (serviceKey.Count != 1 || !tunnel.Matches(Context, serviceKey[0]) || Request.Headers.Authorization.Count != 0)
-                return Task.FromResult(AuthenticateResult.NoResult());
+                return AuthenticateResult.NoResult();
             Context.Items[McpServiceRegistration.TunnelKey] = true;
             var selected = registry.GetTunnelGrant();
             if (selected is not null) Context.Items[McpServiceRegistration.GrantKey] = selected;
             var principal = new ClaimsPrincipal(selected is null ? new ClaimsIdentity(Scheme.Name) :
                 new ClaimsIdentity([new Claim("sub", selected.UserId)], Scheme.Name));
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
+            return AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name));
         }
         var header = Request.Headers.Authorization;
         if (header.Count != 1 || header[0] is not { } value ||
-            !value.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase) ||
-            registry.Resolve(value[7..]) is not { } grant)
-            return Task.FromResult(AuthenticateResult.NoResult());
-
+            !value.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+            return AuthenticateResult.NoResult();
+        var grant = registry.Resolve(value[7..]);
+        if (grant is null && McpOAuth.IsConfigured(Context.RequestServices))
+        {
+            var result = await Context.AuthenticateAsync(OpenIddict.Validation.AspNetCore.OpenIddictValidationAspNetCoreDefaults.AuthenticationScheme);
+            if (result.Succeeded && result.Principal?.FindFirstValue("sub") is { } subject &&
+                Guid.TryParse(result.Principal.FindFirstValue(McpOAuth.ConnectionClaim), out var connectionId))
+                grant = registry.ResolveOAuth(subject, connectionId);
+        }
+        if (grant is null) return AuthenticateResult.NoResult();
         Context.Items[McpServiceRegistration.GrantKey] = grant;
         var identity = new ClaimsIdentity([new Claim("sub", grant.UserId)], Scheme.Name);
-        return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name)));
+        return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), Scheme.Name));
     }
 
     protected override Task HandleChallengeAsync(AuthenticationProperties properties)
     {
         Response.StatusCode = 401;
-        Response.Headers.WWWAuthenticate = "Bearer";
+        Response.Headers.WWWAuthenticate = McpOAuth.IsConfigured(Context.RequestServices) &&
+            McpServiceRegistration.PublicEndpoint(Context.RequestServices) is { } endpoint
+            ? $"Bearer resource_metadata=\"{new Uri(endpoint, "/.well-known/oauth-protected-resource/mcp")}\""
+            : "Bearer";
         return Task.CompletedTask;
     }
 }

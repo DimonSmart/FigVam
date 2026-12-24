@@ -3,7 +3,7 @@ const { expect } = require('@playwright/test');
 async function show(page, panel) {
   // Wait for async navigation to finish before testing responsive panel visibility.
   await expect(page.locator('#editor-view')).toBeVisible();
-  const settingsSections={share:'collaboration',mcp:'mcp',settings:'appearance',account:'account'};
+  const settingsSections={share:'collaboration',settings:'appearance',account:'account'};
   if(settingsSections[panel]){
     await page.locator('#document-mode-settings').click();
     await page.locator('#settings-section-'+settingsSections[panel]).click();

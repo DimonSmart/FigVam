@@ -25,7 +25,7 @@ public sealed class McpGuidedScenarioTests
         var docPath = $"/api/v1/documents/{doc}";
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Guided MCP" })).EnsureSuccessStatusCode();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = foreignDoc, name = "Different document" })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync(docPath + "/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(doc);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions

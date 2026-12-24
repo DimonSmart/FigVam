@@ -24,7 +24,7 @@ public sealed class McpControlTemplatePreviewTests
         user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
         var doc = Guid.NewGuid();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Playground test" })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync($"/api/v1/documents/{doc}/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(doc);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
@@ -213,12 +213,12 @@ public sealed class McpControlTemplatePreviewTests
         var revokedIds = new List<Guid>();
         for (var index = 0; index < 3; index++)
             revokedIds.Add((await Call("start_component_playground", new { componentId, revision })).GetProperty("sessionId").GetGuid());
-        (await user.DeleteAsync($"/api/v1/documents/{doc}/mcp-access")).EnsureSuccessStatusCode();
+        (await user.DeleteAsync(McpTestAccess.Path + "/connections")).EnsureSuccessStatusCode();
         (await user.GetAsync(route + "/" + browserId)).EnsureSuccessStatusCode();
         using var replacement = await user.PostAsJsonAsync(route, new { revision, component = Settings("{}") });
         replacement.EnsureSuccessStatusCode();
         Assert.Equal(revision, (await user.GetFromJsonAsync<JsonElement>(route + "/" + browserId)).GetProperty("preview").GetProperty("revision").GetInt64());
-        using var newGrant = await user.PostAsync($"/api/v1/documents/{doc}/mcp-access", null);
+        using var newGrant = await user.GrantDocumentAsync(doc);
         newGrant.EnsureSuccessStatusCode();
         var newAccess = await newGrant.Content.ReadFromJsonAsync<JsonElement>();
         Assert.NotEqual(access.GetProperty("token").GetString(), newAccess.GetProperty("token").GetString());
@@ -251,7 +251,7 @@ public sealed class McpControlTemplatePreviewTests
         user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
         var doc = Guid.NewGuid();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Numeric hover" })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync($"/api/v1/documents/{doc}/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(doc);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
@@ -316,7 +316,7 @@ public sealed class McpControlTemplatePreviewTests
         user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
         var doc = Guid.NewGuid();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Control template preview" })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync($"/api/v1/documents/{doc}/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(doc);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions

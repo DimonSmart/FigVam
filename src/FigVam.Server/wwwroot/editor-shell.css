@@ -1034,43 +1034,6 @@ ul.presence-members { display:grid; gap:4px; list-style:none; margin:0 0 8px; pa
   box-shadow: 0 3px 9px #0002; overflow: hidden;
 }
 
-/* MCP secrets are displayed only while the MCP settings section is open. */
-.mcp-access-content, .mcp-access-panel, .mcp-access-scope, .mcp-access-details { display: grid; gap: 8px; min-width: 0; }
-.mcp-access-content > * + * { border-top: 1px solid var(--ui-border); padding-top: 10px; }
-.mcp-access-content p { margin: 0; overflow-wrap: anywhere; }
-.mcp-access-content .mcp-access-scope label.ui-checkbox-row { justify-content: flex-start; align-items: flex-start; min-height: 0; }
-.mcp-access-content .mcp-access-scope input.ui-checkbox { margin-top: 1px; }
-.mcp-access-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
-.mcp-access-heading > svg { color: var(--ui-muted); }
-.mcp-access-heading p, .mcp-access-hint, .mcp-access-footer { font-size: 12px; }
-.mcp-access-hint, .mcp-access-footer { color: var(--ui-muted); }
-.mcp-access-granted { color: var(--ui-success); }
-:scope:has(#application-theme-state[data-theme="Dark"]) .mcp-access-granted { color: #86d9a1; }
-.app-shell button.mcp-access-switch {
-  display: flex; align-items: center; justify-content: flex-start;
-  box-sizing: border-box; width: 40px; min-height: 24px; height: 24px; padding: 2px;
-  border: 1px solid var(--ui-checkbox-border); border-radius: 999px;
-  background: var(--ui-control-disabled-bg);
-}
-.app-shell button.mcp-access-switch > span {
-  width: 18px; height: 18px; flex: 0 0 18px; border-radius: 50%;
-  background: var(--ui-muted); transform: translateX(0);
-}
-.app-shell button.mcp-access-switch[aria-checked=true] {
-  background: var(--ui-accent); border-color: var(--ui-accent);
-}
-.app-shell button.mcp-access-switch[aria-checked=true] > span {
-  background: var(--ui-on-accent); transform: translateX(16px);
-}
-.app-shell button.mcp-access-switch:hover:not(:disabled) { border-color: var(--ui-accent-hover); background: var(--ui-hover); }
-.app-shell button.mcp-access-switch[aria-checked=true]:hover:not(:disabled) { background: var(--ui-accent-hover); }
-.app-shell button.mcp-access-switch:disabled { opacity: .55; cursor: default; }
-.mcp-access-details { background: var(--ui-muted-surface); border: 1px solid var(--ui-border); border-radius: var(--ui-radius); padding: 8px; }
-.mcp-access-details input { width: 100%; min-width: 0; box-sizing: border-box; }
-.mcp-access-details label { display: grid; gap: 4px; }
-.mcp-access-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.mcp-access-footer { display: grid; gap: 4px; }
-
 /* Document-scoped design-token workspace. */
 .document-mode-switch { grid-area:modes; display:flex; gap:3px; white-space:nowrap; min-width:0; align-self:end; align-items:end; margin-bottom:-1px; }
 .app-shell .document-mode-switch .editor-tab {
@@ -1901,10 +1864,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .settings-panel .account-identity+button { justify-self:start; }
 .settings-panel .account-identity { display:grid; gap:4px; overflow-wrap:anywhere; }
 .settings-theme { justify-items:start; }
-.settings-panel .mcp-access-content { gap:14px; }
-.settings-panel .mcp-access-content > .mcp-access-panel { padding:14px; border:1px solid var(--ui-border); border-radius:var(--ui-radius); }
-.settings-panel .mcp-access-content > .mcp-access-footer { border-top:0; padding-top:0; }
-.settings-panel .mcp-access-granted { color:var(--ui-success); }
 @media (max-width:640px) {
   .settings-workspace { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
   .settings-nav { flex-direction:row; gap:8px; padding:6px 8px; border-inline-end:0; border-bottom:1px solid var(--ui-border); }

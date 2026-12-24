@@ -74,31 +74,10 @@ async function waitForRevision(page, revision) {
 }
 
 async function grant(page) {
-  await show(page,'mcp');
-  await page.getByRole('switch', { name: 'Прямое MCP-подключение', exact: true }).click();
-  const secret = page.getByLabel('Токен доступа', { exact: true });
-  await expect(secret).toBeVisible();
-  await expect(secret).toHaveAttribute('type', 'password');
-  const token = await secret.inputValue();
-  const endpoint = await page.getByLabel('Адрес MCP-сервера').inputValue();
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
-  await page.getByRole('button', { name: 'Копировать токен', exact: true }).click();
-  await expect.poll(async () => (await page.evaluate(() => navigator.clipboard.readText())) === token).toBe(true);
-  await page.getByRole('button', { name: 'Копировать конфигурацию MCP' }).click();
-  await expect.poll(async () => {
-    try { const config = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
-      return config.mcpServers.figvam.url === endpoint && config.mcpServers.figvam.headers.Authorization === 'Bearer ' + token;
-    } catch { return false; }
-  }).toBe(true);
-  await page.locator('#settings-panel-mcp').getByRole('button', { name: 'Показать', exact: true }).click();
-  await expect(secret).toHaveAttribute('type', 'text');
-  await page.locator('#settings-panel-mcp').getByRole('button', { name: 'Скрыть', exact: true }).click();
-  await page.locator('#document-mode-editor').click();
-  await expect(secret).toHaveCount(0);
-  return { token, endpoint };
+  return require('./mcp-account-helpers').issueDocumentToken(page,true);
 }
 
-test('MCP builds the login prototype, both editors see changes and restart invalidates access', async ({ page, request, server, browser }) => {
+test('MCP builds the login prototype, both editors see changes and restart preserves account access', async ({ page, request, server, browser }) => {
   test.setTimeout(240000);
   await page.setViewportSize({ width: 1700, height: 1100 });
   await signIn(page, server);
@@ -214,7 +193,7 @@ test('MCP builds the login prototype, both editors see changes and restart inval
     await second.close();
     await server.restart();
     const old = await request.get(server.url + '/mcp', { headers: { Authorization: 'Bearer ' + token } });
-    expect(old.status()).toBe(401);
+    expect(old.status()).not.toBe(401);
     const reopened = await browser.newPage({ viewport: { width: 1700, height: 1100 } });
     try {
       await signIn(reopened, server);
@@ -227,9 +206,9 @@ test('MCP builds the login prototype, both editors see changes and restart inval
       expect((await newCall('get_document')).documentId).toBe(documentPath.split('/').pop());
       await reopened.locator('#screens .screen-select[data-screen-id="' + loginScreen + '"]').click();
       await preview(reopened, false);
-      await show(reopened,'mcp');
-      await reopened.getByRole('switch', { name: 'Прямое MCP-подключение', exact: true }).click();
-      await expect(reopened.getByText('Доступ не предоставлен', { exact: true })).toBeVisible();
+      await require('./mcp-account-helpers').openAccountMcp(reopened);
+      await reopened.getByRole('switch', { name: 'Разрешить MCP-доступ', exact: true }).click();
+      await expect(reopened.getByRole('switch', { name: 'Разрешить MCP-доступ' })).toHaveAttribute('aria-checked','false');
       expect((await request.get(access.endpoint, { headers: { Authorization: 'Bearer ' + access.token } })).status()).toBe(401);
     } finally { await reopened.close(); }
   } finally { if (!second.isClosed()) await second.close(); }
@@ -557,7 +536,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
   await call('save_version', { name: 'P2 Login Prototype' });
   // Both screenshot tools work without any editor tab.
   expect(await page.evaluate(() => window.displayMediaRequests)).toBe(0);
-  await show(page,'mcp');
+  await require('./mcp-account-helpers').openAccountMcp(page);
   await expect(page.getByRole('region', { name: 'Screen Capture' })).toHaveCount(0);
   const documentUrl = page.url();
   const documentPath = new URL(documentUrl).pathname;
@@ -570,7 +549,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
   expect(detached.isError, JSON.stringify(detached.structuredContent)).not.toBe(true);
   expect(detached.structuredContent.activeScreenId).toBe(error);
   expect(detached.content.some(block => block.type === 'image')).toBe(true);
-  const revoked = await request.delete(server.url + '/api/v1' + documentPath + '/mcp-access', { headers: { Authorization: 'Bearer ' + bearer } });
+  const revoked = await request.delete(server.url + '/api/v1/account/mcp-access/connections', { headers: { Authorization: 'Bearer ' + bearer } });
   expect(revoked.ok(), await revoked.text()).toBeTruthy();
   const denied = await request.post(access.endpoint, { headers: { Authorization: 'Bearer ' + access.token, Accept: 'application/json, text/event-stream' },
     data: { jsonrpc: '2.0', id: 99, method: 'tools/call', params: { name: 'render_screen', arguments: { screenId: login } } } });

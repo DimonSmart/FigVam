@@ -42,10 +42,12 @@ internal sealed class ServerProcess : IAsyncDisposable
     private readonly StringBuilder log = new();
     private readonly Stopwatch lifetime = Stopwatch.StartNew();
     private readonly int port;
+    private readonly bool https;
     private readonly string? isolatedUserProfile;
 
-    public ServerProcess(Dictionary<string, string> configuration, bool isolateUserSecrets = false)
+    public ServerProcess(Dictionary<string, string> configuration, bool isolateUserSecrets = false, bool https = false)
     {
+        this.https = https;
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         port = ((IPEndPoint)listener.LocalEndpoint).Port;
@@ -73,8 +75,10 @@ internal sealed class ServerProcess : IAsyncDisposable
                 key.StartsWith("Mcp__", StringComparison.OrdinalIgnoreCase) ||
                 key is "DOTNET_ENVIRONMENT" or "ASPNETCORE_HTTP_PORTS" or "ASPNETCORE_HTTPS_PORTS")
                 start.Environment.Remove(key);
-        start.Environment["ASPNETCORE_URLS"] = $"http://127.0.0.1:{port}";
+        start.Environment["ASPNETCORE_URLS"] = $"{(https ? "https" : "http")}://127.0.0.1:{port}";
         foreach (var entry in configuration) start.Environment[entry.Key] = entry.Value;
+        if (https && configuration.ContainsKey("Mcp__OAuth__Enabled"))
+            start.Environment["Mcp__PublicEndpoint"] = $"https://127.0.0.1:{port}/mcp";
         process = Process.Start(start)!;
         output = CaptureAsync(process.StandardOutput, "stdout");
         error = CaptureAsync(process.StandardError, "stderr");
@@ -84,7 +88,7 @@ internal sealed class ServerProcess : IAsyncDisposable
     {
         // Allow cold endpoint activation and SQLite's 30-second busy timeout on slow CI runners.
         // This is a test deadline, not a production latency requirement. Explicit overrides still apply.
-        BaseAddress = new Uri($"http://127.0.0.1:{port}"), Timeout = timeout ?? TimeSpan.FromSeconds(60)
+        BaseAddress = new Uri($"{(https ? "https" : "http")}://127.0.0.1:{port}"), Timeout = timeout ?? TimeSpan.FromSeconds(60)
     };
 
     public async Task WaitUntilReadyAsync(TimeSpan? timeout = null)
@@ -155,7 +159,7 @@ internal sealed class ServerProcess : IAsyncDisposable
                 $"exit={(process.HasExited ? process.ExitCode.ToString() : "running")}{Environment.NewLine}{log}";
     }
 
-    private sealed class DiagnosticHandler(ServerProcess server) : DelegatingHandler(new HttpClientHandler())
+    private sealed class DiagnosticHandler(ServerProcess server) : DelegatingHandler(new HttpClientHandler { ServerCertificateCustomValidationCallback = server.https ? HttpClientHandler.DangerousAcceptAnyServerCertificateValidator : null })
     {
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {

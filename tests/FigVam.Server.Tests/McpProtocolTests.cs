@@ -22,7 +22,7 @@ public sealed class McpProtocolTests
         user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key));
         var documentId = Guid.NewGuid();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "Batch schema" })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync($"/api/v1/documents/{documentId}/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(documentId);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
@@ -96,8 +96,8 @@ public sealed class McpProtocolTests
         using var foreignOwner = server.CreateClient();
         foreignOwner.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "other-owner"));
         (await foreignOwner.PostAsJsonAsync("/api/v1/documents", new { documentId = foreignId, name = "Foreign document" })).EnsureSuccessStatusCode();
-        var grantPath = $"/api/v1/documents/{documentId}/mcp-access";
-        using var grant = await user.PostAsync(grantPath, null);
+        var grantPath = McpTestAccess.Path;
+        using var grant = await user.GrantDocumentAsync(documentId);
         grant.EnsureSuccessStatusCode();
         Assert.True(grant.Headers.CacheControl?.NoStore == true);
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
@@ -126,7 +126,7 @@ public sealed class McpProtocolTests
         var batchRevision = doc.GetProperty("revision").GetInt64();
         var info = await Call("get_server_info");
         Assert.False(string.IsNullOrWhiteSpace(info.GetProperty("applicationVersion").GetString()));
-        Assert.Equal("1", info.GetProperty("mcpContractVersion").GetString());
+        Assert.Equal("2", info.GetProperty("mcpContractVersion").GetString());
         Assert.NotEqual(Guid.Empty, info.GetProperty("buildId").GetGuid());
         Assert.True(info.TryGetProperty("gitCommit", out var gitCommit));
         if (gitCommit.ValueKind != JsonValueKind.Null)
@@ -584,7 +584,7 @@ public sealed class McpProtocolTests
         Assert.Equal(updated.GetRawText(), (await Call("set_node_properties", new { nodeId, commandId = updateCommandId, properties = new { text = "Sign in" } })).GetRawText());
         await Call("save_version", new { name = "MCP milestone" });
 
-        using var foreignGrant = await foreignOwner.PostAsync($"/api/v1/documents/{foreignId}/mcp-access", null);
+        using var foreignGrant = await foreignOwner.GrantDocumentAsync(foreignId);
         foreignGrant.EnsureSuccessStatusCode();
         var foreignToken = (await foreignGrant.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
         await using var other = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
@@ -608,7 +608,7 @@ public sealed class McpProtocolTests
         await Call("delete_node", new { nodeId = foreignNode }, true);
         await Call("create_node", new { parentId = screenId, kind = "Frame", properties = new { paddingRight = new { tokenId = foreignDesignToken } } }, true);
         await Call("set_token_value", new { tokenId = foreignDesignToken, theme = "Light", value = 10 }, true);
-        (await foreignOwner.DeleteAsync(grantPath)).EnsureSuccessStatusCode();
+        (await foreignOwner.DeleteAsync(grantPath + "/connections/" + access.GetProperty("connection").GetProperty("id").GetGuid())).EnsureSuccessStatusCode();
         Assert.Equal(documentId, (await Call("get_document")).GetProperty("documentId").GetGuid());
 
         // The real UI transport can edit the same document while the MCP connection is open.
@@ -678,23 +678,23 @@ public sealed class McpProtocolTests
         (await foreignOwner.PostAsJsonAsync($"/api/v1/documents/{foreignId}/commands/delete-document", new { commandId = Guid.NewGuid(), expectedRevision = foreignRevision })).EnsureSuccessStatusCode();
         using var deletedDocumentAccess = server.CreateClient();
         deletedDocumentAccess.DefaultRequestHeaders.Authorization = new("Bearer", foreignToken);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await deletedDocumentAccess.GetAsync("/mcp")).StatusCode);
+        Assert.Equal("DOCUMENT_TARGET_REQUIRED", (await other.CallToolAsync("get_document", new Dictionary<string, object?>())).StructuredContent!.Value.GetProperty("code").GetString());
         await Call("list_screens", new { pageId = foreignPage }, true);
         await Call("create_screen", new { pageId = foreignPage, width = 800, height = 600 }, true);
         using var editor = server.CreateClient();
         editor.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "editor"));
         var members = $"/api/v1/documents/{documentId}/members";
         (await user.PutAsJsonAsync(members, new { memberId = "editor", role = "Viewer" })).EnsureSuccessStatusCode();
-        Assert.Equal(HttpStatusCode.Forbidden, (await editor.PostAsync(grantPath, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await editor.GrantDocumentAsync(documentId)).StatusCode);
         (await user.PutAsJsonAsync(members, new { memberId = "editor", role = "Editor" })).EnsureSuccessStatusCode();
-        using var editorGrant = await editor.PostAsync(grantPath, null);
+        using var editorGrant = await editor.GrantDocumentAsync(documentId);
         editorGrant.EnsureSuccessStatusCode();
         var editorToken = (await editorGrant.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("token").GetString()!;
         (await user.PutAsJsonAsync(members, new { memberId = "editor", role = "Viewer" })).EnsureSuccessStatusCode();
         (await user.PutAsJsonAsync(members, new { memberId = "editor", role = "Editor" })).EnsureSuccessStatusCode();
         using var lostRights = server.CreateClient();
         lostRights.DefaultRequestHeaders.Authorization = new("Bearer", editorToken);
-        Assert.Equal(HttpStatusCode.Unauthorized, (await lostRights.GetAsync("/mcp")).StatusCode);
+        Assert.Empty((await editor.GetFromJsonAsync<JsonElement>(McpTestAccess.Path)).GetProperty("documentIds").EnumerateArray());
 
         using var unauthorized = server.CreateClient();
         Assert.Equal(HttpStatusCode.Unauthorized, (await unauthorized.GetAsync("/mcp")).StatusCode);
@@ -707,7 +707,7 @@ public sealed class McpProtocolTests
         using var wrongOrigin = new HttpRequestMessage(HttpMethod.Get, "/mcp");
         wrongOrigin.Headers.Add("Origin", "https://untrusted.example");
         Assert.Equal(HttpStatusCode.Forbidden, (await unauthorized.SendAsync(wrongOrigin)).StatusCode);
-        (await user.DeleteAsync(grantPath)).EnsureSuccessStatusCode();
+        (await user.PutAsJsonAsync(grantPath, new { enabled = false })).EnsureSuccessStatusCode();
         Assert.Equal(HttpStatusCode.Unauthorized, (await unauthorized.GetAsync("/mcp")).StatusCode);
         var disabled = await user.GetFromJsonAsync<JsonElement>(grantPath);
         Assert.False(disabled.GetProperty("enabled").GetBoolean());
@@ -730,7 +730,7 @@ public sealed class McpProtocolTests
         var documentId = Guid.NewGuid();
         var root = $"/api/v1/documents/{documentId}";
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync(root + "/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(documentId);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
@@ -812,7 +812,7 @@ public sealed class McpProtocolTests
         user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "diagnostics-owner"));
         var documentId = Guid.NewGuid();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "MCP diagnostics" })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync($"/api/v1/documents/{documentId}/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(documentId);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
@@ -947,7 +947,7 @@ public sealed class McpProtocolTests
         var documentId = Guid.NewGuid();
         var root = $"/api/v1/documents/{documentId}";
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "Round-trip" })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync(root + "/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(documentId);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
@@ -1165,7 +1165,7 @@ public sealed class McpProtocolTests
         user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key, subject: "owner"));
         var documentId = Guid.NewGuid();
         (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "Token schema test" })).EnsureSuccessStatusCode();
-        using var grant = await user.PostAsync($"/api/v1/documents/{documentId}/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(documentId);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
@@ -1272,7 +1272,7 @@ public sealed class McpProtocolTests
             (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = id, name = "Resources" })).EnsureSuccessStatusCode();
         var root = $"/api/v1/documents/{documentId}";
         var otherRoot = $"/api/v1/documents/{otherId}";
-        using var grant = await user.PostAsync(root + "/mcp-access", null);
+        using var grant = await user.GrantDocumentAsync(documentId);
         grant.EnsureSuccessStatusCode();
         var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
         var token = access.GetProperty("token").GetString()!;
@@ -1470,7 +1470,7 @@ public sealed class McpProtocolTests
         var history = await user.GetFromJsonAsync<JsonElement>(root + "/reconnect?lastSeenRevision=0");
         Assert.Contains(history.GetProperty("events").EnumerateArray(), e =>
             e.GetProperty("type").GetString() == "UPLOAD_ASSET" && e.GetProperty("source").GetString() == "MCP");
-        (await user.DeleteAsync(root + "/mcp-access")).EnsureSuccessStatusCode();
+        (await user.DeleteAsync(McpTestAccess.Path + "/connections")).EnsureSuccessStatusCode();
         using var revoked = server.CreateClient();
         revoked.DefaultRequestHeaders.Authorization = new("Bearer", token);
         using var denied = await revoked.PostAsJsonAsync("/mcp", new { jsonrpc = "2.0", id = 1, method = "tools/call",

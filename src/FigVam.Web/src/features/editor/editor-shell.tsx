@@ -69,19 +69,7 @@ export function createEditorShell(actions:ShellActions) {
   const librarySection=createPanelStore<LibraryTab>('styles');
   const settingsSection=createPanelStore<SettingsSection>('collaboration');
   const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|'details'|null>(null);
-  // Treat the MCP page as a scoped access surface, not as a header menu.
-  const mcpOpen=()=>mode.getSnapshot()==='settings'&&settingsSection.getSnapshot()==='mcp'&&!actions.previewChrome.getSnapshot().active;
-  const mcpSurface={
-    getSnapshot:mcpOpen,
-    subscribe(listener:()=>void){
-      let previous=mcpOpen();
-      const changed=()=>{const next=mcpOpen();if(next!==previous){previous=next;listener();}};
-      const disposeMode=mode.subscribe(changed),disposeSection=settingsSection.subscribe(changed),disposePreview=actions.previewChrome.subscribe(changed);
-      return ()=>{disposeMode();disposeSection();disposePreview();};
-    },
-    close(){if(mcpOpen())settingsSection.publish('collaboration');}
-  };
-  return {...actions, componentLibraryIntent, inspectorTarget, drawingTools, signoutLabel, accountIdentity, assetContext, librarySection, settingsSection, mcpSurface, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
+  return {...actions, componentLibraryIntent, inspectorTarget, drawingTools, signoutLabel, accountIdentity, assetContext, librarySection, settingsSection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setSignoutLabel(label:string){signoutLabel.publish(label);},
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
