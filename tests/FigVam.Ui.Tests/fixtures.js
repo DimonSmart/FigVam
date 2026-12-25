@@ -25,7 +25,9 @@ async function startServer(testInfo, logName, tunnelKey) {
       Storage__Directory: testInfo.outputPath('storage'),
       McpTunnel__Key: tunnelKey,
       // An end-to-end editing session can exceed 300 validated GETs/minute.
-      RateLimiting__ReadPermitLimit: '3000'
+      RateLimiting__ReadPermitLimit: '3000',
+      // Large gallery setup writes hundreds of real commands in an isolated database.
+      RateLimiting__WritePermitLimit: '3000'
     },
     stdio: ['ignore', 'pipe', 'pipe']
   });

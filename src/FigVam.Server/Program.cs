@@ -119,6 +119,13 @@ builder.Services.AddOpenApi("v1", options => options.AddDocumentTransformer((doc
 var readPermitLimit = builder.Environment.IsDevelopment()
     ? Math.Clamp(builder.Configuration.GetValue("RateLimiting:ReadPermitLimit", 300), 300, 10_000)
     : 300;
+// Authenticated loopback UI fixtures can seed large galleries without waiting a minute.
+// Local mode is explicitly enabled, Development-only and rejects non-loopback bindings.
+var writePermitLimit = builder.Environment.IsDevelopment() &&
+    builder.Configuration["Authentication:Mode"] == "Local" &&
+    builder.Configuration.GetValue<bool>("Authentication:LocalDevelopment:Enabled")
+    ? Math.Clamp(builder.Configuration.GetValue("RateLimiting:WritePermitLimit", 120), 120, 10_000)
+    : 120;
 // The long protocol acceptance test intentionally exercises more than 120 calls
 // in a minute. Only the explicit test authentication environment may opt in.
 var mcpPermitLimit = builder.Environment.IsEnvironment("Testing") && builder.Configuration["Authentication:Mode"] == "Test"
@@ -145,7 +152,7 @@ builder.Services.AddRateLimiter(options =>
                 Mcp: context.Request.Path.StartsWithSegments("/mcp"), Preview: preview, Presence: presence),
             key => new FixedWindowRateLimiterOptions
             {
-                PermitLimit = key.Read ? readPermitLimit : key.Mcp && key.Authenticated ? mcpPermitLimit : key.Preview ? previewPermitLimit : key.Presence ? 900 : 120,
+                PermitLimit = key.Read ? readPermitLimit : key.Mcp && key.Authenticated ? mcpPermitLimit : key.Preview ? previewPermitLimit : key.Presence ? 900 : key.Authenticated ? writePermitLimit : 120,
                 Window = TimeSpan.FromMinutes(1), QueueLimit = 0
             });
     });

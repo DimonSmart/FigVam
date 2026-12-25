@@ -122,6 +122,32 @@ public sealed class ServerAuthenticationTests
         Assert.Equal(HttpStatusCode.TooManyRequests, await Post(ordinaryPath));
     }
 
+    [Fact]
+    public async Task OnlyAuthenticatedLocalDevelopmentWritesCanUseRaisedBudget()
+    {
+        var configuration = Local();
+        configuration["RateLimiting__WritePermitLimit"] = "150";
+        await using var server = new ServerProcess(configuration);
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", LocalToken);
+
+        async Task<HttpStatusCode> Post()
+        {
+            using var response = await client.PostAsJsonAsync("/api/v1/documents", new { documentId = Guid.Empty });
+            return response.StatusCode;
+        }
+
+        for (var index = 0; index < 150; index++)
+            Assert.Equal(HttpStatusCode.BadRequest, await Post());
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Post());
+
+        client.DefaultRequestHeaders.Authorization = null;
+        for (var index = 0; index < 120; index++)
+            await Post();
+        Assert.Equal(HttpStatusCode.TooManyRequests, await Post());
+    }
+
     [Theory]
     [InlineData("Production", "http://127.0.0.1:5211", null)]
     [InlineData("Development", "http://0.0.0.0:5211", null)]

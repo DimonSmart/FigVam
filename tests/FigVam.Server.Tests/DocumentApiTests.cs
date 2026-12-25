@@ -22,6 +22,8 @@ public sealed class DocumentApiTests
         using var key = RSA.Create(2048);
         var configuration = Production(key);
         configuration["Storage__Directory"] = Path.Combine(Path.GetTempPath(), "figvam-rate-limit-tests", Guid.NewGuid().ToString("N"));
+        // The loopback UI fixture override must not affect other authentication modes.
+        configuration["RateLimiting__WritePermitLimit"] = "3000";
         await using var server = new ServerProcess(configuration);
         await server.WaitUntilReadyAsync();
         using var client = server.CreateClient();
