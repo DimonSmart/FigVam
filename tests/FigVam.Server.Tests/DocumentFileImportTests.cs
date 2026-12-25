@@ -85,21 +85,41 @@ public sealed class DocumentFileImportTests : IDisposable
     [Fact]
     public async Task ExistingAndConcurrentIdsNeverReplaceStateOrMembership()
     {
-        var journal = Journal(); var document = Document();
+        // Multiple independent journals share the same directory; repeat the first-open race.
+        for (var attempt = 0; attempt < 32; attempt++)
+        {
+            var journal = Journal(); var document = Document();
+            var bytes = await File(new(1, 0, null, document), DocumentFileFormat.Json);
+            var contenders = new[] { new DocumentActor("one"), new DocumentActor("two") };
+            var results = await Task.WhenAll(contenders.Select(a => Importer(Journal()).ImportAsync(
+                new(DocumentFileFormat.Json, new MemoryStream(bytes)), a)));
+            Assert.Single(results, r => r.Code == "ACCEPTED"); Assert.Single(results, r => r.Code == "DOCUMENT_EXISTS");
+            Assert.True(System.IO.File.Exists(Path.Combine(directory, $"{document.Id:N}.sqlite")), "The losing import deleted the winning document.");
+            var winner = contenders[Array.FindIndex(results, r => r.Code == "ACCEPTED")];
+            var loser = contenders.Single(a => a != winner);
+            Assert.False(await journal.CanReadAsync(loser, document.Id, default));
+            var handler = new DocumentCommandHandler(journal, journal, new Profile());
+            var added = await handler.HandleAsync(new AddPageCommand(document.Id, Guid.NewGuid(), Guid.NewGuid()), winner);
+            Assert.True(added.Accepted, added.Code);
+            var before = await journal.ReadAsync(document.Id);
+            Assert.Equal("DOCUMENT_EXISTS", (await Importer(journal).ImportAsync(new(DocumentFileFormat.Json, new MemoryStream(bytes)), actor)).Code);
+            Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(await journal.ReadAsync(document.Id)));
+            Assert.False(await journal.CanReadAsync(actor, document.Id, default));
+        }
+    }
+
+    [Fact]
+    public async Task QuotaRejectedCreationLeavesNoDatabaseAndCanBeRetried()
+    {
+        var document = Document();
         var bytes = await File(new(1, 0, null, document), DocumentFileFormat.Json);
-        var contenders = new[] { new DocumentActor("one"), new DocumentActor("two") };
-        var results = await Task.WhenAll(contenders.Select(a => Importer(Journal()).ImportAsync(
-            new(DocumentFileFormat.Json, new MemoryStream(bytes)), a)));
-        Assert.Single(results, r => r.Code == "ACCEPTED"); Assert.Single(results, r => r.Code == "DOCUMENT_EXISTS");
-        var winner = contenders[Array.FindIndex(results, r => r.Code == "ACCEPTED")];
-        var loser = contenders.Single(a => a != winner);
-        Assert.False(await journal.CanReadAsync(loser, document.Id, default));
-        var handler = new DocumentCommandHandler(journal, journal, new Profile());
-        Assert.True((await handler.HandleAsync(new AddPageCommand(document.Id, Guid.NewGuid(), Guid.NewGuid()), winner)).Accepted);
-        var before = await journal.ReadAsync(document.Id);
-        Assert.Equal("DOCUMENT_EXISTS", (await Importer(journal).ImportAsync(new(DocumentFileFormat.Json, new MemoryStream(bytes)), actor)).Code);
-        Assert.Equal(JsonSerializer.Serialize(before), JsonSerializer.Serialize(await journal.ReadAsync(document.Id)));
-        Assert.False(await journal.CanReadAsync(actor, document.Id, default));
+        var constrained = new SqliteDocumentJournal(directory, new Profile(), quotaBytes: 1);
+
+        Assert.Equal("STORAGE_QUOTA_EXCEEDED",
+            (await Importer(constrained).ImportAsync(new(DocumentFileFormat.Json, new MemoryStream(bytes)), actor)).Code);
+        Assert.False(System.IO.File.Exists(Path.Combine(directory, $"{document.Id:N}.sqlite")));
+        Assert.Equal("ACCEPTED", (await Importer(Journal()).ImportAsync(new(DocumentFileFormat.Json, new MemoryStream(bytes)), actor)).Code);
+        Assert.True(await Journal().CanEditAsync(actor, document.Id, default));
     }
 
     [Fact]

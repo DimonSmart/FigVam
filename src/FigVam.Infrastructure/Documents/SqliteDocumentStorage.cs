@@ -8,7 +8,6 @@ public sealed partial class SqliteDocumentJournal : IDocumentStorage
 {
     // One hosted server process; independent storage owners may write in parallel.
     private readonly ConcurrentDictionary<string, SemaphoreSlim> storageLocks = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim creationLock = new(1, 1);
     private readonly SemaphoreSlim transferLock = new(1, 1);
     private readonly long? quotaBytes;
     private const string QuotaExceeded = "STORAGE_QUOTA_EXCEEDED";
@@ -69,6 +68,25 @@ public sealed partial class SqliteDocumentJournal : IDocumentStorage
             if (id != excluding && ReadStorageOwner(id) == owner)
                 total += ReadStorageBytes(id);
         return total;
+    }
+
+    // Creation can remove an uncommitted database on failure. Hold a directory-wide
+    // file lease across the existence check, SQLite transaction and cleanup, including
+    // when another journal instance or process opens the same storage directory.
+    // The lock file is permanent: unlinking it would allow overlapping leases.
+    private async Task<FileStream> EnterCreationAsync(CancellationToken ct)
+    {
+        var path = Path.Combine(directory, ".document-creation.lock");
+        var elapsed = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            ct.ThrowIfCancellationRequested();
+            try { return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (elapsed.Elapsed < TimeSpan.FromSeconds(30))
+            {
+                await Task.Delay(50, ct);
+            }
+        }
     }
 
     private sealed class GateLease : IDisposable
