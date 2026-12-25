@@ -151,11 +151,11 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> DeleteVariable(Guid variableId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.DeleteVariable(variableId, expectedRevision, commandId, ct));
 
-    [McpServerTool(Name = "set_property_binding"), Description("Set a typed expression binding on a supported functional property.")]
-    public async Task<CallToolResult> SetPropertyBinding(Guid nodeId, string property, BehaviorExpression expression, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
-        Format(await Operations.SetPropertyBinding(nodeId, property, expression, expectedRevision, commandId, ct));
+    [McpServerTool(Name = "set_property_binding"), Description("Set a property binding with dsl (param, dataset, item; optional typed match cases and else) or an existing typed expression. Example: param.Value { \"Q\": @asset:<guid>, else: none }. Use exactly one input. Read get_property_binding for current DSL.")]
+    public async Task<CallToolResult> SetPropertyBinding(Guid nodeId, string property, long expectedRevision, BehaviorExpression? expression = null, string? dsl = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetPropertyBinding(nodeId, property, expression, expectedRevision, commandId, ct, dsl));
 
-    [McpServerTool(Name = "remove_property_binding"), Description("Remove a prototype property binding.")]
+    [McpServerTool(Name = "remove_property_binding"), Description("Remove a property binding, including component, dataset or current-item bindings.")]
     public async Task<CallToolResult> RemovePropertyBinding(Guid nodeId, string property, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.RemovePropertyBinding(nodeId, property, expectedRevision, commandId, ct));
 

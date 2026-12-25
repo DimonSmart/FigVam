@@ -2,6 +2,7 @@ import { requestConfirmation } from '../../ui/confirmation';
 import { useEffect, useRef, useState } from 'react';
 import { ExternalLink, X } from 'lucide-react';
 import { Button } from '../../ui/Button';
+import { BindingDslEditor } from './binding-dsl-editor';
 import type { ApiClient } from '../../api/api-client';
 import { ApiError } from '../../api/api-client';
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
@@ -40,6 +41,7 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
   const [variable,setVariable]=useState<{creating:boolean;value:Variable}|null>(null);
   const [binding,setBinding]=useState<BindingResponse|null>(null);
   const [property,setProperty]=useState<string>(''),[expression,setExpression]=useState<Expression|null>(null);
+  const [dslProperty,setDslProperty]=useState('');
   const [usages,setUsages]=useState<{name:string;items:Usage[];total:number}|null>(null);
   const [error,setError]=useState(''),[busy,setBusy]=useState(false),[retry,setRetry]=useState(false);
   const pending=useRef<DocumentCommandOperation|null>(null),alive=useRef(true);
@@ -67,7 +69,7 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
       const result=await operation.execute({request,isCurrent:current,
         synchronize:async ack=>{await synchronize(ack.revision,current);return true;}});
       if(!current())return;
-      if(result.kind==='confirmed'&&result.synchronization==='synced'){pending.current=null;setVariable(null);setProperty('');setExpression(null);return;}
+      if(result.kind==='confirmed'&&result.synchronization==='synced'){pending.current=null;setVariable(null);setProperty('');setExpression(null);setDslProperty('');return;}
       if(result.kind==='rejected'||result.kind==='conflict'){pending.current=null;setError(message(result.error));return;}
       setRetry(true);setError('Command outcome or synchronization is not confirmed. Retry the same operation.');
     }catch(e){if(current()){setRetry(true);setError(message(e));}}
@@ -117,10 +119,15 @@ function BehaviorInspectorBody({documentId,screenId,nodeId,revision,editable,cat
           {binding.canSetBindingContext&&<div><Button type="button" disabled={disabled} onClick={()=>{setProperty('context');setExpression(binding.bindings.context??{type:'datasetValue',datasetId:catalog.datasets[0]?.id??'',binding:{path:[],operation:0,expectedType:4}});}}> {binding.bindings.context?'Edit context':'Set context'}</Button>
           {binding.bindings.context&&<Button type="button" disabled={disabled} onClick={()=>void commit(prepareDocumentCommand(documentId,'remove-property-binding',{...commandBase(),nodeId,property:'context'}))}>Remove context</Button>}</div>}
         </div>}
+        {Object.entries(binding.dslBindings??{}).map(([name,dsl])=><div key={name} className="behavior-variable-row"><span><strong>{name}</strong> · <code>{dsl}</code></span><div>
+          <Button type="button" disabled={disabled} onClick={()=>{setDslProperty(name);setExpression(null);}}>Редактировать</Button>
+          <Button type="button" disabled={disabled} onClick={()=>void commit(prepareDocumentCommand(documentId,'remove-property-binding',{...commandBase(),nodeId,property:name}))}>Удалить</Button></div></div>)}
+        <label>Привязать свойство <select aria-label="Свойство привязки данных" disabled={disabled} value={dslProperty} onChange={e=>{setDslProperty(e.target.value);setExpression(null);}}><option value="">Выберите свойство</option>{Object.keys(binding.dslSupportedProperties??{}).filter(name=>!binding.dslBindings?.[name]).sort().map(name=><option key={name} value={name}>{name}</option>)}{dslProperty&&binding.dslBindings?.[dslProperty]&&<option value={dslProperty}>{dslProperty}</option>}</select></label>
+        {dslProperty&&binding.dslSupportedProperties?.[dslProperty]&&<BindingDslEditor key={dslProperty} type={binding.dslSupportedProperties[dslProperty]} saved={binding.dslEditorBindings?.[dslProperty]} parameters={dslProperty.startsWith('parameter:')?[]:binding.dslParameterSources??[]} allowMatch={!dslProperty.startsWith('parameter:')} disabled={disabled} save={dsl=>void commit(prepareDocumentCommand(documentId,'set-property-binding',{...commandBase(),nodeId,property:dslProperty,expression:null,dsl}))} cancel={()=>setDslProperty('')}/>}
         {Object.entries(binding.supportedProperties).map(([name,type])=>{
           const saved=binding.bindings[name];
           return <div key={name} className="behavior-variable-row"><span><strong>{name}</strong> · {saved?describeExpression(saved,catalog):'Static'} · {valueTypes[type]}</span>
-            <div><Button type="button" disabled={disabled} onClick={()=>{setProperty(name);setExpression(saved??literal(type));}}>{saved?'Edit':'Bind'}</Button>
+            <div><Button type="button" disabled={disabled} onClick={()=>{setDslProperty('');setProperty(name);setExpression(saved??literal(type));}}>{saved?'Edit':'Bind'}</Button>
             {saved&&<Button type="button" disabled={disabled} onClick={()=>void commit(prepareDocumentCommand(documentId,'remove-property-binding',{...commandBase(),nodeId,property:name}))}>Remove</Button>}</div>
           </div>;
         })}

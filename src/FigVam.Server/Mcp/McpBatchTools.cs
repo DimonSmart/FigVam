@@ -224,8 +224,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             context.Operations.UpdateVariable(args.Variable, context.Scope.State.Revision, null, ct));
         Register<DeleteVariableCommand, DeleteVariableArguments>("delete_variable", "Behavior", "Delete an unused variable.", true, StandaloneRevision.Required, ["variableId"], ["list_variables", "get_behavior_schema"], static (context, args, ct) =>
             context.Operations.DeleteVariable(args.VariableId, context.Scope.State.Revision, null, ct));
-        Register<SetPropertyBindingCommand, SetPropertyBindingArguments>("set_property_binding", "Behavior", "Set a property binding.", true, StandaloneRevision.Required, ["nodeId"], ["list_variables", "get_behavior_schema"], static (context, args, ct) =>
-            context.Operations.SetPropertyBinding(args.NodeId, args.Property, args.Expression, context.Scope.State.Revision, null, ct));
+        Register<SetPropertyBindingCommand, SetPropertyBindingArguments>("set_property_binding", "Behavior", "Set a property binding using dsl or a typed expression.", true, StandaloneRevision.Required, ["nodeId"], ["list_variables", "get_behavior_schema"], static (context, args, ct) =>
+            context.Operations.SetPropertyBinding(args.NodeId, args.Property, args.Expression, context.Scope.State.Revision, null, ct, args.Dsl));
         Register<RemovePropertyBindingCommand, RemovePropertyBindingArguments>("remove_property_binding", "Behavior", "Remove a property binding.", true, StandaloneRevision.Required, ["nodeId"], ["list_variables", "get_behavior_schema"], static (context, args, ct) =>
             context.Operations.RemovePropertyBinding(args.NodeId, args.Property, context.Scope.State.Revision, null, ct));
         Register<CreateScenarioCommand, CreateScenarioArguments>("create_scenario", "Scenario", "Create an interactive scenario with profile-supported Preview events and actions. Use get_scenario_capabilities to discover contextually valid events and actions.", true, StandaloneRevision.Optional, ["scenarioId"], ["get_scenario_capabilities", "get_node_schema"], static (context, args, ct) =>
@@ -633,7 +633,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public SetPropertyBindingArguments() { }
         public required Guid NodeId { get; init; }
         public required string Property { get; init; }
-        public required BehaviorExpression Expression { get; init; }
+        public BehaviorExpression? Expression { get; init; }
+        public string? Dsl { get; init; }
     }
 
     private sealed class RemovePropertyBindingArguments

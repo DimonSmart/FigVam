@@ -11,6 +11,10 @@ public sealed record BehaviorControlSource(Guid NodeId, string Kind, PrototypeVa
 public sealed record BehaviorBindingResponse(long Revision, Guid NodeId, IReadOnlyDictionary<string, BehaviorExpression> Bindings,
     IReadOnlyDictionary<string, PrototypeValueType> SupportedProperties)
 {
+    public IReadOnlyDictionary<string, string> DslBindings { get; init; } = new Dictionary<string, string>();
+    public IReadOnlyDictionary<string, string> DslSupportedProperties { get; init; } = new Dictionary<string, string>();
+    public IReadOnlyList<ComponentParameter> DslParameterSources { get; init; } = [];
+    public IReadOnlyDictionary<string, BindingDsl.EditorBinding> DslEditorBindings { get; init; } = new Dictionary<string, BindingDsl.EditorBinding>();
     public bool CanSetBindingContext { get; init; }
     public Guid? BindingContextOwnerId { get; init; }
     public BehaviorExpression? BindingContextSource { get; init; }
@@ -83,6 +87,14 @@ public static class DocumentBehaviorQueries
         return new(state.Revision, nodeId, node.PrototypeBindings, properties)
         {
             SupportedParameters = parameters,
+            DslBindings = BindingDsl.Describe(state.Document, nodeId, selected),
+            DslEditorBindings = BindingDsl.EditorBindings(state.Document, nodeId, selected),
+            DslParameterSources = BindingDsl.ParameterSources(state.Document, nodeId),
+            DslSupportedProperties = (selected.Kinds.FirstOrDefault(k => k.Kind == node.Kind)?.Properties
+                .Where(p => NodeDataBindingEvaluator.ExpectedTypes(p.Value).Count > 0 && !node.PrototypeBindings.ContainsKey(p.Key))
+                .ToDictionary(p => p.Key, p => p.Value.Type.ToString(), StringComparer.Ordinal) ?? new())
+                .Concat(parameters.Where(p => BindingDsl.ParameterType(p.Value) is not null).Select(p => new KeyValuePair<string,string>(p.Key, BindingDsl.ParameterType(p.Value)!.Value.ToString())))
+                .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
             CanSetBindingContext = selected.CanContainChildren(node.Kind) && !parts.Contains(nodeId),
             BindingContextOwnerId = context?.OwnerId,
             BindingContextSource = context?.Source

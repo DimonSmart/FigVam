@@ -236,8 +236,8 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
     public Task<McpWriteOutcome> DeleteVariable(Guid variableId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new DeleteVariableCommand(DocumentId, id, variableId, expectedRevision), Actor, ct), "variableId");
 
-    public Task<McpWriteOutcome> SetPropertyBinding(Guid nodeId, string property, BehaviorExpression expression, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
-        Run(commandId, id => handler.HandleAsync(new SetPropertyBindingCommand(DocumentId, id, nodeId, property, expression, expectedRevision), Actor, ct), "nodeId");
+    public Task<McpWriteOutcome> SetPropertyBinding(Guid nodeId, string property, BehaviorExpression? expression, long expectedRevision, Guid? commandId = null, CancellationToken ct = default, string? dsl = null) =>
+        Run(commandId, id => handler.HandleAsync(new SetPropertyBindingCommand(DocumentId, id, nodeId, property, expression, expectedRevision, dsl), Actor, ct), "nodeId");
 
     public Task<McpWriteOutcome> RemovePropertyBinding(Guid nodeId, string property, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Run(commandId, id => handler.HandleAsync(new RemovePropertyBindingCommand(DocumentId, id, nodeId, property, expectedRevision), Actor, ct), "nodeId");

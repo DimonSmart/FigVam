@@ -1,4 +1,5 @@
 import { ImagePicker } from '../assets/image-picker';
+import { BindingDslEditor } from '../interactions/binding-dsl-editor';
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { Crosshair, Plus } from 'lucide-react';
 import { useComponentPropertyPicker } from './component-property-picker';
@@ -306,6 +307,7 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
   const [contracts,setContracts]=useState<S['ControlTemplateContract'][]>([]);
   const [slotName,setSlotName]=useState('');
   const [bindingParameterId,setBindingParameterId]=useState('');
+  const [matchProperty,setMatchProperty]=useState('');
   const [resolved,setResolved]=useState<{key:string;parameters:NonNullable<S['ComponentResponse']['effectiveParameters']>}|null>(null);
   const [resolutionError,setResolutionError]=useState<{key:string;message:string}|null>(null);
   const [name,setName]=useState(p.node.name||p.node.kind),[property,setProperty]=useState(''),[parameterName,setParameterName]=useState(''),[variantName,setVariantName]=useState(''),[variantKind,setVariantKind]=useState(4),[baseVariant,setBaseVariant]=useState(''),[localVariant,setLocalVariant]=useState('');
@@ -505,6 +507,10 @@ export function ComponentSourceEditor(p:ComponentSourceProps){
         <Button type="button" disabled={!parameter||!selected||!!variant} onClick={()=>{if(parameter)submit(createDocumentCommand(p.documentId,'add-component-parameter',{...parameter,definitionId:definition.id,parameterId:crypto.randomUUID(),nodeId:p.node.id,property:selected,name:parameterName.trim()||selected}))}}>Связать параметр</Button>
         {!variant&&bindingParameter&&<div className="node-property"><label>Существующий совместимый параметр <select value={bindingParameter.id} onChange={e=>setBindingParameterId(e.target.value)}>{compatible.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></label>
           <Button type="button" onClick={()=>editContract({action:'set-binding',targetId:bindingParameter.id,nodeId:p.node.id,property:selected})}>Добавить привязку</Button></div>}
+        {!variant&&<details><summary>Привязка с преобразованием</summary>
+          <label>Свойство <select value={matchProperty} onChange={e=>setMatchProperty(e.target.value)}><option value="">Выберите свойство</option>{Object.entries(p.properties).filter(([,v])=>v&&['Asset','String','Number','Boolean','Enum','Color','StyleReference','TokenReference'].includes(v.type??'')).map(([key])=><option key={key} value={key}>{propertyLabel(key)}</option>)}</select></label>
+          {matchProperty&&p.properties[matchProperty]&&(()=>{const existing=definition.bindings?.find(b=>b.nodeId===p.node.id&&b.property===matchProperty);return <BindingDslEditor key={p.node.id+':'+matchProperty+':'+p.revision} type={p.properties[matchProperty]!.type??''} parameters={definition.parameters} disabled={p.blocked} saved={existing?{source:'param['+JSON.stringify(existing.parameterId)+']',match:existing.match}:undefined} save={dsl=>p.submit(createDocumentCommand(p.documentId,'set-property-binding',{nodeId:p.node.id,property:matchProperty,expression:null,dsl,expectedRevision:p.revision}))} cancel={()=>setMatchProperty('')}/>})()}
+        </details>}
         <label>Вариант <select value={variant?.id??''} onChange={e=>setVariantId(e.target.value)}><option value="">Base</option>{definition.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}</select></label>
         {variant&&<><VariantContractEditor key={variant.id} variant={variant} variants={definition.variants} save={editContract}/><Button type="button" onClick={()=>p.findUsages?.(definition.id,`variant:${variant.id}`)}>Зависимости варианта</Button>{definition.variants.filter(v=>v.baseVariantId===variant.id).map(v=><Button key={v.id} type="button" onClick={()=>setVariantId(v.id)}>Наследующий вариант: {v.name}</Button>)}</>}
         {variant&&!effective&&<p role={resolutionError?.key===resolutionKey?'alert':'status'}>{resolutionError?.key===resolutionKey?resolutionError.message:'Загрузка эффективных значений…'}</p>}

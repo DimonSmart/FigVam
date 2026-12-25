@@ -17911,6 +17911,16 @@ export interface components {
                 [key: string]: components["schemas"]["BehaviorExpression"];
             };
             canSetBindingContext?: boolean;
+            dslBindings?: {
+                [key: string]: string;
+            };
+            dslEditorBindings?: {
+                [key: string]: components["schemas"]["EditorBinding"];
+            };
+            dslParameterSources?: components["schemas"]["ComponentParameter"][];
+            dslSupportedProperties?: {
+                [key: string]: string;
+            };
             /** Format: uuid */
             nodeId: string;
             /** Format: int64 */
@@ -18038,6 +18048,14 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
+        BindingMatch: {
+            cases: components["schemas"]["BindingMatchCase"][];
+            otherwise: null | components["schemas"]["NodePropertyValue"];
+        };
+        BindingMatchCase: {
+            value: null | components["schemas"]["NodePropertyValue"];
+            when: components["schemas"]["NodePropertyValue"];
+        };
         BindNodeDataRequest: {
             binding: components["schemas"]["NodeDataBinding"];
             /** Format: uuid */
@@ -18145,6 +18163,7 @@ export interface components {
             /** Format: double */
             height?: null | number | string;
             interactionEvent?: null | components["schemas"]["PreviewEvent"];
+            match?: null | components["schemas"]["BindingMatch"];
             name?: null | string;
             /** Format: uuid */
             nodeId?: null | string;
@@ -18301,6 +18320,7 @@ export interface components {
             type: components["schemas"]["ComponentParameterType"];
         };
         ComponentParameterBinding: {
+            match?: null | components["schemas"]["BindingMatch"];
             /** Format: uuid */
             nodeId: string;
             /** Format: uuid */
@@ -19641,6 +19661,10 @@ export interface components {
             expectedRevision: number | string;
             operations: components["schemas"]["NodeEditOperation"][];
         };
+        EditorBinding: {
+            match: null | components["schemas"]["BindingMatch"];
+            source: string;
+        };
         EditResourceFoldersRequest: {
             action: string;
             /** Format: uuid */
@@ -20068,6 +20092,7 @@ export interface components {
             binding: components["schemas"]["DataBinding"];
             /** Format: uuid */
             datasetId: string;
+            match?: null | components["schemas"]["BindingMatch"];
         };
         NodeEditOperation: {
             action: string;
@@ -21109,6 +21134,7 @@ export interface components {
         };
         RepeaterItemBinding: {
             binding: components["schemas"]["DataBinding"];
+            match?: null | components["schemas"]["BindingMatch"];
             /** Format: uuid */
             nodeId: string;
             property: string;
@@ -21127,7 +21153,7 @@ export interface components {
             /** Format: uuid */
             nodeId: string;
             property: string;
-            value: components["schemas"]["NodePropertyValue"];
+            value: null | components["schemas"]["NodePropertyValue"];
         };
         ReplaceDatasetFixtureFromCsvRequest: {
             /** Format: uuid */
@@ -21481,9 +21507,10 @@ export interface components {
         SetPropertyBindingRequest: {
             /** Format: uuid */
             commandId: string;
+            dsl?: null | string;
             /** Format: int64 */
             expectedRevision: number | string;
-            expression: components["schemas"]["BehaviorExpression"];
+            expression: null | components["schemas"]["BehaviorExpression"];
             /** Format: uuid */
             nodeId: string;
             property: string;
