@@ -38,7 +38,7 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
 
     [HttpPost("set-property-binding")]
     public async Task<IActionResult> SetPropertyBinding(Guid documentId, SetPropertyBindingRequest request, CancellationToken ct) =>
-        Result(await handler.HandleAsync(new SetPropertyBindingCommand(documentId, request.CommandId, request.NodeId, request.Property, request.Expression, request.ExpectedRevision), User.GetDocumentActor(), ct));
+        Result(await handler.HandleAsync(new SetPropertyBindingCommand(documentId, request.CommandId, request.NodeId, request.Property, request.Expression, request.ExpectedRevision, request.Dsl), User.GetDocumentActor(), ct));
 
     [HttpPost("remove-property-binding")]
     public async Task<IActionResult> RemovePropertyBinding(Guid documentId, RemovePropertyBindingRequest request, CancellationToken ct) =>

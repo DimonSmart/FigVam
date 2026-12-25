@@ -515,7 +515,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
                 {
                     var value = NodeDataBindingEvaluator.Evaluate(effectiveData, node, property,
                         datasetId is Guid dataset ? binding with { DatasetId = dataset } : binding, effectiveProfile);
-                    if (value.Value is not null) return value.Value;
+                    if (value.Diagnostic is null) return value.Value;
                 }
                 return fields.GetValueOrDefault(property) ?? node.Properties.GetValueOrDefault(property) ??
                     effectiveProfile.GetProperty(node.Kind, property)?.DefaultValue;

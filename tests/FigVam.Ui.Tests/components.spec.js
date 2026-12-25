@@ -768,3 +768,34 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await viewport.screenshot({path:testInfo.outputPath('coffee-catalog-preview.png'),animations:'disabled'});
   await page.locator('#close-preview').click();
 });
+
+test('component MatchTable editor binds a value to an image and saves the typed case', async ({page,request})=>{
+  test.setTimeout(60_000);
+  const id=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),rootId=randomUUID(),labelId=randomUUID(),imageId=randomUUID(),definitionId=randomUUID(),parameterId=randomUUID(),imageAssetId=randomUUID();
+  const headers={Authorization:`Bearer ${bearer}`},base='/api/v1/documents/'+id;
+  async function command(name,data){const res=await request.post(base+'/commands/'+name,{headers,data:{commandId:randomUUID(),...data}});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
+  expect((await request.post('/api/v1/documents',{headers,data:{documentId:id,name:'MatchTable UI'}})).ok()).toBeTruthy();
+  await command('add-page',{pageId});
+  await command('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+  await command('add-node',{nodeId:rootId,parentId:screenId,kind:'Frame',name:'Card'});
+  await command('add-node',{nodeId:labelId,parentId:rootId,kind:'Text',name:'Rank',properties:{text:{type:'string',value:'Q'}}});
+  await command('add-node',{nodeId:imageId,parentId:rootId,kind:'Image',name:'Portrait'});
+  const upload=await request.put(base+'/assets/'+imageAssetId+'?commandId='+randomUUID()+'&name=Queen',{headers:{...headers,'Content-Type':'image/svg+xml'},data:'<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>'});
+  expect(upload.ok(),await upload.text()).toBeTruthy();
+  await command('add-component-definition',{componentId:definitionId,rootNodeId:rootId,name:'MatchTable / Card',description:''});
+  await command('add-component-parameter',{definitionId,parameterId,nodeId:labelId,property:'text',name:'Value',type:0,defaultValue:{valueType:'text',value:'Q'}});
+  await page.goto('/documents/'+id);await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'components');await page.getByRole('button',{name:'MatchTable / Card',exact:true}).dblclick();
+  await expect(page.locator('.component-authoring-bar')).toBeVisible();
+  await page.locator('#layers [data-id="'+imageId+'"]').click();
+  await page.getByText('Варианты и дополнительные настройки',{exact:true}).click();
+  await page.getByText('Привязка с преобразованием',{exact:true}).click();
+  await page.getByRole('combobox',{name:'Свойство преобразования',exact:true}).selectOption('asset');
+  const editor=page.locator('.binding-dsl-editor').last();
+  await editor.getByLabel('Параметр привязки',{exact:true}).selectOption(parameterId);
+  await editor.getByLabel('Преобразование привязки',{exact:true}).selectOption('match');
+  await editor.getByLabel('Ключ 1',{exact:true}).fill('"Q"');
+  await pickAsset(page,editor.getByRole('button',{name:'Результат 1',exact:true}),imageAssetId);
+  await editor.getByRole('button',{name:'Сохранить привязку',exact:true}).click();
+  await expect.poll(async()=>{const d=(await (await request.get(base+'/components/'+definitionId,{headers})).json()).component;return d.bindings.find(b=>b.nodeId===imageId&&b.property==='asset')?.match?.cases?.[0]?.value?.assetId;}).toBe(imageAssetId);
+});

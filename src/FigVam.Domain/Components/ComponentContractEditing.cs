@@ -22,6 +22,7 @@ public sealed class ComponentContractEdit
     public double? Height { get; init; }
     public Guid? VariantId { get; init; }
     public ComponentValue? Value { get; init; }
+    public BindingMatch? Match { get; init; }
     public ComponentReplacement? Replacement { get; init; }
     public string[]? UsageKeys { get; init; }
 }
@@ -29,11 +30,11 @@ public sealed class ComponentContractEdit
 public static class ComponentContractEditing
 {
     // Authoring layout materializes effective values in a transient projection, never the saved source.
-    public static IReadOnlyDictionary<Guid, Dictionary<string, NodePropertyValue>> EffectiveProperties(ComponentDefinition definition, Guid? variantId)
+    public static IReadOnlyDictionary<Guid, Dictionary<string, NodePropertyValue?>> EffectiveProperties(ComponentDefinition definition, Guid? variantId)
     {
         var effective = ComponentOperations.ResolveParameterSources(definition, variantId, new Dictionary<Guid, ComponentValue>());
         return definition.Bindings.GroupBy(b => b.NodeId).ToDictionary(g => g.Key,
-            g => g.ToDictionary(b => b.Property, b => ComponentPropertyBindings.Convert(effective[b.ParameterId].Value)!, StringComparer.Ordinal));
+            g => g.ToDictionary(b => b.Property, b => ComponentPropertyBindings.ResolveValue(b, effective[b.ParameterId].Value), StringComparer.Ordinal));
     }
 
     public static (DocumentStructure? Document, StructureError? Error) Apply(DocumentStructure document, INodeProfile profile, ComponentContractEdit edit)
@@ -120,17 +121,17 @@ public static class ComponentContractEditing
                 updated = definition with { Parameters = definition.Parameters.Select(p => p.Id == parameter.Id ? p with { EnumValues = edit.EnumValues } : p).ToArray() };
                 break;
             case "set-binding" when parameter is not null && edit.NodeId is Guid target && !string.IsNullOrWhiteSpace(edit.Property):
-                updated = definition with { Bindings = [.. definition.Bindings.Where(b => b.NodeId != target || b.Property != edit.Property), new(parameter.Id, target, edit.Property)] };
+                updated = definition with { Bindings = [.. definition.Bindings.Where(b => b.NodeId != target || b.Property != edit.Property), new ComponentParameterBinding(parameter.Id, target, edit.Property) { Match = edit.Match }] };
                 break;
             case "remove-binding" when parameter is not null && edit.NodeId is Guid target && !string.IsNullOrWhiteSpace(edit.Property):
                 var binding = definition.Bindings.FirstOrDefault(b => b.ParameterId == parameter.Id && b.NodeId == target && b.Property == edit.Property);
                 if (binding is null) return Reject("Binding does not exist.");
                 if (document.ComponentDefinitions.Any(d => d.Id != definition.Id && d.Bindings.Any(b => b.NodeId == target && b.Property == edit.Property)))
                     return Reject("Another component binds this property. Remove the dependency first.");
-                if (ComponentPropertyBindings.Convert(parameter.DefaultValue) is not { } value)
-                    return Reject("The Base parameter value cannot be materialized.");
+                var value = ComponentPropertyBindings.ResolveValue(binding, parameter.DefaultValue);
+                if (value is null && binding.Match is null) return Reject("The Base parameter value cannot be materialized.");
                 if (!document.Nodes.Any(n => n.Id == target)) return Reject("Binding target no longer exists.");
-                document = DocumentStructureEditor.SetNodeProperty(document, target, edit.Property, value);
+                document = document with { Nodes = document.Nodes.Select(n => n.Id == target ? n with { Properties = BindingMatch.Apply(n.Properties, edit.Property, value) } : n).ToArray() };
                 updated = definition with { Bindings = definition.Bindings.Where(b => b != binding).ToArray() };
                 break;
             case "delete-parameter" when parameter is not null:

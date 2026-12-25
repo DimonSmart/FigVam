@@ -1503,6 +1503,56 @@ public sealed class McpProtocolTests
         Assert.Equal(HttpStatusCode.Unauthorized, denied.StatusCode);
     }
 
+    [Fact]
+    public async Task BindingDslUsesSameMcpCommandForDatasetMatchAndBatch()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key));
+        var documentId = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "Binding DSL" })).EnsureSuccessStatusCode();
+        using var grant = await user.GrantDocumentAsync(documentId);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+        Task<JsonElement> Call(string name, object? args = null, bool error = false) => CallAsync(mcp, name, args, error);
+        async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
+        var pageId = (await Call("create_page", new { name = "Page" })).GetProperty("pageId").GetGuid();
+        var screenId = (await Call("create_screen", new { pageId, width = 400, height = 300 })).GetProperty("screenId").GetGuid();
+        var nodeId = (await Call("create_node", new { parentId = screenId, kind = "Image" })).GetProperty("nodeId").GetGuid();
+        var assetId = (await Call("upload_asset", new { svg = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"80\" height=\"40\"><rect width=\"80\" height=\"40\" fill=\"#8FAAC5\"/></svg>" })).GetProperty("assetId").GetGuid();
+        var datasetId = Guid.NewGuid();
+        await Call("create_dataset", new { name = "Cards", datasetId, fixtureJson = "{\"rank\":\"Q\"}" });
+        var expectedRevision = await Revision();
+        var dsl = $"dataset.Cards.rank {{ \"Q\": @asset:{assetId}, else: none }}";
+        await Call("set_property_binding", new { nodeId, property = "asset", expectedRevision, dsl });
+        var current = await Revision();
+        Assert.Equal(expectedRevision + 1, current);
+        Assert.Contains(datasetId.ToString(), (await Call("get_property_binding", new { nodeId })).GetProperty("dslBindings").GetProperty("asset").GetString());
+        var node = (await Call("get_node", new { nodeId, includeResolvedProperties = true })).GetProperty("items")[0];
+        Assert.Equal(assetId, node.GetProperty("resolvedProperties").GetProperty("asset").GetProperty("assetId").GetGuid());
+        var invalid = await Call("set_property_binding", new { nodeId, property = "asset", expectedRevision = current, dsl = $"dataset.Cards.rank {{ \"Q\": @asset:{Guid.NewGuid()}, else: none }}" }, true);
+        Assert.Equal("INVALID_BINDING_DSL", invalid.GetProperty("code").GetString());
+        Assert.Equal(current, await Revision());
+        var batch = await Call("execute_batch", new { expectedRevision = current, operations = new[]
+        {
+            new { id = "bind", command = "set_property_binding", arguments = new { nodeId, property = "asset", dsl = $"dataset.Cards.rank {{ \"K\": @asset:{assetId}, else: none }}" } }
+        }});
+        Assert.Equal(current + 1, batch.GetProperty("revision").GetInt64());
+        node = (await Call("get_node", new { nodeId, includeResolvedProperties = true })).GetProperty("items")[0];
+        Assert.False(node.GetProperty("resolvedProperties").TryGetProperty("asset", out _));
+        await Call("remove_property_binding", new { nodeId, property = "asset", expectedRevision = current + 1 });
+        Assert.False((await Call("get_property_binding", new { nodeId })).GetProperty("dslBindings").TryGetProperty("asset", out _));
+    }
+
     private static async Task<JsonElement> CallAsync(McpClient mcp, string name, object? args, bool error)
     {
         var values = JsonSerializer.SerializeToElement(args ?? new { }).EnumerateObject()

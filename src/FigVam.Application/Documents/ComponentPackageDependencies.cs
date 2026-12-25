@@ -180,6 +180,8 @@ public static class ComponentPackageDependencies
                 }
                 pendingNodes.Enqueue(definition.RootNodeId);
                 foreach (var parameter in definition.Parameters) Value(parameter.DefaultValue, definition, parameter.Id);
+                foreach (var binding in definition.Bindings)
+                    foreach (var value in binding.Match?.Values ?? []) Property(binding.Property, value);
                 foreach (var variant in definition.Variants)
                     foreach (var (parameterId, value) in variant.ParameterChanges) Value(value, definition, parameterId);
             }
@@ -194,7 +196,11 @@ public static class ComponentPackageDependencies
                 foreach (var definition in definitionsByRoot[id]) pendingDefinitions.Enqueue(definition.Id);
                 foreach (var child in node.ChildIds) pendingNodes.Enqueue(child);
                 foreach (var (name, value) in node.Properties) Property(name, value);
-                foreach (var binding in node.DataBindings.Values) Dataset(binding.DatasetId);
+                foreach (var (property, binding) in node.DataBindings)
+                {
+                    Dataset(binding.DatasetId);
+                    foreach (var value in binding.Match?.Values ?? []) Property(property, value);
+                }
                 foreach (var (property, binding) in node.PrototypeBindings)
                 {
                     bool parameter = ComponentParameterDataBindings.IsParameter(property);
@@ -203,6 +209,8 @@ public static class ComponentPackageDependencies
                 if (node.Repeater is { } repeater)
                 {
                     Dataset(repeater.DatasetId);
+                    foreach (var binding in repeater.Bindings)
+                        foreach (var value in binding.Match?.Values ?? []) Property(binding.Property, value);
                     Behavior(id, repeater.View?.Filter);
                 }
                 if (instances.TryGetValue(id, out var instance))

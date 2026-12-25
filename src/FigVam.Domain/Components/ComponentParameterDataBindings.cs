@@ -31,7 +31,7 @@ public static class ComponentParameterDataBindings
         {
             var binding = expression switch
             {
-                BehaviorDatasetReference dataset when datasets.Contains(dataset.DatasetId) => dataset.Binding,
+                BehaviorDatasetReference { Filter: null } dataset when datasets.Contains(dataset.DatasetId) => dataset.Binding,
                 BehaviorItemReference item when context.HasItemContext => item.Binding,
                 _ => throw new BehaviorEvaluationException("BEHAVIOR_PARAMETER_SOURCE", "Asset parameters require an object-valued dataset or item reference.")
             };
@@ -54,7 +54,7 @@ public static class ComponentParameterDataBindings
             {
                 BehaviorDatasetReference reference => DataBindingEvaluator.EvaluateFixture(
                     document.Datasets.FirstOrDefault(d => d.Id == reference.DatasetId)?.FixtureJson, reference.Binding),
-                BehaviorItemReference reference when (reference.Parent ? item?.Parent : item) is { } source =>
+                BehaviorItemReference reference when reference.ResolveItem(item) is { } source =>
                     DataBindingEvaluator.Evaluate(source.Item, reference.Binding),
                 _ => throw new BehaviorEvaluationException("BEHAVIOR_PARAMETER_SOURCE", "Asset binding source is unavailable.")
             };

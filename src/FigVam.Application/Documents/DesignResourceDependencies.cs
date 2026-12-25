@@ -42,8 +42,14 @@ public sealed class DesignResourceDependencies
                 Property("styleField", style.Id, name, value, null, null, "style", style.Id);
         }
         foreach (var node in document.Nodes)
+        {
             foreach (var (name, value) in node.Properties)
                 Property("nodeProperty", node.Id, name, value);
+            foreach (var (name, binding) in node.DataBindings)
+                foreach (var value in binding.Match?.Values ?? []) Property("bindingMatch", node.Id, name, value);
+            foreach (var binding in node.Repeater?.Bindings ?? [])
+                foreach (var value in binding.Match?.Values ?? []) Property("bindingMatch", binding.NodeId, binding.Property, value);
+        }
         foreach (var screen in document.Screens)
         foreach (var variant in screen.Variants)
         foreach (var entry in variant.Overrides)
@@ -54,6 +60,8 @@ public sealed class DesignResourceDependencies
         }
         foreach (var definition in document.ComponentDefinitions)
         {
+            foreach (var binding in definition.Bindings)
+                foreach (var value in binding.Match?.Values ?? []) Property("bindingMatch", binding.NodeId, binding.Property, value, parameter: binding.ParameterId);
             foreach (var parameter in definition.Parameters)
                 Component("componentParameterDefault", definition.Id, parameter.Id, parameter.DefaultValue);
             foreach (var variant in definition.Variants)

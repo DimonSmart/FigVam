@@ -98,7 +98,7 @@ test('palette uploads an image, rejects invalid content, and creates the origina
   const input = await addFromPalette(page, 'TextInput');
   await frame.row.press('Enter');
   await kindPicker.selectOption('Image');
-  await expect(page.locator('#visual-add')).toBeDisabled();
+  await expect(page.locator('#visual-add')).toBeEnabled();
   await pickAsset(page,page.locator('#visual-palette').getByRole('button',{name:'Ассет',exact:true}),assetId);
   const image = await addFromPalette(page, 'Image');
   expect(image.body.properties).toEqual({ asset: { type: 'asset', assetId } });
@@ -109,6 +109,18 @@ test('palette uploads an image, rejects invalid content, and creates the origina
     [button.nodeId, 'Button', frame.nodeId], [input.nodeId, 'TextInput', frame.nodeId], [image.nodeId, 'Image', frame.nodeId]
   ]);
   await expect(page.locator(`[data-visual-node="${image.nodeId}"] img`)).toBeVisible();
+  const inspector = page.locator('#visual-inspector');
+  await inspector.getByRole('button', { name: 'Очистить Ассет', exact: true }).click();
+  await expect(inspector.getByRole('button', { name: 'Ассет', exact: true })).toHaveAttribute('data-asset-id','');
+  await expect.poll(async () => (await readNodes(request, base, screenId)).find(n => n.id === image.nodeId).properties.asset).toBeUndefined();
+  await expect(page.locator(`[data-visual-node="${image.nodeId}"] img`)).toHaveCount(0);
+  await frame.row.press('Enter');
+  await show(page, 'palette');
+  await kindPicker.selectOption('Image');
+  await expect(page.locator('#visual-palette').getByRole('button',{name:'Ассет',exact:true})).toHaveAttribute('data-asset-id','');
+  const empty = await addFromPalette(page, 'Image');
+  expect(empty.body.properties).toEqual({});
+  await expect(page.locator(`[data-visual-node="${empty.nodeId}"] img`)).toHaveCount(0);
 });
 
 test('numeric inspector prioritizes value and range and keeps sticky settings in Advanced', async ({ page, request }) => {

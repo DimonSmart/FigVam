@@ -37,7 +37,11 @@ public sealed record ComponentParameter(Guid Id, string Name, ComponentParameter
     TokenCategory? TokenCategory = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     DesignStyleType? StyleType = null);
-public sealed record ComponentParameterBinding(Guid ParameterId, Guid NodeId, string Property);
+public sealed record ComponentParameterBinding(Guid ParameterId, Guid NodeId, string Property)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BindingMatch? Match { get; init; }
+}
 public sealed record ComponentSlot(Guid Id, string Name, Guid ContainerNodeId);
 public sealed record ComponentInteractionPoint(Guid Id, string Name, Guid NodeId, PreviewEvent Event, string? Description = null);
 public sealed record ComponentVariant(Guid Id, string Name, ComponentVariantKind Kind,

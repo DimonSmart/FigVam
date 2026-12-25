@@ -772,7 +772,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         image.style.objectFit = enumStyles.fit[string(value('fit'))] ?? 'fill';
         image.dataset.assetId = assetId;
         images.push({ assetId, surface: image, report });
-      } else {
+      } else if (assetId) {
         surface.textContent = alt || 'Изображение недоступно';
         report('asset', 'Ассет отсутствует в документе.');
       }

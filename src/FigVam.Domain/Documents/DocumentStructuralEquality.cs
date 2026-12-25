@@ -32,11 +32,13 @@ public static class DocumentStructuralEquality
                 Seq(a.ChildIds, b.ChildIds) && Map(a.Properties, b.Properties) && Map(a.DataBindings, b.DataBindings) && Map(a.PrototypeBindings, b.PrototypeBindings) &&
                 Equal(a.Repeater, b.Repeater) && Equal(a.TabControl, b.TabControl) && Equal(a.ControlTemplate, b.ControlTemplate),
             (NodeLinearGradientValue a, NodeLinearGradientValue b) => a.Angle == b.Angle && Seq(a.Stops, b.Stops),
-            (NodeDataBinding a, NodeDataBinding b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding),
+            (NodeDataBinding a, NodeDataBinding b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding) && Equal(a.Match, b.Match),
             (DataBinding a, DataBinding b) =>
                 a.Operation == b.Operation && a.ExpectedType == b.ExpectedType && Seq(a.Path, b.Path),
             (RepeaterItemBinding a, RepeaterItemBinding b) =>
-                a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Binding, b.Binding),
+                a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Binding, b.Binding) && Equal(a.Match, b.Match),
+            (ComponentParameterBinding a, ComponentParameterBinding b) => a.ParameterId == b.ParameterId && a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Match, b.Match),
+            (BindingMatch a, BindingMatch b) => Seq(a.Cases, b.Cases) && Equal(a.Otherwise, b.Otherwise),
             (NodeRepeater a, NodeRepeater b) =>
                 a.DatasetId == b.DatasetId && a.TemplateNodeId == b.TemplateNodeId && a.EmptyViewNodeId == b.EmptyViewNodeId &&
                 Equal(a.Items, b.Items) && Seq(a.Bindings, b.Bindings) && a.ItemKey == b.ItemKey && a.UseParentItem == b.UseParentItem && a.GroupHeaderTemplateNodeId == b.GroupHeaderTemplateNodeId && Equal(a.View, b.View),

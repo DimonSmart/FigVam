@@ -6,7 +6,7 @@ namespace FigVam.Application.Documents;
 public sealed record CreateVariableCommand(Guid DocumentId, Guid CommandId, PrototypeVariable Variable, long ExpectedRevision) : IDocumentCommand;
 public sealed record UpdateVariableCommand(Guid DocumentId, Guid CommandId, PrototypeVariable Variable, long ExpectedRevision) : IDocumentCommand;
 public sealed record DeleteVariableCommand(Guid DocumentId, Guid CommandId, Guid VariableId, long ExpectedRevision) : IDocumentCommand;
-public sealed record SetPropertyBindingCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, BehaviorExpression Expression, long ExpectedRevision) : IDocumentCommand;
+public sealed record SetPropertyBindingCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, BehaviorExpression? Expression, long ExpectedRevision, string? Dsl = null) : IDocumentCommand;
 public sealed record RemovePropertyBindingCommand(Guid DocumentId, Guid CommandId, Guid NodeId, string Property, long ExpectedRevision) : IDocumentCommand;
 
 internal sealed partial class DocumentCommandOperations
@@ -30,7 +30,11 @@ internal sealed partial class DocumentCommandOperations
                 ("ACCEPTED", document with { PrototypeVariables = document.PrototypeVariables.Where(v => v.Id != c.VariableId).ToArray() }));
 
     public Task<CommandResult> HandleAsync(SetPropertyBindingCommand c, DocumentActor actor, CancellationToken ct)
-        => ChangeBinding(c.DocumentId, c.CommandId, c.ExpectedRevision, c.NodeId, c.Property, c.Expression, false, actor, ct);
+        => c.Dsl is not null ? ChangeBehavior(c.DocumentId, c.CommandId, c.ExpectedRevision, c.NodeId, actor, ct, document =>
+        {
+            if (c.Expression is not null) return ("INVALID_BEHAVIOR_BINDING", null);
+            return ("ACCEPTED", BindingDsl.Apply(document, ProfileFor(document), c.NodeId, c.Property, c.Dsl));
+        }) : ChangeBinding(c.DocumentId, c.CommandId, c.ExpectedRevision, c.NodeId, c.Property, c.Expression, false, actor, ct);
 
     public Task<CommandResult> HandleAsync(RemovePropertyBindingCommand c, DocumentActor actor, CancellationToken ct)
         => ChangeBinding(c.DocumentId, c.CommandId, c.ExpectedRevision, c.NodeId, c.Property, null, true, actor, ct);
@@ -42,7 +46,9 @@ internal sealed partial class DocumentCommandOperations
             var node = document.Nodes.FirstOrDefault(n => n.Id == nodeId);
             if (node is null) return ("NODE_NOT_FOUND", null);
             if (string.IsNullOrEmpty(property) || !remove && expression is null) return ("INVALID_BEHAVIOR_BINDING", null);
-            if (remove && !node.PrototypeBindings.ContainsKey(property)) return ("BEHAVIOR_BINDING_NOT_FOUND", null);
+            if (remove && !node.PrototypeBindings.ContainsKey(property))
+                return BindingDsl.Remove(document, ProfileFor(document), nodeId, property) is { } updated
+                    ? ("ACCEPTED", updated) : ("BEHAVIOR_BINDING_NOT_FOUND", null);
             var bindings = remove ? node.PrototypeBindings.Remove(property) : node.PrototypeBindings.SetItem(property, expression!);
             return ("ACCEPTED", document with { Nodes = document.Nodes.Select(n => n.Id == nodeId ? n with { PrototypeBindings = bindings } : n).ToArray() });
         });
@@ -67,7 +73,9 @@ internal sealed partial class DocumentCommandOperations
             var staged = await ((IStagedDocumentCommandExecutionContext)scope).ExecuteStructuralAsync(
                 documentId, commandId, actor, document =>
                 {
-                    var (code, updated) = change(document);
+                    string code; DocumentStructure? updated;
+                    try { (code, updated) = change(document); }
+                    catch (BindingDslException invalidDsl) { return new("INVALID_BINDING_DSL", Diagnostic: new("INVALID_BINDING_DSL", objectId, null, invalidDsl.Message)); }
                     if (updated is null) return new(code);
                     if (DocumentStructureValidator.Validate(updated, profile).FirstOrDefault() is { } error)
                         return new(error.Code, Diagnostic: error);
@@ -80,7 +88,9 @@ internal sealed partial class DocumentCommandOperations
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (state.Revision != revision) return new(Result("REVISION_CONFLICT", state.Revision), null);
-            var (code, updated) = change(state.Document);
+            string code; DocumentStructure? updated;
+            try { (code, updated) = change(state.Document); }
+            catch (BindingDslException invalidDsl) { return new(Result("INVALID_BINDING_DSL", message: invalidDsl.Message), null); }
             if (updated is null) return new(Result(code), null);
             if (DocumentStructureValidator.Validate(updated, profile).FirstOrDefault() is { } error)
                 return new(Result(error.Code, message: error.Message), null);

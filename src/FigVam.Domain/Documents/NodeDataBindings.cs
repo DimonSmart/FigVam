@@ -4,7 +4,11 @@ using FigVam.Domain.Tokens;
 
 namespace FigVam.Domain.Documents;
 
-public sealed record NodeDataBinding(Guid DatasetId, DataBinding Binding);
+public sealed record NodeDataBinding(Guid DatasetId, DataBinding Binding)
+{
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public BindingMatch? Match { get; init; }
+}
 public sealed record NodeDataResult(NodePropertyValue? Value, DataDiagnostic? Diagnostic);
 
 public static class NodeDataBindingEvaluator
@@ -23,6 +27,14 @@ public static class NodeDataBindingEvaluator
         if (expected.Count == 0) return new("INVALID_PROPERTY_TYPE", "This property does not support data bindings.");
         var output = binding.Binding.Operation switch { DataOperation.Count => DataExpectedType.Number,
             DataOperation.IsEmpty or DataOperation.IsPresent or DataOperation.IsNull => DataExpectedType.Boolean, _ => binding.Binding.ExpectedType };
+        if (binding.Match is { } match)
+        {
+            var input = output switch { DataExpectedType.String => NodePropertyType.String,
+                DataExpectedType.Number => NodePropertyType.Number, DataExpectedType.Boolean => NodePropertyType.Boolean,
+                _ => (NodePropertyType?)null };
+            return input is null ? new("INVALID_BINDING_MATCH", "Match requires a typed scalar source.")
+                : match.Validate(document, profile, node.Kind, property, input.Value);
+        }
         return !expected.Contains(output) ? new("INVALID_PROPERTY_TYPE", "Binding output type must match the target property type.") : null;
     }
 
@@ -39,7 +51,7 @@ public static class NodeDataBindingEvaluator
         INodeProfile profile, JsonElement data)
     {
         if (Validate(document, node, property, binding, profile) is { } error) return new(null, error);
-        return EvaluateValue(document, node.Kind, property, binding.Binding, profile, data);
+        return EvaluateValue(document, node.Kind, property, binding.Binding, profile, data, match: binding.Match);
     }
 
     // DataExpectedType describes JSON shape, not a second property type system.
@@ -63,14 +75,22 @@ public static class NodeDataBindingEvaluator
     }
 
     internal static NodeDataResult EvaluateValue(DocumentStructure document, string kind, string property,
-        DataBinding binding, INodeProfile profile, JsonElement data, DesignTokenResolver? tokens = null)
+        DataBinding binding, INodeProfile profile, JsonElement data, DesignTokenResolver? tokens = null, BindingMatch? match = null)
     {
         var result = DataBindingEvaluator.Evaluate(data, binding);
         if (result.Diagnostic is { } diagnostic)
             return new(null, new("DATA_" + diagnostic.Code.Replace('-', '_').ToUpperInvariant(), diagnostic.Message));
         var definition = profile.GetProperty(kind, property);
         if (definition is null) return new(null, new("UNSUPPORTED_PROPERTY", "The current profile does not support this node property."));
-        var value = ConvertValue(definition, result.Value!.Value);
+        NodePropertyValue? value;
+        if (match is not null)
+        {
+            var source = ToPropertyValue(result.Value!.Value);
+            if (source is null) return new(null, new("INVALID_BINDING_MATCH", "Match source must be scalar."));
+            value = match.Resolve(source);
+            if (value is null && !definition.Required) return new(null, null);
+        }
+        else value = ConvertValue(definition, result.Value!.Value);
         if (NodePropertyValidator.Validate(profile, kind, property, value) is { } invalid)
             return new(null, new(invalid.Code, invalid.Reason));
         if (value is NodeAssetValue or NodeTokenValue or NodeStyleValue &&
@@ -80,7 +100,7 @@ public static class NodeDataBindingEvaluator
         return new(value, null);
     }
 
-    private static NodePropertyValue? ConvertValue(NodePropertyDefinition definition, JsonElement value)
+    internal static NodePropertyValue? ConvertValue(NodePropertyDefinition definition, JsonElement value)
     {
         if (value.ValueKind == JsonValueKind.Object)
         {
