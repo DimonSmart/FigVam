@@ -28,18 +28,27 @@ public sealed class BindingMatchTests
         var image = Node("Image", [], ("asset", new NodeAssetValue(a)));
         var anchor = Node("Image", []);
         var value = new ComponentParameter(Guid.NewGuid(), "Value", ComponentParameterType.Text, new ComponentText("Q"));
-        var definition = new ComponentDefinition(Guid.NewGuid(), "Card", "", image.Id, [value], [], []);
+        var suit = new ComponentParameter(Guid.NewGuid(), "Suit", ComponentParameterType.Text, new ComponentText("S"));
+        var faceDown = new ComponentParameter(Guid.NewGuid(), "FaceDown", ComponentParameterType.Bool, new ComponentBool(false));
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Card", "", image.Id, [value, suit, faceDown], [], []);
         var instance = new ComponentInstance(anchor.Id, definition.Id, null, new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>());
         var doc = Doc([image, anchor], [image.Id, anchor.Id], a, b) with { ComponentDefinitions = [definition], ComponentInstances = [instance] };
         doc = BindingDsl.Apply(doc, Profile, image.Id, "asset", "param.Value " + Table(a,b));
+        doc = BindingDsl.Apply(doc, Profile, image.Id, "altText", "param.Suit");
+        doc = BindingDsl.Apply(doc, Profile, image.Id, "visible", "param.FaceDown { true: false, else: true }");
         Assert.Empty(DocumentStructureValidator.Validate(doc, Profile));
         Assert.Contains(value.Id.ToString(), BindingDsl.Describe(doc, image.Id)["asset"]);
         foreach (var rank in new[] {"A","2","3","4","5","6","7","8","9","10","J","Q","K"})
+        foreach (var cardSuit in new[] {"S","H","D","C"})
+        foreach (bool down in new[] { false, true })
         {
-            var current = doc with { ComponentInstances = [instance with { ParameterOverrides = new Dictionary<Guid, ComponentValue> { [value.Id] = new ComponentText(rank) } }] };
+            var current = doc with { ComponentInstances = [instance with { ParameterOverrides = new Dictionary<Guid, ComponentValue>
+                { [value.Id] = new ComponentText(rank), [suit.Id] = new ComponentText(cardSuit), [faceDown.Id] = new ComponentBool(down) } }] };
             var resolved = ComponentOperations.Resolve(new(current, current.ComponentDefinitions, current.ComponentInstances, current.Tokens, [a,b]), anchor.Id, Profile);
-            var asset = resolved.Nodes.Single(n => n.Id == image.Id).Properties.GetValueOrDefault("asset");
-            Assert.Equal(rank == "Q" ? new NodeAssetValue(a) : rank == "K" ? new NodeAssetValue(b) : null, asset);
+            var properties = resolved.Nodes.Single(n => n.Id == image.Id).Properties;
+            Assert.Equal(rank == "Q" ? new NodeAssetValue(a) : rank == "K" ? new NodeAssetValue(b) : null, properties.GetValueOrDefault("asset"));
+            Assert.Equal(new NodeStringValue(cardSuit), properties["altText"]);
+            Assert.Equal(new NodeBooleanValue(!down), properties["visible"]);
         }
         Assert.True(ImageAssetDependencies.HasSavedReference(doc, b, Profile));
         Assert.Throws<BindingDslException>(() => BindingDsl.Apply(doc, Profile, image.Id, "asset", $"param.Value {{ \"Q\": @asset:{Guid.NewGuid()}, else: none }}"));
@@ -47,7 +56,7 @@ public sealed class BindingMatchTests
         var snapshot = JsonSerializer.Deserialize<DocumentStructure>(JsonSerializer.Serialize(doc))!;
         Assert.True(DocumentStructuralEquality.Equal(doc, snapshot));
         var removed = BindingDsl.Remove(doc, Profile, image.Id, "asset")!;
-        Assert.Empty(removed.ComponentDefinitions[0].Bindings);
+        Assert.DoesNotContain(removed.ComponentDefinitions[0].Bindings,b=>b.Property=="asset");
         Assert.Equal(new NodeAssetValue(a), removed.Nodes.Single(n => n.Id == image.Id).Properties["asset"]);
     }
 
