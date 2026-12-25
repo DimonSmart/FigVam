@@ -261,6 +261,10 @@ jobs:
 
   playwright:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'playwright')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci:all'))
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -289,16 +293,17 @@ jobs:
         working-directory: tests/FigVam.Ui.Tests
         run: npx playwright install chromium
       - name: UI test launcher catalog smoke
+        if: matrix.shard == 1
         run: pwsh -NoProfile -File ./run-ui-tests.ps1 -List
       - name: Playwright tests
-        # Run every spec once; keep screenshots and failure traces in a single output tree.
+        # Playwright assigns each spec to exactly one shard; each runner has isolated storage.
         working-directory: tests/FigVam.Ui.Tests
-        run: npx playwright test --trace retain-on-failure --output=test-results/full-suite
+        run: npx playwright test --shard=${{ matrix.shard }}/4 --reporter=list --trace retain-on-failure --output=test-results/full-suite
       - name: Upload Component Playground PNG evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: component-playground-screenshots
+          name: component-playground-screenshots-${{ matrix.shard }}
           path: tests/FigVam.Ui.Tests/test-results/**/playground-*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -306,7 +311,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wave7b-collections-png
+          name: wave7b-collections-png-${{ matrix.shard }}
           path: tests/FigVam.Ui.Tests/test-results/**/wave7b-*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -314,7 +319,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wave7a1-popup-png
+          name: wave7a1-popup-png-${{ matrix.shard }}
           path: tests/FigVam.Ui.Tests/test-results/**/wave7a1-*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -322,7 +327,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: home-dashboard-screenshots
+          name: home-dashboard-screenshots-${{ matrix.shard }}
           path: tests/FigVam.Ui.Tests/test-results/**/home-desktop.png
           if-no-files-found: ignore
           retention-days: 7
@@ -330,7 +335,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: editor-shell-screenshots
+          name: editor-shell-screenshots-${{ matrix.shard }}
           path: tests/FigVam.Ui.Tests/test-results/**/editor-shell-*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -338,7 +343,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: dataset-workspace-screenshots
+          name: dataset-workspace-screenshots-${{ matrix.shard }}
           path: tests/FigVam.Ui.Tests/test-results/**/dataset-radiomanager-*.png
           if-no-files-found: ignore
           retention-days: 7
@@ -346,7 +351,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: login-padding-editor
+          name: login-padding-editor-${{ matrix.shard }}
           path: tests/FigVam.Ui.Tests/test-results/**/login-padding-editor.png
           if-no-files-found: ignore
           retention-days: 7
@@ -354,7 +359,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: playwright-test-diagnostics
+          name: playwright-test-diagnostics-${{ matrix.shard }}
           path: tests/FigVam.Ui.Tests/test-results/
           if-no-files-found: ignore
           retention-days: 7
