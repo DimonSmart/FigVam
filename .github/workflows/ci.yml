@@ -560,6 +560,11 @@ jobs:
   full-verification:
     name: Full verification
     needs: [frontend, server, playwright, aspire-tunnel]
+    # The release lookup is skipped on PR and manual runs. Check direct
+    # dependencies explicitly instead of inheriting that skipped ancestor.
+    if: >-
+      !cancelled() && needs.frontend.result == 'success' && needs.server.result == 'success' &&
+      needs.playwright.result == 'success' && needs.aspire-tunnel.result == 'success'
     runs-on: ubuntu-24.04
     steps:
       - run: echo "All mandatory checks passed for $GITHUB_SHA"
