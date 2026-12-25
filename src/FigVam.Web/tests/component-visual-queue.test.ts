@@ -20,6 +20,17 @@ describe('component visual work',()=>{
     const promoted=q.enqueue('b',3,signal,async()=>{throw Error('duplicate');});
     await tick();expect(order).toEqual(['a']);release();await Promise.all([a,b,c,promoted]);expect(order).toEqual(['a','b','c']);
   });
+  it('does not release a running slot before cancelled work settles',async()=>{
+    const q=new VisualWorkQueue<number>(2),a=new AbortController(),b=new AbortController();
+    let releaseA!:(n:number)=>void,releaseB!:(n:number)=>void,started=0;
+    const first=q.enqueue('a',1,a.signal,()=>new Promise<number>(r=>releaseA=r));
+    const second=q.enqueue('b',1,b.signal,()=>new Promise<number>(r=>releaseB=r));
+    const failure=expect(first).rejects.toMatchObject({name:'AbortError'});
+    const third=q.enqueue('c',1,new AbortController().signal,async()=>{started++;return 3;});
+    await tick();a.abort();await failure;await tick();expect(started).toBe(0);
+    releaseA(1);expect(await third).toBe(3);expect(started).toBe(1);
+    releaseB(2);expect(await second).toBe(2);
+  });
   it('cancels work when its last consumer leaves and allows a new request',async()=>{
     const q=new VisualWorkQueue<number>(1),a=new AbortController();
     let jobSignal:AbortSignal|undefined;

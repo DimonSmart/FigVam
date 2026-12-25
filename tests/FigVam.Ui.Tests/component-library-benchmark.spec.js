@@ -41,12 +41,37 @@ async function fixture(request,count){
 for(const count of [10,100,500])test('real library benchmark: '+count,async({page,request,browser},testInfo)=>{
   test.setTimeout(180000);
   const doc=await fixture(request,count),base='/api/v1/documents/'+doc.id;
-  const events=[];let active=0,peak=0;const tracked=new Set();
+  const events=[];let active=0,networkPeak=0;const tracked=new Set();
+  // Playwright's requestfailed event can arrive after the next fetch starts:
+  // cancelled requests are no longer live in the application's work queue.
+  // Measure that limit inside the browser, through JSON consumption or abort,
+  // and retain the independent network-event peak as a diagnostic.
+  await page.addInitScript(base=>{
+    const fetch=window.fetch.bind(window),live=new Set();
+    const metrics=window.__componentVisualRequests={started:0,peak:0};
+    window.fetch=async(input,init)=>{
+      const url=new URL(input instanceof Request?input.url:input,location.href);
+      if(!url.pathname.startsWith(base+'/')||!url.pathname.endsWith('/visual'))
+        return fetch(input,init);
+      const signal=init?.signal??(input instanceof Request?input.signal:undefined),entry={};
+      const finish=()=>{live.delete(entry);signal?.removeEventListener('abort',finish);};
+      if(!signal?.aborted){
+        live.add(entry);metrics.started++;metrics.peak=Math.max(metrics.peak,live.size);
+        signal?.addEventListener('abort',finish,{once:true});
+      }
+      try{
+        const response=await fetch(input,init),json=response.json.bind(response);
+        response.json=async()=>{try{return await json();}finally{finish();}};
+        if(response.status===401)finish();
+        return response;
+      }catch(error){finish();throw error;}
+    };
+  },base);
   page.on('request',req=>{
     if(!req.url().includes(base+'/'))return;
     const url=new URL(req.url()),visual=url.pathname.endsWith('/visual');
     events.push({path:url.pathname,revision:url.searchParams.get('revision'),visual});
-    if(visual){tracked.add(req);active++;peak=Math.max(peak,active);}
+    if(visual){tracked.add(req);active++;networkPeak=Math.max(networkPeak,active);}
   });
   const done=req=>{if(tracked.delete(req))active--;};
   page.on('requestfinished',done);page.on('requestfailed',done);
@@ -87,9 +112,12 @@ for(const count of [10,100,500])test('real library benchmark: '+count,async({pag
   await phase('componentChange',()=>change(doc.root,90));
   const cdp=await page.context().newCDPSession(page);
   result.heap=await cdp.send('Runtime.getHeapUsage');result.dom=await cdp.send('Memory.getDOMCounters');await cdp.detach();
-  result.totalRequests=events.length;result.visualRequests=events.filter(e=>e.visual).length;result.peakVisualRequests=peak;
+  result.totalRequests=events.length;result.visualRequests=events.filter(e=>e.visual).length;result.peakNetworkVisualRequests=networkPeak;
+  const visualMetrics=await page.evaluate(()=>window.__componentVisualRequests);
+  result.peakVisualRequests=visualMetrics.peak;
   await testInfo.attach('component-library-'+count+'.json',{body:JSON.stringify(result,null,2),contentType:'application/json'});
   console.log('COMPONENT_VISUAL_BENCHMARK '+JSON.stringify(result));
-  expect(peak).toBeLessThanOrEqual(2);
+  expect(visualMetrics.started).toBeGreaterThan(0);
+  expect(result.peakVisualRequests).toBeLessThanOrEqual(2);
   await expect(page.locator('#screen-boundary [data-visual-node="'+doc.probe+'"]')).toBeVisible();
 });
