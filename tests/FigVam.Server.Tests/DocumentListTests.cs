@@ -91,6 +91,10 @@ public sealed class DocumentListTests
             Assert.Empty(outsider.Items);
             Assert.Equal(0L, outsider.OwnedStorageBytes);
             Assert.Null((await store.ListAsync(owner)).OwnedStorageBytes);
+            var usage = await store.ReadOwnerUsageAsync();
+            Assert.Equal(new OwnerStorageUsage(2, total), usage[owner.Id]);
+            Assert.Equal(new OwnerStorageUsage(1, Size(ids[3])), usage[other.Id]);
+            Assert.False(usage.ContainsKey("outside"));
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
     }

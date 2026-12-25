@@ -94,9 +94,10 @@ public sealed class RegistrationInvitationTests
         return properties;
     }
 
-    private static async Task<string> Callback(Browser browser,ServiceProvider services,AuthenticationProperties properties,string email,string key)
+    private static async Task<string> Callback(Browser browser,ServiceProvider services,AuthenticationProperties properties,string email,string key,string? name=null)
     {
         var identity=new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier,key),new Claim(ClaimTypes.Email,email)],"Google");
+        if(name is not null)identity.AddClaim(new Claim(ClaimTypes.Name,name));
         var ticket=new AuthenticationTicket(new ClaimsPrincipal(identity),properties,IdentityConstants.ExternalScheme);
         properties.IssuedUtc=DateTimeOffset.UtcNow;properties.ExpiresUtc=DateTimeOffset.UtcNow.AddMinutes(5);
         var options=services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(IdentityConstants.ExternalScheme);
@@ -214,6 +215,62 @@ public sealed class RegistrationInvitationTests
     }
 
     [Fact]
+    public async Task ProfileIsSelfEditableAndAdminUsageMatchesOwnerQuota()
+    {
+        var storage=Path.Combine(Path.GetTempPath(),"figvam-profile-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            await using var server=new ServerProcess(Settings(storage,seed:false));
+            await server.WaitUntilReadyAsync();using var client=server.CreateClient();using var options=TicketServices(storage);
+            using var admin=new Browser(client.BaseAddress!);using var member=new Browser(client.BaseAddress!);
+            using(var unauthenticated=await member.Get("/api/users/me")) Assert.Equal(HttpStatusCode.Unauthorized,unauthenticated.StatusCode);
+            Assert.Equal("/",await Callback(admin,options,await Challenge(admin,options),"bootstrap@example.invalid","bootstrap-key","Google Admin"));
+            Assert.Equal("Google Admin",(await admin.Session()).GetProperty("name").GetString());
+            using var invite=await admin.Post("/api/users/invitations",new {lifetimeHours=24});
+            invite.EnsureSuccessStatusCode();
+            var invitation=await invite.Content.ReadFromJsonAsync<CreatedInvitation>();
+            using(var prepare=await member.Post("/api/auth/prepare-registration",new {code=invitation!.Code})) prepare.EnsureSuccessStatusCode();
+            Assert.Equal("/",await Callback(member,options,await Challenge(member,options,true),"member@example.invalid","member-key","Google Member"));
+            Assert.Equal("Google Member",(await member.Session()).GetProperty("name").GetString());
+            using(var denied=await member.Get("/api/users")) Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+            using(var denied=await member.Send(HttpMethod.Put,"/api/users/me",new {name="Local name",about="Bio"}))
+                Assert.Equal(HttpStatusCode.BadRequest,denied.StatusCode);
+            using(var invalid=await member.Send(HttpMethod.Put,"/api/users/me",new {name=" ",about="Bio"},await member.Csrf()))
+                Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
+            using(var changed=await member.Send(HttpMethod.Put,"/api/users/me",new {name="  Local name  ",about="  Bio  ",admin=true,email="elsewhere@example.invalid"},await member.Csrf()))
+            {
+                changed.EnsureSuccessStatusCode();
+                var value=await changed.Content.ReadFromJsonAsync<JsonElement>();
+                Assert.Equal("Local name",value.GetProperty("name").GetString());
+                Assert.Equal("Bio",value.GetProperty("about").GetString());
+                Assert.Equal("member@example.invalid",value.GetProperty("email").GetString());
+            }
+            Assert.Equal("/",await Callback(member,options,await Challenge(member,options),"member@example.invalid","member-key","Changed Google name"));
+            var session=await member.Session();
+            Assert.Equal("Local name",session.GetProperty("name").GetString());
+            Assert.False(session.GetProperty("admin").GetBoolean());
+            using(var created=await member.Post("/api/v1/documents",new {documentId=Guid.NewGuid(),name="Owned"})) created.EnsureSuccessStatusCode();
+            using var list=await admin.Get("/api/users");
+            list.EnsureSuccessStatusCode();
+            var rows=(await list.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("users").EnumerateArray().ToArray();
+            var row=Assert.Single(rows,x=>x.GetProperty("email").GetString()=="member@example.invalid");
+            Assert.Equal("Local name",row.GetProperty("name").GetString());
+            Assert.Equal("Bio",row.GetProperty("about").GetString());
+            Assert.Equal(1,row.GetProperty("documentCount").GetInt32());
+            Assert.True(row.GetProperty("createdUtc").GetDateTime()<=row.GetProperty("lastLoginUtc").GetDateTime());
+            using var usage=await member.Get("/api/v1/documents/storage-usage");
+            usage.EnsureSuccessStatusCode();
+            var own=await usage.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(own.GetProperty("ownedStorageBytes").GetInt64(),row.GetProperty("ownedStorageBytes").GetInt64());
+            Assert.Equal(own.GetProperty("userQuotaBytes").GetInt64(),row.GetProperty("userQuotaBytes").GetInt64());
+            var adminRow=Assert.Single(rows,x=>x.GetProperty("isAdmin").GetBoolean());
+            Assert.Equal(0,adminRow.GetProperty("documentCount").GetInt32());
+            Assert.Equal(0L,adminRow.GetProperty("ownedStorageBytes").GetInt64());
+        }
+        finally { if(Directory.Exists(storage))Directory.Delete(storage,true); }
+    }
+
+    [Fact]
     public async Task BootstrapAndExistingIdentityDatabaseRemainUsable()
     {
         var storage=Path.Combine(Path.GetTempPath(),"figvam-invite-bootstrap-"+Guid.NewGuid().ToString("N"));
@@ -243,7 +300,7 @@ public sealed class RegistrationInvitationTests
                 using var command=legacy.CreateCommand();
                 // Simulate the prior database version: its existing Identity tables
                 // and user remain, but there is no invitation table yet.
-                command.CommandText="DROP TABLE RegistrationInvitations";
+                command.CommandText="DROP TABLE RegistrationInvitations; ALTER TABLE AspNetUsers DROP COLUMN About";
                 await command.ExecuteNonQueryAsync();
             }
             await using(var server=new ServerProcess(Settings(legacyStorage,seed:false)))
@@ -254,6 +311,7 @@ public sealed class RegistrationInvitationTests
                 var session=await browser.Session();
                 Assert.True(session.GetProperty("admin").GetBoolean());
                 Assert.Equal(actorId,session.GetProperty("actorId").GetString());
+                using(var changed=await browser.Send(HttpMethod.Put,"/api/users/me",new {name="Migrated",about="Still here"},await browser.Csrf())) changed.EnsureSuccessStatusCode();
                 using var response=await browser.Get("/api/users/invitations");
                 Assert.Equal(HttpStatusCode.OK,response.StatusCode);
                 Assert.Empty((await response.Content.ReadFromJsonAsync<FigVam.Server.Users.InvitationListResponse>())!.Invitations);

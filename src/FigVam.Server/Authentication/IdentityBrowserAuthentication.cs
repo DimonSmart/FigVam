@@ -14,6 +14,7 @@ namespace FigVam.Server.Authentication;
 public sealed class FigVamIdentityUser : IdentityUser
 {
     public string? DisplayName { get; set; }
+    public string? About { get; set; }
     public bool Enabled { get; set; } = true;
     public bool IsAdmin { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
@@ -222,6 +223,8 @@ public static class IdentityBrowserAuthentication
                 }
                 if (!user.Enabled || !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user))
                     return Results.Redirect("/?auth_error=access_denied");
+                if (string.IsNullOrWhiteSpace(user.DisplayName))
+                    user.DisplayName = UserProfile.GoogleName(info.Principal);
                 user.LastLoginUtc = DateTime.UtcNow;
                 if (!(await users.UpdateAsync(user)).Succeeded)
                     return Results.Redirect("/?auth_error=access_denied");
