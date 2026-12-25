@@ -587,6 +587,27 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected vMAJOR.MINOR.PATCH'; exit 1; }
+      - name: Validate SSH credentials and connectivity
+        shell: bash
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.DEV_SSH_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.DEV_SSH_HOST }}
+          DEPLOY_USER: ${{ secrets.DEV_SSH_USER }}
+        run: |
+          set -euo pipefail
+          : "${SSH_PRIVATE_KEY:?Missing SSH private key}"
+          : "${SSH_KNOWN_HOSTS:?Missing SSH host keys}"
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo 'Invalid SSH destination'; exit 1; }
+          umask 077
+          install -d -m 700 ~/.ssh
+          # Windows clipboard/file line endings can make a valid key unreadable.
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          printf '%s\n' "$SSH_KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+          ssh-keygen -y -P '' -f ~/.ssh/id_ed25519 >/dev/null 2>&1 ||
+            { echo 'DEV_SSH_PRIVATE_KEY must be a complete, unencrypted SSH private key'; exit 1; }
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$DEPLOY_USER@$DEPLOY_HOST" true
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
@@ -605,19 +626,6 @@ jobs:
             'browser=$(find /ms-playwright -path "*/chrome-headless-shell-linux64/chrome-headless-shell" -print -quit); test -n "$browser"; "$browser" --headless --disable-dev-shm-usage --dump-dom about:blank' \
             | grep -q '<html>'
           docker save "figvam-server:$GITHUB_REF_NAME" | gzip > "$RUNNER_TEMP/figvam-image.tar.gz"
-      - name: Configure SSH
-        shell: bash
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.DEV_SSH_PRIVATE_KEY }}
-          SSH_KNOWN_HOSTS: ${{ secrets.DEV_SSH_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          : "${SSH_PRIVATE_KEY:?Missing SSH private key}"
-          : "${SSH_KNOWN_HOSTS:?Missing SSH host keys}"
-          install -d -m 700 ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
-          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
       - name: Deploy to dev server
         shell: bash
         env:
@@ -640,10 +648,10 @@ jobs:
           trap 'rm -f "$settings"' EXIT
           printf 'PUBLIC_ORIGIN=%s\nGOOGLE_CLIENT_ID=%s\nGOOGLE_CLIENT_SECRET=%s\nBOOTSTRAP_ADMIN_EMAIL=%s\n' \
             "$PUBLIC_ORIGIN" "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET" "$BOOTSTRAP_ADMIN_EMAIL" > "$settings"
-          ssh -o StrictHostKeyChecking=yes "$target" "install -d -m 700 '$remote'"
-          scp -o StrictHostKeyChecking=yes artifacts/compose/docker-compose.yaml deploy/playwright-seccomp.json \
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$target" "install -d -m 700 '$remote'"
+          scp -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 artifacts/compose/docker-compose.yaml deploy/playwright-seccomp.json \
             "$RUNNER_TEMP/figvam-image.tar.gz" "$settings" "$target:$remote/"
-          ssh -o StrictHostKeyChecking=yes "$target" bash -s -- "$GITHUB_REF_NAME" <<'REMOTE'
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$target" bash -s -- "$GITHUB_REF_NAME" <<'REMOTE'
           set -euo pipefail
           version="$1"
           cd /opt/figvam
