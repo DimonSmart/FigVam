@@ -203,6 +203,15 @@ jobs:
 
   server:
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'server')) || (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci:all'))
+    # Complementary filters cover every server test exactly once, including future tests.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: mcp
+            filter: 'FullyQualifiedName~FigVam.Server.Tests.Mcp'
+          - part: other
+            filter: 'FullyQualifiedName!~FigVam.Server.Tests.Mcp'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -222,9 +231,11 @@ jobs:
       - name: Install server Chromium
         run: pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
       - name: Verify generated OpenAPI contracts
+        if: matrix.part == 'other'
         working-directory: src/FigVam.Web
         run: npm run generate:api -- --no-build --check
       - name: Verify production publish
+        if: matrix.part == 'other'
         run: |
           dotnet publish src/FigVam.Server --no-restore -c Release -o "$env:RUNNER_TEMP/figvam-publish"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -241,20 +252,21 @@ jobs:
       - name: Server tests
         env:
           FIGVAM_WAVE1_PNG: ${{ runner.temp }}/wave1-storefront.png
-        run: dotnet test tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-build --logger "trx;LogFileName=server-tests.trx" --results-directory TestResults
+          SERVER_TEST_FILTER: ${{ matrix.filter }}
+        run: dotnet test tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-build --filter "$env:SERVER_TEST_FILTER" --logger "trx;LogFileName=server-tests.trx" --results-directory TestResults
       - name: Upload Wave 1 storefront PNG
-        if: always()
+        if: always() && matrix.part == 'mcp'
         uses: actions/upload-artifact@v4
         with:
           name: wave1-storefront
           path: ${{ runner.temp }}/wave1-storefront.png
           if-no-files-found: ignore
           retention-days: 7
-      - name: Upload failure diagnostics
-        if: failure()
+      - name: Upload server test results
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: server-test-diagnostics
+          name: server-test-results-${{ matrix.part }}
           path: TestResults/
           if-no-files-found: ignore
           retention-days: 7
