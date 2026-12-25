@@ -259,7 +259,12 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 if (!visited.Contains(rootId)) return new("INVALID_QUERY");
                 if (definition is not null)
                     foreach (var (id, fields) in ComponentContractEditing.EffectiveProperties(definition, query.AuthoringVariantId))
-                        overrides[id] = fields;
+                    {
+                        overrides[id] = fields.Where(p => p.Value is not null).ToDictionary(p => p.Key, p => p.Value!, StringComparer.Ordinal);
+                        var cleared = fields.Where(p => p.Value is null).Select(p => p.Key).ToArray();
+                        if (cleared.Length > 0) document = document with { Nodes = document.Nodes.Select(n => n.Id == id
+                            ? n with { Properties = n.Properties.RemoveRange(cleared) } : n).ToArray() };
+                    }
             }
             document = ScreenLayoutPreview.Project(document, screen, variant, query.DatasetId, selected!, overrides, diagnostics, query.Theme);
             if (query.GeometryPreview is { Count: 1 } geometry)
@@ -635,7 +640,11 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 foreach (var (property, binding) in node.DataBindings)
                 {
                     var evaluated = NodeDataBindingEvaluator.Evaluate(doc, node, property, binding, selected!);
-                    if (evaluated.Value is { } value && resolved is not null) resolved[property] = value;
+                    if (evaluated.Diagnostic is null && resolved is not null)
+                    {
+                        if (evaluated.Value is { } value) resolved[property] = value;
+                        else resolved.Remove(property);
+                    }
                     if (evaluated.Diagnostic is { } error) bindingDiagnostics.Add(new(error.Code, node.Id, property, error.Message));
                 }
                 if (bindingDiagnostics.Count != 0)

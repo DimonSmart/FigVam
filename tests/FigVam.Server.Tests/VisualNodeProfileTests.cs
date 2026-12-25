@@ -124,8 +124,8 @@ public sealed class VisualNodeProfileTests : IDisposable
         Diagnose(document with { Nodes = [frame, text with { Properties = text.Properties.SetItem("textColor", new NodeTokenValue(spacingToken.Id)) }, image] },
             "type-mismatch", text.Id, "textColor");
         Diagnose(document with { Assets = [] }, "missing-reference", image.Id, "asset");
-        Diagnose(document with { Nodes = [frame, text, image with { Properties = image.Properties.Clear() }] },
-            "REQUIRED_PROPERTY", image.Id, "asset");
+        Assert.DoesNotContain(DocumentStructureValidator.Validate(document with { Nodes = [frame, text, image with { Properties = image.Properties.Clear() }] }, profile),
+            error => error.ObjectId == image.Id && error.Property == "asset");
         Diagnose(document with { Nodes = [frame with { ChildIds = [text.Id] }, text with { ChildIds = [image.Id] }, image] },
             "children-not-allowed", text.Id, null);
         Diagnose(document with { Nodes = [frame with { Kind = "HTMLElement" }, text, image] }, "unknown-node-kind", frame.Id, null);

@@ -121,7 +121,7 @@ public sealed class McpNodeSchemaDiscoveryTests
         Assert.Equal("#2F57BF", buttonDefaults["backgroundColor"]!.GetValue<string>());
         Assert.DoesNotContain(button["layout"]["enumValues"]!.AsArray(), n => n!.GetValue<string>() == "Split");
         Assert.Contains(frame["layout"]["enumValues"]!.AsArray(), n => n!.GetValue<string>() == "Split");
-        Assert.True(Expand(summary, "Image")["asset"]["required"]!.GetValue<bool>());
+        Assert.NotEqual(true, Expand(summary, "Image")["asset"]["required"]?.GetValue<bool>());
         Assert.True(compact["formats"]!.AsObject().ContainsKey("Shadow"));
         var select = Describe(Profile.Kinds.Where(k => k.Kind == "Select").ToArray(), "summary");
         Assert.Contains("id=Label", Expand(select, "Select")["options"]["hint"]!.GetValue<string>());

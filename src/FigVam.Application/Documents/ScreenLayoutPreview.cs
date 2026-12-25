@@ -13,6 +13,7 @@ internal static class ScreenLayoutPreview
     {
         var nodes = document.Nodes.ToLookup(node => node.Id);
         var visited = new HashSet<Guid>();
+        var cleared = new Dictionary<Guid, HashSet<string>>();
         var pending = new Stack<Guid>(screen.ChildIds);
         var styles = new DesignStyleResolver(document, profile);
         var variants = (variant?.Overrides ?? []).GroupBy(change => change.NodeId)
@@ -40,6 +41,12 @@ internal static class ScreenLayoutPreview
                 if (evaluated.Value is { } value)
                     Set(id, property, value, new("dataBinding", datasetId ?? binding.DatasetId,
                         property, Detail: DescribeBinding(binding.Binding)));
+                if (evaluated.Diagnostic is null && evaluated.Value is null)
+                {
+                    if (!cleared.TryGetValue(id, out var fieldsToClear)) cleared.Add(id, fieldsToClear = []);
+                    fieldsToClear.Add(property);
+                    propertyOrigin?.Invoke(id, property, new("dataBinding", datasetId ?? binding.DatasetId, property, Detail: "match=none"));
+                }
                 if (evaluated.Diagnostic is { } error)
                     diagnostics.Add(new(error.Code, id, property, error.Message));
             }
@@ -81,11 +88,18 @@ internal static class ScreenLayoutPreview
             }
         }
 
+        foreach (var (nodeId, properties) in cleared)
+            if (overrides.TryGetValue(nodeId, out var fields))
+                foreach (var property in properties) fields.Remove(property);
+
         return document with
         {
-            Nodes = document.Nodes.Select(node => overrides.TryGetValue(node.Id, out var values)
-                ? node with { Properties = node.Properties.SetItems(values) }
-                : node).ToArray()
+            Nodes = document.Nodes.Select(node =>
+            {
+                var properties = overrides.TryGetValue(node.Id, out var values) ? node.Properties.SetItems(values) : node.Properties;
+                if (cleared.TryGetValue(node.Id, out var removed)) properties = properties.RemoveRange(removed);
+                return ReferenceEquals(properties, node.Properties) ? node : node with { Properties = properties };
+            }).ToArray()
         };
 
         PreviewPropertyOrigin FieldOrigin(Guid nodeId, string property, NodePropertyValue value,

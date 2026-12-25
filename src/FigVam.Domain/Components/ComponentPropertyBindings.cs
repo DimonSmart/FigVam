@@ -22,7 +22,8 @@ internal static class ComponentPropertyBindings
     internal static NodePropertyValue? ResolveValue(ComponentParameterBinding binding, ComponentValue value) =>
         Convert(value) is { } converted ? ResolveValue(binding, converted) : null;
 
-    internal static NodePropertyValue ResolveValue(ComponentParameterBinding binding, NodePropertyValue value) => value;
+    internal static NodePropertyValue? ResolveValue(ComponentParameterBinding binding, NodePropertyValue value) =>
+        binding.Match is { } match ? match.Resolve(value) : value;
 
     internal static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile)
     {
@@ -56,6 +57,21 @@ internal static class ComponentPropertyBindings
                     continue;
                 }
                 if (parameter is null) continue;
+                if (binding.Match is { } match)
+                {
+                    var sourceType = parameter.Type switch
+                    {
+                        ComponentParameterType.Text => NodePropertyType.String,
+                        ComponentParameterType.Enum => NodePropertyType.Enum,
+                        ComponentParameterType.Number => NodePropertyType.Number,
+                        ComponentParameterType.Bool => NodePropertyType.Boolean,
+                        _ => (NodePropertyType?)null
+                    };
+                    if (sourceType is null) Error("INVALID_BINDING_MATCH", "A match source must be a scalar parameter.");
+                    else if (match.Validate(model.Structure, profile, node.Kind, binding.Property, sourceType.Value, parameter.EnumValues) is { } invalid)
+                        Error(invalid.Code, invalid.Message);
+                    continue;
+                }
                 var compatible = (parameter.Type, property.Type) switch
                 {
                     (ComponentParameterType.Text, NodePropertyType.String) => true,
@@ -118,6 +134,6 @@ internal static class ComponentPropertyBindings
         => nodes.InSourceOrder(definition.RootNodeId).Select(node => node with
         {
             Properties = definition.Bindings.Where(b => b.NodeId == node.Id).Aggregate(node.Properties,
-                (properties, binding) => properties.SetItem(binding.Property, ResolveValue(binding, parameters[binding.ParameterId])!))
+                (properties, binding) => BindingMatch.Apply(properties, binding.Property, ResolveValue(binding, parameters[binding.ParameterId])))
         }).ToArray();
 }

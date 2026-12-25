@@ -250,7 +250,7 @@ public sealed class VisualNodeProfile : INodeProfile
         ]),
         Kind("Image", NodeSemanticRole.Image, 160, 120, properties:
         [
-            ("asset", new(NodePropertyType.Asset) { Required = true }),
+            ("asset", new(NodePropertyType.Asset)),
             ("fit", Options("Contain", "Cover", "Stretch")),
             ("altText", String("")),
             ("imageClip", Options("Rectangle", "RoundedRectangle", "Ellipse")),

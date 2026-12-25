@@ -52,7 +52,7 @@ public static class ComponentPackageFixtureReferences
                 continue;
             }
             if (!Charge(expanded.Nodes.Count + 1)) return Limit(config.DatasetId);
-            var bindings = config.Bindings.Select(b => new RelativeBinding(
+            var bindings = config.Bindings.Where(b => b.Match is null).Select(b => new RelativeBinding(
                 NodeRepeaterEvaluator.BindingTarget(expanded.Nodes, b.NodeId)!.Kind, b.Property, b.Binding))
                 .Where(b => IsResourceBinding(b.Kind, b.Property, b.Binding)).ToList();
             foreach (var instanceId in expanded.Nodes.SelectMany(n => n.InstancePath).Distinct())
@@ -86,7 +86,7 @@ public static class ComponentPackageFixtureReferences
                     "A resource-bound nested repeater needs a parent record context inside the selected closure."));
         if (diagnostics.Count != 0) return new(references, diagnostics);
 
-        var direct = selected.SelectMany(n => n.DataBindings.Where(b => IsResourceBinding(n.Kind, b.Key, b.Value.Binding))
+        var direct = selected.SelectMany(n => n.DataBindings.Where(b => b.Value.Match is null && IsResourceBinding(n.Kind, b.Key, b.Value.Binding))
             .Select(b => (Owner: n.Id, Kind: n.Kind, Property: b.Key, Binding: b.Value.Binding))).ToArray();
         // Runtime dataset selection can substitute any included local fixture. Inspect
         // all rows, including filtered/paged-out rows that can become visible later.

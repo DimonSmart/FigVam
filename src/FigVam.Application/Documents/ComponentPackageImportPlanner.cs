@@ -131,6 +131,11 @@ public static class ComponentPackageImportPlanner
             { Stops = gradient.Stops.Select(stop => stop with { TokenId = Optional(stop.TokenId) }).ToArray() },
             _ => value
         };
+        BindingMatch? Match(BindingMatch? match) => match is null ? null : match with
+        {
+            Cases = match.Cases.Select(c => c with { Value = c.Value is null ? null : Property(c.Value) }).ToImmutableArray(),
+            Otherwise = match.Otherwise is null ? null : Property(match.Otherwise)
+        };
         ComponentValue Value(ComponentValue value) => value switch
         {
             ComponentAsset asset => asset with { AssetId = Map(asset.AssetId) },
@@ -200,7 +205,7 @@ public static class ComponentPackageImportPlanner
         {
             DatasetId = Map(repeater.DatasetId), TemplateNodeId = Map(repeater.TemplateNodeId), EmptyViewNodeId = Map(repeater.EmptyViewNodeId),
             GroupHeaderTemplateNodeId = Optional(repeater.GroupHeaderTemplateNodeId), View = View(repeater.View),
-            Bindings = repeater.Bindings.Select(b => b with { NodeId = Map(b.NodeId) }).ToArray()
+            Bindings = repeater.Bindings.Select(b => b with { NodeId = Map(b.NodeId), Match = Match(b.Match) }).ToArray()
         };
         var fixtureScan = ComponentPackageFixtureReferences.Scan(source, source.Nodes.Select(n => n.Id).ToHashSet(),
             source.Datasets.Select(d => d.Id).ToHashSet(), profile);
@@ -261,7 +266,7 @@ public static class ComponentPackageImportPlanner
                     Id = Map(n.Id), ChildIds = MapList(n.ChildIds), Repeater = Repeater(n.Repeater), TabControl = Tabs(n.TabControl),
                     ControlTemplate = Template(n.ControlTemplate),
                     Properties = n.Properties.ToImmutableSortedDictionary(p => p.Key, p => Property(p.Value), StringComparer.Ordinal),
-                    DataBindings = n.DataBindings.ToImmutableSortedDictionary(p => p.Key, p => p.Value with { DatasetId = Map(p.Value.DatasetId) }, StringComparer.Ordinal),
+                    DataBindings = n.DataBindings.ToImmutableSortedDictionary(p => p.Key, p => p.Value with { DatasetId = Map(p.Value.DatasetId), Match = Match(p.Value.Match) }, StringComparer.Ordinal),
                     PrototypeBindings = n.PrototypeBindings.ToImmutableSortedDictionary(
                         p => FigVam.Domain.Components.ComponentParameterDataBindings.TryParse(p.Key, out var parameterId)
                             ? FigVam.Domain.Components.ComponentParameterDataBindings.Key(Map(parameterId)) : p.Key,
@@ -273,7 +278,7 @@ public static class ComponentPackageImportPlanner
                     Parameters = d.Parameters.Select(p => p with { Id = Map(p.Id), DefaultValue = Value(p.DefaultValue) }).ToArray(),
                     Slots = d.Slots.Select(s => s with { Id = Map(s.Id), ContainerNodeId = Map(s.ContainerNodeId) }).ToArray(),
                     Variants = d.Variants.Select(v => v with { Id = Map(v.Id), BaseVariantId = Optional(v.BaseVariantId), ParameterChanges = MapKeys(v.ParameterChanges, Value) }).ToArray(),
-                    Bindings = d.Bindings.Select(b => b with { ParameterId = Map(b.ParameterId), NodeId = Map(b.NodeId) }).ToArray(),
+                    Bindings = d.Bindings.Select(b => b with { ParameterId = Map(b.ParameterId), NodeId = Map(b.NodeId), Match = Match(b.Match) }).ToArray(),
                     InteractionPoints = d.InteractionPoints?.Select(p => p with { Id = Map(p.Id), NodeId = Map(p.NodeId) }).ToArray(),
                     ControlTemplate = Metadata(d.ControlTemplate)
                 })],
