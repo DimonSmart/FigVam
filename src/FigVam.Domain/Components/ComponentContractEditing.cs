@@ -33,7 +33,7 @@ public static class ComponentContractEditing
     {
         var effective = ComponentOperations.ResolveParameterSources(definition, variantId, new Dictionary<Guid, ComponentValue>());
         return definition.Bindings.GroupBy(b => b.NodeId).ToDictionary(g => g.Key,
-            g => g.ToDictionary(b => b.Property, b => ComponentPropertyBindings.Convert(effective[b.ParameterId].Value)!, StringComparer.Ordinal));
+            g => g.ToDictionary(b => b.Property, b => ComponentPropertyBindings.ResolveValue(b, effective[b.ParameterId].Value)!, StringComparer.Ordinal));
     }
 
     public static (DocumentStructure? Document, StructureError? Error) Apply(DocumentStructure document, INodeProfile profile, ComponentContractEdit edit)
@@ -127,7 +127,7 @@ public static class ComponentContractEditing
                 if (binding is null) return Reject("Binding does not exist.");
                 if (document.ComponentDefinitions.Any(d => d.Id != definition.Id && d.Bindings.Any(b => b.NodeId == target && b.Property == edit.Property)))
                     return Reject("Another component binds this property. Remove the dependency first.");
-                if (ComponentPropertyBindings.Convert(parameter.DefaultValue) is not { } value)
+                if (ComponentPropertyBindings.ResolveValue(binding, parameter.DefaultValue) is not { } value)
                     return Reject("The Base parameter value cannot be materialized.");
                 if (!document.Nodes.Any(n => n.Id == target)) return Reject("Binding target no longer exists.");
                 document = DocumentStructureEditor.SetNodeProperty(document, target, edit.Property, value);

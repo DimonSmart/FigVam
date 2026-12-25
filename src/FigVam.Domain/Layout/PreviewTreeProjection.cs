@@ -138,7 +138,7 @@ public static class PreviewTreeProjection
                         Item: item, DatasetFixture: id => document.Datasets.FirstOrDefault(d => d.Id == id)?.FixtureJson)));
                 if (value is null) return dynamicParameters[(scope, parameterId)] = null;
                 foreach (var binding in definition.Bindings.Where(b => b.ParameterId == parameterId))
-                    if (NodePropertyValidator.Validate(profile, original[binding.NodeId].Kind, binding.Property, value) is { } error)
+                    if (NodePropertyValidator.Validate(profile, original[binding.NodeId].Kind, binding.Property, ComponentPropertyBindings.ResolveValue(binding, value)) is { } error)
                         throw new BehaviorEvaluationException(error.Code, error.Reason);
                 return dynamicParameters[(scope, parameterId)] = value;
             }
@@ -499,7 +499,7 @@ public static class PreviewTreeProjection
                         {
                             var occurrence = member.Id == definition.RootNodeId ? id : Derived(id, member.Id, 0);
                             if (BoundParameter(sourceId, id, occurrence, binding.ParameterId, null) is not { } bound) continue;
-                            boundMember = boundMember with { Properties = boundMember.Properties.SetItem(binding.Property, bound) };
+                            boundMember = boundMember with { Properties = boundMember.Properties.SetItem(binding.Property, ComponentPropertyBindings.ResolveValue(binding, bound)) };
                             var key = (id, binding.NodeId, binding.Property);
                             componentPropertyOrigins[key] = componentPropertyOrigins[key] with { Detail = "resolution=binding; instance=" + sourceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(binding.ParameterId) + "; expression=" + System.Text.Json.JsonSerializer.Serialize<BehaviorExpression>(source.PrototypeBindings[ComponentParameterDataBindings.Key(binding.ParameterId)]) };
                         }
@@ -1721,7 +1721,8 @@ public static class PreviewTreeProjection
                                 BoundParameter(entry.InstanceId, ComponentScope(expanded.InstancePath.TakeWhile(p => p != entry.InstanceId).Append(entry.InstanceId)),
                                     id, parameterId, itemContext) is { } bound)
                             {
-                                node = node with { Properties = node.Properties.SetItem(entry.Property, bound) };
+                                var binding = definitions[instances[entry.InstanceId].DefinitionId].Bindings.Single(b => b.NodeId == entry.NodeId && b.Property == entry.Property);
+                                node = node with { Properties = node.Properties.SetItem(entry.Property, ComponentPropertyBindings.ResolveValue(binding, bound)) };
                                 origins.Add(entry.Origin with { Detail = "resolution=binding; instance=" + entry.InstanceId.ToString("D") + "; target=" + ComponentParameterDataBindings.Key(parameterId) + "; expression=" + System.Text.Json.JsonSerializer.Serialize<BehaviorExpression>(original[entry.InstanceId].PrototypeBindings[ComponentParameterDataBindings.Key(parameterId)]) + (itemContext is null ? "" : "; itemKey=" + itemContext.Key) });
                             }
                             else origins.Add(temporary?.Contains(entry.Origin.ParameterId.GetValueOrDefault()) == true

@@ -17,6 +17,13 @@ internal static class ComponentPropertyBindings
         _ => null
     };
 
+    // A public parameter is resolved once per occurrence; each target applies the same
+    // conversion rule, whether the winning source was static or dynamically bound.
+    internal static NodePropertyValue? ResolveValue(ComponentParameterBinding binding, ComponentValue value) =>
+        Convert(value) is { } converted ? ResolveValue(binding, converted) : null;
+
+    internal static NodePropertyValue ResolveValue(ComponentParameterBinding binding, NodePropertyValue value) => value;
+
     internal static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile)
     {
         var errors = new List<ComponentDiagnostic>();
@@ -72,7 +79,7 @@ internal static class ComponentPropertyBindings
                         .Select(i => i.ParameterOverrides[parameter.Id]));
                 foreach (var value in values)
                 {
-                    var converted = Convert(value);
+                    var converted = ResolveValue(binding, value);
                     if (NodePropertyValidator.Validate(profile, node.Kind, binding.Property, converted) is { } error)
                         Error(error.Code, error.Reason);
                     else if (converted is NodeStyleValue style &&
@@ -111,6 +118,6 @@ internal static class ComponentPropertyBindings
         => nodes.InSourceOrder(definition.RootNodeId).Select(node => node with
         {
             Properties = definition.Bindings.Where(b => b.NodeId == node.Id).Aggregate(node.Properties,
-                (properties, binding) => properties.SetItem(binding.Property, Convert(parameters[binding.ParameterId])!))
+                (properties, binding) => properties.SetItem(binding.Property, ResolveValue(binding, parameters[binding.ParameterId])!))
         }).ToArray();
 }
