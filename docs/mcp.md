@@ -17,24 +17,22 @@
 
 ## Публичный OAuth (ChatGPT и другие OAuth-клиенты)
 
-Туннель на хостинге не требуется. FigVam использует OpenIddict с Authorization Code + PKCE, refresh tokens и существующим Identity аккаунтом. Настройте постоянный HTTPS адрес; используйте реальные OAuth redirect URI клиента, полученные при настройке его интеграции. Пока поддерживается статическая регистрация OAuth-клиентов; динамическая регистрация не включена.
+Туннель на хостинге не требуется. При публикации Aspire OAuth автоматически включается, а отдельные ключи подписи и шифрования создаются один раз в защищённом каталоге `.mcp-oauth-keys` постоянного тома данных. Сохраняйте это хранилище вместе с базой OAuth; не копируйте ключи в Git или логи. Сертификаты действуют пять лет; их замена требует плановой переавторизации либо настройки смены ключей до истечения срока.
 
-Пример конфигурации (пути и redirect URI заменить значениями своего окружения, секреты передавать через защищённую конфигурацию):
+**ChatGPT:** включите MCP-доступ в FigVam, в ChatGPT создайте удалённый MCP plugin с URL `https://figvam.example/mcp` и типом авторизации **OAuth**. Выберите автоматическое обнаружение клиента (CIMD), если доступен выбор. Client ID и secret вручную не требуются. Войдите в FigVam и подтвердите разрешение. Сервер проверяет документ метаданных по фиксированному адресу ChatGPT, разрешает только его стабильный redirect URI и публичного клиента с PKCE S256. Произвольные URL метаданных и динамическая регистрация DCR не поддерживаются.
+
+При самостоятельном запуске вне Aspire задайте:
 
 ```text
 Mcp__PublicEndpoint=https://figvam.example/mcp
 Mcp__OAuth__Enabled=true
-Mcp__OAuth__SigningCertificatePath=/protected/oauth-signing.pfx
-Mcp__OAuth__SigningCertificatePassword=<secret>
-Mcp__OAuth__EncryptionCertificatePath=/protected/oauth-encryption.pfx
-Mcp__OAuth__EncryptionCertificatePassword=<secret>
-Mcp__OAuth__Clients__0__ClientId=figvam-chatgpt
-Mcp__OAuth__Clients__0__ClientSecret=<secret>
-Mcp__OAuth__Clients__0__Name=ChatGPT
-Mcp__OAuth__Clients__0__RedirectUris__0=https://<approved-client-callback>
+Mcp__OAuth__UseStorageCertificates=true
+Mcp__OAuth__ChatGptCimdEnabled=true
 ```
 
-Сертификаты должны иметь закрытые ключи, подходящие назначения (signing / encryption), быть действующими и сохраняться при перезапуске; ограничьте доступ к файлам. Если TLS завершается на reverse proxy, внутренний HTTPS и корректная схема запроса должны быть обеспечены доверенной инфраструктурой. OAuth discovery: `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`; ресурс — точный URL /mcp. Укажите в клиенте OAuth, client ID и secret согласно статической регистрации. Пользователь один раз входит и подтверждает согласие; последующий выбор документов не требует повторной авторизации. OAuth access token действует 15 минут, refresh token — 30 дней; индивидуальный или общий отзыв сразу прекращает новые операции и продление токена.
+Другие OAuth-клиенты по-прежнему можно зарегистрировать через `Mcp__OAuth__Clients__0__ClientId`, `Name`, `RedirectUris__0` и необязательный `ClientSecret`. Для собственных сертификатов вместо `UseStorageCertificates` укажите `SigningCertificatePath`, `SigningCertificatePassword`, `EncryptionCertificatePath`, `EncryptionCertificatePassword` в разделе `Mcp__OAuth__`. Храните их в защищённом постоянном хранилище. TLS может завершаться на доверенном reverse proxy, передающем исходную схему HTTPS.
+
+Discovery: `/.well-known/oauth-protected-resource/mcp`, `/.well-known/oauth-authorization-server`; ресурс — точный URL /mcp. OAuth access token действует 15 минут, refresh token — 30 дней. Выбор документов меняется без повторной авторизации; индивидуальный или общий отзыв сразу прекращает новые операции и продление токена. Публикация проверяет доступность discovery через публичный HTTPS-адрес.
 
 ## ChatGPT через OpenAI Secure MCP Tunnel (локальный Aspire)
 
