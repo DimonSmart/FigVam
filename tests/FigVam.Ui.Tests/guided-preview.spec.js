@@ -3,7 +3,7 @@ const {randomUUID}=require('node:crypto');
 
 const text=value=>({type:'string',value});
 const number=value=>({type:'number',value});
-async function seed(request,{withCheckboxes=false}={}){
+async function seed(request,{withCheckboxes=false,withSameScreen=false}={}){
   const documentId=randomUUID(), pageId=randomUUID(), screens=[randomUUID(),randomUUID(),randomUUID()];
   const [catalog,form,done]=screens;
   const [add, input, save, result, placed]=Array.from({length:5},()=>randomUUID());
@@ -12,7 +12,7 @@ async function seed(request,{withCheckboxes=false}={}){
   async function post(url,data){const res=await request.post(url,{headers,data});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
   let revision=0;
   async function command(name,data){
-    const res=await post(base+'/commands/'+name,{commandId:randomUUID(),...(name==='create-variable'||name==='create-scenario'?{expectedRevision:revision}:{}),...data});
+    const res=await post(base+'/commands/'+name,{commandId:randomUUID(),...(name==='create-variable'||name==='create-scenario'||name==='set-property-binding'?{expectedRevision:revision}:{}),...data});
     revision=res.revision;return res;
   }
   await post('/api/v1/documents',{documentId,name:'Сценарий заказа'});
@@ -59,8 +59,22 @@ async function seed(request,{withCheckboxes=false}={}){
     {text:'Сохраните заказ.',screenId:form,action:'click',nodeId:save,expect:{screenId:done,variable:{id:placed,value:true}}},
     {text:'Здесь показан результат.',screenId:done,action:'note'},
   ]};
+  let sameScreenGuide;
+  if(withSameScreen){
+    const first=randomUUID(), second=randomUUID();
+    for(const [nodeId,name,y] of [[first,'Город засыпает',100],[second,'Мафия просыпается',160]])
+      await command('add-node',{nodeId,parentId:catalog,kind:'Button',name,properties:{
+        x:number(30),y:number(y),width:number(230),height:number(42),text:text(name)
+      }});
+    await command('set-property-binding',{nodeId:second,property:'visible',expression:{type:'variable',variableId:placed}});
+    await command('create-scenario',{scenario:{id:randomUUID(),screenId:catalog,nodeId:first,event:0,actions:[saveResult]}});
+    sameScreenGuide={id:randomUUID(),name:'День и ночь',startScreenId:catalog,steps:[
+      {text:'Город засыпает',screenId:catalog,action:'click',nodeId:first,expect:{variable:{id:placed,value:true}}},
+      {text:'Мафия просыпается',screenId:catalog,action:'click',nodeId:second},
+    ]};
+  }
   const read=async()=>await (await request.get(base+'/document.json',{headers})).json();
-  return {documentId,scenario,catalog,form,done,add,input,save,checkbox,customCheckbox,disabledCheckbox,hiddenCheckbox,read};
+  return {documentId,scenario,catalog,form,done,add,input,save,checkbox,customCheckbox,disabledCheckbox,hiddenCheckbox,sameScreenGuide,read};
 }
 
 async function editAtOtherScreen(page,f){
@@ -133,6 +147,40 @@ test('guided Preview starts on its own screen and both modes use real Preview ac
   await launchGuide(page,f.scenario.name,{manual:true});
   await expect(target).toHaveAttribute('data-visual-node',f.add);
   expect(await f.read()).toEqual(before);
+});
+test('guided Preview waits for the confirmed layout when the next target appears on the same screen',async({page,request})=>{
+  const f=await seed(request,{withSameScreen:true});
+  await saveFixture(request,f,f.sameScreenGuide);
+  await editAtOtherScreen(page,f);
+  const title=f.sameScreenGuide.name, [first,second]=f.sameScreenGuide.steps;
+  const guide=page.getByRole('complementary',{name:'Ход сценария'}),preview=page.locator('#preview-viewport');
+  const target=preview.locator('[data-guided-target]');
+  await launchGuide(page,title,{manual:true});
+  await expect(target).toHaveAttribute('data-visual-node',first.nodeId);
+  await expect(preview.getByRole('button',{name:second.text})).toBeHidden();
+  // Hold the authoritative layout response so the old DOM is definitely still mounted.
+  const mounted=await preview.getAttribute('data-preview-session-version');
+  let release,seen;
+  const released=new Promise(resolve=>{release=resolve;});
+  const requested=new Promise(resolve=>{seen=resolve;});
+  await page.route(url=>url.pathname.endsWith('/screens/'+f.catalog+'/layout')&&
+    url.searchParams.has('previewSessionVersion')&&url.searchParams.get('previewSessionVersion')!==mounted,async route=>{
+    seen();await released;await route.continue();
+  });
+  try{
+    await guide.getByRole('button',{name:'Дальше'}).click();
+    await requested;
+    await expect(guide).toContainText('Мафия просыпается');
+    await expect(guide.getByRole('alert')).toHaveCount(0);
+    await expect(preview.getByRole('button',{name:second.text})).toBeHidden();
+  }finally{release();}
+  await expect(target).toHaveAttribute('data-visual-node',second.nodeId);
+  await guide.getByRole('button',{name:'Дальше'}).click();
+  await expect(guide).toContainText('Сценарий завершён');
+  await guide.getByRole('button',{name:'Закрыть показ'}).click();
+  await page.unrouteAll({behavior:'wait'});
+  await launchGuide(page,title,{speed:2.25});
+  await expect(guide).toContainText('Сценарий завершён',{timeout:15000});
 });
 test('guided Checkbox is authorable and toggles through real Preview in manual and automatic playback',async({page,request})=>{
   const f=await seed(request,{withCheckboxes:true});
