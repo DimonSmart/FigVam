@@ -44,7 +44,7 @@ async function editLayer(page, fields) {
     }
     await inspector.getByLabel(label, { exact: true }).fill(String(value));
   }
-  await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
+  await expect(inspector.locator('#visual-inspector-status')).toHaveText('Свойства сохранены.');
 }
 
 function position(x, y, width, height) {
