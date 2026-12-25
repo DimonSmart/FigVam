@@ -1,0 +1,20 @@
+/* Standalone consent uses the application tokens and native form controls. */
+:root:has(.oauth-consent) { color-scheme: light dark; background: var(--ui-bg); color: var(--ui-text); }
+.oauth-consent { min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
+.oauth-card.app-shell { width: min(100%, 440px); background: var(--ui-surface); border: 1px solid var(--ui-border);
+  border-radius: var(--ui-card-radius); padding: clamp(20px, 6vw, 32px); box-shadow: 0 8px 32px var(--ui-shadow-color);
+  font-size: 15px; line-height: 1.5; overflow-wrap: anywhere; }
+.oauth-card .brand { border: 0; padding: 0; margin-bottom: 24px; }
+.oauth-card h1 { font-size: 24px; line-height: 1.3; margin: 0 0 12px; }
+.oauth-card .oauth-account { color: var(--ui-muted); margin: 0 0 24px; }
+.oauth-card .oauth-account strong { color: var(--ui-text); }
+.oauth-card h2 { font-size: 15px; margin: 0 0 10px; }
+.oauth-card ul { list-style: none; padding: 0; display: grid; gap: 9px; }
+.oauth-card li { display: flex; align-items: baseline; gap: 10px; }
+.oauth-card li::before { content: '✓'; color: var(--ui-accent); font-weight: 700; }
+.oauth-card .oauth-note { color: var(--ui-muted); font-size: 13px; margin: 24px 0; }
+.oauth-card .oauth-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.oauth-card .oauth-actions button { min-height: 44px; padding: 9px 12px; font-weight: 650; }
+.oauth-card .oauth-actions button[value=deny] { background: var(--ui-surface); border-color: var(--ui-border); color: var(--ui-text); }
+.oauth-card .oauth-actions button[value=deny]:hover { background: var(--ui-hover); }
+@media (max-width: 360px) { .oauth-card .oauth-actions { grid-template-columns: 1fr; } }

@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore;
-using System.Net;
 using System.Security.Claims;
 using FigVam.Server.Authentication;
 using Microsoft.AspNetCore.Antiforgery;
@@ -176,6 +175,7 @@ public static class McpOAuth
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["Referrer-Policy"] = "no-referrer";
         context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
+        context.Response.Headers.XContentTypeOptions = "nosniff";
         var user = await users.GetUserAsync(context.User);
         if (user is null || !user.Enabled || await users.IsLockedOutAsync(user))
         {
@@ -190,24 +190,22 @@ public static class McpOAuth
             return Reject(Errors.TemporarilyUnavailable);
         var name = await applications.GetDisplayNameAsync(application, ct) ?? request.ClientId!;
         if (!registry.IsEnabled(user.Id))
-        {
-            return Results.Content("<h1>MCP access is disabled</h1><p>Enable MCP access in your FigVam account settings, then reconnect your client.</p><a href='/'>FigVam</a>", "text/html");
-        }
+            return McpOAuthConsent.Disabled(context);
         if (HttpMethods.IsGet(context.Request.Method))
         {
-            var token = antiforgery.GetAndStoreTokens(context);
-            static string H(string? text) => WebUtility.HtmlEncode(text) ?? "";
-            var fields = string.Concat(context.Request.Query.SelectMany(pair => pair.Value.Select(value =>
-                $"<input type='hidden' name='{H(pair.Key)}' value='{H(value)}'>")));
-            return Results.Content($"""
-                <!doctype html><html lang="en"><meta charset="utf-8"><title>Connect to FigVam</title>
-                <h1>Connect {H(name)} to FigVam?</h1>
-                <p>Signed in as {H(user.Email)}. This application can read, edit and create documents allowed by your MCP account settings.</p>
-                <form method="post" action="{AuthorizePath}">{fields}
-                <input type="hidden" name="{H(token.FormFieldName)}" value="{H(token.RequestToken)}">
-                <button name="decision" value="allow">Allow access</button>
-                <button name="decision" value="deny">Cancel</button></form></html>
-                """, "text/html");
+            // OpenIddict has already validated the client and the exact redirect URI
+            // before authorization endpoint passthrough. Chromium also checks the
+            // destination of a form POST redirect, not just its initial action.
+            var validation = context.Features.Get<OpenIddictServerAspNetCoreFeature>()?.Transaction
+                ?.GetProperty<OpenIddictServerEvents.ValidateAuthorizationRequestContext>(
+                    typeof(OpenIddictServerEvents.ValidateAuthorizationRequestContext).FullName!);
+            if (!Uri.TryCreate(validation?.RedirectUri, UriKind.Absolute, out var redirect) ||
+                (redirect.Scheme != "https" && !(redirect.Scheme == "http" && redirect.IsLoopback)) ||
+                redirect.UserInfo.Length != 0 || redirect.Fragment.Length != 0 ||
+                redirect.HostNameType is not (UriHostNameType.Dns or UriHostNameType.IPv4 or UriHostNameType.IPv6))
+                return Results.BadRequest();
+            var callbackOrigin = new UriBuilder(redirect.Scheme, redirect.IdnHost, redirect.Port).Uri.GetLeftPart(UriPartial.Authority);
+            return McpOAuthConsent.Render(context, name, user.Email, callbackOrigin, antiforgery.GetAndStoreTokens(context));
         }
         if (!await antiforgery.IsRequestValidAsync(context)) return Results.BadRequest();
         if (context.Request.Form["decision"] != "allow") return Reject(Errors.AccessDenied);
