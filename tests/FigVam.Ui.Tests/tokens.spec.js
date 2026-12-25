@@ -314,6 +314,8 @@ test('type menu filters tree and table together, retains navigation, and reveals
   await expect(all).toHaveJSProperty('indeterminate',true);
   await expect(all).toHaveCSS('width','16px');
   await expect(all).toHaveCSS('height','16px');
+  await expect(check('Geometry')).toHaveCSS('width','16px');
+  await expect(check('Color')).toHaveCSS('width','16px');
   await expect(table).toContainText('Mixed.Radius');
   await expect(tree.getByRole('button',{name:'Other',exact:true})).toHaveCount(0);
   await check('Color').check();

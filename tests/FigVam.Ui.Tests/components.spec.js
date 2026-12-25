@@ -697,7 +697,10 @@ test('Component Packages Coffee UI Kit: import, independent identity, authoring 
   await card.click();
   await detail.getByRole('button',{name:'Открыть Playground',exact:true}).click();
   const config=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
-  await expect(config).toHaveCount(0);await expect(viewport).toContainText('Espresso beans');
+  await expect(config).toBeVisible();await expect(viewport).toContainText('Espresso beans');
+  await page.locator('#playground-panel-toggle').click();
+  await expect(config).toHaveCount(0);
+  await expect(viewport).toContainText('Espresso beans');
   const definition=(await (await request.get(target+'/components/'+imported.id,{headers})).json()).component;
   expect(definition.parameters[0].id).not.toBe(kit.parameterId);
   expect(definition.slots[0].id).not.toBe(kit.slotId);

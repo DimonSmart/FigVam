@@ -70,7 +70,7 @@ test('ignores an in-flight response after logout', async ({ page }) => {
   await show(page, 'account'); await page.locator('#editor-signout').click();
   release();
   await expect(page).toHaveTitle('FigVam — документы');
-  await expect(page.getByRole('heading', { name: 'Открыть рабочее пространство' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible();
 });
 
 

@@ -234,6 +234,7 @@ async function compareNativePreview(page, image) {
   expect(Math.abs(bounds.width - width), JSON.stringify({ bounds, width, height })).toBeLessThan(1);
   expect(Math.abs(bounds.height - height), JSON.stringify({ bounds, width, height })).toBeLessThan(1);
   // CSP permits CSSOM property changes, not reapplying a whole style attribute.
+  const originalPosition = await viewport.evaluate(el => getComputedStyle(el).position);
   const original = await viewport.evaluate(el =>
     [...el.style].map(name => ({ name, value: el.style.getPropertyValue(name), priority: el.style.getPropertyPriority(name) })));
   let interactive;
@@ -254,7 +255,7 @@ async function compareNativePreview(page, image) {
       for (const { name, value, priority } of style) el.style.setProperty(name, value, priority);
     }, original);
   }
-  await expect(viewport).toHaveCSS('position', 'relative');
+  await expect(viewport).toHaveCSS('position', originalPosition);
   await expect(viewport).not.toHaveCSS('z-index', '1000');
   const difference = await page.evaluate(async ({ a, b }) => {
     async function pixels(data) {

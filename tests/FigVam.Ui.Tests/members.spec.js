@@ -71,7 +71,7 @@ for (const role of ['Editor', 'Viewer']) test(`${role} does not see controls`, a
   await page.unrouteAll({ behavior: 'wait' });
 });
 
-test('own demotion and removal update the current context', async ({ page }) => {
+test('storage owner cannot demote or remove themselves before another Owner accepts storage', async ({ page }) => {
   await openDocument(page);
   await page.getByLabel('ID участника').fill('another-owner');
   await page.getByLabel('Роль участника').selectOption('Owner');
@@ -80,21 +80,50 @@ test('own demotion and removal update the current context', async ({ page }) => 
   await page.getByLabel('ID участника').fill('local-developer');
   await page.getByLabel('Роль участника').selectOption('Viewer');
   await page.getByRole('button', { name: 'Назначить роль' }).click();
-  await expect(page.locator('#member-management')).toBeHidden();
-  await expect(page.locator('#status')).toContainText('Ваши права изменились');
-});
-
-test('own removal leaves the document', async ({ page }) => {
-  await openDocument(page);
-  await page.getByLabel('ID участника').fill('another-owner');
-  await page.getByLabel('Роль участника').selectOption('Owner');
-  await page.getByRole('button', { name: 'Назначить роль' }).click();
-  await expect(page.locator('#member-status')).toContainText('назначена');
-  await page.getByLabel('ID участника').fill('local-developer');
+  await expect(page.locator('#member-error')).toContainText('Другой владелец должен принять хранилище');
+  await expect(page.locator('#member-management')).toBeVisible();
   await page.getByRole('button', { name: 'Удалить участника' }).click();
   await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
-  await expect(page.getByRole('heading', { name: 'Документы', exact: true })).toBeVisible();
-  await expect(page.locator('#status')).toContainText('Доступ к документу больше не предоставлен');
+  await expect(page.locator('#member-error')).toContainText('Другой владелец должен принять хранилище');
+  await expect(page.locator('#member-management')).toBeVisible();
+});
+
+// The loopback bearer identifies one fixed actor (the storage owner).
+// Simulate the accepted response of a different, non-storage Owner to keep
+// the UI reconciliation paths covered without violating the storage contract.
+for (const remove of [false, true]) test(`non-storage Owner can ${remove ? 'remove' : 'demote'} themselves`, async ({ page }) => {
+  await openDocument(page);
+  const documentId = new URL(page.url()).pathname.split('/').pop();
+  let changed = false;
+  await page.route('**/api/v1/documents?*', async route => {
+    const response = await route.fetch(), body = await response.json();
+    if (changed) {
+      if (remove) body.items = body.items.filter(item => item.documentId !== documentId);
+      else body.items.forEach(item => { if (item.documentId === documentId) item.role = 'Viewer'; });
+    }
+    await route.fulfill({ response, json: body });
+  });
+  const memberUrl = '**/api/v1/documents/' + documentId + '/members' + (remove ? '/local-developer' : '');
+  await page.route(memberUrl, async route => {
+    expect(route.request().method()).toBe(remove ? 'DELETE' : 'PUT');
+    if (!remove) expect(route.request().postDataJSON()).toEqual({memberId:'local-developer',role:'Viewer'});
+    changed = true;
+    await route.fulfill({ json: { code:'ACCEPTED', documentId } });
+  });
+  await page.getByLabel('ID участника').fill('local-developer');
+  if (remove) {
+    await page.getByRole('button', { name: 'Удалить участника' }).click();
+    await page.getByRole('alertdialog').getByRole('button',{name:'Удалить',exact:true}).click();
+    await expect(page.getByRole('heading', { name: 'Документы', exact: true })).toBeVisible();
+    await expect(page.locator('#status')).toContainText('Доступ к документу больше не предоставлен');
+  } else {
+    await page.getByLabel('Роль участника').selectOption('Viewer');
+    await page.getByRole('button', { name: 'Назначить роль' }).click();
+    await show(page, 'share');
+    await expect(page.locator('#member-management')).toBeHidden();
+    await expect(page.locator('#status')).toContainText('Ваши права изменились');
+  }
+  expect(changed).toBe(true);
 });
 
 for (const action of ['navigate', 'logout']) test(`pending requests do not update after ${action}`, async ({ page }) => {
@@ -108,7 +137,7 @@ for (const action of ['navigate', 'logout']) test(`pending requests do not updat
   else {await show(page, 'account'); await page.locator('#editor-signout').click();}
   release();
   if (action === 'navigate') { await page.getByRole('link', { name: 'Members target' }).click(); await show(page, 'share'); await expect(page.locator('#member-error')).toBeEmpty(); }
-  else await expect(page.getByRole('heading', { name: 'Открыть рабочее пространство' })).toBeVisible();
+  else await expect(page.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible();
   expect(count).toBe(1);
 });
 test('unknown outcome leaves stale Owner view and explains how to recover', async ({ page }) => {

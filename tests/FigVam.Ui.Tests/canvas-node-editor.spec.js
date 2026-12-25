@@ -1140,14 +1140,14 @@ test('application CSS cannot change document control geometry or presentation', 
   });
   for(const key of ['x','y','width','height'])expect(Math.abs(surface[key]-rect[key])).toBeLessThan(.05);
   await expect(design.locator(visual(child)+' > .visual-surface')).toHaveCSS('white-space','nowrap');
-  const shell=page.locator('.app-toolbar button').filter({hasText:'Preview'});
-  await expect(shell).toHaveCSS('min-height','30px');
+  const shell=page.getByRole('tab',{name:'Редактор',exact:true});
+  await expect(shell).toHaveAttribute('aria-selected','true');
   // Mutating the application token must not influence the authored control.
-  await page.evaluate(()=>document.documentElement.style.setProperty('--ui-control','61px'));
+  await page.evaluate(()=>document.documentElement.style.setProperty('--ui-accent','rgb(1, 2, 3)'));
   try{
-    await expect(shell).toHaveCSS('min-height','61px');
+    await expect(shell).toHaveCSS('color','rgb(1, 2, 3)');
     for(let i=0;i<ids.length;i++)expect((await read(design,ids[i])).css).toEqual(designStyles[i]);
-  }finally{await page.evaluate(()=>document.documentElement.style.removeProperty('--ui-control'));}
+  }finally{await page.evaluate(()=>document.documentElement.style.removeProperty('--ui-accent'));}
   await page.getByRole('button',{name:'Preview',exact:true}).click();
   const preview=page.locator('#preview-viewport');
   await expect(preview.locator(visual(input))).toBeVisible();

@@ -1827,8 +1827,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .diagnostic-popup #diagnostics-error { color:var(--ui-base-error); }
 .diagnostic-popup #diagnostics-error:empty,.diagnostic-popup #diagnostics-status:empty { display:none; }
 
-}
-
 /* Full-page settings: shared left navigation, four independent sections. */
 .settings-workspace[hidden], .settings-workspace [hidden] { display:none !important; }
 .settings-workspace { display:grid; grid-template-columns:200px minmax(0,1fr); flex:1; min-height:0; min-width:0; background:var(--ui-surface); }
@@ -2229,7 +2227,7 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 
 /* Resource library: frequent operations and filters remain visible above the catalog. */
 .library-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:8px; padding:8px 12px; border-bottom:1px solid var(--ui-border); flex:0 0 auto; min-width:0; }
-.library-toolbar input:not([type=range]) { flex:1 1 155px; min-width:100px; max-width:280px; width:0; }
+.library-toolbar > input:is([type=text],[type=search]) { flex:1 1 155px; min-width:100px; max-width:280px; width:0; }
 .library-toolbar select { min-width:0; max-width:100%; }
 .library-toolbar-spacer { flex:1 1 0; }
 .library-popover-trigger { display:inline-flex; align-items:center; justify-content:center; gap:5px; flex:none; }
@@ -2298,3 +2296,4 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 
 /* The quota status already explains read-only mode; avoid a redundant persistent toast. */
 body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { display:none; }
+}
