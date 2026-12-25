@@ -75,6 +75,8 @@ async function expectVisuals(root, ids, buttonX) {
 }
 
 test('creates, previews, saves and reopens a visual design after a server restart', async ({ browser, page, request, server }) => {
+  // This scenario includes two server lifetimes and a complete edit/save/restore cycle.
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 1700, height: 1100 });
   await page.goto(server.url);
   await signIn(page);
