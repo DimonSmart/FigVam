@@ -217,28 +217,43 @@ public sealed class RegistrationInvitationTests
     public async Task BootstrapAndExistingIdentityDatabaseRemainUsable()
     {
         var storage=Path.Combine(Path.GetTempPath(),"figvam-invite-bootstrap-"+Guid.NewGuid().ToString("N"));
+        var legacyStorage=Path.Combine(storage,"legacy");
         try
         {
+            string? actorId;
             await using(var server=new ServerProcess(Settings(storage,seed:false)))
             {
                 await server.WaitUntilReadyAsync();using var client=server.CreateClient();
                 using var browser=new Browser(client.BaseAddress!);using var options=TicketServices(storage);
                 Assert.Equal("/",await Callback(browser,options,await Challenge(browser,options),"bootstrap@example.invalid","bootstrap-key"));
-                Assert.True((await browser.Session()).GetProperty("admin").GetBoolean());
+                var session=await browser.Session();
+                Assert.True(session.GetProperty("admin").GetBoolean());
+                actorId=session.GetProperty("actorId").GetString();
+                Assert.False(string.IsNullOrEmpty(actorId));
+
+                // Create the legacy fixture from a consistent SQLite snapshot while
+                // the source server is still alive. Do not edit WAL files left by
+                // ServerProcess's deliberate process kill.
+                Directory.CreateDirectory(legacyStorage);
+                using var source=new SqliteConnection("Data Source="+Path.Combine(storage,"figvam-identity.sqlite")+";Pooling=False");
+                using var legacy=new SqliteConnection("Data Source="+Path.Combine(legacyStorage,"figvam-identity.sqlite")+";Pooling=False");
+                await source.OpenAsync();
+                await legacy.OpenAsync();
+                source.BackupDatabase(legacy);
+                using var command=legacy.CreateCommand();
+                // Simulate the prior database version: its existing Identity tables
+                // and user remain, but there is no invitation table yet.
+                command.CommandText="DROP TABLE RegistrationInvitations";
+                await command.ExecuteNonQueryAsync();
             }
-            // Simulate the prior database version: its Identity tables exist, but
-            // there is no invitation table yet.
-            using(var db=new SqliteConnection("Data Source="+Path.Combine(storage,"figvam-identity.sqlite")+";Pooling=False"))
-            {
-                await db.OpenAsync();using var command=db.CreateCommand();
-                command.CommandText="DROP TABLE RegistrationInvitations";await command.ExecuteNonQueryAsync();
-            }
-            await using(var server=new ServerProcess(Settings(storage,seed:false)))
+            await using(var server=new ServerProcess(Settings(legacyStorage,seed:false)))
             {
                 await server.WaitUntilReadyAsync();using var client=server.CreateClient();
-                using var browser=new Browser(client.BaseAddress!);using var options=TicketServices(storage);
+                using var browser=new Browser(client.BaseAddress!);using var options=TicketServices(legacyStorage);
                 Assert.Equal("/",await Callback(browser,options,await Challenge(browser,options),"bootstrap@example.invalid","bootstrap-key"));
-                Assert.True((await browser.Session()).GetProperty("admin").GetBoolean());
+                var session=await browser.Session();
+                Assert.True(session.GetProperty("admin").GetBoolean());
+                Assert.Equal(actorId,session.GetProperty("actorId").GetString());
                 using var response=await browser.Get("/api/users/invitations");
                 Assert.Equal(HttpStatusCode.OK,response.StatusCode);
                 Assert.Empty((await response.Content.ReadFromJsonAsync<FigVam.Server.Users.InvitationListResponse>())!.Invitations);
