@@ -1,13 +1,13 @@
 using Microsoft.AspNetCore;
 using System.Net;
 using System.Security.Claims;
-using System.Security.Cryptography.X509Certificates;
 using FigVam.Server.Authentication;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using OpenIddict.Abstractions;
+using OpenIddict.Server;
 using OpenIddict.Server.AspNetCore;
 using static OpenIddict.Abstractions.OpenIddictConstants;
 
@@ -15,8 +15,8 @@ namespace FigVam.Server.Mcp;
 
 public sealed class McpOAuthDbContext(DbContextOptions<McpOAuthDbContext> options) : DbContext(options);
 
-// Static client registration is sufficient for ChatGPT and other clients that
-// support preconfigured OAuth credentials. OpenIddict owns the protocol and tokens;
+// Static clients and the restricted ChatGPT CIMD provider use the same OAuth flow.
+// OpenIddict owns the protocol and tokens;
 // the account registry owns the document permissions and local credential revocation.
 public static class McpOAuth
 {
@@ -39,6 +39,8 @@ public static class McpOAuth
             throw new InvalidOperationException("MCP OAuth requires Identity and a configured HTTPS MCP endpoint.");
         var issuer = new Uri(endpoint.GetLeftPart(UriPartial.Authority) + "/");
         var directory = Path.GetFullPath(builder.Configuration["Storage:Directory"]!, builder.Environment.ContentRootPath);
+        var chatGptCimd = config.GetValue<bool>("ChatGptCimdEnabled");
+        if (chatGptCimd) McpChatGptClient.Add(builder.Services);
         builder.Services.AddSingleton(new Settings(endpoint, issuer, config));
         builder.Services.AddDbContext<McpOAuthDbContext>(options =>
         {
@@ -61,8 +63,24 @@ public static class McpOAuth
                     .RegisterResources(endpoint.AbsoluteUri)
                     .SetAccessTokenLifetime(TimeSpan.FromMinutes(15))
                     .SetRefreshTokenLifetime(TimeSpan.FromDays(30))
-                    .AddSigningCertificate(LoadCertificate(config, "Signing"))
-                    .AddEncryptionCertificate(LoadCertificate(config, "Encryption"));
+                    .AddSigningCertificate(McpOAuthCertificates.Load(config, directory, "Signing"))
+                    .AddEncryptionCertificate(McpOAuthCertificates.Load(config, directory, "Encryption"));
+                // Public PKCE clients and preconfigured secret clients are supported.
+                // No OIDC identity tokens, plain PKCE, or private-key JWT registrations are provided.
+                options.Configure(o =>
+                {
+                    o.Scopes.Remove(Scopes.OpenId);
+                    o.CodeChallengeMethods.Remove(CodeChallengeMethods.Plain);
+                    o.ClientAuthenticationMethods.Remove(ClientAuthenticationMethods.PrivateKeyJwt);
+                });
+                options.AddEventHandler<OpenIddictServerEvents.HandleConfigurationRequestContext>(handler => handler
+                    .UseInlineHandler(context =>
+                    {
+                        context.TokenEndpointAuthenticationMethods.Add(ClientAuthenticationMethods.None);
+                        if (chatGptCimd) context.Metadata["client_id_metadata_document_supported"] = true;
+                        return ValueTask.CompletedTask;
+                    })
+                    .SetOrder(OpenIddictServerHandlers.Discovery.AttachAdditionalMetadata.Descriptor.Order + 1_000));
                 options.UseAspNetCore().EnableAuthorizationEndpointPassthrough().EnableTokenEndpointPassthrough();
             })
             .AddValidation(options =>
@@ -74,14 +92,6 @@ public static class McpOAuth
             });
     }
 
-    private static X509Certificate2 LoadCertificate(IConfiguration config, string kind)
-    {
-        var path = config[kind + "CertificatePath"];
-        if (string.IsNullOrWhiteSpace(path)) throw new InvalidOperationException("MCP OAuth requires a persistent " + kind + " certificate.");
-        return X509CertificateLoader.LoadPkcs12FromFile(path, config[kind + "CertificatePassword"],
-            X509KeyStorageFlags.EphemeralKeySet);
-    }
-
     internal static async Task InitializeMcpOAuthAsync(this WebApplication app)
     {
         if (app.Services.GetService<Settings>() is not { } settings) return;
@@ -89,9 +99,11 @@ public static class McpOAuth
         await scope.ServiceProvider.GetRequiredService<McpOAuthDbContext>().Database.EnsureCreatedAsync();
         var manager = scope.ServiceProvider.GetRequiredService<IOpenIddictApplicationManager>();
         var clients = settings.Configuration.GetSection("Clients").GetChildren().ToArray();
-        if (clients.Length == 0) throw new InvalidOperationException("Configure at least one MCP OAuth client.");
+        var chatGptCimd = settings.Configuration.GetValue<bool>("ChatGptCimdEnabled");
+        if (clients.Length == 0 && !chatGptCimd) throw new InvalidOperationException("Configure at least one MCP OAuth client.");
         var ids = clients.Select(c => c["ClientId"]).ToHashSet(StringComparer.Ordinal);
-        if (ids.Count != clients.Length) throw new InvalidOperationException("Duplicate MCP OAuth client IDs.");
+        if (ids.Count != clients.Length || (chatGptCimd && !ids.Add(McpChatGptClient.ClientId)))
+            throw new InvalidOperationException("Duplicate MCP OAuth client IDs.");
         var removed = new List<object>();
         await foreach (var application in manager.ListAsync())
             if (!ids.Contains(await manager.GetClientIdAsync(application))) removed.Add(application);
@@ -100,19 +112,7 @@ public static class McpOAuth
         {
             var id = client["ClientId"];
             if (string.IsNullOrWhiteSpace(id)) throw new InvalidOperationException("MCP OAuth client ID is missing.");
-            var descriptor = new OpenIddictApplicationDescriptor
-            {
-                ClientId = id, DisplayName = client["Name"] ?? id,
-                ClientType = string.IsNullOrEmpty(client["ClientSecret"]) ? ClientTypes.Public : ClientTypes.Confidential,
-                ClientSecret = client["ClientSecret"],
-                Permissions =
-                {
-                    Permissions.Endpoints.Authorization, Permissions.Endpoints.Token, Permissions.Endpoints.Revocation,
-                    Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken,
-                    Permissions.ResponseTypes.Code, Permissions.Prefixes.Scope + Scope,
-                    Permissions.Prefixes.Resource + settings.Endpoint.AbsoluteUri
-                }
-            };
+            var descriptor = DescribeClient(settings, id, client["Name"] ?? id, client["ClientSecret"]);
             foreach (var redirect in client.GetSection("RedirectUris").GetChildren())
             {
                 if (!Uri.TryCreate(redirect.Value, UriKind.Absolute, out var uri) ||
@@ -121,10 +121,37 @@ public static class McpOAuth
                 descriptor.RedirectUris.Add(uri);
             }
             if (descriptor.RedirectUris.Count == 0) throw new InvalidOperationException("MCP OAuth requires explicit redirect URIs.");
-            if (await manager.FindByClientIdAsync(id) is { } existing) await manager.UpdateAsync(existing, descriptor);
+            await RegisterAsync(descriptor);
+        }
+        if (chatGptCimd)
+        {
+            var descriptor = DescribeClient(settings, McpChatGptClient.ClientId, "ChatGPT", null);
+            descriptor.RedirectUris.Add(new Uri(McpChatGptClient.RedirectUri));
+            await RegisterAsync(descriptor);
+        }
+
+        async Task RegisterAsync(OpenIddictApplicationDescriptor descriptor)
+        {
+            if (await manager.FindByClientIdAsync(descriptor.ClientId!) is { } existing)
+                await manager.UpdateAsync(existing, descriptor);
             else await manager.CreateAsync(descriptor);
         }
     }
+
+    private static OpenIddictApplicationDescriptor DescribeClient(Settings settings, string id, string name, string? secret) =>
+        new()
+        {
+            ClientId = id, DisplayName = name,
+            ClientType = string.IsNullOrEmpty(secret) ? ClientTypes.Public : ClientTypes.Confidential,
+            ClientSecret = secret,
+            Permissions =
+            {
+                Permissions.Endpoints.Authorization, Permissions.Endpoints.Token, Permissions.Endpoints.Revocation,
+                Permissions.GrantTypes.AuthorizationCode, Permissions.GrantTypes.RefreshToken,
+                Permissions.ResponseTypes.Code, Permissions.Prefixes.Scope + Scope,
+                Permissions.Prefixes.Resource + settings.Endpoint.AbsoluteUri
+            }
+        };
 
     internal static void MapMcpOAuth(this WebApplication app)
     {
@@ -133,7 +160,7 @@ public static class McpOAuth
         {
             resource = settings.Endpoint.AbsoluteUri,
             authorization_servers = new[] { settings.Issuer.AbsoluteUri },
-            scopes_supported = new[] { Scope },
+            scopes_supported = new[] { Scope, Scopes.OfflineAccess },
             bearer_methods_supported = new[] { "header" }
         });
         app.MapGet("/.well-known/oauth-protected-resource", Metadata).AllowAnonymous().ExcludeFromDescription();
@@ -157,6 +184,10 @@ public static class McpOAuth
         }
         var application = await applications.FindByClientIdAsync(request.ClientId!, ct);
         if (application is null) return Results.BadRequest();
+        if (request.ClientId == McpChatGptClient.ClientId &&
+            context.RequestServices.GetService<McpChatGptClient>() is { } chatGpt &&
+            !await chatGpt.ValidateAsync(ct))
+            return Reject(Errors.TemporarilyUnavailable);
         var name = await applications.GetDisplayNameAsync(application, ct) ?? request.ClientId!;
         if (!registry.IsEnabled(user.Id))
         {

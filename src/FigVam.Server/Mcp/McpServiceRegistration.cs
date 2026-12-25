@@ -434,7 +434,7 @@ public sealed class McpBearerHandler(IOptionsMonitor<AuthenticationSchemeOptions
         Response.StatusCode = 401;
         Response.Headers.WWWAuthenticate = McpOAuth.IsConfigured(Context.RequestServices) &&
             McpServiceRegistration.PublicEndpoint(Context.RequestServices) is { } endpoint
-            ? $"Bearer resource_metadata=\"{new Uri(endpoint, "/.well-known/oauth-protected-resource/mcp")}\""
+            ? $"Bearer resource_metadata=\"{new Uri(endpoint, "/.well-known/oauth-protected-resource/mcp")}\", scope=\"mcp offline_access\""
             : "Bearer";
         return Task.CompletedTask;
     }

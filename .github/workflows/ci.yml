@@ -698,3 +698,27 @@ jobs:
           echo 'FigVam did not become ready' >&2
           exit 1
           REMOTE
+      - name: Verify public MCP OAuth discovery
+        shell: bash
+        env:
+          PUBLIC_ORIGIN: ${{ secrets.DEV_PUBLIC_ORIGIN }}
+        run: |
+          set -euo pipefail
+          resource="$PUBLIC_ORIGIN/mcp"
+          issuer="$PUBLIC_ORIGIN/"
+          curl --retry 5 --retry-delay 3 --retry-all-errors --max-time 20 -fsS "$PUBLIC_ORIGIN/.well-known/oauth-protected-resource/mcp" |
+            jq -e --arg resource "$resource" --arg issuer "$issuer" '.resource == $resource and (.authorization_servers | index($issuer) != null)' >/dev/null
+          curl --retry 5 --retry-delay 3 --retry-all-errors --max-time 20 -fsS "$PUBLIC_ORIGIN/.well-known/oauth-authorization-server" |
+            jq -e --arg issuer "$issuer" '
+              .issuer == $issuer and
+              .client_id_metadata_document_supported == true and
+              .authorization_response_iss_parameter_supported == true and
+              (.code_challenge_methods_supported | index("S256") != null) and
+              (.token_endpoint_auth_methods_supported | index("none") != null) and
+              (.token_endpoint_auth_methods_supported | index("private_key_jwt") == null)
+            ' >/dev/null
+          headers="$RUNNER_TEMP/figvam-mcp-challenge.headers"
+          status=$(curl --max-time 20 -sS -D "$headers" -o /dev/null -w '%{http_code}' "$resource")
+          test "$status" = 401
+          grep -i '^www-authenticate:.*resource_metadata=' "$headers" |
+            grep -F "$PUBLIC_ORIGIN/.well-known/oauth-protected-resource/mcp" >/dev/null
