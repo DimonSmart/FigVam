@@ -32,6 +32,8 @@ dotnet test FigVam.sln --no-build --no-restore
 
 ## Публикация на dev-сервер
 
+Для публикации следующей patch-версии запустите `publish-next-version.bat` из корня репозитория (PowerShell: `./publish-next-version.ps1`). Скрипт обновит `main`, определит следующий свободный тег `vMAJOR.MINOR.PATCH` и отправит ветку и тег атомарно. Рабочее дерево должно быть чистым.
+
 Тег `vMAJOR.MINOR.PATCH`, отправленный в GitHub, запускает существующие проверки CI и затем публикацию на dev-сервер. Aspire формирует Docker Compose для FigVam и отдельного Aspire Dashboard; контейнер FigVam хранит документы, базу Identity и ключи Data Protection в постоянном томе `figvam-data`. Dashboard и сервер слушают только loopback сервера. Не удаляйте том при обновлении.
 
 Адреса и credentials хранятся в GitHub Secrets: `DEV_SSH_HOST`, `DEV_SSH_USER`, `DEV_SSH_PRIVATE_KEY`, `DEV_SSH_KNOWN_HOSTS`, `DEV_PUBLIC_ORIGIN`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` и `GOOGLE_BOOTSTRAP_ADMIN_EMAIL`. Google OAuth-клиент должен разрешать `<public origin>/signin-google`. Секреты Dashboard создаются один раз на сервере в защищённом `/opt/figvam/dashboard.env`. Настройки из необязательного `/opt/figvam/.env` имеют приоритет над значениями GitHub и сохраняются при публикации.
