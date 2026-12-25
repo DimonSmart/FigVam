@@ -72,3 +72,79 @@ test('an API error cannot be mistaken for successful verification', async () => 
   };
   await assert.rejects(() => findVerifiedRun({github, owner: 'DimonSmart', repo: 'FigVam', sha, currentRunId: 99}), /API unavailable/);
 });
+
+const tree = 'c'.repeat(40);
+const prHead = 'd'.repeat(40);
+const repoRef = {full_name: 'DimonSmart/FigVam'};
+const mergedPr = {
+  merged_at: '2026-12-25T14:26:09Z', merge_commit_sha: sha,
+  base: {ref: 'main', repo: repoRef}, head: {sha: prHead, repo: repoRef}
+};
+const prRun = {...run, id: 21, event: 'pull_request', head_branch: 'feature', head_sha: prHead};
+const treeStep = {name: `Verified tree ${tree}`, status: 'completed', conclusion: 'success'};
+const prVerified = {...verified, head_sha: prHead, steps: [treeStep]};
+
+function prHarness({pulls = [mergedPr], runs = [prRun], jobs = [prVerified], releaseTree = tree} = {}) {
+  const calls = [];
+  const actions = {listWorkflowRuns: Symbol(), listJobsForWorkflowRunAttempt: Symbol()};
+  const repos = {listPullRequestsAssociatedWithCommit: Symbol()};
+  const github = {
+    rest: {actions, repos},
+    async paginate(method, params) {
+      calls.push({method, params});
+      if (method === repos.listPullRequestsAssociatedWithCommit) {
+        assert.equal(params.commit_sha, sha);
+        return pulls;
+      }
+      if (method === actions.listWorkflowRuns) return params.head_sha === prHead ? runs : [];
+      assert.equal(method, actions.listJobsForWorkflowRunAttempt);
+      assert.equal(params.run_id, prRun.id);
+      assert.equal(params.attempt_number, prRun.run_attempt);
+      return jobs;
+    }
+  };
+  return {calls, actions, repos, check: () => findVerifiedRun({
+    github, owner: 'DimonSmart', repo: 'FigVam', sha, tree: releaseTree, currentRunId: 99
+  })};
+}
+
+test('reuse a merged main PR only with evidence of the exact tested source tree', async () => {
+  const h = prHarness();
+  assert.equal(await h.check(), prRun.id);
+  assert.deepEqual(h.calls.map(c => c.method), [
+    h.actions.listWorkflowRuns, h.repos.listPullRequestsAssociatedWithCommit,
+    h.actions.listWorkflowRuns, h.actions.listJobsForWorkflowRunAttempt
+  ]);
+});
+
+test('different source tree, old workflow or incomplete tree evidence requires full tests', async () => {
+  for (const steps of [[], undefined, [{...treeStep, name: 'Verified tree ' + prHead}],
+    [{...treeStep, conclusion: 'skipped'}], [{...treeStep, status: 'in_progress'}]]) {
+    assert.equal(await prHarness({jobs: [{...prVerified, steps}]}).check(), null);
+  }
+  assert.equal(await prHarness({releaseTree: prHead}).check(), null);
+  assert.equal(await prHarness({releaseTree: ''}).check(), null);
+});
+
+test('do not reuse an open PR, unrelated merge, non-main target or PR from a fork', async () => {
+  for (const changes of [
+    {merged_at: null}, {merge_commit_sha: prHead}, {base: {...mergedPr.base, ref: 'dev'}},
+    {base: {...mergedPr.base, repo: {full_name: 'other/FigVam'}}},
+    {head: {...mergedPr.head, repo: {full_name: 'other/FigVam'}}}
+  ]) {
+    const h = prHarness({pulls: [{...mergedPr, ...changes}]});
+    assert.equal(await h.check(), null);
+    assert.equal(h.calls.length, 2);
+  }
+});
+
+test('PR build-only, wrong head, unsuccessful runs and wrong-attempt jobs cannot authorize release', async () => {
+  for (const jobs of [[], [{...prVerified, name: 'build'}], [{...prVerified, conclusion: 'failure'}],
+    [{...prVerified, conclusion: 'skipped'}], [{...prVerified, head_sha: sha}]]) {
+    assert.equal(await prHarness({jobs}).check(), null);
+  }
+  for (const changes of [{event: 'workflow_dispatch'}, {head_sha: sha}, {conclusion: 'failure'},
+    {head_repository: {full_name: 'other/FigVam'}}, {id: 99}]) {
+    assert.equal(await prHarness({runs: [{...prRun, ...changes}]}).check(), null);
+  }
+});

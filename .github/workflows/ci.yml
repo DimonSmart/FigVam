@@ -61,6 +61,7 @@ jobs:
     permissions:
       contents: read
       actions: read
+      pull-requests: read
     outputs:
       reuse: ${{ steps.lookup.outputs.reuse }}
     steps:
@@ -73,10 +74,12 @@ jobs:
             core.setOutput('reuse', 'false');
             try {
               const {findVerifiedRun} = require('./.github/scripts/release-verification.cjs');
-              const sha = require('node:child_process').execFileSync('git', ['rev-parse', 'HEAD'], {encoding: 'utf8'}).trim();
-              const run = await findVerifiedRun({github, ...context.repo, sha, currentRunId: context.runId});
+              const git = ref => require('node:child_process').execFileSync('git', ['rev-parse', ref], {encoding: 'utf8'}).trim();
+              const sha = git('HEAD');
+              const tree = git('HEAD^{tree}');
+              const run = await findVerifiedRun({github, ...context.repo, sha, tree, currentRunId: context.runId});
               if (run !== null) {
-                core.notice(`Reusing full CI run ${run} for ${sha}`);
+                core.notice(`Reusing full CI run ${run} for ${sha} (tree ${tree})`);
                 core.setOutput('reuse', 'true');
               } else {
                 core.info(`No full verification for ${sha}; running all tests.`);
@@ -218,8 +221,17 @@ jobs:
       (github.event_name == 'workflow_dispatch' && (inputs.suite == 'all' || inputs.suite == 'frontend')) ||
       (github.event_name == 'pull_request' && !github.event.pull_request.draft && contains(github.event.pull_request.labels.*.name, 'ci:all')))
     runs-on: windows-latest
+    outputs:
+      tree: ${{ steps.tree.outputs.sha }}
     steps:
       - uses: actions/checkout@v4
+      - name: Identify checked-out Git tree
+        id: tree
+        shell: bash
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          [[ "$tree" =~ ^[0-9a-f]{40}$ ]]
+          echo "sha=$tree" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -567,7 +579,13 @@ jobs:
       needs.playwright.result == 'success' && needs.aspire-tunnel.result == 'success'
     runs-on: ubuntu-24.04
     steps:
-      - run: echo "All mandatory checks passed for $GITHUB_SHA"
+      # Stable machine-readable step metadata; no logs or artifacts to retain.
+      - name: Verified tree ${{ needs.frontend.outputs.tree }}
+        env:
+          VERIFIED_TREE: ${{ needs.frontend.outputs.tree }}
+        run: |
+          [[ "$VERIFIED_TREE" =~ ^[0-9a-f]{40}$ ]]
+          echo "All mandatory checks passed for $GITHUB_SHA (tree $VERIFIED_TREE)"
 
   deploy-dev:
     needs: [release-verification, full-verification]
