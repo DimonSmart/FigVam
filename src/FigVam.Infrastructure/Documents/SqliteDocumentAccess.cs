@@ -28,7 +28,7 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
         ArgumentNullException.ThrowIfNull(actor);
         // Freeze content before asynchronous persistence, and verify the entire manifest.
         var importedAssets = assets.Select(a => new DocumentAssetContent(a.Asset, a.Content.ToArray())).ToArray();
-        return Task.Run(() =>
+        return Task.Run(async () =>
         {
             if (string.IsNullOrWhiteSpace(actor.Id)) return new DocumentAccessResult("FORBIDDEN", Guid.Empty);
             var id = document.Id;
@@ -37,11 +37,11 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
             if (importedAssets.Length != document.Assets.Count || importedAssets.Select(a => a.Asset.Id).Distinct().Count() != importedAssets.Length ||
                 importedAssets.Any(a => !document.Assets.Contains(a.Asset) || !DocumentAssetContentFormat.Matches(a.Asset, a.Content)))
                 return new DocumentAccessResult("INVALID_ASSET", id);
-            using var creation = new GateLease(creationLock, cancellationToken);
+            using var creation = await EnterCreationAsync(cancellationToken);
             bool alreadyExists = File.Exists(DatabasePath(id));
             using var lease = EnterWrite(id, cancellationToken, actor.Id);
             if (lease.Denied) return new DocumentAccessResult(QuotaExceeded, id);
-            bool accepted = false;
+            bool preserveDatabase = alreadyExists;
             try
             {
             using var connection = OpenWrite(id, lease.Limit);
@@ -49,7 +49,11 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "SELECT EXISTS(SELECT 1 FROM snapshots)";
-            if ((long)command.ExecuteScalar()! != 0 || IsDeleted(connection, transaction)) return new DocumentAccessResult("DOCUMENT_EXISTS", id);
+            if ((long)command.ExecuteScalar()! != 0 || IsDeleted(connection, transaction))
+            {
+                preserveDatabase = true;
+                return new DocumentAccessResult("DOCUMENT_EXISTS", id);
+            }
             EnsureStorageOwner(connection, transaction, actor.Id);
             foreach (var asset in importedAssets)
             {
@@ -69,13 +73,13 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
             WriteMetadata(connection, transaction, document, 0, now, now);
             cancellationToken.ThrowIfCancellationRequested();
             transaction.Commit();
-            accepted = true;
+            preserveDatabase = true;
             return new DocumentAccessResult("ACCEPTED", id);
             }
             catch (Exception error) when (IsQuotaFailure(error, lease)) { return new DocumentAccessResult(QuotaExceeded, id); }
             finally
             {
-                if (!alreadyExists && !accepted && File.Exists(DatabasePath(id))) File.Delete(DatabasePath(id));
+                if (!preserveDatabase && File.Exists(DatabasePath(id))) File.Delete(DatabasePath(id));
             }
         }, cancellationToken);
     }
