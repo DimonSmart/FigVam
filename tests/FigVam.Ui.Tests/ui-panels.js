@@ -12,7 +12,10 @@ async function show(page, panel) {
   }
   if(await page.locator('#settings-workspace').isVisible())await page.locator('#document-mode-editor').click();
   if (panel === 'playground-settings') {
-    if(await page.locator('#playground-settings').isHidden())await page.locator('#playground-panel-toggle').click();
+    const panelToggle=page.locator('#playground-panel-toggle');
+    await expect(panelToggle).toBeVisible();
+    if(await panelToggle.getAttribute('aria-expanded')!=='true')await panelToggle.click();
+    await expect(page.locator('#playground-settings')).toBeVisible();
     const trigger=page.locator('#playground-settings-toggle');
     if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
     await expect(page.getByRole('complementary',{name:'Конфигурация Playground'})).toBeVisible();

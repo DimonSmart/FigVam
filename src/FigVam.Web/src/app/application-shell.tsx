@@ -1,6 +1,6 @@
 import { CatalogStorageUsage } from '../features/home/storage-usage';
 import { GuidedBanner } from '../features/guided/guided-banner';
-import { memo, useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
 import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, PanelRight, Ellipsis, X } from 'lucide-react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Menu } from '@base-ui/react/menu';
@@ -236,7 +236,8 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
     shell.inspectPreview(true);
   }
   const settingsButton=useRef<HTMLButtonElement>(null),panelButton=useRef<HTMLButtonElement>(null);
-  useEffect(()=>{
+  // Initialize the responsive panel before the new Playground can be painted or clicked.
+  useLayoutEffect(()=>{
     setSettings(false);
     setPanelOpen(!!(preview.active&&playground&&matchMedia('(min-width: 851px)').matches));
   },[preview.active,playground?.definition.id]);
