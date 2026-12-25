@@ -61,7 +61,7 @@ public sealed class McpScreenCaptureTests
         }).Build();
         var assets = new BlockingAssets();
         // Exercise the same interface dispatch used by render_screen.
-        IScreenCaptureService service = new HeadlessPreviewCapture(configuration, new TestQueries(), null!, assets, null!, browser);
+        IScreenCaptureService service = new HeadlessPreviewCapture(configuration, new TestQueries(), null!, assets, null!, browser, Microsoft.Extensions.Logging.Abstractions.NullLogger<HeadlessPreviewCapture>.Instance);
         var doc = Guid.NewGuid();
         var screen = Guid.NewGuid();
         var firstGrant = new McpDocumentGrant(doc, "one");

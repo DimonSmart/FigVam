@@ -639,10 +639,7 @@ jobs:
         run: |
           set -euo pipefail
           docker build -f src/FigVam.Server/Dockerfile -t "figvam-server:$GITHUB_REF_NAME" .
-          docker run --rm --init --security-opt seccomp=deploy/playwright-seccomp.json \
-            --entrypoint sh "figvam-server:$GITHUB_REF_NAME" -c \
-            'browser=$(find /ms-playwright -path "*/chrome-headless-shell-linux64/chrome-headless-shell" -print -quit); test -n "$browser"; "$browser" --headless --disable-dev-shm-usage --dump-dom about:blank' \
-            | grep -q '<html>'
+          python3 deploy/verify-render.py "figvam-server:$GITHUB_REF_NAME" deploy/playwright-seccomp.json
           docker save "figvam-server:$GITHUB_REF_NAME" | gzip > "$RUNNER_TEMP/figvam-image.tar.gz"
       - name: Deploy to dev server
         shell: bash
@@ -667,7 +664,7 @@ jobs:
           printf 'PUBLIC_ORIGIN=%s\nGOOGLE_CLIENT_ID=%s\nGOOGLE_CLIENT_SECRET=%s\nBOOTSTRAP_ADMIN_EMAIL=%s\n' \
             "$PUBLIC_ORIGIN" "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET" "$BOOTSTRAP_ADMIN_EMAIL" > "$settings"
           ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$target" "install -d -m 700 '$remote'"
-          scp -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 artifacts/compose/docker-compose.yaml deploy/playwright-seccomp.json \
+          scp -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 artifacts/compose/docker-compose.yaml deploy/playwright-seccomp.json deploy/verify-render.py \
             "$RUNNER_TEMP/figvam-image.tar.gz" "$settings" "$target:$remote/"
           ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$target" bash -s -- "$GITHUB_REF_NAME" <<'REMOTE'
           set -euo pipefail
@@ -684,6 +681,8 @@ jobs:
           if [ ! -e .env ]; then install -m 600 /dev/null .env; fi
           docker load -i "$release/figvam-image.tar.gz"
           export SERVER_IMAGE="figvam-server:$version"
+          # Verify the same sandbox on the actual host, using a disposable database.
+          python3 "$release/verify-render.py" "$SERVER_IMAGE" /opt/figvam/playwright-seccomp.json
           compose=(docker compose --env-file github.env --env-file dashboard.env --env-file .env -f "$release/docker-compose.yaml" -p figvam)
           "${compose[@]}" config -q
           "${compose[@]}" up -d --no-build

@@ -13,6 +13,7 @@ FROM mcr.microsoft.com/playwright/dotnet:v1.65.1-noble AS runtime
 COPY --from=dotnet-runtime /usr/share/dotnet/ /usr/share/dotnet/
 WORKDIR /app
 COPY --from=build /app/publish/ ./
-RUN mkdir /app/data && chown pwuser:pwuser /app/data
+RUN chmod 0755 /app/.playwright/node/linux-*/node \
+    && mkdir /app/data && chown pwuser:pwuser /app/data
 USER pwuser
 ENTRYPOINT ["dotnet", "FigVam.Server.dll"]
