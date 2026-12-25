@@ -4,9 +4,12 @@ import { createViewModel } from '../../app/view-model';
 import type { AuthPolicy } from '../../api/auth-client';
 import { Button } from '../../ui/Button';
 import { Checkbox } from '../../ui/Inputs';
+import { formatBytes } from '../../core/format-bytes';
+import { quotaState } from './storage-usage';
 
 interface User {
   id: string; email: string; name?: string | null; hasPassword: boolean; enabled: boolean; isAdmin: boolean;
+  about?:string|null; createdUtc?:string|null; lastLoginUtc?:string|null; documentCount?:number|null; ownedStorageBytes?:number|null; userQuotaBytes?:number|null;
 }
 function isUser(value: unknown): value is User {
   if (!value || typeof value !== 'object') return false;
@@ -14,7 +17,9 @@ function isUser(value: unknown): value is User {
     && (!('name' in value) || value.name === null || typeof value.name === 'string')
     && 'hasPassword' in value && typeof value.hasPassword === 'boolean'
     && 'enabled' in value && typeof value.enabled === 'boolean'
-    && 'isAdmin' in value && typeof value.isAdmin === 'boolean';
+    && 'isAdmin' in value && typeof value.isAdmin === 'boolean'
+    && ['about','createdUtc','lastLoginUtc'].every(key=>{const v=Reflect.get(value,key);return v==null||typeof v==='string';})
+    && ['documentCount','ownedStorageBytes','userQuotaBytes'].every(key=>{const v=Reflect.get(value,key);return v==null||(Number.isSafeInteger(v)&&v>=0&&(key!=='userQuotaBytes'||v>0));});
 }
 async function call(auth: AuthPolicy, path: string, signal: AbortSignal, options: RequestInit = {}): Promise<unknown> {
   const response = await fetch(path, {
@@ -40,7 +45,22 @@ interface Props {
   invite(email: string,lifetimeHours:number): Promise<boolean>;
   revoke(id:string):Promise<void>;
   refreshInvitations():Promise<void>;
+  refreshUsers():Promise<void>;
   save(user: User, enabled: boolean, admin: boolean): Promise<void>;
+}
+function localDate(value?:string|null){
+  if(!value)return '—';
+  const date=new Date(value);
+  return Number.isNaN(date.getTime())?'—':date.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+}
+function UserUsage({user}:{user:User}){
+  const used=user.ownedStorageBytes??null,quota=user.userQuotaBytes??null;
+  const percent=used!==null&&quota!==null&&quota>0?used/quota*100:null;
+  return <div className="user-row-usage" data-severity={quotaState({ownedStorageBytes:used,userQuotaBytes:quota})}>
+    <strong>{user.documentCount==null?'—':user.documentCount} док.</strong>
+    <span>{used===null?'Размер недоступен':formatBytes(used)}{quota!==null?' / '+formatBytes(quota):''}{percent!==null?' · '+Math.floor(percent)+'%':''}</span>
+    {percent!==null&&<progress aria-label={'Использование квоты '+(user.name||user.email)} max={100} value={Math.min(100,percent)}/>}
+  </div>;
 }
 function UserRow({ user, save }: { user: User; save: Props['save'] }) {
   const [pending, setPending] = useState(false);
@@ -56,23 +76,26 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
       <strong>{user.name || user.email}</strong>
       <span className="user-row-details">{user.name ? user.email : 'Имя не указано'}</span>
       <span className="user-row-binding">{user.hasPassword ? 'Локальный пароль настроен' : 'Локальный пароль не настроен'}</span>
+      {user.about&&<span className="user-row-details">{user.about}</span>}
     </div>
+    <UserUsage user={user}/>
+    <div className="user-row-dates"><span>Регистрация: {localDate(user.createdUtc)}</span><span>Последний вход: {localDate(user.lastLoginUtc)}</span></div>
     <label>Доступ<Checkbox checked={draft?.enabled ?? user.enabled} disabled={pending}
       onChange={event => void change(event.target.checked, user.isAdmin)} /></label>
     <label>Администратор<Checkbox checked={draft?.admin ?? user.isAdmin} disabled={pending}
       onChange={event => void change(user.enabled, event.target.checked)} /></label>
   </li>;
 }
-function UserAdmin({ users, feedback, invitations, created, invitationFeedback, invite, revoke, refreshInvitations, save }: Props) {
+function UserAdmin({ users, feedback, invitations, created, invitationFeedback, invite, revoke, refreshInvitations, refreshUsers, save }: Props) {
   const [tab,setTab]=useState<'users'|'invitations'>('users');
   return <>
     <h2 id="user-admin-title">Пользователи FigVam</h2>
     <nav className="user-admin-tabs" aria-label="Управление пользователями">
-      <Button aria-pressed={tab==='users'} onClick={()=>setTab('users')}>Пользователи</Button>
+      <Button aria-pressed={tab==='users'} onClick={()=>{setTab('users');void refreshUsers();}}>Пользователи</Button>
       <Button aria-pressed={tab==='invitations'} onClick={()=>{setTab('invitations');void refreshInvitations();}}>Приглашения</Button>
     </nav>
     {tab==='users'?<>
-      <p id="user-admin-status" role="status">{feedback}</p>
+      <div className="user-list-toolbar"><p id="user-admin-status" role="status">{feedback||"Документы и объём учитываются по владельцу хранилища."}</p><Button onClick={()=>void refreshUsers()}>Обновить</Button></div>
       <ul id="user-admin-list" aria-label="Пользователи приложения">{users.map(user => <UserRow key={user.id} user={user} save={save} />)}</ul>
     </>:<InvitationsPanel list={invitations} created={created} feedback={invitationFeedback} create={invite} revoke={revoke} refresh={refreshInvitations}/>}
   </>;
@@ -88,7 +111,7 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
   let users: User[] = [], feedback = '';
   let invitations:InvitationList|null=null, created:CreatedInvitation|null=null, invitationFeedback='';
   let epoch = 0;
-  const render=()=>model.publish({visible,epoch,users,feedback,invitations,created,invitationFeedback,invite,revoke,refreshInvitations,save});
+  const render=()=>model.publish({visible,epoch,users,feedback,invitations,created,invitationFeedback,invite,revoke,refreshInvitations,refreshUsers,save});
   const active = (current: AbortController) => controller === current && !current.signal.aborted;
   async function refresh(current: AbortController) {
     if (!active(current)) return;
@@ -98,6 +121,10 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
       throw new TypeError('Некорректный список пользователей.');
     users = value.users;
     render();
+  }
+  async function refreshUsers(){
+    const current=controller;if(!current)return;
+    try{await refresh(current);}catch(error){if(active(current)){feedback=errorMessage(error);render();}}
   }
   async function refreshInvitations() {
     const current=controller;if(!current)return;

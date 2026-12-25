@@ -1,4 +1,6 @@
 using FigVam.Server.Authentication;
+using FigVam.Application.Documents;
+using FigVam.Server.Documents;
 using FigVam.Server.Mcp;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
@@ -19,19 +21,58 @@ public sealed class FigVamUsersController(IServiceProvider services) : Controlle
     private async Task<bool> IsAdminAsync() =>
         (User.FindFirst("sub") ?? User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)) is { Value: var id } && await Directory.IsAdminAsync(id);
 
-    private static object ToDto(FigVamIdentityUser user) => new
+    private static DateTime Utc(DateTime time) => DateTime.SpecifyKind(time, DateTimeKind.Utc);
+
+    private static object ToDto(FigVamIdentityUser user, OwnerStorageUsage? usage = null, long? quota = null) => new
     {
         user.Id, user.Email, Name = user.DisplayName, user.Enabled, user.IsAdmin,
-        HasPassword = user.PasswordHash != null
+        HasPassword = user.PasswordHash != null, user.About,
+        CreatedUtc = Utc(user.CreatedUtc), LastLoginUtc = user.LastLoginUtc is { } login ? Utc(login) : (DateTime?)null,
+        DocumentCount = usage?.DocumentCount, OwnedStorageBytes = usage?.OwnedStorageBytes, UserQuotaBytes = quota
     };
 
     [HttpGet]
-    public async Task<IActionResult> List()
+    public async Task<IActionResult> List(CancellationToken ct)
     {
         if (IsIsolatedBearerMode) return NotFound();
         if (!await IsAdminAsync()) return Forbid();
-        return Ok(new { users = (await Directory.ListAsync()).Select(ToDto) });
+        Response.Headers.CacheControl = "no-store";
+        var users = await Directory.ListAsync();
+        var usage = await services.GetRequiredService<IDocumentStorage>().ReadOwnerUsageAsync(ct);
+        var quota = services.GetRequiredService<UserStorageQuota>().Bytes;
+        return Ok(new { users = users.Select(user => ToDto(user, usage.GetValueOrDefault(user.Id, new OwnerStorageUsage(0, 0)), quota)) });
     }
+
+    [HttpGet("me")]
+    public async Task<IActionResult> GetProfile()
+    {
+        if (IsIsolatedBearerMode) return NotFound();
+        var user = await Manager.GetUserAsync(User);
+        if (user is null || !user.Enabled) return Unauthorized();
+        Response.Headers.CacheControl = "no-store";
+        return Ok(Profile(user));
+    }
+
+    [HttpPut("me")]
+    public async Task<IActionResult> UpdateProfile(UpdateProfileRequest request)
+    {
+        if (IsIsolatedBearerMode) return NotFound();
+        var user = await Manager.GetUserAsync(User);
+        if (user is null || !user.Enabled) return Unauthorized();
+        var name = request.Name?.Trim();
+        var about = request.About?.Trim();
+        if (!UserProfile.ValidName(name) || about is { Length: > UserProfile.AboutLimit })
+            return BadRequest(new { code = "INVALID_USER_PROFILE" });
+        user.DisplayName = name;
+        user.About = string.IsNullOrEmpty(about) ? null : about;
+        if (!(await Manager.UpdateAsync(user)).Succeeded) return Conflict(new { code = "UPDATE_FAILED" });
+        return Ok(Profile(user));
+    }
+
+    private static object Profile(FigVamIdentityUser user) => new
+    {
+        user.Email, Name = user.DisplayName, user.About
+    };
 
     [HttpGet("lookup")]
     public async Task<IActionResult> Lookup()
@@ -86,3 +127,5 @@ public sealed class FigVamUsersController(IServiceProvider services) : Controlle
 }
 public sealed record InviteUserRequest(string Email, string? Password = null);
 public sealed record UpdateUserRequest(bool Enabled, bool Admin);
+
+public sealed record UpdateProfileRequest(string? Name, string? About);

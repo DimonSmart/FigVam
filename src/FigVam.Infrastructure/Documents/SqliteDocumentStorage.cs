@@ -70,6 +70,34 @@ public sealed partial class SqliteDocumentJournal : IDocumentStorage
         return total;
     }
 
+    // One catalog pass for the admin view. Charge bytes exactly as the quota
+    // does (including history and any retained deleted databases), but count
+    // only non-deleted documents. Shared documents belong to their storage owner.
+    public Task<IReadOnlyDictionary<string, OwnerStorageUsage>> ReadOwnerUsageAsync(CancellationToken ct = default)
+        => Task.Run<IReadOnlyDictionary<string, OwnerStorageUsage>>(() =>
+        {
+            var result = new Dictionary<string, OwnerStorageUsage>(StringComparer.Ordinal);
+            foreach (var id in DocumentIds())
+            {
+                ct.ThrowIfCancellationRequested();
+                string? owner;
+                int? count = null;
+                try
+                {
+                    using var connection = OpenRead(id, validateSchema: false);
+                    using var transaction = connection.BeginTransaction(deferred: true);
+                    owner = ReadStorageOwner(connection, transaction);
+                    try { count = IsDeleted(connection, transaction) ? 0 : 1; }
+                    catch (Exception error) when (IsCatalogReadError(error)) { }
+                }
+                catch (Exception error) when (IsCatalogReadError(error)) { continue; }
+                if (owner is null) continue;
+                var previous = result.GetValueOrDefault(owner, new OwnerStorageUsage(0, 0));
+                result[owner] = new(previous.DocumentCount + count, previous.OwnedStorageBytes + ReadStorageBytes(id));
+            }
+            return result;
+        }, ct);
+
     // Creation can remove an uncommitted database on failure. Hold a directory-wide
     // file lease across the existence check, SQLite transaction and cleanup, including
     // when another journal instance or process opens the same storage directory.

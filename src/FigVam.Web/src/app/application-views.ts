@@ -11,6 +11,7 @@ import { createScreenDiagnosticsModel } from '../features/editor/screen-diagnost
 import { createScreenResizeModel } from '../features/editor/screen-resize';
 import { createScreenVariantsModel } from '../features/editor/screen-variants';
 import { createDocumentHistoryModels } from '../features/history/document-history';
+import { createAccountProfileModel } from '../features/home/account-profile';
 import { createUserAdminModel } from '../features/home/user-admin';
 import { createMcpAccessModel } from '../features/mcp/mcp-access';
 import { createAuthenticationModel } from '../features/home/authentication';
@@ -41,6 +42,7 @@ export function createApplicationViews() {
     screenVariants: createScreenVariantsModel(),
     history: createDocumentHistoryModels(),
     userAdmin: createUserAdminModel(),
+    accountProfile: createAccountProfileModel(),
     mcp: createMcpAccessModel(),
   };
 }

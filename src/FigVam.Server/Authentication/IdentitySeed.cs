@@ -11,6 +11,7 @@ public static class IdentitySeed
         var db = scope.ServiceProvider.GetRequiredService<FigVamIdentityDbContext>();
         await db.Database.EnsureCreatedAsync();
         await RegistrationInvitations.EnsureTableAsync(db);
+        await UserProfile.EnsureColumnAsync(db);
         if (!app.Environment.IsDevelopment()) return;
         var config = app.Configuration.GetSection("Authentication:DevelopmentUser");
         if (!config.GetValue("Enabled", false)) return;

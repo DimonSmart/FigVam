@@ -23,6 +23,7 @@ const errors: Readonly<Partial<Record<number, string>>> = {
   429: 'Слишком много запросов. Повторите позже.',
 };
 const codes: Readonly<Partial<Record<string, string>>> = {
+  INVALID_USER_PROFILE: 'Укажите имя до 100 символов и описание до 300 символов.',
   STORAGE_QUOTA_EXCEEDED: "Квота хранилища не позволяет выполнить запись. Освободите место.",
   STORAGE_OWNER_REQUIRED: "Другой владелец должен принять хранилище, удалив или изменив роль прежнего владельца.",
   RESOURCE_FOLDER_CONFLICT: 'Конфликт имён: ресурс или папка уже занимает этот путь.',

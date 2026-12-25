@@ -3,7 +3,7 @@ import { createPanelStore } from './panel-store';
 export interface ApplicationShellState {
   authenticated: boolean;
   view: 'none' | 'documents' | 'editor';
-  homeView: 'documents' | 'users' | 'mcp';
+  homeView: 'documents' | 'users' | 'mcp' | 'profile';
   busy: boolean;
   controlsDisabled: boolean;
   catalog: { count: number; index: number; canGoBack: boolean; canGoForward: boolean; ownedStorageBytes: number | null; userQuotaBytes: number | null } | null;

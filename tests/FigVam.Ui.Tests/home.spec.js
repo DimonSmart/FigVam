@@ -347,3 +347,50 @@ test('quota status bar updates to read-only and maintenance restores usage', asy
   await expect(page.locator('#editor-storage-warning')).toBeHidden();
   await expect(page.locator('.home-storage .storage-quota-warning')).toContainText('11.0 МиБ из 10.0 МиБ');
 });
+
+test('profile is editable without a document and admin usage shows charged storage',async({page})=>{
+  const profile={email:'admin@example.test',name:'Initial Name',about:null};
+  await page.route('**/api/auth/config',route=>route.fulfill({json:{mode:'google'}}));
+  await page.route('**/api/auth/session',route=>route.fulfill({json:{authenticated:true,csrfToken:'test-csrf',actorId:'google:admin',email:profile.email,name:profile.name,admin:true}}));
+  await page.route('**/api/v1/documents?*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
+  await page.route('**/api/users/me',route=>{
+    if(route.request().method()==='PUT'){
+      expect(route.request().headers()['x-csrf-token']).toBe('test-csrf');
+      Object.assign(profile,route.request().postDataJSON());
+    }
+    return route.fulfill({json:profile});
+  });
+  await page.route('**/api/users',route=>route.fulfill({json:{users:[{id:'a',...profile,enabled:true,isAdmin:true,hasPassword:false,documentCount:3,ownedStorageBytes:900,userQuotaBytes:1000,createdUtc:'2026-12-01T10:00:00Z',lastLoginUtc:'2026-12-25T10:00:00Z'},{id:'b',email:'other@example.test',name:null,enabled:true,isAdmin:false,hasPassword:false,documentCount:0,ownedStorageBytes:0,userQuotaBytes:1000} ]}}));
+  await page.goto('/');
+  await page.locator('#home-profile').click();
+  await expect(page.getByLabel('Отображаемое имя')).toHaveValue('Initial Name');
+  await expect(page.getByLabel('Email',{exact:true})).toHaveAttribute('readonly','');
+  await page.getByLabel('Отображаемое имя').fill('New Name');
+  await page.getByLabel('О себе').fill('Designer');
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+  await expect(page.getByText('Профиль сохранён.')).toBeVisible();
+  await page.locator('#home-users').click();
+  const row=page.locator('#user-admin-list li').filter({hasText:'New Name'});
+  await expect(row).toContainText('3 док.');
+  await expect(row).toContainText('90%');
+  await expect(row).toContainText('Последний вход:');
+  await expect(row.locator('.user-row-usage')).toHaveAttribute('data-severity','near');
+  await expect(page.getByText('other@example.test')).toBeVisible();
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1)).toBe(false);
+  await page.locator('#home-profile').click();
+  await expect(page.getByLabel('Отображаемое имя')).toHaveValue('New Name');
+  await expect(page.getByLabel('О себе')).toHaveValue('Designer');
+});
+
+test('regular account has a profile but no administration tab',async({page})=>{
+  await page.route('**/api/auth/config',route=>route.fulfill({json:{mode:'google'}}));
+  await page.route('**/api/auth/session',route=>route.fulfill({json:{authenticated:true,csrfToken:'test-csrf',actorId:'google:member',email:'member@example.test',admin:false}}));
+  await page.route('**/api/v1/documents?*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
+  await page.route('**/api/users/me',route=>route.fulfill({json:{email:'member@example.test',name:null,about:null}}));
+  await page.goto('/');
+  await expect(page.locator('#home-profile')).toBeVisible();
+  await expect(page.locator('#home-users')).toBeHidden();
+  await page.locator('#home-profile').click();
+  await expect(page.getByLabel('Отображаемое имя')).toHaveValue('');
+});

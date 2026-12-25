@@ -99,7 +99,8 @@ public sealed class RegistrationInvitations(FigVamIdentityDbContext db, UserMana
         var user = new FigVamIdentityUser
         {
             Id = Guid.NewGuid().ToString("N"), UserName = email, Email = email,
-            EmailConfirmed = true, IsAdmin = bootstrap, LastLoginUtc = now
+            EmailConfirmed = true, IsAdmin = bootstrap, LastLoginUtc = now,
+            DisplayName = UserProfile.GoogleName(info.Principal)
         };
         if (!bootstrap)
         {

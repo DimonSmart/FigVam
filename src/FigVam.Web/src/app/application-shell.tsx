@@ -486,6 +486,10 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             <section id="home-mcp-content" aria-label="MCP-доступ" hidden={state.homeView !== 'mcp'}>
               {state.authenticated&&state.homeView==='mcp'&&state.view==='documents'&&<views.mcp.Component/>}
             </section>
+            <section id="home-profile-content" aria-labelledby="home-profile-title" hidden={state.homeView !== 'profile'}>
+              <h1 id="home-profile-title">Мой профиль</h1>
+              {state.authenticated&&state.homeView==='profile'&&state.view==='documents'&&<views.accountProfile.Component/>}
+            </section>
             <section id="home-admin-content" aria-labelledby="home-admin-title" hidden={state.homeView !== 'users'}>
               <div className="home-heading">
                 <div>

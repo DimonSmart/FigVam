@@ -5,6 +5,8 @@ import { createComponentNavigation } from './component-navigation';
 import { planComponentPlacement } from '../canvas/component-placement';
 import type { LibraryEditorContext } from '../features/components/component-actions';
 import { createAuthContext } from '../api/auth-client';
+import { createAccountProfile } from '../features/home/account-profile';
+import type { HomeView } from '../features/home/navigation';
 import { createDocumentCreation } from '../features/home/document-creation';
 import { ApiError, createApiClient, type ApiClient } from '../api/api-client';
 import { createDocumentQueries } from '../api/document-queries';
@@ -95,11 +97,13 @@ const authenticationView = createAuthenticationView(views.authentication, submit
 const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument, (path,signal)=>request.readPng(path,{},signal));
 const homeNavigation = createHomeNavigation(views.homeNavigation, selectHomeView);
 const userAdmin = createUserAdmin(views.userAdmin, auth);
-function selectHomeView(view: 'users' | 'documents' | 'mcp') {
-  const selected = view==='users'&&!homeNavigation.isAdmin()?'documents':view;
+function selectHomeView(view: HomeView) {
+  const selected = view==='users'&&!homeNavigation.isAdmin()||view==='profile'&&!auth.isGoogleMode()?'documents':view;
   shellState.patch({ homeView: selected });
   homeNavigation.select(selected);
   if (selected==='mcp') mcpAccess.show(); else mcpAccess.reset();
+  if (selected==='profile') accountProfile.show(); else accountProfile.reset();
+  if (selected==='users') void userAdmin.show(homeNavigation.isAdmin()); else userAdmin.hide();
 }
 const pageSize = 20;
 const workspace = createDocumentWorkspace(sessionState, resetWorkspaceViews, {
@@ -129,6 +133,8 @@ const request: ApiClient = createApiClient({
     } else message('', 'Сессия завершена. Войдите повторно.');
   }
 });
+
+const accountProfile = createAccountProfile(views.accountProfile, request, profile => editorShell.accountIdentity.publish({email:profile.email,name:profile.name}));
 
 const documentCreation = createDocumentCreation({
   auth,
@@ -390,8 +396,8 @@ function clearSession() {
   setToken('');
   editorShell.accountIdentity.publish(null);
   auth.setCsrf('');
-  userAdmin.hide();
   homeNavigation.setAdmin(false);
+  homeNavigation.setProfile(false);
   selectHomeView('documents');
   documentHistory.clearCommands(); screenResize.clear();
   visualNodeEditor.clear();
@@ -1055,8 +1061,8 @@ async function initializeAuthentication() {
     authenticationView.setVisible(false);
     shellState.patch({ authenticated: true });
     route();
+    homeNavigation.setProfile(true);
     homeNavigation.setAdmin(session.admin === true);
-    await userAdmin.show(session.admin === true);
   } catch (error) {
     if (epoch === sessionState.sessionEpoch) authenticationView.setError(errorMessage(error));
   }
