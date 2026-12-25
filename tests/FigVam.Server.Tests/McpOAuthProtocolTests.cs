@@ -4,9 +4,9 @@ using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.WebUtilities;
 using FigVam.Server.Mcp;
+using Microsoft.Playwright;
 
 namespace FigVam.Server.Tests;
 
@@ -92,8 +92,8 @@ public sealed class McpOAuthProtocolTests
         await using var server=new ServerProcess(config,https:true);
         await server.WaitUntilReadyAsync();
         using var probe=server.CreateClient();
-        using var browser=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,ServerCertificateCustomValidationCallback=HttpClientHandler.DangerousAcceptAnyServerCertificateValidator})
-        {BaseAddress=probe.BaseAddress};
+        using var browserHandler=new HttpClientHandler{AllowAutoRedirect=false,ServerCertificateCustomValidationCallback=HttpClientHandler.DangerousAcceptAnyServerCertificateValidator};
+        using var browser=new HttpClient(browserHandler){BaseAddress=probe.BaseAddress};
         using var api=new HttpClient(new HttpClientHandler{AllowAutoRedirect=false,ServerCertificateCustomValidationCallback=HttpClientHandler.DangerousAcceptAnyServerCertificateValidator})
         {BaseAddress=probe.BaseAddress};
         var metadata=await api.GetFromJsonAsync<JsonElement>("/.well-known/oauth-protected-resource/mcp");
@@ -144,25 +144,79 @@ public sealed class McpOAuthProtocolTests
         var badResource=new Dictionary<string,string?>(parameters){["resource"]="https://attacker.example/mcp"};
         using (var response=await browser.GetAsync(QueryHelpers.AddQueryString("/connect/authorize",badResource)))
             Assert.Equal(HttpStatusCode.BadRequest,response.StatusCode);
-        var html=await browser.GetStringAsync(authorize);
-        Assert.Contains(chatGpt?"Connect ChatGPT to FigVam?":"Connect Test OAuth client to FigVam?",html);
-        var form=parameters.Select(p=>new KeyValuePair<string,string>(p.Key,p.Value!)).ToList();
-        var csrf=Regex.Match(html, @"name=""(?<name>[^""]+)"" value=""(?<value>[^""]+)""");
-        // The anti-forgery field is the only double-quoted hidden field in the consent form.
-        Assert.True(csrf.Success);
-        form.Add(new(csrf.Groups["name"].Value,WebUtility.HtmlDecode(csrf.Groups["value"].Value)));
-        using (var deniedConsent=await browser.PostAsync("/connect/authorize",
-            new FormUrlEncodedContent(form.Append(new KeyValuePair<string,string>("decision","deny")))))
+        browser.DefaultRequestHeaders.Remove("X-CSRF-TOKEN");
+        using (var missingCsrf=await browser.PostAsync("/connect/authorize",
+            new FormUrlEncodedContent(parameters.Select(p=>new KeyValuePair<string,string>(p.Key,p.Value!))
+                .Append(new("decision","allow")))))
+            Assert.Equal(HttpStatusCode.BadRequest,missingCsrf.StatusCode);
+        browser.DefaultRequestHeaders.Add("X-CSRF-TOKEN",session.GetProperty("csrfToken").GetString());
+
+        // The real browser enforces form-action across redirects; HttpClient does not.
+        // Catch the exact registered callback without sending test credentials to the client.
+        using var playwright=await Playwright.CreateAsync();
+        await using var chromium=await playwright.Chromium.LaunchAsync(new() { Headless=true,
+            ExecutablePath=Environment.GetEnvironmentVariable("FIGVAM_TEST_CHROMIUM_EXECUTABLE") });
+        var callbackOrigin=new Uri(redirectUri).GetLeftPart(UriPartial.Authority);
+        var consentCookies=browserHandler.CookieContainer.GetCookies(probe.BaseAddress!).Cast<System.Net.Cookie>()
+            .Select(cookie=>new Microsoft.Playwright.Cookie { Name=cookie.Name,Value=cookie.Value,
+                Domain=new Uri(probe.BaseAddress!.AbsoluteUri).Host,Path=cookie.Path,Secure=cookie.Secure,HttpOnly=cookie.HttpOnly }).ToArray();
+        async Task<Uri> Consent(bool allow)
         {
-            Assert.Equal(HttpStatusCode.Redirect,deniedConsent.StatusCode);
-            var error=QueryHelpers.ParseQuery(deniedConsent.Headers.Location!.Query);
-            Assert.Equal("access_denied",error["error"].ToString());
-            Assert.Equal(issuer,error["iss"].ToString());
+            await using var context=await chromium.NewContextAsync(new()
+            {
+                IgnoreHTTPSErrors=true, Locale=allow?"en-US":"ru-RU", ColorScheme=allow?ColorScheme.Light:ColorScheme.Dark,
+                ViewportSize=allow?new() { Width=1280,Height=720 }:new() { Width=320,Height=640 }
+            });
+            await context.AddCookiesAsync(consentCookies);
+            var page=await context.NewPageAsync();
+            var errors=new List<string>();
+            page.Console+=(_,message)=>{if(message.Type=="error"&&message.Text.Contains("Content Security Policy",StringComparison.OrdinalIgnoreCase))errors.Add(message.Text);};
+            // CDP intercepts the redirected request itself (Playwright routing only
+            // intercepts the first request in a redirect chain). No callback leaves the test.
+            var cdp=await context.NewCDPSessionAsync(page);
+            var received=new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
+            cdp.Event("Fetch.requestPaused").OnEvent+=async (_,message)=>
+            {
+                try
+                {
+                    var url=new Uri(message!.Value.GetProperty("request").GetProperty("url").GetString()!);
+                    await cdp.SendAsync("Fetch.fulfillRequest",new()
+                    {
+                        ["requestId"]=message!.Value.GetProperty("requestId").GetString()!,["responseCode"]=200,
+                        ["responseHeaders"]=new[]{new{name="Content-Type",value="text/html"}},
+                        ["body"]=Convert.ToBase64String(Encoding.UTF8.GetBytes("Callback received"))
+                    });
+                    received.TrySetResult(url);
+                }
+                catch(Exception error){received.TrySetException(error);}
+            };
+            await cdp.SendAsync("Fetch.enable",new(){["patterns"]=new[]{new{urlPattern=redirectUri+"?*",requestStage="Request"}}});
+            var response=await page.GotoAsync(new Uri(probe.BaseAddress!,authorize).AbsoluteUri);
+            Assert.NotNull(response);
+            Assert.Equal(200,response.Status);
+            var csp=await response.HeaderValueAsync("content-security-policy");
+            Assert.Equal("default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' "+callbackOrigin+"; base-uri 'none'; frame-ancestors 'none'",csp);
+            Assert.Equal(allow?"en":"ru",await page.Locator("html").GetAttributeAsync("lang"));
+            Assert.Contains(allow?"Connect":"Подключить",await page.Locator("h1").InnerTextAsync());
+            Assert.Contains(chatGpt?"ChatGPT":"Test OAuth client",await page.Locator("h1").InnerTextAsync());
+            Assert.Contains("test@example.invalid",await page.Locator(".oauth-account").InnerTextAsync());
+            Assert.Equal(3,await page.Locator(".oauth-card li").CountAsync());
+            Assert.Equal(allow?"rgb(255, 255, 255)":"rgb(32, 40, 54)",
+                await page.Locator(".oauth-card").EvaluateAsync<string>("el => getComputedStyle(el).backgroundColor"));
+            Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
+            await page.GetByRole(AriaRole.Button,new() { Name=allow?"Allow access":"Отмена",Exact=true }).ClickAsync();
+            Uri destination;
+            try { destination=await received.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (TimeoutException) { throw new InvalidOperationException("OAuth callback was not reached: "+string.Join("; ",errors)); }
+            Assert.Equal(redirectUri,destination.GetLeftPart(UriPartial.Path));
+            Assert.Empty(errors);
+            return destination;
         }
-        form.Add(new("decision","allow"));
-        using var consent=await browser.PostAsync("/connect/authorize",new FormUrlEncodedContent(form));
-        Assert.Equal(HttpStatusCode.Redirect,consent.StatusCode);
-        var callback=QueryHelpers.ParseQuery(consent.Headers.Location!.Query);
+        var deniedCallback=QueryHelpers.ParseQuery((await Consent(false)).Query);
+        Assert.Equal("access_denied",deniedCallback["error"].ToString());
+        Assert.Equal(issuer,deniedCallback["iss"].ToString());
+        Assert.Equal("test-state",deniedCallback["state"].ToString());
+        var callback=QueryHelpers.ParseQuery((await Consent(true)).Query);
         Assert.Equal("test-state",callback["state"].ToString());
         Assert.Equal(issuer,callback["iss"].ToString());
         var code=callback["code"].ToString();Assert.NotEmpty(code);
@@ -188,6 +242,22 @@ public sealed class McpOAuthProtocolTests
         }
         using(var init=await Rpc(access,new{jsonrpc="2.0",id=1,method="initialize",@params=new{protocolVersion="2025-11-25",capabilities=new{},clientInfo=new{name="Test",version="1"}}}))
             Assert.True(init.IsSuccessStatusCode,await init.Content.ReadAsStringAsync());
+        using(var listed=await Rpc(access,new{jsonrpc="2.0",id=2,method="tools/list"}))
+        {
+            Assert.True(listed.IsSuccessStatusCode,await listed.Content.ReadAsStringAsync());
+            Assert.Contains("create_document",await listed.Content.ReadAsStringAsync());
+        }
+        var createdDocument=Guid.NewGuid();
+        using(var created=await Rpc(access,new{jsonrpc="2.0",id=3,method="tools/call",@params=new
+        {
+            name="create_document",arguments=new{newDocumentId=createdDocument,name="OAuth browser acceptance"}
+        }}))
+        {
+            var content=await created.Content.ReadAsStringAsync();
+            Assert.True(created.IsSuccessStatusCode,content);
+            Assert.DoesNotContain("\"isError\":true",content);
+            Assert.Contains(createdDocument.ToString(),content);
+        }
         var rotated=await Token(("grant_type","refresh_token"),("client_id",clientId),("refresh_token",refresh),("resource",resource));
         var connections=(await browser.GetFromJsonAsync<JsonElement>(McpTestAccess.Path)).GetProperty("connections");
         Assert.Single(connections.EnumerateArray());
