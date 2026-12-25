@@ -1827,8 +1827,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .diagnostic-popup #diagnostics-error { color:var(--ui-base-error); }
 .diagnostic-popup #diagnostics-error:empty,.diagnostic-popup #diagnostics-status:empty { display:none; }
 
-}
-
 /* Full-page settings: shared left navigation, four independent sections. */
 .settings-workspace[hidden], .settings-workspace [hidden] { display:none !important; }
 .settings-workspace { display:grid; grid-template-columns:200px minmax(0,1fr); flex:1; min-height:0; min-width:0; background:var(--ui-surface); }
@@ -2298,3 +2296,4 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 
 /* The quota status already explains read-only mode; avoid a redundant persistent toast. */
 body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { display:none; }
+}

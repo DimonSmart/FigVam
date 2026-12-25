@@ -22,8 +22,8 @@ test('Basic Controls Gallery uses real templates in both themes and Form Showcas
   await page.goto('/documents/'+g.documentId);
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-  await page.locator('#screens .screen-select[data-screen-id="'+g.screens.form+'"]').click();
   const mcp=await openMcp(page,server,90_000);
+  await page.locator('#screens .screen-select[data-screen-id="'+g.screens.form+'"]').click();
   const c=g.controls;
   const before=await mcp.call('render_screen',{screenId:g.screens.form,revision:g.revision});
   const after=await mcp.call('simulate_preview',{responseMode:'Full',screenId:g.screens.form,revision:g.revision,includeImage:true,events:[
@@ -46,6 +46,7 @@ test('Basic Controls Gallery uses real templates in both themes and Form Showcas
   const preview=page.locator('#preview-viewport [data-preview-screen="'+g.screens.form+'"]');
   const owner=id=>preview.locator('[data-visual-node="'+id+'"]');
   const check=owner(c.checkbox).getByRole('checkbox');
+  await expect(check).toBeVisible();
   await check.click();
   await expect(check).toHaveAttribute('aria-checked','true');
   await owner(c.radioB).getByRole('radio').click();

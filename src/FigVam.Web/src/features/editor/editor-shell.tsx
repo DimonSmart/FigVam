@@ -183,7 +183,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   },[documentPanel]);
   useEffect(()=>{if(documentPanel==='rename'&&(!canEditDocument(state.role)||state.quotaReadOnly))shell.documentPanel.publish(null);},[documentPanel,state.role,state.quotaReadOnly,shell]);
   const canEdit=canEditDocument(state.role)&&!state.quotaReadOnly;
-  const connectionLabel=state.connectionState==='connected'?'Подключено':state.connectionState==='recovering'?'Восстановление соединения':state.connectionState==='offline'?'Связь прервана':'Соединение…';
+  const connectionLabel=state.connectionState==='connected'?'Подключено':state.connectionState==='recovering'?'Восстановление соединения':state.connectionState==='offline'?'Связь прервана':state.connectionState==='idle'?'':'Соединение…';
   const documentRole=state.role==='Owner'?'Владелец':state.role==='Editor'?'Редактор':state.role==='Viewer'?'Просмотр':state.role;
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);

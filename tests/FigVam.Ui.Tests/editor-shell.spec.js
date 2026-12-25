@@ -843,7 +843,9 @@ test('compact workspace command bars keep document tools and screen status out o
     await expect(page.locator('.workspace-command-bar #open-preview')).toBeVisible();
     await expect(page.locator('#undo')).toHaveCount(1);
     await expect(page.locator('#open-preview')).toHaveCount(1);
-    await expect(status).toHaveCount(0);
+    await expect(status).toBeVisible();
+    await expect(status.locator('#editor-storage-warning')).toBeVisible();
+    await expect(status.locator('#diagnostics-trigger')).toHaveCount(0);
   }
   await page.getByRole('tab',{name:'Редактор',exact:true}).click();
   await expect(drawing.locator('#undo')).toBeVisible();

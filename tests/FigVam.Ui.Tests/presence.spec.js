@@ -1,5 +1,4 @@
 const { test, expect, bearer } = require('./fixtures');
-const { fulfillLayerPage } = require('./layer-fixture');
 const { show } = require('./ui-panels');
 const { randomUUID } = require('node:crypto');
 async function create(request) { const id = randomUUID(); expect((await request.post('/api/v1/documents', { headers: { Authorization: `Bearer ${bearer}` }, data: { documentId: id, name: 'Presence' } })).ok()).toBeTruthy(); return id; }
@@ -23,7 +22,8 @@ test('publishes changes, recovers and removes expired participants', async ({ pa
     else await route.fulfill({ json: { code: 'PRESENCE', participants } });
   });
   const nodeId = randomUUID();
-  await page.route('**/nodes?*', route => fulfillLayerPage(route, [{ id: nodeId, name: 'Layer', kind: 'FixtureLeaf', childCount: 0 }]));
+  const added = await request.post(`/api/v1/documents/${id}/commands/add-node`, { headers: { Authorization: `Bearer ${bearer}` }, data: { commandId: randomUUID(), nodeId, parentId: screenId, kind: 'Frame', name: 'Layer' } });
+  expect(added.ok(), await added.text()).toBeTruthy();
   await open(page, id);
   await expect(page.locator('#presence-list')).toContainText('Другой');
   await show(page,'share');
@@ -50,7 +50,7 @@ test('publishes changes, recovers and removes expired participants', async ({ pa
     Math.abs(u.cursor.x - (50 - geometry.x) / geometry.scale) < 1 &&
     Math.abs(u.cursor.y - (60 - geometry.y) / geometry.scale) < 1)).toBeTruthy();
   participants = []; await expect(page.locator('#presence-list li')).toHaveCount(0);
-  await expect(page.locator('#revision')).toContainText('ревизия 2');
+  await expect(page.locator('#revision')).toContainText('ревизия 3');
 });
 test('ignores a late presence response after document switching', async ({ page, request }) => {
   const first = await create(request), second = await create(request); let release;

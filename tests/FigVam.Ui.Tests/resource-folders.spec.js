@@ -1,5 +1,6 @@
 const {test,expect,bearer}=require('./fixtures');
 const {randomUUID}=require('node:crypto');
+const {show}=require('./ui-panels');
 
 for(const kind of ['tokens','images']){
   const tokens=kind==='tokens',mode=tokens?'tokens':'images',separator=tokens?'.':'/';
@@ -23,7 +24,7 @@ for(const kind of ['tokens','images']){
     await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
     await page.getByRole('button',{name:'Продолжить',exact:true}).click();
     await expect(page.locator('#editor-view')).toBeVisible();
-    await page.locator('#document-mode-'+mode).click();
+    await show(page,mode);
     const workspace=page.locator(tokens?'#token-workspace':'#image-workspace');
     const tree=workspace.locator('.resource-folder-tree');
     await expect(tree.getByRole('button',{name:rootName,exact:true})).toBeVisible();
@@ -105,7 +106,7 @@ for(const kind of ['tokens','images']){
     await page.reload();
     await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
     await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-    await page.locator('#document-mode-'+mode).click();
+    await show(page,mode);
     await expect(f.folder('Persisted')).toBeVisible();
     await expect.poll(f.manifest).toMatchObject({[one]:'Primary',[two]:['Target','Secondary'].join(separator),[three]:['Target','Third'].join(separator)});
   });

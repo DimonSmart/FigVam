@@ -31,9 +31,11 @@ test('creates a named document, renders text safely, opens a stable URL and forg
   await page.screenshot({ path: testInfo.outputPath('editor-mobile.png'), fullPage: true });
   const url = page.url();
   expect(url).not.toContain(bearer);
-  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+  // UI preferences may persist, but credentials must remain in memory.
+  const stored = await page.evaluate(() => [JSON.stringify(localStorage), JSON.stringify(sessionStorage)]);
+  for (const storage of stored) expect(storage).not.toContain(bearer);
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Открыть рабочее пространство' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible();
   await expect(page.getByLabel('Bearer-токен', { exact: true })).toHaveValue('');
   await login(page);
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('<img src=x onerror=alert(1)>');

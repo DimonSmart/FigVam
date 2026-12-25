@@ -509,7 +509,7 @@ test('collection usage references stay authored once as fixtures grow and empty'
     return (await response.json()).items.filter(item => ['CollectionItem', 'CollectionEmptyView', 'CollectionGroupHeader'].includes(item.kind)).map(item => item.usageKey).sort();
   };
   const readRepeater = async () => mcp('evaluate_repeater', { nodeId: gallery.collection.owner, revision, offset: 0, limit: 100 });
-  const fixtureRowCount = async () => JSON.parse((await mcp('get_dataset_fixture', { datasetId: gallery.collection.datasetId, revision })).fixtureJson).rows.length;
+  const fixtureRowCount = async () => JSON.parse((await mcp('get_dataset_fixture', { datasetId: gallery.collection.datasetId, revision, full: true })).fixtureJson).rows.length;
   const initialKeys = await referenceKeys();
   expect(initialKeys).toHaveLength(3);
   expect(await fixtureRowCount()).toBe(3);
