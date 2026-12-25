@@ -24,9 +24,6 @@ public sealed class AtomicNodeCommandTests : IDisposable
         var handler = await Initialize(journal);
         var assetId = Guid.NewGuid();
         var create = new AddNodeCommand(documentId, Guid.NewGuid(), screenId, nodeId, "Image");
-        var missing = await handler.HandleAsync(create, owner);
-        Assert.Equal("REQUIRED_PROPERTY", missing.Code);
-        Assert.Equal("asset", missing.Property);
         var properties = Geometry(10, 20, 100, 50);
         properties["asset"] = new NodeAssetValue(assetId);
         properties["fit"] = new NodeEnumValue("Cover");
@@ -70,6 +67,27 @@ public sealed class AtomicNodeCommandTests : IDisposable
         Assert.Empty((await Journal().ReadAsync(documentId))!.Document.Nodes);
         Assert.Equal(6, (await handler.HandleAsync(new RedoDocumentCommand(documentId, Guid.NewGuid()), owner)).Revision);
         Assert.Equal(image.Properties, Assert.Single((await Journal().ReadAsync(documentId))!.Document.Nodes).Properties);
+    }
+
+    [Fact]
+    public async Task ImageWithoutAssetIsValidAndCanBeAssignedAndCleared()
+    {
+        var journal = Journal();
+        var handler = await Initialize(journal);
+        var created = await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), screenId, nodeId, "Image"), owner);
+        Assert.True(created.Accepted, created.Code);
+        Assert.False(Assert.Single((await Journal().ReadAsync(documentId))!.Document.Nodes).Properties.ContainsKey("asset"));
+        var assetId = Guid.NewGuid();
+        Assert.True((await handler.HandleAsync(new UploadDocumentAssetCommand(documentId, Guid.NewGuid(), assetId,
+            "image/png", DocumentAssetTests.Png()), owner)).Accepted);
+        var assigned = await handler.HandleAsync(new SetNodePropertyCommand(documentId, Guid.NewGuid(), nodeId,
+            "asset", new NodeAssetValue(assetId)), owner);
+        Assert.True(assigned.Accepted, assigned.Code);
+        Assert.Equal(new NodeAssetValue(assetId), Assert.Single((await Journal().ReadAsync(documentId))!.Document.Nodes).Properties["asset"]);
+        var cleared = await handler.HandleAsync(new RemoveNodePropertiesCommand(documentId, Guid.NewGuid(), nodeId,
+            ["asset"], assigned.Revision!.Value), owner);
+        Assert.True(cleared.Accepted, cleared.Code);
+        Assert.False(Assert.Single((await Journal().ReadAsync(documentId))!.Document.Nodes).Properties.ContainsKey("asset"));
     }
 
     [Fact]

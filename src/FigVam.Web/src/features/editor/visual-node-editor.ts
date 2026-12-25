@@ -291,7 +291,9 @@ export function createVisualNodeEditor({
       paletteControlKey = key;
     }
     const properties = model?.kinds.get(palette.kind)?.properties ?? {};
-    const required = Object.fromEntries(Object.entries(properties).filter(([, definition]) => definition?.required));
+    // The primary image picker stays visible even when an empty Image is legal.
+    const required = Object.fromEntries(Object.entries(properties).filter(([, definition]) =>
+      definition?.required || definition?.type === 'Asset'));
     paletteFields = renderFields(models.required, required, null, palette, 'visual-required', paletteFields);
     const optional = Object.fromEntries(Object.entries(properties)
       .filter(([, definition]) => definition && !definition.required && definition.tokenType != null &&
@@ -354,7 +356,10 @@ export function createVisualNodeEditor({
         definition.type==='TokenReference'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
       const canClearBorderStyle=prefix==='visual-property'&&name==='borderStyle'&&definition.type==='StyleReference'&&
         !definition.required&&!context.variantId&&!context.authoringRoot;
-      const signature=JSON.stringify([definition,choices,Boolean(state),context.theme,canClearBorderStyle]);
+      const canClearImage=prefix==='visual-property'&&definition.type==='Asset'&&!definition.required&&
+        !context.variantId&&!context.authoringVariant&&!boundParameter(node?.id,name);
+      const canClearReference=canClearBorderStyle||canClearImage;
+      const signature=JSON.stringify([definition,choices,Boolean(state),context.theme,canClearReference]);
       const visual=prefix==='visual-property'&&node?getCanvasModel()?.nodes.get(node.id):undefined;
       const componentPlacement=visual&&visual.designComponentOwnerId===node?.id&&instanceInspectorFields.has(name)?visual?.properties[name]:undefined;
       const inherited=inheritedValue(name),initial=inherited??values?.[name]??componentPlacement;
@@ -365,13 +370,14 @@ export function createVisualNodeEditor({
         const spec=createNodeValueSpec(name,controlDefinition,model,initial,prefix);
         if(prefix==='visual-property'&&definition.type==='StyleReference'&&spec.kind==='scalar')spec.manageStyle=true;
         if(canClearBorderStyle&&spec.kind==='scalar'&&spec.choices?.length)spec.placeholder='Без стиля';
+        if(prefix==='visual-property'&&definition.type==='Asset'&&spec.kind==='scalar'&&!canClearImage)spec.required=true;
         field={...createValueField(spec,prefix+'-'+name,{onEdit:update,validateInitial:values?.[name]?.type==='token'}),signature,valueSignature};
         function update(kind:EditKind){
           if(!state||prefix==='visual-property'&&model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked')return;
           const raw = field.read();
           const automaticField = prefix === 'visual-property';
           const discrete = kind === 'discrete' || kind === 'commit';
-          if(canClearBorderStyle&&discrete&&raw===''&&field.readBaseline()&&node){
+          if(canClearReference&&discrete&&raw===''&&field.readBaseline()&&node){
             const current=getContext();
             // The empty option removes a saved reference; it is not a literal value to autosave.
             field.write(field.lastRaw??field.readBaseline());
@@ -595,7 +601,7 @@ export function createVisualNodeEditor({
     for (const [name, field] of inspectorFields) field.setDisabled(!editable || !!context.authoringVariant&&!boundParameter(node?.id,name) || Boolean(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked') || Boolean(op && !op.canvas && !op.auto) || ((name==='width'||name==='height')&&!isFixedAxis(name)));
     for(const [name,field] of inspectorFields)field.setActionsDisabled(blocked||!!context.authoringVariant||!!boundParameter(node?.id,name)||!!(model&&node&&inheritedLock(model,node.id)&&name!=='editorLocked'));
     const validParent = model?.kinds.size && eligibleParent();
-    const requiredReady = [...paletteFields.values()].every(field => field.validate(false).value !== undefined);
+    const requiredReady = [...paletteFields.values()].every(field => !field.validate(false).error);
     const optionalReady = [...paletteOptionalFields].every(([name, field]) =>
       !palette?.values.has(name) || field.validate(false).value !== undefined);
     addDisabled=paletteBlocked||!validParent||!requiredReady||!optionalReady;
