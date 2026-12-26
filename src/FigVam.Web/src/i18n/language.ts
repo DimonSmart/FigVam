@@ -1,13 +1,15 @@
 import { messages as en } from './en';
 import { messages as ru } from './ru';
+import { messages as es } from './es';
 
-export type ApplicationLanguage = 'en' | 'ru';
+export type ApplicationLanguage = 'en' | 'ru' | 'es';
+const catalogs: Record<ApplicationLanguage, Readonly<Record<string, string>>> = { en, ru, es };
 const storageKey = 'figvam.applicationLanguage';
 const cookieName = 'figvam-language';
 
 export function supportedLanguage(value: string | null | undefined): ApplicationLanguage | undefined {
   const language = value?.toLowerCase().split('-')[0];
-  return language === 'en' || language === 'ru' ? language : undefined;
+  return language === 'en' || language === 'ru' || language === 'es' ? language : undefined;
 }
 
 export function readLanguage(): ApplicationLanguage {
@@ -49,7 +51,7 @@ export function chooseApplicationLanguage(language: ApplicationLanguage) {
  * copied verbatim; dataset data, authored node text, IDs and API values never
  * go through the catalog. Source phrases are the stable catalog keys. */
 export function translateMessage(language: ApplicationLanguage, source: string, ...args: unknown[]): string {
-  const catalog = language === 'en' ? en : ru;
+  const catalog = catalogs[language];
   const message = Object.hasOwn(catalog,source) ? catalog[source]! : source;
   return message.replace(/\{(\d+)\}/g,(match,index:string)=>{
     const i=Number(index);

@@ -8,6 +8,7 @@ export function ApplicationLanguageSwitch({ id }: { id: string }) {
       onChange={event=>chooseApplicationLanguage(event.currentTarget.value as ApplicationLanguage)}>
       <option value="en" lang="en">English</option>
       <option value="ru" lang="ru">Русский</option>
+      <option value="es" lang="es">Español</option>
     </select>
   </label>;
 }

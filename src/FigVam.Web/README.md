@@ -85,7 +85,7 @@ A complete revision published by another concurrent synchronization satisfies a 
 
 ## Interface languages
 
-English (`en`) and Russian (`ru`) share the same application, with one small
+English (`en`), Russian (`ru`) and Spanish (`es`) share the same application, with one small
 localization module in `src/i18n/`. The language selector is available before
 sign-in, in the document catalog and in Settings → Interface. The initial
 language follows the browser's supported language preferences, with English
@@ -97,8 +97,8 @@ protection still applies. The local bearer flow continues to require sign-in
 after a full reload and never persists a bearer token in storage.
 
 Use `t(source, ...values)` from `i18n/language` for application-owned text, aria
-labels, help and errors. Add the other-language translation to `en.ts` or
-`ru.ts`, keyed by the exact source phrase. For interpolation use numbered
+labels, help and errors. Add translations to the relevant `en.ts` or
+`ru.ts` catalog and to `es.ts`, keyed by the exact source phrase. For interpolation use numbered
 placeholders (for example `t("Страница {0}", page)`); do not concatenate translated
 sentences where grammar depends on a value. Keep wire identifiers, option
 values, document names, node text, dataset content, Markdown/DSL syntax and

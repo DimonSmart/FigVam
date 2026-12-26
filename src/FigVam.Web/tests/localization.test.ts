@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import ts from 'typescript';
 import { messages as en } from '../src/i18n/en';
 import { messages as ru } from '../src/i18n/ru';
+import { messages as es } from '../src/i18n/es';
 import { supportedLanguage,translateMessage } from '../src/i18n/language';
 
 function sourceFiles(root:string):string[]{
@@ -15,12 +16,13 @@ function sourceFiles(root:string):string[]{
 }
 const placeholders=(s:string)=>Array.from(s.matchAll(/\{\d+\}/g),m=>m[0]).sort();
 describe('FigVam localization',()=>{
-  it('accepts only English and Russian',()=>{
-    expect(['ru-RU','en-US','es-ES','EN-gb',undefined].map(supportedLanguage)).toEqual(['ru','en',undefined,'en',undefined]);
+  it('accepts English, Russian and Spanish',()=>{
+    expect(['ru-RU','en-US','es-ES','EN-gb','fr-FR',undefined].map(supportedLanguage)).toEqual(['ru','en','es','en',undefined,undefined]);
   });
   it('interpolates values without translating or parsing authored content',()=>{
     expect(translateMessage('en','Страница {0}',3)).toBe('Page 3');
     expect(translateMessage('ru','Страница {0}',3)).toBe('Страница 3');
+    expect(translateMessage('es','Страница {0}',3)).toBe('Página 3');
     const authored='Документы {0} <script>';
     expect(translateMessage('en','Слои · {0}',authored)).toContain(authored);
     expect(translateMessage('en','unknown authored content')).toBe('unknown authored content');
@@ -30,7 +32,7 @@ describe('FigVam localization',()=>{
     const technical=new Set(['px','Playground /','Playground','Preview','Aa','B)','; x=',', y=',
       'true','false','CSV','JSON (.json)','NormalizedValue (number)','NormalizedValue (percent)',
       '[{"type":"property","name":"items"}]','[{"type":"property","name":"image"}]',
-      'TabControl','ID','figvam','client-name','Markdown','v','DSL','English','Русский','HEX','OK','A']);
+      'TabControl','ID','figvam','client-name','Markdown','v','DSL','English','Русский','Español','HEX','OK','A']);
     const untranslated:string[]=[];
     for(const path of sourceFiles(join(process.cwd(),'src'))){
       const tree=ts.createSourceFile(path,readFileSync(path,'utf8'),ts.ScriptTarget.Latest,true);
@@ -47,11 +49,12 @@ describe('FigVam localization',()=>{
     expect(untranslated).toEqual([]);
   });
   it('preserves placeholders and checks every statically declared UI message',()=>{
-    for(const catalog of [en,ru])
+    for(const catalog of [en,ru,es])
       for(const [source,target] of Object.entries(catalog)){
         expect(target.trim(),source).not.toBe('');
         expect(placeholders(target),source).toEqual(placeholders(source));
       }
+    expect(Object.keys(es).sort()).toEqual([...new Set([...Object.keys(en),...Object.keys(ru)])].sort());
     const missing:string[]=[];
     for(const path of sourceFiles(join(process.cwd(),'src'))){
       const tree=ts.createSourceFile(path,readFileSync(path,'utf8'),ts.ScriptTarget.Latest,true);

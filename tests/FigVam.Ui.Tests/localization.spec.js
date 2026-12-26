@@ -3,7 +3,7 @@ const {randomUUID}=require('node:crypto');
 
 test.use({locale:'en-US'});
 
-test('English and Russian application chrome persist independently of document content',async({page,request})=>{
+test('English, Russian and Spanish application chrome persist independently of document content',async({page,request})=>{
   const id=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),nodeId=randomUUID();
   const headers={Authorization:'Bearer '+bearer};
   const base='/api/v1/documents/'+id;
@@ -40,6 +40,19 @@ test('English and Russian application chrome persist independently of document c
   await expect(page.locator('#document-mode-settings')).toContainText('Настройки');
   await expect(page.locator('[data-visual-node="'+nodeId+'"]')).toContainText('Не переводить / Do not translate');
   const before=await (await request.get(base+'/document.json',{headers})).json();
+  await page.locator('#document-mode-settings').click();
+  await page.locator('#settings-section-appearance').click();
+  await page.locator('#application-language-settings').selectOption('es');
+  await expect(page.locator('html')).toHaveAttribute('lang','es');
+  await signIn();
+  await expect(page.locator('#document-title')).toHaveText('Русский документ / English title');
+  await expect(page.locator('#document-mode-settings')).toContainText('Ajustes');
+  await expect(page.locator('[data-visual-node="'+nodeId+'"]')).toContainText('Не переводить / Do not translate');
+  await page.locator('#document-mode-settings').click();
+  await page.locator('#settings-section-appearance').click();
+  await page.locator('#application-language-settings').selectOption('ru');
+  await expect(page.locator('html')).toHaveAttribute('lang','ru');
+  await signIn();
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang','ru');
   await signIn();
@@ -56,7 +69,7 @@ test('English and Russian application chrome persist independently of document c
 });
 
 test('unsupported browser language falls back to English; explicit language works before sign-in',async({browser,server})=>{
-  const context=await browser.newContext({locale:'es-ES',viewport:{width:320,height:640}});
+  const context=await browser.newContext({locale:'fr-FR',viewport:{width:320,height:640}});
   try {
     const page=await context.newPage();
     await page.goto(server.url);
@@ -73,5 +86,20 @@ test('unsupported browser language falls back to English; explicit language work
     await expect(page.getByRole('heading',{name:'Документы',exact:true})).toBeVisible();
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await expect(page.locator('#application-language-root')).toBeVisible();
+  }finally{await context.close();}
+});
+
+test('Spanish browser language is detected before sign-in and on mobile',async({browser,server})=>{
+  const context=await browser.newContext({locale:'es-ES',viewport:{width:320,height:640}});
+  try {
+    const page=await context.newPage();
+    await page.goto(server.url);
+    await expect(page.locator('html')).toHaveAttribute('lang','es');
+    await expect(page.getByLabel('Token de acceso',{exact:true})).toBeVisible();
+    await page.locator('#token').fill(bearer);
+    await page.locator('#authentication-form button[type=submit]').click();
+    await expect(page.getByRole('heading',{name:'Documentos',exact:true})).toBeVisible();
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await expect(page.locator('#application-language-root')).toHaveValue('es');
   }finally{await context.close();}
 });
