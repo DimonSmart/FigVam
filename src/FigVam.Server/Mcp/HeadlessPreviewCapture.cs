@@ -11,7 +11,7 @@ namespace FigVam.Server.Mcp;
 // All browser inputs are read through revision-pinned, authorized document queries.
 public sealed class HeadlessPreviewCapture(IConfiguration configuration,
     IDocumentStructureQueries queries, IDocumentTokenQueries tokens, IDocumentAssets assets,
-    IDocumentPreviewFactory previews, PlaywrightPreviewBrowser browser) : IScreenCaptureService
+    IDocumentPreviewFactory previews, PlaywrightPreviewBrowser browser, ILogger<HeadlessPreviewCapture> logger) : IScreenCaptureService
 {
     private readonly SemaphoreSlim slots = new(Math.Clamp(configuration.GetValue("Mcp:RenderConcurrency", 2), 1, 16));
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -41,8 +41,11 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         { return (new(grant.CaptureRevoked.IsCancellationRequested ? "ACCESS_DENIED" : "CAPTURE_TIMEOUT"), null); }
         catch (PreviewBrowserUnavailableException) { return (new("RENDER_UNAVAILABLE"), null); }
-        catch (Exception error) when (error is IOException or Microsoft.Playwright.PlaywrightException or InvalidOperationException or TimeoutException)
-        { return (new("CAPTURE_FAILED"), null); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or Microsoft.Playwright.PlaywrightException or InvalidOperationException or TimeoutException)
+        {
+            logger.LogWarning("Render capture failed ({CaptureKind}, {ExceptionType}).", "Asset", error.GetType().Name);
+            return (new("CAPTURE_FAILED"), null);
+        }
         finally { if (acquired) slots.Release(); }
     }
 
@@ -220,6 +223,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
         catch (System.TimeoutException) { return new("CAPTURE_TIMEOUT"); }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or Microsoft.Playwright.PlaywrightException or InvalidOperationException or FormatException)
         {
+            logger.LogWarning("Render capture failed ({CaptureKind}, {ExceptionType}).", "Screen", error.GetType().Name);
             return new("CAPTURE_FAILED");
         }
         finally { if (acquired) slots.Release(); }

@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using Microsoft.Playwright;
 
 namespace FigVam.Server.Mcp;
@@ -35,15 +36,17 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
                 });
                 return browser;
             }
-            catch (Exception error) when (error is PlaywrightException or IOException or InvalidOperationException)
+            catch (Exception error) when (error is PlaywrightException or IOException or InvalidOperationException or UnauthorizedAccessException or Win32Exception)
             {
                 // Log only a fixed classification of launch errors, never the
                 // capture snapshot, document data, browser arguments or credentials.
-                var category = error.Message.Contains("Executable doesn't exist", StringComparison.OrdinalIgnoreCase) ? "ExecutableMissing" :
+                var category = error is Win32Exception { NativeErrorCode: 13 or 5 } or UnauthorizedAccessException ? "PermissionDenied" :
+                    error is Win32Exception { NativeErrorCode: 2 } || error.Message.Contains("Executable doesn't exist", StringComparison.OrdinalIgnoreCase) ? "ExecutableMissing" :
                     error.Message.Contains("Timeout", StringComparison.OrdinalIgnoreCase) ? "LaunchTimeout" :
                     error.Message.Contains("sandbox", StringComparison.OrdinalIgnoreCase) ? "Sandbox" :
                     error.Message.Contains("Target page, context or browser has been closed", StringComparison.OrdinalIgnoreCase) ? "BrowserClosed" : "Other";
-                logger.LogWarning("Server Chromium launch failed ({Category}, {ExceptionType}).", category, error.GetType().Name);
+                logger.LogWarning("Server Chromium launch failed ({Category}, {ExceptionType}). Native error: {NativeError}.",
+                    category, error.GetType().Name, (error as Win32Exception)?.NativeErrorCode);
                 playwright?.Dispose();
                 playwright = null;
                 throw new PreviewBrowserUnavailableException();

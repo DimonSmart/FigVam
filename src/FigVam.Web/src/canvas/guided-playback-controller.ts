@@ -19,6 +19,14 @@ export function createGuidedPlayback(options:Options) {
   type GuidedRun={scenario:GuidedScenario;mode:GuidedMode;index:number;busy:boolean;settings:GuidedPresentation;blocked?:string};
   let guided:GuidedRun|null=null, guidedTimer:ReturnType<typeof setTimeout>|undefined;
   let renderedGuidedScreen:string|null=null;
+  // A screen can stay open while its runtime state changes every visible node.
+  // Only inspect targets after the confirmed session version has been mounted.
+  function renderedCurrentSession(){
+    const confirmed=options.confirmed();
+    return !!confirmed&&options.screenId()!==undefined&&options.screenId()===renderedGuidedScreen&&
+      options.host.dataset.previewSessionId===confirmed.sessionId&&
+      options.host.dataset.previewSessionVersion===String(confirmed.version);
+  }
   let highlight:HTMLElement|null=null;
   function clearGuidedTarget(){
     highlight?.removeAttribute('data-guided-target');highlight=null;
@@ -63,7 +71,7 @@ export function createGuidedPlayback(options:Options) {
     const run=guided;if(!run)return;
     const step=run.scenario.steps[run.index];
     const currentScreen=options.screenId();
-    const loaded=currentScreen!==undefined&&currentScreen===renderedGuidedScreen;
+    const loaded=renderedCurrentSession();
     let visual:HTMLElement|null=null;
     if(step&&loaded&&!run.blocked&&!run.busy){
       if(guidedNeedsScreen(step)&&currentScreen!==step.screenId)run.blocked='Для этого шага нужен другой экран. Проверьте переход в прототипе.';
@@ -101,7 +109,7 @@ export function createGuidedPlayback(options:Options) {
   function advanceGuided(){
     const run=guided,step=run?.scenario.steps[run.index],result=options.confirmed();
     if(!run||!step||!result||run.blocked||run.busy||
-      !renderedGuidedScreen||options.screenId()!==renderedGuidedScreen||guidedNeedsScreen(step)&&renderedGuidedScreen!==step.screenId)return;
+      !renderedCurrentSession()||guidedNeedsScreen(step)&&renderedGuidedScreen!==step.screenId)return;
     if(guidedPresentationOnly(step.action)||step.action==='require'){settleGuided(run,step,result);return;}
     if(run.mode==='try')return;
     const target=targetForStep(step);

@@ -1,0 +1,25 @@
+name: Hosted renderer
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/hosted-render-smoke.yml'
+      - '.github/workflows/ci.yml'
+      - 'deploy/verify-render.py'
+      - 'deploy/playwright-seccomp.json'
+      - 'src/FigVam.Server/Dockerfile'
+      - 'src/FigVam.Server/Mcp/PlaywrightPreviewBrowser.cs'
+      - 'src/FigVam.Server/Mcp/HeadlessPreviewCapture.cs'
+      - 'src/FigVam.Server/FigVam.Server.csproj'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f src/FigVam.Server/Dockerfile -t figvam-render-smoke .
+      - run: python3 deploy/verify-render.py figvam-render-smoke deploy/playwright-seccomp.json

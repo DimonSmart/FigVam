@@ -42,7 +42,7 @@ async function startServer(testInfo, logName, tunnelKey) {
     // Surface only the server's fixed Chromium failure classification in CI.
     // The full server log remains an attached test artifact.
     const logged=await readFile(logPath,'utf8');
-    for(const category of new Set(logged.match(/Server Chromium launch failed \((?:ExecutableMissing|LaunchTimeout|Sandbox|BrowserClosed|Other), (?:PlaywrightException|IOException|InvalidOperationException)\)\./g)??[]))
+    for(const category of new Set(logged.match(/Server Chromium launch failed \((?:ExecutableMissing|LaunchTimeout|Sandbox|BrowserClosed|PermissionDenied|Other), (?:PlaywrightException|IOException|InvalidOperationException|UnauthorizedAccessException|Win32Exception)\)\./g)??[]))
       console.warn(category);
   }
   try {

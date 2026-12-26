@@ -10,6 +10,56 @@ namespace FigVam.Server.Tests;
 public sealed class McpScreenCaptureProtocolTests
 {
     [Fact]
+    public async Task DriverStartFailureReturnsRendererUnavailableForBothMcpImageTools()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        // Existing but non-executable: Playwright's driver lookup succeeds, and
+        // Process.Start itself fails with an OS error rather than PlaywrightException.
+        var driver = Path.Combine(Path.GetTempPath(), $"figvam-invalid-driver-{Guid.NewGuid():N}.exe");
+        await File.WriteAllTextAsync(driver, "not an executable");
+        config["PLAYWRIGHT_NODEJS_PATH"] = driver;
+        try
+        {
+            await using var server = new ServerProcess(config);
+            await server.WaitUntilReadyAsync();
+            using var user = server.CreateClient();
+            user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key));
+            var doc = Guid.NewGuid();
+            (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Capture failure" })).EnsureSuccessStatusCode();
+            using var grant = await user.GrantDocumentAsync(doc);
+            grant.EnsureSuccessStatusCode();
+            var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+            await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+            {
+                Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+                TransportMode = HttpTransportMode.StreamableHttp,
+                AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+            }));
+            async Task<CallToolResult> Call(string name, object args)
+                => await mcp.CallToolAsync(name, JsonSerializer.SerializeToElement(args).EnumerateObject()
+                    .ToDictionary(p => p.Name, p => (object?)p.Value));
+            var page = (await Call("create_page", new { name = "Page" })).StructuredContent!.Value.GetProperty("pageId").GetGuid();
+            var screen = (await Call("create_screen", new { pageId = page, name = "Screen", width = 32, height = 32 }))
+                .StructuredContent!.Value.GetProperty("screenId").GetGuid();
+            var assetId = Guid.NewGuid();
+            const string svg = """<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="red"/></svg>""";
+            Assert.NotEqual(true, (await Call("upload_asset", new { assetId, svg })).IsError);
+            foreach (var result in new[]
+            {
+                await Call("render_screen", new { screenId = screen }),
+                await Call("get_asset_preview", new { assetId })
+            })
+            {
+                Assert.True(result.IsError);
+                Assert.Equal("RENDER_UNAVAILABLE", result.StructuredContent!.Value.GetProperty("code").GetString());
+                Assert.Empty(result.Content.OfType<ImageContentBlock>());
+            }
+        }
+        finally { File.Delete(driver); }
+    }
+
+    [Fact]
     public async Task ServerRendersWithoutAnEditorAndPreservesRevision()
     {
         using var key = RSA.Create(2048);
