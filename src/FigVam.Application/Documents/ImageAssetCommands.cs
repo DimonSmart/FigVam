@@ -10,7 +10,7 @@ public sealed record ReplaceImageAssetCommand(Guid DocumentId, Guid CommandId, l
 internal sealed partial class DocumentCommandOperations
 {
     public Task<CommandResult> HandleAsync(SetDocumentCoverCommand command, DocumentActor actor, CancellationToken ct = default)
-        => EditImages(command.DocumentId, command.CommandId, command.ExpectedRevision, actor, ct, document =>
+        => EditResources(command.DocumentId, command.CommandId, command.ExpectedRevision, actor, ct, document =>
         {
             if (command.AssetId is Guid id && !document.Assets.Any(a => a.Id == id && DocumentAssetValidator.IsImageContentType(a.ContentType)))
                 return ("ASSET_NOT_FOUND", null, [], null);
@@ -20,7 +20,7 @@ internal sealed partial class DocumentCommandOperations
     public Task<CommandResult> HandleAsync(UpdateImageAssetMetadataCommand command, DocumentActor actor, CancellationToken ct = default)
     {
         var names = command.Names?.ToDictionary(p => p.Key, p => p.Value);
-        return EditImages(command.DocumentId, command.CommandId, command.ExpectedRevision, actor, ct, document =>
+        return EditResources(command.DocumentId, command.CommandId, command.ExpectedRevision, actor, ct, document =>
         {
             if (names is not { Count: > 0 and <= DocumentAssetValidator.MaxAssets } ||
                 names.Any(p => !ImageAssetNames.IsValid(p.Value))) return ("INVALID_ASSET_NAME", null, [], null);
@@ -36,7 +36,7 @@ internal sealed partial class DocumentCommandOperations
     public Task<CommandResult> HandleAsync(DeleteImageAssetsCommand command, DocumentActor actor, CancellationToken ct = default)
     {
         var ids = command.AssetIds?.ToHashSet();
-        return EditImages(command.DocumentId, command.CommandId, command.ExpectedRevision, actor, ct, document =>
+        return EditResources(command.DocumentId, command.CommandId, command.ExpectedRevision, actor, ct, document =>
         {
             if (ids is not { Count: > 0 and <= DocumentAssetValidator.MaxAssets }) return ("INVALID_ID", null, [], null);
             if (ids.Any(id => !document.Assets.Any(a => a.Id == id && DocumentAssetValidator.IsImageContentType(a.ContentType))))
@@ -58,7 +58,7 @@ internal sealed partial class DocumentCommandOperations
     public Task<CommandResult> HandleAsync(ReplaceImageAssetCommand command, DocumentActor actor, CancellationToken ct = default)
     {
         var bytes = command.Content is { Length: > 0 and <= DocumentAssetValidator.MaxAssetBytes } ? command.Content.ToArray() : null;
-        return EditImages(command.DocumentId, command.CommandId, command.ExpectedRevision, actor, ct, document =>
+        return EditResources(command.DocumentId, command.CommandId, command.ExpectedRevision, actor, ct, document =>
         {
             var old = document.Assets.FirstOrDefault(a => a.Id == command.AssetId && DocumentAssetValidator.IsImageContentType(a.ContentType));
             if (old is null) return ("ASSET_NOT_FOUND", null, [], null);
@@ -73,7 +73,7 @@ internal sealed partial class DocumentCommandOperations
         });
     }
 
-    private Task<CommandResult> EditImages(Guid documentId, Guid commandId, long expectedRevision, DocumentActor actor, CancellationToken ct,
+    private Task<CommandResult> EditResources(Guid documentId, Guid commandId, long expectedRevision, DocumentActor actor, CancellationToken ct,
         Func<DocumentStructure, (string Code, DocumentStructure? Document, Guid[] Ids, DocumentAssetContent? Content)> edit)
     {
         CommandResult Result(string code, long? revision = null, Guid[]? ids = null) => new(documentId, commandId, code,

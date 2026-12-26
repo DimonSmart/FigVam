@@ -1,12 +1,16 @@
 using System.ComponentModel;
 using Microsoft.Playwright;
+using FigVam.Domain.Documents;
+using FigVam.Server.Documents;
+using FigVam.Application.Documents;
 
 namespace FigVam.Server.Mcp;
 
 internal sealed class PreviewBrowserUnavailableException : Exception { }
 
-// No HTTP server, file URLs, live document endpoints or credentials are exposed to
-// Chromium. Every permitted request is fulfilled from server-owned bytes in memory.
+// No live document endpoints or credentials are exposed to Chromium. The only
+// external requests admitted are exact validated font URLs belonging to this snapshot;
+// the bounded SSRF-protected downloader supplies ephemeral bytes without redirects.
 public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> logger) : IAsyncDisposable
 {
     private const string Origin = "https://figvam-render.invalid/";
@@ -56,7 +60,13 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
     }
 
     public async Task<byte[]> ScreenshotAsync(string snapshot, int width, int height, CancellationToken ct)
+        => (await ScreenshotWithFontsAsync(snapshot, width, height, [], ct)).Png;
+
+    internal async Task<(byte[] Png, IReadOnlyList<string> FontDiagnostics)> ScreenshotWithFontsAsync(
+        string snapshot, int width, int height, IReadOnlyCollection<string> externalFontUrls, CancellationToken ct)
     {
+        var allowed = externalFontUrls.Where(ExternalFontSource.IsAllowed).ToHashSet(StringComparer.Ordinal);
+        using var fontDownloader = new ExternalImageDownloader();
         var instance = await GetBrowserAsync(ct);
         ct.ThrowIfCancellationRequested();
         await using var context = await instance.NewContextAsync(new()
@@ -86,6 +96,20 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
                 await route.FulfillAsync(new() { ContentType = "text/html; charset=utf-8", Body = html });
             else if (route.Request.Method == "GET" && files.TryGetValue(route.Request.Url, out var file))
                 await route.FulfillAsync(new() { ContentType = file.ContentType, Path = file.Path });
+            else if (route.Request.Method == "GET" && allowed.Contains(route.Request.Url) && ExternalFontSource.IsAllowed(route.Request.Url))
+            {
+                // No original request headers are forwarded. No permissions, cookie,
+                // or document access tokens can cross this boundary.
+                try
+                {
+                    var (_, bytes) = await fontDownloader.DownloadFontAsync(route.Request.Url, ct);
+                    if (bytes is not null && SafeFontAsset.Inspect(Guid.NewGuid(), "font/woff2", bytes) is not null)
+                        await route.FulfillAsync(new() { ContentType = "font/woff2", BodyBytes = bytes,
+                            Headers = new Dictionary<string, string> { ["Access-Control-Allow-Origin"] = "*", ["X-Content-Type-Options"] = "nosniff" } });
+                    else await route.AbortAsync();
+                }
+                catch (OperationCanceledException) { await route.AbortAsync(); }
+            }
             else await route.AbortAsync();
         }).WaitAsync(ct);
         var page = await context.NewPageAsync().WaitAsync(ct);
@@ -98,11 +122,13 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
             logger.LogWarning("Render page failed in phase {Phase}.", code is "SNAPSHOT" or "DOM" or "IMAGES" or "FONTS" or "LAYOUT" ? code : "UNKNOWN");
             throw new InvalidOperationException("Render page preparation failed.");
         }
-        return await page.ScreenshotAsync(new()
+        var diagnostics = await page.EvaluateAsync<string[]>("() => JSON.parse(document.documentElement.dataset.fontDiagnostics || '[]')").WaitAsync(ct);
+        var png = await page.ScreenshotAsync(new()
         {
             Type = ScreenshotType.Png, Scale = ScreenshotScale.Css,
             Animations = ScreenshotAnimations.Disabled, Caret = ScreenshotCaret.Hide
         }).WaitAsync(ct);
+        return (png, diagnostics);
     }
 
     internal async Task<byte[]> ScreenshotAssetAsync(byte[] content, string contentType, int width, int height, CancellationToken ct)

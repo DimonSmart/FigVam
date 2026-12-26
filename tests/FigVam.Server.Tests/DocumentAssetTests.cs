@@ -440,6 +440,32 @@ public sealed class DocumentAssetTests : IDisposable
         Assert.Null(SafeFontAsset.Inspect(Guid.NewGuid(), "font/woff2", bytes[..^1]));
     }
 
+    [Fact]
+    public async Task ExternalFontsAreRevisionedManifestReferencesWithoutAssetBytes()
+    {
+        await Initialize();
+        const string url = "https://fonts.gstatic.com/s/oswald/v57/TK3_WkUHHAIjg75cFRf3bXL8LICs1_FvsUZiZQ.woff2";
+        var font = new FontUploadMetadata(Guid.NewGuid(), "Oswald", Guid.NewGuid(), "Regular", 400, 400, DocumentFontStyle.Normal);
+        var command = new SetExternalFontFaceCommand(doc, Guid.NewGuid(), 0, font, url);
+        Assert.Equal("FORBIDDEN", (await Handler().HandleAsync(command, viewer)).Code);
+        Assert.Equal("INVALID_EXTERNAL_FONT_URL", (await Handler().HandleAsync(command with { CommandId = Guid.NewGuid(), ExternalUrl = "https://127.0.0.1/x.woff2" }, owner)).Code);
+        Assert.True((await Handler().HandleAsync(command, owner)).Accepted);
+        var manifest = (await Assets().ListAsync(doc, viewer)).Response!;
+        Assert.Empty(manifest.Assets);
+        var face = Assert.Single(Assert.Single(manifest.Fonts).Faces);
+        Assert.Null(face.AssetId);
+        Assert.Equal(url, face.ExternalUrl);
+        Assert.Empty((await Assets().ListAsync(doc, viewer, revision: 0)).Response!.Fonts);
+        Assert.True((await Handler().HandleAsync(new UndoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
+        Assert.Empty((await Assets().ListAsync(doc, viewer)).Response!.Fonts);
+        Assert.True((await Handler().HandleAsync(new RedoDocumentCommand(doc, Guid.NewGuid()), owner)).Accepted);
+        manifest = (await Assets().ListAsync(doc, viewer)).Response!;
+        Assert.Equal(url, Assert.Single(Assert.Single(manifest.Fonts).Faces).ExternalUrl);
+        Assert.True((await Handler().HandleAsync(command with { CommandId = Guid.NewGuid(), ExpectedRevision = manifest.Revision, ExternalUrl = null }, owner)).Accepted);
+        Assert.Empty((await Assets().ListAsync(doc, viewer)).Response!.Fonts);
+        Assert.Empty((await Assets().ListAsync(doc, viewer)).Response!.Assets);
+    }
+
     public static IEnumerable<byte[]> InvalidPngs()
     {
         yield return Encoding.UTF8.GetBytes("<svg><script>alert(1)</script><image href='https://example.com/x'/></svg>");

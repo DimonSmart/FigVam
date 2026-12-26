@@ -53,7 +53,7 @@ public static class ComponentPackageDependencies
         {
             foreach (var family in source.Fonts.Where(f => string.Equals(f.Name, name, StringComparison.OrdinalIgnoreCase)))
                 if (selectedFonts.Add(family.Id))
-                    foreach (var face in family.Faces) Asset(face.AssetId);
+                    foreach (var face in family.Faces) if (face.AssetId is Guid id) Asset(id);
         }
         void Token(Guid id) => pendingTokens.Enqueue(id);
         void Style(Guid id) => pendingStyles.Enqueue(id);

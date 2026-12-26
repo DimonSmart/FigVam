@@ -424,6 +424,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<GroupEditCommand, UngroupNodesArguments>("ungroup_nodes", "Layout", "Atomically remove one Group level and preserve its children's transforms.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, ConvertFrameToGroupArguments>("convert_frame_to_group", "Layout", "Convert a neutral nonempty Frame to a structural Group in all screen variants. The command rejects conversions that would lose properties or move layers.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, DuplicateGroupArguments>("duplicate_group", "Layout", "Copy a Group and its entire subtree, including variant overrides and interactions, next to the source.", true, StandaloneRevision.Required, ["nodeId"], []);
+        RegisterStandalone<SetExternalFontFaceCommand, SetExternalFontArguments>("set_external_font", "Asset", "Register, replace or remove a document font face using a direct versioned HTTPS fonts.gstatic.com WOFF2 URL; explicit null removes the existing external face.", true, StandaloneRevision.Required, [], ["list_assets"]);
         RegisterStandalone<UploadDocumentAssetCommand, UploadAssetArguments>("upload_asset", "Asset", "Upload exactly one source: file (ChatGPT file reference with download_url and file_id), url (HTTP(S) image URL), svg (raw SVG), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Prefer file for images attached in ChatGPT; do not convert the file to text. Use list_assets for supported MIME types and size limits. Original bytes are preserved. Optional name is a slash-separated image path (e.g. Illustration/Coast house); invalid explicit names are rejected. Use commandId for retries; use returned assetId in Image.properties.asset. Fonts require Base64 and font metadata.", true, StandaloneRevision.None, ["assetId"], ["list_assets"]);
         RegisterStandalone<EditResourceFoldersCommand, EditResourceFoldersArguments>("edit_resource_folders", "Resource", "Atomically edit virtual resource folders or move resources. Folder paths are slash-separated; empty destination means root.", true, StandaloneRevision.Required, [], ["get_resource_folders"]);
         RegisterStandalone<UpdateImageAssetMetadataCommand, UpdateAssetMetadataArguments>("update_asset_metadata", "Asset", "Atomically rename or move images.", true, StandaloneRevision.Required, [], ["list_assets"]);
@@ -890,6 +891,12 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public DuplicateGroupArguments() { }
         public required Guid GroupId { get; init; }
         public Guid? NewGroupId { get; init; }
+    }
+
+    private sealed class SetExternalFontArguments
+    {
+        public required FontUploadMetadata Font { get; init; }
+        public required string? ExternalUrl { get; init; }
     }
 
     private sealed class UploadAssetArguments

@@ -140,6 +140,14 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         });
     }
 
+    [McpServerTool(Name = "set_external_font"), Description("Register, replace or remove a document font face without uploading bytes. Only direct versioned HTTPS fonts.gstatic.com WOFF2 URLs are accepted. Supply FontUploadMetadata with stable family/face IDs; explicit null externalUrl removes an existing external face. Use list_assets to inspect the manifest. The existing per-text fontFallback applies when the CDN is unavailable.")]
+    public async Task<CallToolResult> SetExternalFont(FontUploadMetadata font, string? externalUrl, long expectedRevision, Guid? commandId = null, CancellationToken ct = default)
+    {
+        var result = await handler.HandleAsync(new SetExternalFontFaceCommand(Grant.DocumentId, commandId ?? Guid.NewGuid(),
+            expectedRevision, font, externalUrl), Actor, ct);
+        return result.Accepted ? Mutation(result) : McpReadTools.Result(result.Code, null, ApiErrors.Create(400, result.Code).Detail);
+    }
+
     [McpServerTool(Name = "find_asset_usages", ReadOnly = true), Description("Find direct saved image references and report whether dynamic usage analysis is complete.")]
     public async Task<CallToolResult> FindAssetUsages(Guid assetId, long? revision = null, CancellationToken ct = default)
     {

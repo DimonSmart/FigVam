@@ -293,7 +293,7 @@ public static class ComponentPackageImportPlanner
                 Styles = [.. target.Styles, .. source.Styles.Select(s => s with { Id = Map(s.Id), Name = Name("style", s.Id, s.Name, styleNames),
                     BasedOnStyleId = Optional(s.BasedOnStyleId), Fields = s.Fields.ToDictionary(p => p.Key, p => Property(p.Value), StringComparer.Ordinal) })],
                 Assets = [.. target.Assets, .. newAssets.Select(a => a.Asset)],
-                Fonts = [.. target.Fonts, .. source.Fonts.Select(f => f with { Id = Map(f.Id), Faces = f.Faces.Select(face => face with { Id = Map(face.Id), AssetId = Map(face.AssetId) }).ToArray() })],
+                Fonts = [.. target.Fonts, .. source.Fonts.Select(f => f with { Id = Map(f.Id), Faces = f.Faces.Select(face => face with { Id = Map(face.Id), AssetId = face.AssetId is Guid assetId ? Map(assetId) : null }).ToArray() })],
                 Datasets = [.. target.Datasets, .. source.Datasets.Select(d => d with { Id = Map(d.Id), Name = Name("dataset", d.Id, d.Name, datasetNames), FixtureJson = Fixture(d) })],
                 PrototypeVariables = [.. target.PrototypeVariables, .. source.PrototypeVariables.Select(v => v with { Id = Map(v.Id), Name = Name("variable", v.Id, v.Name, variableNames, 128) })],
                 Scenarios = [.. target.Scenarios, .. source.Scenarios.Select(s => s with { Id = Map(s.Id), ScreenId = Map(s.ScreenId), NodeId = Map(s.NodeId), InteractionPointId = Optional(s.InteractionPointId), Actions = s.Actions.Select(Action).ToArray() })]

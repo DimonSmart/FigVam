@@ -197,7 +197,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                     .Concat(overrides.SelectMany(o => o.Properties.Values)).OfType<NodeAssetValue>().Select(v => v.AssetId));
                 surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides, surfaceLayout, values = scoped is null ? values : scoped.PublicValues });
             }
-            referenced.UnionWith(manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.AssetId));
+            referenced.UnionWith(manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.AssetId).OfType<Guid>());
             var assetData = new Dictionary<Guid, string>();
             foreach (var id in referenced)
             {
@@ -209,9 +209,10 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
             var snapshot = JsonSerializer.Serialize(new { documentId = grant.DocumentId, revision, width, height, theme = theme.ToString(), surfaces,
                 fonts = manifest.Response.Fonts,
                 kinds = profile.Response.Kinds, tokens = tokenItems, assets = manifest.Response.Assets, assetData, values, designDataPreview }, Json);
-            var png = await browser.ScreenshotAsync(snapshot, width, height, token);
+            var urls = manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.ExternalUrl).OfType<string>().ToArray();
+            var (png, fontDiagnostics) = await browser.ScreenshotWithFontsAsync(snapshot, width, height, urls, token);
             token.ThrowIfCancellationRequested();
-            var result = ScreenCaptureResult.FromPng(png) with { Theme = theme.ToString() };
+            var result = ScreenCaptureResult.FromPng(png) with { Theme = theme.ToString(), FontDiagnostics = fontDiagnostics };
             if (result.Png is null) return result;
             return result.Width == width && result.Height == height ? result : new("CAPTURE_FAILED");
         }

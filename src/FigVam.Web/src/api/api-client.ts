@@ -35,6 +35,7 @@ const codes: Readonly<Partial<Record<string, string>>> = {
   RESOURCE_NOT_FOUND: translate("Один или несколько ресурсов больше не существуют."),
   RESOURCE_FOLDER_NOT_EMPTY: translate("Сначала подтвердите перенос содержимого в родительскую папку."),
   RESOURCE_FOLDER_NO_CHANGE: translate("Папка уже находится по этому пути."),
+  INVALID_EXTERNAL_FONT_URL: translate("Укажите прямой WOFF2 URL Google Fonts (fonts.gstatic.com)."),
   INVALID_FONT_MANIFEST: translate("Не удалось добавить шрифт. Проверьте имя семейства, совпадение начертаний и диапазон веса."),
   ASSET_TOO_LARGE: translate("Файл превышает допустимый размер."),
   INVALID_ASSET_NAME: translate("Укажите корректное имя изображения или путь папки."),

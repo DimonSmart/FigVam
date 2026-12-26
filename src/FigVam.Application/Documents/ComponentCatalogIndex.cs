@@ -33,7 +33,7 @@ internal sealed class ComponentCatalogIndex
         instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
         assetHashes = document.Assets.ToDictionary(a => a.Id, a => Hash(a));
         commonHash = Hash(new { document.Profile, document.Fonts,
-            FontAssets = document.Fonts.SelectMany(f => f.Faces).Select(f => assetHashes.GetValueOrDefault(f.AssetId)).ToArray() });
+            FontAssets = document.Fonts.SelectMany(f => f.Faces).Select(f => f.AssetId is Guid id ? assetHashes.GetValueOrDefault(id) : null).ToArray() });
         dataHash = Hash(new { document.Datasets, document.Assets, document.Tokens, document.Styles });
         var dependencies = new DesignResourceDependencies(document);
         foreach (var token in document.Tokens) Register("token", token.Id, Hash(token));

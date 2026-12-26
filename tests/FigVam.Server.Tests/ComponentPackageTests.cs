@@ -84,6 +84,36 @@ public sealed class ComponentPackageTests
     }
 
     [Fact]
+    public void ExternalFontReferencesAreIncludedInComponentPackagesWithoutBytesAndRemapIdentity()
+    {
+        const string url = "https://fonts.gstatic.com/s/oswald/v57/TK3_WkUHHAIjg75cFRf3bXL8LICs1_FvsUZiZQ.woff2";
+        var profile = new VisualNodeProfile();
+        var root = Guid.NewGuid(); var text = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var component = Component("External heading", root);
+        var face = new DocumentFontFace(Guid.NewGuid(), null, "Regular", 400, 400, DocumentFontStyle.Normal, url);
+        var family = new DocumentFontFamily(Guid.NewGuid(), "Oswald", [face]);
+        var doc = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [root], new(640, 480))],
+            [new(root, "Frame", [text]), new(text, "Text", []) { Properties = new Dictionary<string, NodePropertyValue> { ["text"] = new NodeStringValue("Headline"), ["fontFamily"] = new NodeStringValue("Oswald") }.ToImmutableSortedDictionary(StringComparer.Ordinal) }])
+        { Fonts = [family], ComponentDefinitions = [component] };
+        var projected = ComponentPackageDependencies.Project(doc, [component.Id], profile);
+        Assert.Empty(projected.Diagnostics);
+        Assert.Empty(projected.Document!.Assets);
+        Assert.Equal(url, Assert.Single(Assert.Single(projected.Document.Fonts).Faces).ExternalUrl);
+        var read = new DocumentReadResult(new(1, 0, null, projected.Document), [])
+        { Package = new(1, "Heading", [component.Id]) };
+        var plan = ComponentPackageImportPlanner.Plan(new DocumentStructure(Guid.NewGuid(), [], [], []), read,
+            [component.Id], new Dictionary<Guid, Guid>(), profile);
+        Assert.Empty(plan.Diagnostics);
+        Assert.Empty(plan.Document!.Assets);
+        var imported = Assert.Single(plan.Document.Fonts);
+        var importedFace = Assert.Single(imported.Faces);
+        Assert.NotEqual(family.Id, imported.Id);
+        Assert.NotEqual(face.Id, importedFace.Id);
+        Assert.Equal(url, importedFace.ExternalUrl);
+        Assert.Null(importedFace.AssetId);
+    }
+
+    [Fact]
     public async Task ContainerRoundTripAndJournalImportAreDeterministicAtomicAndUndoable()
     {
         var directory = Path.Combine(Path.GetTempPath(), "figvam-packages-" + Guid.NewGuid());

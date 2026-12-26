@@ -7,6 +7,7 @@ namespace FigVam.Server.Mcp;
 
 public sealed record ScreenCaptureResult(string Code, byte[]? Png = null, int Width = 0, int Height = 0, string? Theme = null, SemanticStateDiagnostic? StateDiagnostic = null)
 {
+    public IReadOnlyList<string> FontDiagnostics { get; init; } = [];
     public const int MaxPngBytes = DocumentAssetValidator.MaxAssetBytes;
 
     public static ScreenCaptureResult FromPng(byte[] bytes)
