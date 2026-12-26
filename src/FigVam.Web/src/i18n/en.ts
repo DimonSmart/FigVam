@@ -438,6 +438,8 @@ export const messages: Readonly<Record<string,string>> = {
   "Да / нет": "Yes / No",
   "Да/нет": "Yes/No",
   "Дальше": "Next",
+  "Пауза": "Pause",
+  "Продолжить показ": "Resume playback",
   "Данные": "Data",
   "Данные валидны": "The data is valid",
   "Данные имеют некорректный формат или превышают ограничения.": "Data is incorrectly formatted or exceeds restrictions.",

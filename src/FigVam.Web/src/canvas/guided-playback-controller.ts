@@ -17,9 +17,11 @@ interface Options {
 
 /** Owns the scenario run, timing, highlighting and interpretation of confirmed Preview actions. */
 export function createGuidedPlayback(options:Options) {
-  type GuidedRun={scenario:GuidedScenario;mode:GuidedMode;index:number;busy:boolean;settings:GuidedPresentation;blocked?:string};
+  type GuidedRun={scenario:GuidedScenario;mode:GuidedMode;index:number;busy:boolean;paused:boolean;remainingMs?:number;settings:GuidedPresentation;blocked?:string};
   let guided:GuidedRun|null=null, guidedTimer:ReturnType<typeof setTimeout>|undefined;
   let renderedGuidedScreen:string|null=null;
+  let timerDeadline=0;
+  function clearTimer(){clearTimeout(guidedTimer);guidedTimer=undefined;}
   // A screen can stay open while its runtime state changes every visible node.
   // Only inspect targets after the confirmed session version has been mounted.
   function renderedCurrentSession(){
@@ -33,7 +35,7 @@ export function createGuidedPlayback(options:Options) {
     highlight?.removeAttribute('data-guided-target');highlight=null;
   }
   function stopGuided(){
-    clearTimeout(guidedTimer);guidedTimer=undefined;guided=null;clearGuidedTarget();options.chrome.patch({guided:undefined});
+    clearTimer();guided=null;clearGuidedTarget();options.chrome.patch({guided:undefined});
   }
   function guidedVisual(nodeId:string){
     const target=options.occurrences().find(({node,surface})=>surface===options.baseSurface&&node.id===nodeId)?.node;
@@ -84,7 +86,7 @@ export function createGuidedPlayback(options:Options) {
       }
     }
     const confirmed=options.confirmed();
-    if(step?.action==='require'&&loaded&&!run.blocked&&!run.busy&&confirmed){
+    if(step?.action==='require'&&loaded&&!run.blocked&&!run.busy&&!run.paused&&confirmed){
       settleGuided(run,step,confirmed);return;
     }
     if(highlight!==visual){
@@ -93,19 +95,31 @@ export function createGuidedPlayback(options:Options) {
     }
     if(highlight&&!highlight.hasAttribute('data-guided-target'))highlight.setAttribute('data-guided-target','');
     const phase=run.blocked?'blocked':!step?'complete':!loaded?'loading':'step';
-    const current=JSON.stringify([run.scenario.id,run.mode,phase,run.index,run.blocked,run.busy,run.settings]);
+    const current=JSON.stringify([run.scenario.id,run.mode,phase,run.index,run.blocked,run.busy,run.paused,run.settings]);
     if(current!==lastGuidedView){
       lastGuidedView=current;
       const caption=step?.text?step:run.scenario.steps.slice(0,run.index).reverse().find(previous=>!!previous.text);
       options.chrome.patch({guided:{name:run.scenario.name,mode:run.mode,index:Math.min(run.index+1,run.scenario.steps.length),
         total:run.scenario.steps.length,text:caption?.text??'',heading:step?.heading,phase,action:step?.action,
-        message:run.blocked,busy:run.busy}});
+        message:run.blocked,busy:run.busy,paused:run.paused}});
     }
-    if(!step||phase!=='step'||run.mode!=='watch'||run.busy||guidedTimer!==undefined)return;
+    if(!step||phase!=='step'||run.mode!=='watch'||run.busy||run.paused||guidedTimer!==undefined)return;
+    const delay=run.remainingMs??guidedStepDelay(run.scenario.steps,run.index,run.settings);
+    timerDeadline=performance.now()+delay;
     guidedTimer=setTimeout(()=>{
       guidedTimer=undefined;
-      if(guided===run&&run.scenario.steps[run.index]===step)advanceGuided();
-    },guidedStepDelay(run.scenario.steps,run.index,run.settings));
+      if(guided===run&&!run.paused&&run.scenario.steps[run.index]===step)advanceGuided();
+    },delay);
+  }
+  function togglePause(){
+    const run=guided;
+    if(!run||run.mode!=='watch'||run.blocked||!run.scenario.steps[run.index])return;
+    run.paused=!run.paused;
+    if(run.paused&&guidedTimer!==undefined){
+      run.remainingMs=Math.max(0,timerDeadline-performance.now());
+      clearTimer();
+    }
+    syncGuided();
   }
   function advanceGuided(){
     const run=guided,step=run?.scenario.steps[run.index],result=options.confirmed();
@@ -118,7 +132,7 @@ export function createGuidedPlayback(options:Options) {
     const interaction:ControlInteraction=step.action==='click'
       ?{nodeId:step.nodeId,event:'Click',role:target.clickRole,targetSurfaceId:options.baseSurface,hasValue:false}
       :{nodeId:step.nodeId,event:'Change',targetSurfaceId:options.baseSurface,hasValue:true,value:step.value};
-    run.busy=true;syncGuided();
+    clearTimer();run.remainingMs=undefined;run.busy=true;syncGuided();
     void options.execute(interaction).finally(()=>{
       if(guided!==run||!run.busy)return;
       run.busy=false;
@@ -128,7 +142,7 @@ export function createGuidedPlayback(options:Options) {
   }
   function settleGuided(run:GuidedRun, step:GuidedStep, result:ConfirmedPreviewSession, rejection?:string){
     if(guided!==run||run.blocked||run.scenario.steps[run.index]!==step)return;
-    clearTimeout(guidedTimer);guidedTimer=undefined;
+    clearTimer();run.remainingMs=undefined;
     const snapshot=requiredRecord(result.preview.session);
     const selection=requiredRecord(snapshot.selection);
     run.busy=false;
@@ -138,12 +152,13 @@ export function createGuidedPlayback(options:Options) {
   }
 
   function begin(scenario:GuidedScenario,mode:GuidedMode,settings:GuidedPresentation){
-    guided={scenario,mode,index:0,busy:false,settings:{speed:validGuidedSpeed(settings.speed)?settings.speed:1,
+    clearTimer();
+    guided={scenario,mode,index:0,busy:false,paused:false,settings:{speed:validGuidedSpeed(settings.speed)?settings.speed:1,
       highlights:settings.highlights,pauseMs:readGuidedPause(settings.pauseMs)}};
     lastGuidedView='';renderedGuidedScreen=null;
   }
   function rendered(screenId:string|null){renderedGuidedScreen=screenId;syncGuided();}
-  function fail(message:string){if(guided){guided.blocked=message;syncGuided();}}
+  function fail(message:string){if(guided){clearTimer();guided.blocked=message;syncGuided();}}
   function capture(interaction:ControlInteraction|undefined,automatic:boolean):((result:ConfirmedPreviewSession)=>void)|null{
     const run=guided,step=run?.scenario.steps[run.index];
     if(run&&run.mode!=='try'&&step&&!automatic&&interaction&&['Click','Change','Submit'].includes(interaction.event))return null;
@@ -156,5 +171,5 @@ export function createGuidedPlayback(options:Options) {
         fail(translate("Открыт другой экран. Начните сценарий заново или продолжите без подсказок."));
     };
   }
-  return {get active(){return guided!==null;},begin,rendered,fail,capture,sync:syncGuided,advance:advanceGuided,stop:stopGuided};
+  return {get active(){return guided!==null;},begin,rendered,fail,capture,sync:syncGuided,advance:advanceGuided,togglePause,stop:stopGuided};
 }

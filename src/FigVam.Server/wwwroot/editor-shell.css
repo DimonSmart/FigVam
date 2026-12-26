@@ -2006,17 +2006,17 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 #editor-preview.guided-preview-mode { position:fixed; inset:0; z-index:30; }
 #editor-preview.guided-preview-mode #preview-presentation { display:grid; place-items:center; overflow:hidden; }
 .guided-banner { position:absolute; top:8px; right:8px; z-index:3; box-sizing:border-box; width:min(340px,calc(100% - 16px));
-  max-height:calc(100% - 16px); display:grid; grid-template-rows:auto minmax(0,1fr) auto; gap:6px;
+  max-height:calc(100% - 16px); display:grid; grid-template-rows:auto minmax(0,1fr); gap:6px;
   padding:6px 9px 9px; color:var(--ui-text); background:var(--ui-surface); border:1px solid var(--ui-border);
   border-radius:8px; box-shadow:0 6px 20px var(--ui-shadow-color); }
-.guided-banner-bar { display:flex; align-items:center; justify-content:space-between; gap:6px; }
+.guided-banner-bar { display:flex; align-items:center; gap:6px; }
 .guided-banner-bar small,.guided-banner-copy small { color:var(--ui-muted); }
-.guided-banner-bar .guided-grip,.guided-banner-bar .guided-close { display:grid; place-items:center; padding:3px; min-height:28px; min-width:28px; }
+.guided-banner-bar small { flex:1; min-width:0; }
+.guided-banner-bar button { flex:none; display:grid; place-items:center; padding:3px; min-height:28px; min-width:28px; }
 .guided-banner-bar .guided-grip { cursor:grab; touch-action:none; }
 .guided-banner[data-dragging=true] .guided-grip { cursor:grabbing; }
 .guided-banner-copy { overflow:auto; overflow-wrap:anywhere; }
 .guided-banner-copy p { margin:3px 0 0; white-space:pre-wrap; }
-.guided-next { justify-self:end; }
 
 /* A compact typography ribbon: the value and source occupy one control. */
 #styles-panel .typography-editor { display:grid; gap:8px; min-width:0; margin-block:8px; container-type:inline-size; }

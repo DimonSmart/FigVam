@@ -77,6 +77,7 @@ export interface GuidedView {
   message?: string;
   heading?: string;
   busy: boolean;
+  paused: boolean;
 }
 
 const guid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
