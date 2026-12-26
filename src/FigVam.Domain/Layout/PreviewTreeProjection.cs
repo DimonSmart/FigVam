@@ -1407,6 +1407,13 @@ public static class PreviewTreeProjection
                         !(part.Role == "TimeOption" && usesTimeColumns);
                     if (part.Role == "ClearButton" && !canClear) partEnabled = false;
                     if (part.Role == "AlphaSlider" && !occurrence.ShowAlpha) partEnabled = false;
+                    var properties = roleNode.Properties;
+                    // A required Select has no clear affordance. Keep the authored
+                    // template role, but hide its occurrence and exclude it from the
+                    // Design flow as well as Preview's hidden-node collapse.
+                    if (source.Kind == "Select" && part.Role == "ClearButton" && !occurrence.AllowEmpty)
+                        properties = properties.SetItem("visible", new NodeBooleanValue(false))
+                            .SetItem("positionMode", new NodeEnumValue("Absolute"));
                     result[roleId] = roleNode with
                     {
                         DisclosurePart = new(id, source.Kind, part.Role, null, partValue, label,
@@ -1414,11 +1421,11 @@ public static class PreviewTreeProjection
                         DisclosureOwner = part.Role is "Trigger" or "InputEditor" ||
                             source.Kind == "ColorPicker" && part.Role == "ColorField" ? occurrence : roleNode.DisclosureOwner,
                         Properties = part.Role == "AlphaSlider" && !occurrence.ShowAlpha
-                            ? roleNode.Properties.SetItem("visible", new NodeBooleanValue(false))
+                            ? properties.SetItem("visible", new NodeBooleanValue(false))
                             : part.Role == "TimeOption" && usesTimeColumns
-                                ? roleNode.Properties.SetItem("visible", new NodeBooleanValue(false))
+                                ? properties.SetItem("visible", new NodeBooleanValue(false))
                                     .SetItem("width", new NodeNumberValue(0)).SetItem("height", new NodeNumberValue(0))
-                                : roleNode.Properties
+                                : properties
                     };
                 }
 
