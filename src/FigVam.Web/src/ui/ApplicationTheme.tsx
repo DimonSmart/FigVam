@@ -42,8 +42,8 @@ export function ApplicationThemeProvider({ children }: { children: ReactNode }) 
   </ThemeContext.Provider>;
 }
 
-export function ApplicationThemeSwitch({ id }: { id: string }) {
+export function ApplicationThemeSwitch({ id, showLabels=false }: { id: string; showLabels?:boolean }) {
   const theme = useContext(ThemeContext);
   if (!theme) throw new Error('Missing application theme provider');
-  return <ThemeSwitch id={id} label={translate("Тема приложения")} theme={theme.effective} onChange={theme.change} />;
+  return <ThemeSwitch id={id} label={translate("Тема приложения")} theme={theme.effective} onChange={theme.change} showLabels={showLabels} system={{selected:theme.preference==='System',onSelect:()=>theme.change('System')}} />;
 }

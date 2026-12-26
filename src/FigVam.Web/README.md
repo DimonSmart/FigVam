@@ -87,7 +87,7 @@ A complete revision published by another concurrent synchronization satisfies a 
 
 English (`en`), Russian (`ru`) and Spanish (`es`) share the same application, with one small
 localization module in `src/i18n/`. The language selector is available before
-sign-in, in the document catalog and in Settings → Interface. The initial
+sign-in and on the home page under Application settings; the Settings tab of an open document contains only document-specific settings. The initial
 language follows the browser's supported language preferences, with English
 as the fallback. An explicit selection is saved in browser storage and in a
 non-authentication cookie used by the server-rendered OAuth consent page.

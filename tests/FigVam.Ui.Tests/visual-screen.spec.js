@@ -163,11 +163,17 @@ test('the inspector and Design/Preview share themed spacing without changing the
     await page.keyboard.press('Escape');
   }
   await checkDesignTheme('Light');
-  const appTheme = page.locator('#settings-panel-appearance').getByRole('group',{name:'Тема приложения'});
+  const appTheme = page.locator('#application-theme-settings');
   async function setAppTheme(theme) {
     await show(page,'settings');
     await appTheme.locator('[data-theme="'+theme+'"]').click();
-    await page.locator('#document-mode-editor').click();
+    await page.locator('#home-documents').click();
+    await page.locator('#document-list a[href="/documents/'+documentId+'"]').click();
+    await expect(page.locator('#editor-view')).toBeVisible();
+    await page.locator('#screens button.screen-select').first().click();
+    await page.locator(`#layers [data-id="${frame}"] > .layer-label`).click();
+    await page.locator(`#layers [data-id="${stack}"] > .layer-label`).click();
+    await expect(inputSurface).toBeVisible();
   }
   const inputSurface = design.locator(visual(input) + ' > .visual-surface');
   const designColors = () => inputSurface.evaluate(element => {

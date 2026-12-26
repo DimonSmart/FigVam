@@ -59,7 +59,7 @@ for (const action of ['navigate', 'logout']) test(`ignores pending export after 
   await show(page,'export'); await expect(page.locator('#export-json')).toBeDisabled();
   await expect(page.locator('#export-container')).toBeDisabled();
   if (action === 'navigate') await page.getByRole('link', { name: '← Документы' }).click();
-  else {await show(page, 'account'); await page.locator('#editor-signout').click();}
+  else {await show(page, 'account'); await page.locator('#profile-signout').click();}
   release();
   await page.waitForTimeout(300);
   expect(calls).toBe(1); expect(downloads).toBe(0);

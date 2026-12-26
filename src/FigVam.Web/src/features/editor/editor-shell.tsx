@@ -20,7 +20,7 @@ import { useWorkspacePanels } from './workspace-panels';
 import { WorkspaceDivider } from './workspace-divider';
 import { EditorStorageIndicator, type StorageControls } from '../home/storage-usage';
 import { StatusBar } from '../../ui/StatusBar';
-import { SettingsWorkspace, PresenceShortcut, type SettingsSection, type AccountIdentity } from './settings-workspace';
+import { SettingsWorkspace, PresenceShortcut, type SettingsSection } from './settings-workspace';
 import { ScreenVariantManagementContext } from './screen-variants';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
 import { RenderFeedback } from './render-feedback';
@@ -50,7 +50,6 @@ interface ShellActions {
   insertImage?(id:string):boolean;
   leaveAuthoring?():void;
   setAuthoringSample?(index:number):void;
-  signOut():void;
   createPage():void;
   document:DocumentShellModel;
   deletion:DeletionViewModel;
@@ -62,16 +61,13 @@ interface ShellActions {
 }
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
-  const signoutLabel=createPanelStore(translate("Выйти из аккаунта"));
-  const accountIdentity=createPanelStore<AccountIdentity>(null);
   const componentLibraryIntent=createPanelStore(0);
   const inspectorTarget=createPanelStore<'layer'|'component'>('layer');
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
   const librarySection=createPanelStore<LibraryTab>('styles');
   const settingsSection=createPanelStore<SettingsSection>('collaboration');
   const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|'details'|null>(null);
-  return {...actions, componentLibraryIntent, inspectorTarget, drawingTools, signoutLabel, accountIdentity, assetContext, librarySection, settingsSection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
-    setSignoutLabel(label:string){signoutLabel.publish(label);},
+  return {...actions, componentLibraryIntent, inspectorTarget, drawingTools, assetContext, librarySection, settingsSection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
       if(current.length!==available.length||current.some((kind,index)=>kind!==available[index]))drawingTools.publish(available);
@@ -186,8 +182,6 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   const connectionLabel=state.connectionState==='connected'?translate("Подключено"):state.connectionState==='recovering'?translate("Восстановление соединения"):state.connectionState==='offline'?translate("Связь прервана"):state.connectionState==='idle'?'':translate("Соединение…");
   const documentRole=state.role==='Owner'?translate("Владелец"):state.role==='Editor'?translate("Редактор"):state.role==='Viewer'?translate("Просмотр"):state.role;
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
-  const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
-  const accountIdentity=useSyncExternalStore(shell.accountIdentity.subscribe,shell.accountIdentity.getSnapshot);
   const [leftTab,setLeftTab]=useState<LeftTab>('layers');
   useEffect(()=>{if(authoring){setLeftTab('layers');shell.inspectorTarget.publish('layer');}},[authoring?.rootId,shell]);
   const libraryIntent=useSyncExternalStore(shell.componentLibraryIntent.subscribe,shell.componentLibraryIntent.getSnapshot);
@@ -574,7 +568,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
         actions={shell.guided} active={mode==='guided'} editable={canEdit}/>}
       <section id="dataset-workspace" className="dataset-workspace" role="tabpanel" aria-labelledby="document-mode-datasets" hidden={mode!=='datasets'}><views.datasets.Component/></section>
       <SettingsWorkspace active={mode==='settings'} selected={settingsSection} select={shell.settingsSection.publish} views={views}
-        accountIdentity={accountIdentity} signoutLabel={signoutLabel} signOut={shell.signOut} assetContext={assetContext} canEdit={canEdit}/>
+        assetContext={assetContext} canEdit={canEdit}/>
     </div>
   );
 }
