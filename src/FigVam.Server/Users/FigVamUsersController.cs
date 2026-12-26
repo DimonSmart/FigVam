@@ -28,7 +28,7 @@ public sealed class FigVamUsersController(IServiceProvider services) : Controlle
         user.Id, user.Email, Name = user.DisplayName, user.Enabled, user.IsAdmin,
         HasPassword = user.PasswordHash != null, user.About,
         CreatedUtc = Utc(user.CreatedUtc), LastLoginUtc = user.LastLoginUtc is { } login ? Utc(login) : (DateTime?)null,
-        DocumentCount = usage?.DocumentCount, OwnedStorageBytes = usage?.OwnedStorageBytes, UserQuotaBytes = quota
+        DocumentCount = usage?.DocumentCount, OwnedStorageBytes = usage?.OwnedStorageBytes, UserQuotaBytes = quota, Documents = usage?.Documents
     };
 
     [HttpGet]
@@ -40,7 +40,7 @@ public sealed class FigVamUsersController(IServiceProvider services) : Controlle
         var users = await Directory.ListAsync();
         var usage = await services.GetRequiredService<IDocumentStorage>().ReadOwnerUsageAsync(ct);
         var quota = services.GetRequiredService<UserStorageQuota>().Bytes;
-        return Ok(new { users = users.Select(user => ToDto(user, usage.GetValueOrDefault(user.Id, new OwnerStorageUsage(0, 0)), quota)) });
+        return Ok(new { users = users.Select(user => ToDto(user, usage.GetValueOrDefault(user.Id, new OwnerStorageUsage(0, 0, [])), quota)) });
     }
 
     [HttpGet("me")]

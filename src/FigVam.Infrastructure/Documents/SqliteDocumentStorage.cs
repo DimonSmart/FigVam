@@ -76,26 +76,43 @@ public sealed partial class SqliteDocumentJournal : IDocumentStorage
     public Task<IReadOnlyDictionary<string, OwnerStorageUsage>> ReadOwnerUsageAsync(CancellationToken ct = default)
         => Task.Run<IReadOnlyDictionary<string, OwnerStorageUsage>>(() =>
         {
-            var result = new Dictionary<string, OwnerStorageUsage>(StringComparer.Ordinal);
+            var byOwner = new Dictionary<string, List<OwnerDocumentStorageUsage>>(StringComparer.Ordinal);
             foreach (var id in DocumentIds())
             {
                 ct.ThrowIfCancellationRequested();
                 string? owner;
-                int? count = null;
+                bool? deleted = null;
+                string? name = null;
                 try
                 {
                     using var connection = OpenRead(id, validateSchema: false);
                     using var transaction = connection.BeginTransaction(deferred: true);
                     owner = ReadStorageOwner(connection, transaction);
-                    try { count = IsDeleted(connection, transaction) ? 0 : 1; }
+                    try { deleted = IsDeleted(connection, transaction); }
                     catch (Exception error) when (IsCatalogReadError(error)) { }
+                    if (deleted == false)
+                    {
+                        try
+                        {
+                            if (ReadMetadata(connection, transaction) is { } metadata)
+                            {
+                                ValidateCatalogIdentity(id, metadata);
+                                name = metadata.Name;
+                            }
+                        }
+                        catch (Exception error) when (IsCatalogReadError(error)) { }
+                    }
                 }
                 catch (Exception error) when (IsCatalogReadError(error)) { continue; }
                 if (owner is null) continue;
-                var previous = result.GetValueOrDefault(owner, new OwnerStorageUsage(0, 0));
-                result[owner] = new(previous.DocumentCount + count, previous.OwnedStorageBytes + ReadStorageBytes(id));
+                if (!byOwner.TryGetValue(owner, out var documents)) byOwner[owner] = documents = [];
+                documents.Add(new(name, ReadStorageBytes(id), deleted));
             }
-            return result;
+            return byOwner.ToDictionary(pair => pair.Key, pair => new OwnerStorageUsage(
+                pair.Value.Any(document => document.IsDeleted is null) ? null : pair.Value.Count(document => document.IsDeleted == false),
+                pair.Value.Any(document => document.StorageBytes is null) ? null : pair.Value.Sum(document => document.StorageBytes),
+                pair.Value.OrderByDescending(document => document.StorageBytes).ThenBy(document => document.Name, StringComparer.Ordinal).ToArray()),
+                StringComparer.Ordinal);
         }, ct);
 
     // Creation can remove an uncommitted database on failure. Hold a directory-wide

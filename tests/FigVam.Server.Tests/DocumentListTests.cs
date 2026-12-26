@@ -92,8 +92,16 @@ public sealed class DocumentListTests
             Assert.Equal(0L, outsider.OwnedStorageBytes);
             Assert.Null((await store.ListAsync(owner)).OwnedStorageBytes);
             var usage = await store.ReadOwnerUsageAsync();
-            Assert.Equal(new OwnerStorageUsage(2, total), usage[owner.Id]);
-            Assert.Equal(new OwnerStorageUsage(1, Size(ids[3])), usage[other.Id]);
+            Assert.Equal(2, usage[owner.Id].DocumentCount);
+            Assert.Equal(total, usage[owner.Id].OwnedStorageBytes);
+            Assert.Equal(3, usage[owner.Id].Documents.Count);
+            Assert.Equal(new OwnerDocumentStorageUsage(new string('a', 200) + 39, Size(ids[0]), false), usage[owner.Id].Documents[0]);
+            Assert.Contains(new OwnerDocumentStorageUsage("Owned", Size(ids[1]), false), usage[owner.Id].Documents);
+            Assert.Contains(new OwnerDocumentStorageUsage(null, Size(ids[2]), true), usage[owner.Id].Documents);
+            Assert.Equal(total, usage[owner.Id].Documents.Sum(document => document.StorageBytes));
+            Assert.Equal(1, usage[other.Id].DocumentCount);
+            Assert.Equal(Size(ids[3]), usage[other.Id].OwnedStorageBytes);
+            Assert.Equal(new OwnerDocumentStorageUsage("Shared", Size(ids[3]), false), Assert.Single(usage[other.Id].Documents));
             Assert.False(usage.ContainsKey("outside"));
         }
         finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
