@@ -77,10 +77,10 @@ async function saveProperties(page, values = {}, toggles = {}, enums = {}, shado
     await inspector.getByRole('button', { name: 'Добавить тень', exact: true }).click();
     const effects = inspector.locator('.shadow-effects');
     for (const [label, value] of Object.entries(shadow.geometry))
-      await effects.getByLabel('Drop shadow ' + label, { exact: true }).fill(String(value));
+      await effects.getByLabel('Тень: ' + ({Blur:'Размытие',Spread:'Расширение'}[label] ?? label), { exact: true }).fill(String(value));
     await effects.getByLabel('Тень', { exact: true }).fill(shadow.color);
     await effects.getByRole('button', { name: 'Изменить Alpha' }).click();
-    await effects.getByLabel('Drop shadow — альфа', { exact: true }).fill(String(shadow.alpha));
+    await effects.getByLabel('Тень — альфа', { exact: true }).fill(String(shadow.alpha));
   }
   await expect(inspector.getByRole('status')).toHaveText('Свойства сохранены.');
 }

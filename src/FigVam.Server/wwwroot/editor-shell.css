@@ -2284,7 +2284,6 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 
 /* The quota status already explains read-only mode; avoid a redundant persistent toast. */
 body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { display:none; }
-}
 
 .application-language {
   display: inline-flex;
@@ -2298,4 +2297,5 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
   width: auto;
   margin: 0;
   font: inherit;
+}
 }

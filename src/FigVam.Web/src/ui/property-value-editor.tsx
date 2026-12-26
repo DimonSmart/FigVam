@@ -149,7 +149,7 @@ function ValueEditor(p:EditorProps){
         {['Normal','Medium','Semibold','Bold','Custom'].map(v=><option key={v} value={v}>{v==='Custom'?translate("Числовое значение"):v}</option>)}</select></Labeled>
         <NumberInput {...propsFor(p,1)} aria-label={spec.label+translate(" — числовое значение")} hidden={mode!=='Custom'} min={1} max={1000} step={1} required value={value} onChange={e=>onEdit([mode,e.currentTarget.value],'input')} onBlur={e=>onEdit([mode,e.currentTarget.value],'commit')}/></>;
     }
-    case 'shadow':return <><div className="shadow-geometry">{shadowDimensions.map(([,label,min,max],index)=><Labeled key={label} label={label}><NumberInput {...propsFor(p,index)} aria-label={translate("Drop shadow ")+label} min={min} max={max} required step="any" value={rawText(values[index])} onChange={e=>onEdit(replace(raw,index,e.currentTarget.value),'input')} onBlur={e=>onEdit(replace(raw,index,e.currentTarget.value),'commit')}/></Labeled>)}</div>
+    case 'shadow':return <><div className="shadow-geometry">{shadowDimensions.map(([,label,min,max],index)=><Labeled key={label} label={translate(label)}><NumberInput {...propsFor(p,index)} aria-label={translate("Drop shadow {0}",translate(label))} min={min} max={max} required step="any" value={rawText(values[index])} onChange={e=>onEdit(replace(raw,index,e.currentTarget.value),'input')} onBlur={e=>onEdit(replace(raw,index,e.currentTarget.value),'commit')}/></Labeled>)}</div>
       <ValueEditor {...childProps(p,spec.color,spec.nestedColor?values[4]??null:values.slice(4),4,(next,kind)=>onEdit([...values.slice(0,4),...(spec.nestedColor?[next]:rawArray(next))],kind),spec.nestedColor?baseline[4]??null:baseline.slice(4))}/></>;
     case 'token-scalar':{
       const value=rawText(raw);

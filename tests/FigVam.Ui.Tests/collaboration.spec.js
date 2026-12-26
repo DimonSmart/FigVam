@@ -372,10 +372,10 @@ test('two connected inspectors reconcile one structured shadow edit', async ({ p
   }
   const effects = page.locator('.shadow-effects');
   await effects.getByRole('button', { name: 'Добавить тень' }).click();
-  await effects.getByLabel('Drop shadow Blur', { exact: true }).fill('32');
+  await effects.getByLabel('Тень: Размытие', { exact: true }).fill('32');
   await expect(page.locator('#visual-inspector').getByRole('status')).toHaveText('Свойства сохранены.');
   const otherEffects = other.locator('.shadow-effects');
-  await expect(otherEffects.getByLabel('Drop shadow Blur', { exact: true })).toHaveValue('32');
+  await expect(otherEffects.getByLabel('Тень: Размытие', { exact: true })).toHaveValue('32');
   await expect(other.locator('#revision')).toHaveText(await page.locator('#revision').textContent());
   const selector = '#screen-boundary [data-visual-node="' + nodeId + '"]';
   await expect(page.locator(selector)).not.toHaveCSS('box-shadow', 'none');
