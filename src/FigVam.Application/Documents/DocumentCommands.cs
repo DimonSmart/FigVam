@@ -658,8 +658,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
     {
         ArgumentNullException.ThrowIfNull(command);
         ArgumentNullException.ThrowIfNull(actor);
-        CommandResult Result(string code, long? revision = null) => new(command.DocumentId, command.CommandId, code,
-            revision, actor.Id, null, DateTimeOffset.UtcNow, AffectedIds: code == "ACCEPTED" ? [command.TokenId] : null) { Source = actor.Source };
+        CommandResult Result(string code, long? revision = null, string? explanation = null) => new(command.DocumentId, command.CommandId, code,
+            revision, actor.Id, null, DateTimeOffset.UtcNow, Explanation: explanation, AffectedIds: code == "ACCEPTED" ? [command.TokenId] : null) { Source = actor.Source };
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken)) return Result("FORBIDDEN");
         if (command.DocumentId == Guid.Empty || command.CommandId == Guid.Empty || command.TokenId == Guid.Empty) return Result("INVALID_ID");
         if (command.ExpectedRevision < 0) return Result("INVALID_REVISION");
@@ -669,6 +669,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             if (command.ExpectedRevision is { } expected && state.Revision != expected) return new(Result("REVISION_CONFLICT", state.Revision), null);
             if (!state.Document.Tokens.Any(t => t.Id == command.TokenId)) return new(Result("TOKEN_NOT_FOUND"), null);
             if (!DesignTokenValidator.IsValidName(command.Name)) return new(Result("INVALID_TOKEN"), null);
+            if (!ResourceFolders.ValidName(command.Name, ResourceFolders.Tokens))
+                return new(Result("INVALID_RESOURCE_PATH", explanation: ResourceFolders.InvalidPathMessage) with { Property = "name" }, null);
             var @event = new TokenRenamed(command.TokenId, command.Name);
             var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             if (ResourceFolders.IntroducesConflicts(state.Document, document, ResourceFolders.Tokens)) return new(Result("RESOURCE_FOLDER_CONFLICT"), null);
@@ -690,6 +692,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var token = command.Token with { Values = command.Token.Values?.OrderBy(v => v.Key).ToDictionary(v => v.Key, v => v.Value)! };
+            if (DesignTokenValidator.IsValidName(token.Name) && !ResourceFolders.ValidName(token.Name, ResourceFolders.Tokens))
+                return new(Result("INVALID_RESOURCE_PATH", explanation: ResourceFolders.InvalidPathMessage) with { Property = "name" }, null);
             var @event = new TokenAdded(token);
             var document = eventApplier.Apply(state.Document, @event, state.Document.Id, validateIntermediate: false);
             var errors = DocumentStructureValidator.Validate(document, profile);

@@ -15,9 +15,7 @@ public static class ImageAssetNames
     public const int MaxLength = 256;
     public static string EffectiveName(DocumentAsset asset) => asset.Name ?? DefaultName(asset.Id);
     public static string DefaultName(Guid id) => "Image " + id.ToString("N");
-    public static bool IsValid(string? name) => name is { Length: > 0 and <= MaxLength } &&
-        !name.Any(c => char.IsControl(c) || c == '\\') &&
-        name.Split('/').All(segment => segment.Length > 0 && segment.Trim() == segment && segment is not ("." or ".."));
+    public static bool IsValid(string? name) => ResourceFolders.ValidName(name, ResourceFolders.Images);
 
     public static string Allocate(string? proposed, Guid id, IEnumerable<string> existing)
     {

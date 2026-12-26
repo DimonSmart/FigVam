@@ -110,8 +110,12 @@ internal sealed partial class DocumentCommandOperations
             if (DocumentFontValidator.IsFontContentType(asset.ContentType) != (command.Font is not null))
                 return new(Result("INVALID_FONT_MANIFEST"), null);
             if (DocumentAssetValidator.IsImageContentType(asset.ContentType))
+            {
+                if (command.Name is not null && !ImageAssetNames.IsValid(command.Name))
+                    return new(Result("INVALID_RESOURCE_PATH", explanation: ResourceFolders.InvalidPathMessage) with { Property = "name" }, null);
                 asset = asset with { IsAnimated = asset.IsAnimated ?? false, Name = ImageAssetNames.Allocate(command.Name, asset.Id,
                     state.Document.Assets.Where(a => DocumentAssetValidator.IsImageContentType(a.ContentType)).Select(ImageAssetNames.EffectiveName)) };
+            }
             DocumentFontFamily? family = null;
             if (command.Font is { } font)
             {

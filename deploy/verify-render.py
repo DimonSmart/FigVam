@@ -1,5 +1,6 @@
 """Smoke-test the real MCP image pipeline in a disposable deployment container."""
 import base64
+import datetime
 import json
 import os
 import secrets
@@ -93,6 +94,14 @@ try:
 
     def call(tool, **args):
         return rpc("tools/call", {"name": tool, "arguments": args})
+
+    if expected_commit := os.environ.get("FIGVAM_EXPECTED_COMMIT"):
+        identity = call("get_server_info")["structuredContent"]
+        assert identity["gitCommit"] == expected_commit, "Container assembly must identify the exact source commit"
+        if expected_timestamp := os.environ.get("FIGVAM_EXPECTED_BUILD_TIMESTAMP"):
+            assert identity["buildTimestamp"], "Missing embedded build timestamp"
+            assert datetime.datetime.fromisoformat(identity["buildTimestamp"]) == datetime.datetime.fromisoformat(expected_timestamp), "Incorrect assembly build timestamp"
+        print("MCP get_server_info identifies the exact built source and timestamp.")
 
     document = str(uuid.uuid4())
     call("create_document", newDocumentId=document, name="Render smoke")

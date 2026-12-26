@@ -33,6 +33,30 @@ public sealed class DocumentAssetTests : IDisposable
         await Journal().SetMemberAsync(doc, editor.Id, DocumentRole.Editor, owner);
     }
 
+    [Fact]
+    public async Task ExplicitInvalidImageNameRejectsWithoutLosingNameOrRevision()
+    {
+        await Initialize();
+        var before = (await Journal().ReadAsync(doc))!.Revision;
+        foreach (var invalid in new[] { "Illustration / Coast house", "Illustration//Coast", "", "Illustration/../Coast", "Illustration/ Coast" })
+        {
+            var rejected = await Handler().HandleAsync(Upload() with { Name = invalid }, editor);
+            Assert.Equal("INVALID_RESOURCE_PATH", rejected.Code);
+            Assert.Equal(before, (await Journal().ReadAsync(doc))!.Revision);
+            Assert.Empty((await Journal().ReadAsync(doc))!.Document.Assets);
+        }
+        var upload = Upload() with { Name = "Illustration/Coast house" };
+        var accepted = await Handler().HandleAsync(upload, editor);
+        Assert.True(accepted.Accepted);
+        Assert.Equal(accepted, await Handler().HandleAsync(upload with { Name = "Invalid / Name" }, editor));
+        var stored = Assert.Single((await Journal().ReadAsync(doc))!.Document.Assets);
+        Assert.Equal("Illustration/Coast house", stored.Name);
+        Assert.Equal(upload.Content, (await Assets().ReadAsync(doc, asset, editor)).Content!.Content);
+        var unnamed = await Handler().HandleAsync(new UploadDocumentAssetCommand(doc, Guid.NewGuid(), Guid.NewGuid(), "image/png", Png()), editor);
+        Assert.True(unnamed.Accepted);
+        Assert.StartsWith("Image ", (await Journal().ReadAsync(doc))!.Document.Assets.Last().Name);
+    }
+
     private static byte[] LargePng(int seed)
     {
         const int width = 512, height = 512, stride = width * 3 + 1;

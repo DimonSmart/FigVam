@@ -419,6 +419,11 @@ public sealed class McpProtocolTests
             Assert.Equal(180, overrides[0].GetProperty("value").GetProperty("value").GetDouble());
         }
         await Call("remove_screen_variant_override", new { screenId, variantId, nodeId, property = "width", expectedRevision = variantRevision + 1 });
+        var pathRevision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        var invalidTokenPath = await Call("create_token", new { name = "Brand / Primary", type = "Color", light = "#2563EB", dark = "#60A5FA" }, true);
+        Assert.Equal("INVALID_RESOURCE_PATH", invalidTokenPath.GetProperty("code").GetString());
+        Assert.Contains("segments", invalidTokenPath.GetProperty("message").GetString()!);
+        Assert.Equal(pathRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
         var colorTokenId = (await Call("create_token", new { name = "login.primary", type = "Color", light = "#2563EB", dark = "#60A5FA" })).GetProperty("tokenId").GetGuid();
         await Call("set_node_properties", new { nodeId, properties = new { backgroundColor = new { tokenId = colorTokenId } } });
         var useRevision = (await Call("get_document")).GetProperty("revision").GetInt64();
@@ -427,6 +432,8 @@ public sealed class McpProtocolTests
         var refused = await Call("delete_token", new { tokenId = colorTokenId, expectedRevision = useRevision }, true);
         Assert.Equal("TOKEN_IN_USE", refused.GetProperty("code").GetString());
         Assert.True(refused.GetProperty("referenceCount").GetInt32() > 0);
+        Assert.Equal(useRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
+        Assert.Equal("INVALID_RESOURCE_PATH", (await Call("rename_token", new { tokenId = colorTokenId, name = "Brand / Secondary", expectedRevision = useRevision }, true)).GetProperty("code").GetString());
         Assert.Equal(useRevision, (await Call("get_document")).GetProperty("revision").GetInt64());
         var renamed = await Call("rename_token", new { tokenId = colorTokenId, name = "login.renamed", expectedRevision = useRevision });
         Assert.Equal(colorTokenId, renamed.GetProperty("tokenId").GetGuid());
@@ -1399,7 +1406,14 @@ public sealed class McpProtocolTests
         Assert.Equal(revision + 1, (await Call("list_assets")).GetProperty("revision").GetInt64());
 
         const string svgSource = "<svg xmlns='http://www.w3.org/2000/svg'><text>Привет</text><animate attributeName='opacity' from='0' to='1' dur='1s'/></svg>";
-        var svgUploaded = await Call("upload_asset", new { svg = svgSource });
+        var badImageName = await Call("upload_asset", new { svg = svgSource, name = "Illustration / Coast house" }, true);
+        Assert.Equal("INVALID_RESOURCE_PATH", badImageName.GetProperty("code").GetString());
+        Assert.Contains("segments", badImageName.GetProperty("message").GetString()!);
+        Assert.Equal("INVALID_RESOURCE_PATH", (await Call("upload_asset", new { url = "https://127.0.0.1/image", name = "Illustration / Coast house" }, true)).GetProperty("code").GetString());
+        Assert.Equal(revision + 1, (await Call("list_assets")).GetProperty("revision").GetInt64());
+        var svgUploaded = await Call("upload_asset", new { svg = svgSource, name = "Illustration/Coast house" });
+        Assert.Equal("Illustration/Coast house", svgUploaded.GetProperty("asset").GetProperty("name").GetString());
+        Assert.Equal("Illustration/Coast house", (await Call("get_asset_info", new { assetId = svgUploaded.GetProperty("assetId").GetGuid() })).GetProperty("asset").GetProperty("name").GetString());
         Assert.Equal("image/svg+xml", svgUploaded.GetProperty("asset").GetProperty("contentType").GetString());
         Assert.Equal(System.Text.Encoding.UTF8.GetBytes(svgSource), await user.GetByteArrayAsync(root + $"/assets/{svgUploaded.GetProperty("assetId").GetGuid()}"));
         Assert.Equal("ASSET_SOURCE_REQUIRED", (await Call("upload_asset", new Dictionary<string, object>(), true)).GetProperty("code").GetString());

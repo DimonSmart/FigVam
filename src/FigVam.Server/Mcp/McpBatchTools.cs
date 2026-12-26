@@ -190,7 +190,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var property = args.Property;
             return context.Operations.RemoveScreenVariantOverride(screenId, variantId, nodeId, property, context.Scope.State.Revision, null, ct);
         });
-        Register<AddTokenCommand, CreateTokenArguments>("create_token", "Token", "Create a design token with required independent light and dark values. Category is a semantic constraint; required categories depend on type. Use list_token_types and get_token_schema for allowed categories and exact value formats (including aliases and typography). Accepts unchanged expressions from list_tokens.", true, StandaloneRevision.None, ["tokenId"], ["get_token_schema"], static (context, args, ct) =>
+        Register<AddTokenCommand, CreateTokenArguments>("create_token", "Token", "Create a design token with required independent light and dark values. Use names such as Brand/Primary or Brand.Primary with no surrounding spaces in segments. Category is a semantic constraint; required categories depend on type. Use list_token_types and get_token_schema for allowed categories and exact value formats (including aliases and typography). Accepts unchanged expressions from list_tokens.", true, StandaloneRevision.None, ["tokenId"], ["get_token_schema"], static (context, args, ct) =>
         {
             var name = args.Name;
             var type = args.Type;
@@ -207,7 +207,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var value = args.Value;
             return context.Operations.SetTokenValue(tokenId, theme, value, null, ct);
         });
-        Register<RenameTokenCommand, RenameTokenArguments>("rename_token", "Token", "Rename a token without changing its ID, values or references. Optional expectedRevision prevents concurrent changes.", true, StandaloneRevision.Optional, ["tokenId"], [], static (context, args, ct) =>
+        Register<RenameTokenCommand, RenameTokenArguments>("rename_token", "Token", "Rename a token without changing its ID, values or references. Use valid path segments, e.g. Brand/Primary. Optional expectedRevision prevents concurrent changes.", true, StandaloneRevision.Optional, ["tokenId"], [], static (context, args, ct) =>
         {
             var tokenId = args.TokenId;
             var name = args.Name;
@@ -424,7 +424,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<GroupEditCommand, UngroupNodesArguments>("ungroup_nodes", "Layout", "Atomically remove one Group level and preserve its children's transforms.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, ConvertFrameToGroupArguments>("convert_frame_to_group", "Layout", "Convert a neutral nonempty Frame to a structural Group in all screen variants. The command rejects conversions that would lose properties or move layers.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, DuplicateGroupArguments>("duplicate_group", "Layout", "Copy a Group and its entire subtree, including variant overrides and interactions, next to the source.", true, StandaloneRevision.Required, ["nodeId"], []);
-        RegisterStandalone<UploadDocumentAssetCommand, UploadAssetArguments>("upload_asset", "Asset", "Upload exactly one source: file (ChatGPT file reference with download_url and file_id), url (HTTP(S) image URL), svg (raw SVG), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Prefer file for images attached in ChatGPT; do not convert the file to text. Use list_assets for supported MIME types and size limits. Original bytes are preserved. Use commandId for retries; use returned assetId in Image.properties.asset. Fonts require Base64 and font metadata.", true, StandaloneRevision.None, ["assetId"], ["list_assets"]);
+        RegisterStandalone<UploadDocumentAssetCommand, UploadAssetArguments>("upload_asset", "Asset", "Upload exactly one source: file (ChatGPT file reference with download_url and file_id), url (HTTP(S) image URL), svg (raw SVG), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Prefer file for images attached in ChatGPT; do not convert the file to text. Use list_assets for supported MIME types and size limits. Original bytes are preserved. Optional name is a slash-separated image path (e.g. Illustration/Coast house); invalid explicit names are rejected. Use commandId for retries; use returned assetId in Image.properties.asset. Fonts require Base64 and font metadata.", true, StandaloneRevision.None, ["assetId"], ["list_assets"]);
         RegisterStandalone<EditResourceFoldersCommand, EditResourceFoldersArguments>("edit_resource_folders", "Resource", "Atomically edit virtual resource folders or move resources. Folder paths are slash-separated; empty destination means root.", true, StandaloneRevision.Required, [], ["get_resource_folders"]);
         RegisterStandalone<UpdateImageAssetMetadataCommand, UpdateAssetMetadataArguments>("update_asset_metadata", "Asset", "Atomically rename or move images.", true, StandaloneRevision.Required, [], ["list_assets"]);
         RegisterStandalone<DeleteImageAssetsCommand, DeleteAssetArguments>("delete_asset", "Asset", "Delete unused images atomically.", true, StandaloneRevision.Required, [], ["list_assets", "find_asset_usages"]);
@@ -1023,6 +1023,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         schema["properties"]!["contentBase64"]!["maxLength"] = McpAssetTools.MaxEncodedAssetLength;
         schema["properties"]!["svg"]!["maxLength"] = DocumentAssetValidator.MaxAssetBytes;
         schema["properties"]!["url"]!["maxLength"] = 8192;
+        schema["properties"]!["name"]!["maxLength"] = ImageAssetNames.MaxLength;
+        schema["properties"]!["name"]!["description"] = "Optional image path, e.g. Illustration/Coast house. No whitespace around path separators.";
         // A file parameter has the OpenAI-prescribed object shape. The field itself is optional.
         schema["properties"]!["file"] = JsonNode.Parse("""
             {"type":"object","description":"An image file supplied by ChatGPT or another client with a temporary HTTPS download URL.","properties":{"download_url":{"type":"string","format":"uri","maxLength":8192},"file_id":{"type":"string","minLength":1,"maxLength":256},"mime_type":{"type":"string"},"file_name":{"type":"string"}},"required":["download_url","file_id"],"additionalProperties":false}

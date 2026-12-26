@@ -13,7 +13,7 @@ import type { components } from '../../api/schema.generated';
 import { TextInput } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
 import { createDocumentCommand, prepareAssetUpload, prepareAssetImport, prepareAssetMetadata, prepareAssetDeletion, prepareAssetReplacement, type AssetUploadOperation } from '../../api/document-commands';
-import { assetName, imageFormat, imageAssets, visibleAssets, selectAsset, maxAssets, maxDocumentBytes, groupOf, leafName, inGroup, type Asset, type SortKey } from './catalog';
+import { assetName, imageFormat, imageAssets, visibleAssets, selectAsset, maxAssets, maxDocumentBytes, groupOf, leafName, inGroup, suggestedImageName, type Asset, type SortKey } from './catalog';
 export interface ImageLibraryContext {documentId:string;revision:number;scope:string;signal:AbortSignal;request:ApiClient;synchronize(revision:number):Promise<boolean>;editable?():boolean;navigateUsage?(target:components['schemas']['ImageAssetUsageTarget']):void}
 type UsageReport=components['schemas']['ImageAssetUsageReport'];
 type Mutation=ReturnType<typeof prepareAssetMetadata>|ReturnType<typeof createDocumentCommand>;
@@ -264,7 +264,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
         }
       }
       if(context.signal.aborted||scope.current.editable?.()===false)return;
-      const assetId=crypto.randomUUID();if(hash)known.set(hash,assetId);next.push({name:file.name,assetId,state:'ready',operation:prepareAssetUpload(context.documentId,assetId,file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',(destination?destination+'/':'')+file.name.replace(/\.[^.]+$/,''))});
+      const assetId=crypto.randomUUID();if(hash)known.set(hash,assetId);next.push({name:file.name,assetId,state:'ready',operation:prepareAssetUpload(context.documentId,assetId,file,undefined,file.type||({'apng':'image/apng','png':'image/png','jpg':'image/jpeg','jpeg':'image/jpeg','webp':'image/webp','gif':'image/gif','svg':'image/svg+xml'} as Record<string,string>)[file.name.split('.').at(-1)?.toLowerCase()??'']||'application/octet-stream',suggestedImageName(destination,file.name))});
     }
     if(next.length)void runJobs(next);
     }catch(e){if(!context.signal.aborted)setEditError(errorText(e));}finally{preparing.current=false;}
@@ -272,7 +272,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
   function importSource(){
     const value=source.trim();if(!value||!canEdit||busy||editBusy||editRetry||preparing.current)return;
     const id=crypto.randomUUID();
-    const operation=mode==='URL'?prepareAssetImport(context.documentId,id,value,undefined,targetGroup?targetGroup+'/'+(value.split('/').at(-1)?.split('?')[0]?.replace(/\.[^.]+$/,'')||'Image'):undefined):prepareAssetUpload(context.documentId,id,new Blob([value],{type:'image/svg+xml'}),undefined,undefined,(targetGroup?targetGroup+'/':'')+'SVG');
+    const operation=mode==='URL'?prepareAssetImport(context.documentId,id,value,undefined,targetGroup?suggestedImageName(targetGroup,value.split('/').at(-1)?.split('?')[0]??''):undefined):prepareAssetUpload(context.documentId,id,new Blob([value],{type:'image/svg+xml'}),undefined,undefined,(targetGroup?targetGroup+'/':'')+'SVG');
     void runJobs([{name:mode,assetId:id,state:'ready',operation}]);
   }
   async function download(a:Asset){
