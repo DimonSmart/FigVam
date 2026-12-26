@@ -445,7 +445,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
     expect(result.isError, JSON.stringify(result.structuredContent)).not.toBe(true);
     const image = result.content.find(block => block.type === 'image');
     expect(image?.mimeType).toBe('image/png');
-    expect(result.structuredContent).toEqual({ screenId, theme: theme ?? 'Light', revision: expectedRevision, width: 800, height: 600 });
+    expect(result.structuredContent).toEqual({ screenId, theme: theme ?? 'Light', revision: expectedRevision, width: 800, height: 600, fontDiagnostics: [] });
     await testInfo.attach(name, { body: Buffer.from(image.data, 'base64'), contentType: 'image/png' });
     await assertImage(image, expectedBackground, expectedError, expectedButton);
   }
