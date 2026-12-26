@@ -1,5 +1,7 @@
 using FigVam.Application.Documents;
 
+using FigVam.Domain.Documents;
+
 namespace FigVam.Server.Documents;
 
 public static class ApiErrors
@@ -52,7 +54,7 @@ public static class ApiErrors
             "ASSET_LIMIT_EXCEEDED" => "The document supports at most 256 assets and 64 MiB of manifest content.",
             "ASSET_NOT_FOUND" => "The asset does not exist in the selected document snapshot.",
             "ASSET_CONTENT_UNAVAILABLE" => "Verified asset content is unavailable.",
-            "INVALID_RESOURCE_PATH" => "Invalid resource path: use nonempty segments and at most 256 characters.",
+            "INVALID_RESOURCE_PATH" => ResourceFolders.InvalidPathMessage,
             "INVALID_RESOURCE_KIND" => "Resource kind must be tokens or images.",
             "INVALID_RESOURCE_ACTION" => "Unknown resource folder action.",
             "RESOURCE_FOLDER_CONFLICT" => "A resource or folder already occupies the destination path.",

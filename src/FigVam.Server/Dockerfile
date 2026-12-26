@@ -6,7 +6,10 @@ RUN ln -s /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 WORKDIR /source
 COPY . .
 RUN dotnet restore src/FigVam.Server/FigVam.Server.csproj --locked-mode
-RUN dotnet publish src/FigVam.Server/FigVam.Server.csproj -c Release --no-restore -o /app/publish
+ARG FIGVAM_GIT_COMMIT
+ARG FIGVAM_BUILD_TIMESTAMP
+RUN dotnet publish src/FigVam.Server/FigVam.Server.csproj -c Release --no-restore -o /app/publish \
+    -p:SourceRevisionId="$FIGVAM_GIT_COMMIT" -p:FigVamBuildTimestamp="$FIGVAM_BUILD_TIMESTAMP"
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble AS dotnet-runtime
 FROM mcr.microsoft.com/playwright/dotnet:v1.65.1-noble AS runtime

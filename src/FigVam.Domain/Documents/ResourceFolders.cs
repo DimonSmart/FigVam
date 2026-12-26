@@ -11,6 +11,7 @@ public static class ResourceFolders
 {
     public const string Tokens = "tokens";
     public const string Images = "images";
+    public const string InvalidPathMessage = "Use nonempty path segments without surrounding spaces, at most 256 characters in total (for example Folder/Item).";
     private static readonly StringComparer Comparer = StringComparer.OrdinalIgnoreCase;
     public static bool IsKind(string? kind) => kind is Tokens or Images;
     public static IReadOnlyList<string> Explicit(DocumentStructure doc, string kind) =>

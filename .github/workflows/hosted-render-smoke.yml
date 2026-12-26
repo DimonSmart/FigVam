@@ -21,5 +21,13 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -f src/FigVam.Server/Dockerfile -t figvam-render-smoke .
-      - run: python3 deploy/verify-render.py figvam-render-smoke deploy/playwright-seccomp.json
+      - name: Build and verify exact deployment identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FIGVAM_EXPECTED_COMMIT="$(git rev-parse HEAD)"
+          export FIGVAM_EXPECTED_BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          docker build -f src/FigVam.Server/Dockerfile -t figvam-render-smoke \
+            --build-arg "FIGVAM_GIT_COMMIT=$FIGVAM_EXPECTED_COMMIT" \
+            --build-arg "FIGVAM_BUILD_TIMESTAMP=$FIGVAM_EXPECTED_BUILD_TIMESTAMP" .
+          python3 deploy/verify-render.py figvam-render-smoke deploy/playwright-seccomp.json

@@ -123,7 +123,7 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> DeleteNode(Guid nodeId, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.DeleteNode(nodeId, commandId, ct));
 
-    [McpServerTool(Name = "create_token"), Description("Create a design token with required independent light and dark values. Category is a semantic constraint; required categories depend on type. Use list_token_types and get_token_schema for allowed categories and exact value formats (including aliases and typography). Accepts unchanged expressions from list_tokens.")]
+    [McpServerTool(Name = "create_token"), Description("Create a design token with required independent light and dark values. Use names such as Brand/Primary or Brand.Primary with no surrounding spaces in segments. Category is a semantic constraint; required categories depend on type. Use list_token_types and get_token_schema for allowed categories and exact value formats (including aliases and typography). Accepts unchanged expressions from list_tokens.")]
     public async Task<CallToolResult> CreateToken(string name, string type, JsonElement light, JsonElement dark, string? category = null, Guid? commandId = null, Guid? tokenId = null, CancellationToken ct = default) =>
         Format(await Operations.CreateToken(name, type, light, dark, category, commandId, tokenId, ct));
 
@@ -131,7 +131,7 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> SetTokenValue(Guid tokenId, string theme, JsonElement value, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SetTokenValue(tokenId, theme, value, commandId, ct));
 
-    [McpServerTool(Name = "rename_token"), Description("Rename a token without changing its ID, values or references. Optional expectedRevision prevents concurrent changes.")]
+    [McpServerTool(Name = "rename_token"), Description("Rename a token without changing its ID, values or references. Use valid path segments, e.g. Brand/Primary. Optional expectedRevision prevents concurrent changes.")]
     public async Task<CallToolResult> RenameToken(Guid tokenId, string name, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.RenameToken(tokenId, name, expectedRevision, commandId, ct));
 

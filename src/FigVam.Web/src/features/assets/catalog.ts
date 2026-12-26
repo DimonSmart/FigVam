@@ -1,10 +1,19 @@
-import {buildResourceFolders,resourceInFolder,resourceParent,resourceLeaf,folderPath,pathSegments,selectResource,type ResourceFolderNode} from '../../core/resource-folders';
+import {buildResourceFolders,resourceInFolder,resourceParent,resourceLeaf,folderPath,pathSegments,selectResource,validResourceName,type ResourceFolderNode} from '../../core/resource-folders';
 import type { components } from '../../api/schema.generated';
 export type Asset = components['schemas']['DocumentAsset'];
 export const maxDocumentBytes=64*1024*1024;
 export const maxAssets=256;
 export type SortKey='name'|'added'|'size'|'format'|'width'|'height';
 export function assetName(a:Asset):string {return a.name??('Image '+a.id.replaceAll('-',''));}
+// File/URL names are suggestions, not explicit resource paths. Preserve the
+// selected folder even when the external basename contains invalid characters.
+export function suggestedImageName(folder:string, fileName:string, fallback='Image'):string {
+  const prefix=folder?folder+'/':'';
+  const leaf=fileName.replace(/\.[^.]+$/,'').replace(/[\u0000-\u001f\u007f-\u009f\\/]/g,'_').trim();
+  const proposed=prefix+leaf;
+  return validResourceName(proposed,'images')?proposed:prefix+fallback;
+}
+
 export function imageFormat(a:Asset):string {return a.contentType.split('/')[1]?.replace('+xml','').toUpperCase()??a.contentType;}
 export function imageAssets(items:Asset[]):Asset[]{return items.filter(a=>a.contentType.startsWith('image/'));}
 export function visibleAssets(items:Asset[],search:string,format:string,sort:SortKey,descending:boolean):Asset[]{

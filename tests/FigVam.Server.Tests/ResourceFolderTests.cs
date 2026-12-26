@@ -120,6 +120,34 @@ public sealed class ResourceFolderTests
     }
 
     [Fact]
+    public async Task MalformedTokenPathIsNotReportedAsAnOccupiedFolder()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "figvam-token-path-" + Guid.NewGuid());
+        var documentId = Guid.NewGuid(); var owner = new DocumentActor("owner");
+        try
+        {
+            var journal = new SqliteDocumentJournal(directory, new EmptyNodeProfile());
+            var handler = new DocumentCommandHandler(journal, journal, new EmptyNodeProfile());
+            Assert.True((await journal.CreateAsync(new(documentId), owner)).Accepted);
+            var before = (await journal.ReadAsync(documentId))!.Revision;
+            var bad = await handler.HandleAsync(new AddTokenCommand(documentId, Guid.NewGuid(), Token(Guid.NewGuid(), "Brand / Primary")), owner);
+            Assert.Equal("INVALID_RESOURCE_PATH", bad.Code);
+            Assert.Equal(before, (await journal.ReadAsync(documentId))!.Revision);
+            var id = Guid.NewGuid();
+            Assert.True((await handler.HandleAsync(new AddTokenCommand(documentId, Guid.NewGuid(), Token(id, "Brand/Primary")), owner)).Accepted);
+            var saved = (await journal.ReadAsync(documentId))!;
+            var rename = await handler.HandleAsync(new RenameTokenCommand(documentId, Guid.NewGuid(), id, "Brand / Secondary", saved.Revision), owner);
+            Assert.Equal("INVALID_RESOURCE_PATH", rename.Code);
+            Assert.Equal(saved.Revision, (await journal.ReadAsync(documentId))!.Revision);
+            Assert.Equal("Brand/Primary", (await journal.ReadAsync(documentId))!.Document.Tokens.Single().Name);
+            var conflict = await handler.HandleAsync(new AddTokenCommand(documentId, Guid.NewGuid(), Token(Guid.NewGuid(), "Brand")), owner);
+            Assert.Equal("RESOURCE_FOLDER_CONFLICT", conflict.Code);
+            Assert.Equal(saved.Revision, (await journal.ReadAsync(documentId))!.Revision);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public void MixedTokenPathsAndLegacyConflictsRemainReadable()
     {
         var first = Guid.NewGuid(); var second = Guid.NewGuid();

@@ -638,7 +638,11 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          docker build -f src/FigVam.Server/Dockerfile -t "figvam-server:$GITHUB_REF_NAME" .
+          export FIGVAM_EXPECTED_COMMIT="$(git rev-parse HEAD)"
+          export FIGVAM_EXPECTED_BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          docker build -f src/FigVam.Server/Dockerfile -t "figvam-server:$GITHUB_REF_NAME" \
+            --build-arg "FIGVAM_GIT_COMMIT=$FIGVAM_EXPECTED_COMMIT" \
+            --build-arg "FIGVAM_BUILD_TIMESTAMP=$FIGVAM_EXPECTED_BUILD_TIMESTAMP" .
           python3 deploy/verify-render.py "figvam-server:$GITHUB_REF_NAME" deploy/playwright-seccomp.json
           docker save "figvam-server:$GITHUB_REF_NAME" | gzip > "$RUNNER_TEMP/figvam-image.tar.gz"
       - name: Deploy to dev server

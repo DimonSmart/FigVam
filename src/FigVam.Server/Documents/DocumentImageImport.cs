@@ -33,6 +33,9 @@ public sealed class DocumentImageImport(ExternalImageDownloader downloader, IDoc
             if (!await authorization.CanEditAsync(actor, documentId, ct)) return Error("FORBIDDEN");
             if (await results.ReadResultAsync(documentId, commandId, actor, ct) is { } original)
                 return await VerifyAsync(original);
+            // An explicit name is not just a filename suggestion. Reject malformed
+            // paths before starting network work, while preserving command retries.
+            if (name is not null && !ImageAssetNames.IsValid(name)) return Error("INVALID_RESOURCE_PATH");
 
             using var downloadLease = await locks.EnterDownloadAsync(documentId, deadline.Token);
             if (!await authorization.CanEditAsync(actor, documentId, ct)) return Error("FORBIDDEN");
