@@ -154,7 +154,7 @@ test('ignores a delayed resize response after logout', async ({ page, request })
   await page.route('**/commands/resize-screen', async route => { const response = await route.fetch(); entered(); await gate; await route.fulfill({ response }).catch(() => {}); });
   await openSize(page,'#screen-resize'); await width(page).fill('710');
   await page.locator('#resize-width').press('Enter'); await held;
-  await show(page, 'account'); await page.locator('#editor-signout').click();
+  await show(page, 'account'); await page.locator('#profile-signout').click();
   release(); await page.unroute('**/commands/resize-screen');
   await expect(page.locator('#editor-view')).toBeHidden();
   await expect(page.locator('#authentication')).toBeVisible();

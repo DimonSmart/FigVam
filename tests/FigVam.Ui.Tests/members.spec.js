@@ -177,7 +177,7 @@ for (const action of ['navigate', 'logout']) test(`pending requests do not updat
   await page.getByRole('button', { name: 'Добавить',exact:true }).click();
   await expect(page.getByRole('button', { name: 'Добавить',exact:true })).toBeDisabled();
   if (action === 'navigate') await page.getByRole('link', { name: '← Документы' }).click();
-  else {await show(page, 'account'); await page.locator('#editor-signout').click();}
+  else {await show(page, 'account'); await page.locator('#profile-signout').click();}
   release();
   if (action === 'navigate') { await page.getByRole('link', { name: 'Members target' }).click(); await show(page, 'share'); await expect(page.locator('#member-error')).toBeEmpty(); }
   else await expect(page.getByRole('heading', { name: 'Вход', exact: true })).toBeVisible();

@@ -1,5 +1,10 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Светлая": "Light",
+  "Тёмная": "Dark",
+  "Системная": "System",
+  "Настройки приложения": "Application settings",
+  "Системная тема": "System theme",
   "\nМожно остаться и проверить свойства. При выходе локальные изменения будут потеряны.": "\nYou can stay and check the properties. When you exit, the local changes will be lost.",
   " (Delete — удалить)": " (Delete - delete)",
   " (авто)": " (auto)",

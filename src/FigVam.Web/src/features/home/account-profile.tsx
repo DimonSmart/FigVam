@@ -11,7 +11,7 @@ function decode(value:unknown):Profile {
   const item=requiredRecord(value);
   return {email:text(item.email),name:item.name==null?null:text(item.name),about:item.about==null?null:text(item.about)};
 }
-function AccountProfile({request,signal,onSaved}:{request:ApiClient;signal:AbortSignal;onSaved(profile:Profile):void}) {
+function AccountProfile({request,signal}:{request:ApiClient;signal:AbortSignal}) {
   const [profile,setProfile]=useState<Profile|null>(null);
   const [name,setName]=useState(''),[about,setAbout]=useState('');
   const [pending,setPending]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(false);
@@ -29,7 +29,7 @@ function AccountProfile({request,signal,onSaved}:{request:ApiClient;signal:Abort
     setPending(true);setError('');setSaved(false);
     try{
       const current=decode(await request('/api/users/me',{method:'PUT',body:JSON.stringify({name:name.trim(),about:about.trim()})},signal));
-      if(!signal.aborted){setProfile(current);setName(current.name??'');setAbout(current.about??'');onSaved(current);setSaved(true);}
+      if(!signal.aborted){setProfile(current);setName(current.name??'');setAbout(current.about??'');setSaved(true);}
     }catch(e){if(!signal.aborted)setError(errorMessage(e));}
     finally{if(!signal.aborted)setPending(false);}
   }
@@ -48,8 +48,8 @@ function AccountProfile({request,signal,onSaved}:{request:ApiClient;signal:Abort
   </form>;
 }
 export function createAccountProfileModel(){return createViewModel(AccountProfile);}
-export function createAccountProfile(model:ReturnType<typeof createAccountProfileModel>,request:ApiClient,onSaved:(profile:Profile)=>void){
+export function createAccountProfile(model:ReturnType<typeof createAccountProfileModel>,request:ApiClient){
   let controller:AbortController|null=null;
   function reset(){controller?.abort();controller=null;model.clear();}
-  return {reset,show(){reset();controller=new AbortController();model.publish({request,signal:controller.signal,onSaved});}};
+  return {reset,show(){reset();controller=new AbortController();model.publish({request,signal:controller.signal});}};
 }

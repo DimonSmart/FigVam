@@ -3,7 +3,7 @@ import { t as translate } from "../i18n/language";
 import { CatalogStorageUsage } from '../features/home/storage-usage';
 import { GuidedBanner } from '../features/guided/guided-banner';
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, PanelRight, Ellipsis, X } from 'lucide-react';
+import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, PanelRight, Ellipsis, X, LogOut } from 'lucide-react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Menu } from '@base-ui/react/menu';
 import { ImagePickerContext } from '../features/assets/image-picker';
@@ -378,11 +378,12 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
   const quotaFull=!!catalog&&catalog.ownedStorageBytes!==null&&catalog.userQuotaBytes!==null&&catalog.ownedStorageBytes>=catalog.userQuotaBytes;
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
   const deletion=useSyncExternalStore(shell.deletion.subscribe,shell.deletion.getSnapshot);
-  const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
   const [homeDialog,setHomeDialog]=useState<'create'|'import'|null>(null);
   const [createAttempted,setCreateAttempted]=useState(false);
-  const homeActive=state.authenticated&&state.view==='documents'&&state.homeView==='documents';
+  const onHome=state.authenticated&&state.view==='documents';
+  const homeActive=onHome&&state.homeView==='documents';
+  const catalogStatus=onHome&&(state.status===translate("Документов на странице: {0}",catalog?.count)||state.homeView!=='documents'&&state.status===translate("Доступных документов нет. Создайте документ или запросите права у владельца."));
   const createOpen=homeActive&&homeDialog==='create', importOpen=homeActive&&homeDialog==='import';
   const nameInput=useRef<HTMLInputElement>(null),fileInput=useRef<HTMLInputElement>(null);
   useEffect(()=>{if(!homeActive)setHomeDialog(null);},[homeActive]);
@@ -393,11 +394,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
         <span className="brand-symbol" aria-hidden="true">{"F"}</span>
         {"FigVam"}
       </a>
-      <ApplicationThemeSwitch id="application-theme-root"/>
-      <ApplicationLanguageSwitch id="application-language-root"/>
-      <Button id="disconnect" hidden={!state.authenticated} onClick={shell.signOut}>
-        {signoutLabel}
-      </Button>
+      {!state.authenticated&&<><ApplicationThemeSwitch id="application-theme-root"/><ApplicationLanguageSwitch id="application-language-root"/></>}
     </header>
     <div id="authentication-root"><views.authentication.Component/></div>
     <main id="content" tabIndex={-1} hidden={!state.authenticated} aria-busy={state.busy}>
@@ -488,9 +485,30 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
             <section id="home-mcp-content" aria-label={translate("MCP-доступ")} hidden={state.homeView !== 'mcp'}>
               {state.authenticated&&state.homeView==='mcp'&&state.view==='documents'&&<views.mcp.Component/>}
             </section>
+            <section id="home-settings-content" aria-labelledby="home-settings-title" hidden={state.homeView !== 'settings'}>
+              <div className="home-heading"><h1 id="home-settings-title">{translate("Настройки приложения")}</h1></div>
+              {state.authenticated&&state.homeView==='settings'&&state.view==='documents'&&<div className="home-settings-card">
+                <section className="home-settings-block" aria-labelledby="home-theme-title">
+                  <h2 id="home-theme-title">{translate("Тема приложения")}</h2>
+                  <ApplicationThemeSwitch id="application-theme-settings" showLabels/>
+                </section>
+                <section className="home-settings-block" aria-labelledby="home-language-title">
+                  <h2 id="home-language-title">{translate("Язык интерфейса")}</h2>
+                  <ApplicationLanguageSwitch id="application-language-settings"/>
+                  <small>{translate("При смене языка приложение перезагрузится.")}</small>
+                </section>
+              </div>}
+            </section>
             <section id="home-profile-content" aria-labelledby="home-profile-title" hidden={state.homeView !== 'profile'}>
               <h1 id="home-profile-title">{translate("Мой профиль")}</h1>
-              {state.authenticated&&state.homeView==='profile'&&state.view==='documents'&&<views.accountProfile.Component/>}
+              {state.authenticated&&state.homeView==='profile'&&state.view==='documents'&&<>
+                {state.authenticationMode==='google'&&<views.accountProfile.Component/>}
+                <div className={state.authenticationMode==='bearer'?'account-session':'account-signout'}>
+                  {state.authenticationMode==='bearer'&&<p>{translate("Локальный доступ (Bearer)")}</p>}
+                  <Button id="profile-signout" onClick={actions.signOut}><LogOut size={16} aria-hidden="true"/>
+                    {state.authenticationMode==='bearer'?translate("Забыть токен"):translate("Выйти из аккаунта")}</Button>
+                </div>
+              </>}
             </section>
             <section id="home-admin-content" aria-labelledby="home-admin-title" hidden={state.homeView !== 'users'}>
               <div className="home-heading">
@@ -512,7 +530,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
     </main>
     <div className="feedback" hidden={!!preview.guided}>
       {state.view==='editor'&&<><views.documentExport.Feedback/><views.history.feedback.Component/><RenameFeedback shell={shell}/></>}
-      <p id="status" className={homeActive&&state.status===translate("Документов на странице: {0}",catalog?.count)?'visually-hidden':undefined} role="status" aria-live="polite">{state.status}</p>
+      <p id="status" className={catalogStatus?'visually-hidden':undefined} role="status" aria-live="polite">{state.status}</p>
       <p id="error" role="alert">{state.error}</p>
       <Button id="retry" hidden={!state.error || !state.canRetry} onClick={actions.retry}>{translate("Повторить запрос")}</Button>
     </div>

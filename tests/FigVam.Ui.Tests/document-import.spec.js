@@ -98,7 +98,9 @@ test('prevents double submit and ignores response after logout', async ({ page }
   await expect(page.getByRole('button', { name: 'Импортировать документ' })).toBeDisabled();
   await page.locator('#import-form').evaluate(form => form.requestSubmit());
   await page.getByRole('dialog',{name:'Импорт документа'}).getByRole('button',{name:'Закрыть',exact:true}).click();
-  await page.getByRole('button', { name: 'Забыть токен' }).click();
+  if(!await page.locator('#documents-view').isVisible())await page.locator('.brand-mark').click();
+  await page.locator('#home-profile').click();
+  await page.locator('#profile-signout').click();
   release();
   await expect(page.getByRole('region', { name: 'Вход', exact: true })).toBeVisible();
   await expect(page.locator('#import-error')).toBeEmpty();
