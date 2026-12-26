@@ -1,9 +1,17 @@
 const { expect } = require('@playwright/test');
+// Opening account/application settings leaves the document via the ordinary catalog link.
+async function showHome(page, section) {
+  if(await page.locator('#editor-view').isVisible()) await page.locator('.document-back').click();
+  await expect(page.locator('#documents-view')).toBeVisible();
+  await page.locator('#home-'+section).click();
+  await expect(page.locator('#home-'+section+'-content')).toBeVisible();
+}
 // Explicit navigation helpers for Playwright scenarios using FigVam's application shell.
 async function show(page, panel) {
   // Wait for async navigation to finish before testing responsive panel visibility.
   await expect(page.locator('#editor-view')).toBeVisible();
-  const settingsSections={share:'collaboration',settings:'appearance',account:'account'};
+  if(panel==='account'||panel==='settings')return showHome(page,panel==='account'?'profile':'settings');
+  const settingsSections={share:'collaboration'};
   if(settingsSections[panel]){
     await page.locator('#document-mode-settings').click();
     await page.locator('#settings-section-'+settingsSections[panel]).click();
@@ -119,4 +127,4 @@ async function closeSize(page, selector) {
   if(await trigger.isVisible()&&await trigger.getAttribute('aria-expanded')==='true')await trigger.click();
   await expect(scope.locator('.size-editor-popup').first()).toBeHidden();
 }
-module.exports = { show, renameRow, openSize, closeSize };
+module.exports = { show, showHome, renameRow, openSize, closeSize };

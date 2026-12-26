@@ -1,9 +1,11 @@
+import type { HomeView } from '../features/home/navigation';
 import { createPanelStore } from './panel-store';
 
 export interface ApplicationShellState {
   authenticated: boolean;
   view: 'none' | 'documents' | 'editor';
-  homeView: 'documents' | 'users' | 'mcp' | 'profile';
+  homeView: HomeView;
+  authenticationMode: 'bearer' | 'google';
   busy: boolean;
   controlsDisabled: boolean;
   catalog: { count: number; index: number; canGoBack: boolean; canGoForward: boolean; ownedStorageBytes: number | null; userQuotaBytes: number | null } | null;
@@ -21,7 +23,7 @@ export interface ApplicationShellState {
 
 export function createApplicationShellState() {
   const store = createPanelStore<ApplicationShellState>({
-    authenticated: false, view: 'none', homeView: 'documents', busy: false, controlsDisabled: false,
+    authenticated: false, authenticationMode: 'bearer', view: 'none', homeView: 'documents', busy: false, controlsDisabled: false,
     catalog: null, status: '', error: '', canRetry: false, documentName: '',
     importFile: null, importReset: 0, importBusy: false, importStatus: '', importError: '', importDiagnostics: [],
   });
@@ -39,6 +41,7 @@ export function createApplicationShellState() {
 }
 export type ApplicationShellModel = ReturnType<typeof createApplicationShellState>;
 export interface ApplicationShellActions {
+  signOut(): void;
   createDocument(): void;
   changeDocumentName(name: string): void;
   chooseImportFile(file: File | null): void;

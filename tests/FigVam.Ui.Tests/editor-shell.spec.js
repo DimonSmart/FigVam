@@ -433,13 +433,16 @@ test('application theme is global, follows the system only in System mode and pe
     }
     await expect(page.locator('.properties-sidebar')).toHaveCSS('color-scheme', scheme);
   }
-  const preference = page.locator('#settings-panel-appearance').getByRole('group',{name:'Тема приложения'});
+  const editorPath = new URL(page.url()).pathname;
+  const preference = page.locator('#application-theme-settings');
   async function selectTheme(theme) {
     await show(page,'settings');
     const button=preference.locator('[data-theme="'+theme+'"]');
     await button.click();
     await expect(button).toHaveAttribute('aria-pressed','true');
-    await page.locator('#document-mode-editor').click();
+    await page.locator('#home-documents').click();
+    await page.locator('#document-list a[href="'+editorPath+'"]').click();
+    await expect(page.locator('#editor-view')).toBeVisible();
   }
   const light = 'rgb(255, 255, 255)', dark = 'rgb(32, 40, 54)';
   await expectChrome('dark', dark);
@@ -465,16 +468,24 @@ test('application theme is global, follows the system only in System mode and pe
   await page.getByRole('tab', { name: 'Взаимодействия', exact: true }).click();
   await expect(page.locator('#shell-prototype')).toHaveCSS('color-scheme', 'dark');
   await page.getByRole('tab', { name: 'Дизайн', exact: true }).click();
-  await selectTheme('Light');
+  await selectTheme('System');
+  await expectChrome('light', light);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await expectChrome('dark', dark);
+  expect(await page.evaluate(() => localStorage.getItem('figvam.applicationTheme'))).toBe('System');
+  await page.goto('/');
+  const guestTheme=page.locator('#application-theme-root');
+  await expect(guestTheme.locator('[data-theme=System]')).toHaveAttribute('aria-pressed','true');
+  await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await expect(guestTheme).toHaveCount(0);
+  await page.locator('#home-settings').click();
+  await expect(preference.locator('[data-theme=System]')).toHaveAttribute('aria-pressed','true');
+  await expect(preference.locator('[data-theme=Dark]')).toHaveAttribute('aria-pressed','false');
+  await preference.locator('[data-theme=Light]').click();
+  await expect(root).toHaveCSS('color-scheme', 'light');
   await page.reload();
   await expect(root).toHaveCSS('color-scheme', 'light');
-  await page.goto('/');
-  const homeTheme = page.locator('.brand').getByRole('group',{name:'Тема приложения'});
-  await expect(homeTheme.locator('[data-theme=Light]')).toHaveAttribute('aria-pressed','true');
-  await homeTheme.locator('[data-theme=Dark]').click();
-  await expect(root).toHaveCSS('color-scheme', 'dark');
-  await expect(page.locator('.brand')).toHaveCSS('background-color', dark);
-  await homeTheme.locator('[data-theme=Light]').click();
   expect(await page.evaluate(() => localStorage.getItem('figvam.applicationTheme'))).toBe('Light');
 });
 
@@ -852,7 +863,7 @@ test('compact workspace command bars keep document tools and screen status out o
   await expect(status).toBeVisible();
 });
 
-test('settings tab consolidates document sharing, MCP, appearance and account without adding header buttons',async({page},testInfo)=>{
+test('settings tab contains only document settings; application preferences and signout live on home',async({page},testInfo)=>{
   await page.setViewportSize({width:1440,height:940});
   await openEditor(page);
   const header=page.locator('.app-toolbar'), tabs=header.getByRole('tab');
@@ -861,19 +872,14 @@ test('settings tab consolidates document sharing, MCP, appearance and account wi
   const settings=page.locator('#settings-workspace');
   await page.getByRole('tab',{name:'Настройки',exact:true}).click();
   await expect(settings).toBeVisible();
-  await expect(settings.getByRole('navigation').getByRole('heading')).toHaveText(['Документ','Приложение']);
-  await expect(settings.getByRole('navigation').getByRole('button')).toHaveText(['Общие','Совместная работа','Интерфейс','Учётная запись']);
+  await expect(settings.getByRole('navigation').getByRole('heading')).toHaveText(['Документ']);
+  await expect(settings.getByRole('navigation').getByRole('button')).toHaveText(['Общие','Совместная работа']);
   await expect(page.locator('#member-management')).toBeVisible();
   await expect(page.getByLabel('Роль участника')).toHaveValue('Viewer');
   await expect(page.getByLabel('Ваше имя для участников')).toBeVisible();
   await expect(page.locator('#settings-section-mcp')).toHaveCount(0);
-  await page.locator('#settings-section-appearance').click();
-  const theme=page.locator('#settings-panel-appearance').getByRole('group',{name:'Тема приложения'});
-  await theme.locator('[data-theme=Dark]').click();
-  await expect(page.locator('html')).toHaveCSS('color-scheme','dark');
-  await page.locator('#settings-section-account').click();
-  await expect(page.locator('#settings-panel-account .account-identity')).toContainText('Локальный доступ');
-  await expect(page.locator('#editor-signout')).toBeVisible();
+  await expect(page.locator('#settings-section-appearance,#settings-section-account')).toHaveCount(0);
+  await expect(page.locator('#profile-signout')).toHaveCount(0);
   await page.locator('#settings-section-collaboration').click();
   await page.screenshot({path:testInfo.outputPath('settings-collaboration.png')});
   await page.setViewportSize({width:390,height:844});
@@ -884,4 +890,22 @@ test('settings tab consolidates document sharing, MCP, appearance and account wi
   await expect(page.locator('.workspace-status-bar')).toBeVisible();
   await expect(page.locator('#open-preview')).toBeVisible();
   await expect(settings).toBeHidden();
+  await page.locator('.document-back').click();
+  await expect(page.locator('#documents-view')).toBeVisible();
+  await page.locator('#home-settings').click();
+  const theme=page.locator('#application-theme-settings');
+  await theme.locator('[data-theme=Dark]').click();
+  await expect(page.locator('html')).toHaveCSS('color-scheme','dark');
+  await expect(page.locator('#status')).toHaveClass('visually-hidden');
+  await expect(page.locator('#profile-signout')).toHaveCount(0);
+  await page.screenshot({path:testInfo.outputPath('home-application-settings.png')});
+  await page.setViewportSize({width:320,height:640});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(320);
+  await page.locator('#home-profile').click();
+  await expect(page.locator('#home-profile-content')).toContainText('Локальный доступ');
+  await expect(page.locator('#profile-signout')).toBeVisible();
+  await page.setViewportSize({width:1280,height:800});
+  await page.screenshot({path:testInfo.outputPath('home-profile-local.png')});
+  await page.locator('#profile-signout').click();
+  await expect(page.locator('#authentication')).toBeVisible();
 });

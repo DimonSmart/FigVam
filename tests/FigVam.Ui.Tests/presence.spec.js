@@ -78,12 +78,13 @@ test('logout cancels pending presence and its timer before the next session', as
   });
   await open(page, id);
   await expect.poll(() => !!release).toBeTruthy();
-  await show(page, 'account'); await page.locator('#editor-signout').click();
+  await show(page, 'account'); await page.locator('#profile-signout').click();
   const requestsAtLogout = requests;
   await page.waitForTimeout(700);
   expect(requests).toBe(requestsAtLogout);
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await page.locator('#document-list a[href="/documents/'+id+'"]').click();
   await expect(page.locator('#presence-list')).toContainText('Новый');
   release();
   await page.waitForTimeout(700);

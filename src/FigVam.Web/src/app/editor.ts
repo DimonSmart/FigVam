@@ -85,10 +85,11 @@ const editorShell = createEditorShell({ storage: {
     if(workspace.documentId===id){documentHistory.prepare();void documentHistory.load();}
     return {beforeBytes:result.beforeBytes,afterBytes:result.afterBytes,compacted:result.compacted};
   }
-}, guided: {screens:signal=>guideDocuments.screens(signal),nodes:(id,signal)=>guideDocuments.nodes(id,signal),geometry:(id,signal)=>guideDocuments.geometry(id,signal),read:signal=>guideDocuments.read(signal),compile:(...args)=>guideDocuments.compile(...args),write:(changes,rev)=>guideDocuments.write(changes,rev),start:(...args)=>guideDocuments.start(...args),next:()=>guideDocuments.next(),togglePause:()=>guideDocuments.togglePause()}, canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),setShowDataPreview:next=>{canvasChrome.patch({showDataPreview:next});visualScreens.setShowDataPreview(next);},setShowPresenceCursors:next=>{canvasChrome.patch({showPresenceCursors:next});presence.setShowCursors(next);},addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, leaveAuthoring:()=>{void componentNavigation.leave();},setAuthoringSample:index=>componentNavigation.selectSample(index), openPreview:()=>{if(!componentNavigation.root)visualScreens.openPreview();}, closePreview:()=>visualScreens.closePreview(),openDataset:id=>{const open=()=>{if(previewChrome.getSnapshot().active)visualScreens.closePreview();editorShell.showDatasets();datasets.select(id);};if(scenarios.requestLeave(open))open();},configurePlayground:patch=>visualScreens.configurePlayground(patch),restorePlayground:()=>visualScreens.restorePlayground(),refreshPlaygroundSource:()=>void visualScreens.refreshPlaygroundSource(),loadPlaygroundChoices:kind=>void visualScreens.loadPlaygroundChoices(kind),loadPlaygroundFixture:id=>visualScreens.loadPlaygroundFixture(id),clearPlaygroundJournal:()=>visualScreens.clearPlaygroundJournal(),duplicatePlayground:()=>void visualScreens.duplicatePlayground(),activateComparison:()=>visualScreens.activateComparison(),closeComparison:()=>visualScreens.closeComparison(),changePlaygroundEnvironment:patch=>visualScreens.changePlaygroundEnvironment(patch),setPlaygroundVariable:(id,value,item,surface)=>void visualScreens.setPlaygroundVariable(id,value,item,surface),setPlaygroundInspectState:(states,control,variant)=>void visualScreens.setPlaygroundInspectState(states,control,variant),selectPlaygroundRuntimeTarget:id=>visualScreens.selectPlaygroundRuntimeTarget(id),selectPlaygroundSlot:id=>visualScreens.selectPlaygroundSlot(id),inspectPreview:(open,surface,offset)=>visualScreens.inspectPreview(open,surface,offset),inspectCollections:(open,repeater,item,offset)=>visualScreens.inspectCollections(open,repeater,item,offset),changeCollection:(repeater,event,value)=>visualScreens.changeCollection(repeater,event,value), changePreviewTheme:theme=>{visualScreens.changeTheme(theme);components.refreshView();}, changePreviewMode:mode=>visualScreens.changePreviewMode(mode), changeResponsiveWidth:width=>visualScreens.changeResponsiveWidth(width), resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(previewChrome.getSnapshot().playground||layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), navigateStyle: id => styles.select(id), addTool: kind => visualNodeEditor.addFromToolbar(kind), canInsertImage:()=>componentEditorContext().canInsert, insertImage:id=>{if(!componentEditorContext().canInsert)return false;if(!visualNodeEditor.insertImage(id))return false;editorShell.showEditor();return true;}, signOut: () => { void signOut(); }, createPage, document: documentShell, deletion: deletionView, renameDocument, retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
+}, guided: {screens:signal=>guideDocuments.screens(signal),nodes:(id,signal)=>guideDocuments.nodes(id,signal),geometry:(id,signal)=>guideDocuments.geometry(id,signal),read:signal=>guideDocuments.read(signal),compile:(...args)=>guideDocuments.compile(...args),write:(changes,rev)=>guideDocuments.write(changes,rev),start:(...args)=>guideDocuments.start(...args),next:()=>guideDocuments.next(),togglePause:()=>guideDocuments.togglePause()}, canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),setShowDataPreview:next=>{canvasChrome.patch({showDataPreview:next});visualScreens.setShowDataPreview(next);},setShowPresenceCursors:next=>{canvasChrome.patch({showPresenceCursors:next});presence.setShowCursors(next);},addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, leaveAuthoring:()=>{void componentNavigation.leave();},setAuthoringSample:index=>componentNavigation.selectSample(index), openPreview:()=>{if(!componentNavigation.root)visualScreens.openPreview();}, closePreview:()=>visualScreens.closePreview(),openDataset:id=>{const open=()=>{if(previewChrome.getSnapshot().active)visualScreens.closePreview();editorShell.showDatasets();datasets.select(id);};if(scenarios.requestLeave(open))open();},configurePlayground:patch=>visualScreens.configurePlayground(patch),restorePlayground:()=>visualScreens.restorePlayground(),refreshPlaygroundSource:()=>void visualScreens.refreshPlaygroundSource(),loadPlaygroundChoices:kind=>void visualScreens.loadPlaygroundChoices(kind),loadPlaygroundFixture:id=>visualScreens.loadPlaygroundFixture(id),clearPlaygroundJournal:()=>visualScreens.clearPlaygroundJournal(),duplicatePlayground:()=>void visualScreens.duplicatePlayground(),activateComparison:()=>visualScreens.activateComparison(),closeComparison:()=>visualScreens.closeComparison(),changePlaygroundEnvironment:patch=>visualScreens.changePlaygroundEnvironment(patch),setPlaygroundVariable:(id,value,item,surface)=>void visualScreens.setPlaygroundVariable(id,value,item,surface),setPlaygroundInspectState:(states,control,variant)=>void visualScreens.setPlaygroundInspectState(states,control,variant),selectPlaygroundRuntimeTarget:id=>visualScreens.selectPlaygroundRuntimeTarget(id),selectPlaygroundSlot:id=>visualScreens.selectPlaygroundSlot(id),inspectPreview:(open,surface,offset)=>visualScreens.inspectPreview(open,surface,offset),inspectCollections:(open,repeater,item,offset)=>visualScreens.inspectCollections(open,repeater,item,offset),changeCollection:(repeater,event,value)=>visualScreens.changeCollection(repeater,event,value), changePreviewTheme:theme=>{visualScreens.changeTheme(theme);components.refreshView();}, changePreviewMode:mode=>visualScreens.changePreviewMode(mode), changeResponsiveWidth:width=>visualScreens.changeResponsiveWidth(width), resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(previewChrome.getSnapshot().playground||layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), navigateStyle: id => styles.select(id), addTool: kind => visualNodeEditor.addFromToolbar(kind), canInsertImage:()=>componentEditorContext().canInsert, insertImage:id=>{if(!componentEditorContext().canInsert)return false;if(!visualNodeEditor.insertImage(id))return false;editorShell.showEditor();return true;}, createPage, document: documentShell, deletion: deletionView, renameDocument, retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
 const views = createApplicationViews();
 initializeApplicationLanguage();
 mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views, model: shellState, actions: {
+  signOut: () => { void signOut(); },
   createDocument: () => { void documentCreation.createDocument(); }, changeDocumentName: documentName => shellState.patch({ documentName }),
   chooseImportFile: importFile => shellState.patch({ importFile }), importDocument: () => { void documentCreation.importDocument(); },
   refresh: () => { void loadList(); },
@@ -101,11 +102,11 @@ const documentListView = createDocumentListView(views.documentList, deleteCatalo
 const homeNavigation = createHomeNavigation(views.homeNavigation, selectHomeView);
 const userAdmin = createUserAdmin(views.userAdmin, auth);
 function selectHomeView(view: HomeView) {
-  const selected = view==='users'&&!homeNavigation.isAdmin()||view==='profile'&&!auth.isGoogleMode()?'documents':view;
+  const selected = view==='users'&&!homeNavigation.isAdmin()?'documents':view;
   shellState.patch({ homeView: selected });
   homeNavigation.select(selected);
   if (selected==='mcp') mcpAccess.show(); else mcpAccess.reset();
-  if (selected==='profile') accountProfile.show(); else accountProfile.reset();
+  if (selected==='profile'&&auth.isGoogleMode()) accountProfile.show(); else accountProfile.reset();
   if (selected==='users') void userAdmin.show(homeNavigation.isAdmin()); else userAdmin.hide();
 }
 const pageSize = 20;
@@ -137,7 +138,7 @@ const request: ApiClient = createApiClient({
   }
 });
 
-const accountProfile = createAccountProfile(views.accountProfile, request, profile => editorShell.accountIdentity.publish({email:profile.email,name:profile.name}));
+const accountProfile = createAccountProfile(views.accountProfile, request);
 
 const documentCreation = createDocumentCreation({
   auth,
@@ -397,10 +398,8 @@ function clearSession() {
   scenarios.clearCommands(); layers.clearCommands();
   workspace.transition(null);
   setToken('');
-  editorShell.accountIdentity.publish(null);
   auth.setCsrf('');
   homeNavigation.setAdmin(false);
-  homeNavigation.setProfile(false);
   selectHomeView('documents');
   documentHistory.clearCommands(); screenResize.clear();
   visualNodeEditor.clear();
@@ -950,7 +949,6 @@ function submitBearerToken(supplied: string) {
   authenticationView.setError('');
   pendingBearerSignIn = true;
   setToken(supplied);
-  editorShell.accountIdentity.publish('bearer');
   authenticationView.clearToken();
   authenticationView.setVisible(false);
   shellState.patch({ authenticated: true });
@@ -1043,9 +1041,9 @@ async function initializeAuthentication() {
     const { mode, googleEnabled, passwordEnabled, developerAuthentication, developerUserName, developerUserPassword } = await readAuthenticationMode();
     if (epoch !== sessionState.sessionEpoch) return;
     auth.configureAuth(mode);
+    shellState.patch({authenticationMode:mode});
     if (mode === 'bearer') {
       authenticationView.setMode('bearer');
-      editorShell.setSignoutLabel(translate("Забыть токен"));
       return;
     }
     authenticationView.setMode('google');
@@ -1060,11 +1058,9 @@ async function initializeAuthentication() {
     }
     auth.setCsrf(session.csrfToken);
     setToken('__figvam_browser_session__');
-    editorShell.accountIdentity.publish({ email: session.email, name: session.name });
     authenticationView.setVisible(false);
     shellState.patch({ authenticated: true });
     route();
-    homeNavigation.setProfile(true);
     homeNavigation.setAdmin(session.admin === true);
   } catch (error) {
     if (epoch === sessionState.sessionEpoch) authenticationView.setError(errorMessage(error));

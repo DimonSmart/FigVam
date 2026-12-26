@@ -217,7 +217,7 @@ test('logout cancels a held remote refresh without showing its revision or objec
   });
   await command(other, 'add-page', { pageId: randomUUID() });
   await held;
-  await show(page, 'account'); await page.locator('#editor-signout').click();
+  await show(page, 'account'); await page.locator('#profile-signout').click();
   release();
   await expect(page.locator('#authentication')).toBeVisible();
   await expect(page.locator('#revision')).toHaveText('');
@@ -264,10 +264,11 @@ test('logout during a local command leaves the next session editable', async ({ 
   await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('640');
   await page.getByLabel('Высота экрана').fill('480');
   await page.getByRole('button', { name: 'Создать экран' }).click(); await held;
-  await show(page, 'account'); await page.locator('#editor-signout').click();
+  await show(page, 'account'); await page.locator('#profile-signout').click();
   release(); await page.unroute('**/commands/add-screen');
   await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
   await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await page.locator('#document-list a[href="/documents/'+id+'"]').click();
   await connected(page);
   await expect(page.locator('#screens button.screen-select')).toHaveCount(1);
   await show(page, 'screen');
@@ -346,7 +347,9 @@ test('a late recovery cannot overwrite another document, logout or an access ref
   await expect(page.locator('#revision')).toHaveText('');
   await expect(page.locator('#document-title')).toHaveText('');
   await expect(page.locator('#layers [role=treeitem]')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Забыть токен' }).click();
+  if(!await page.locator('#documents-view').isVisible())await page.locator('.brand-mark').click();
+  await page.locator('#home-profile').click();
+  await page.locator('#profile-signout').click();
   await expect(page.locator('#authentication')).toBeVisible();
   await expect(page.locator('#revision')).toHaveText('');
 });

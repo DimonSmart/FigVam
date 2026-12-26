@@ -97,11 +97,16 @@ test('shows loading, request errors, retry, forbidden and rejected sign-in state
   await login(page);
   await expect(page.locator('#error')).toContainText('Нет доступа');
   await expect(page.locator('#editor-view')).toBeHidden();
-  await page.getByRole('button', { name: 'Забыть токен' }).click();
+  if(!await page.locator('#documents-view').isVisible())await page.locator('.brand-mark').click();
+  await page.locator('#home-profile').click();
+  await page.locator('#profile-signout').click();
   await login(page, 'invalid-token');
   await expect(page.locator('#authentication-error')).toHaveText('Не удалось войти. Проверьте токен и попробуйте снова.');
   await expect(page.locator('#error')).toBeEmpty();
   await expect(page.getByRole('region', { name: 'Вход', exact: true })).toBeVisible();
+  await login(page);
+  await expect(page.locator('#documents-view')).toBeVisible();
+  await page.goto('/documents/00000000-0000-0000-0000-000000000001');
   await login(page);
   await expect(page.locator('#error')).toContainText('Нет доступа');
 });
