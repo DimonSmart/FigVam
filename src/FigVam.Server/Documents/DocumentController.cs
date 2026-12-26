@@ -60,19 +60,64 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
     public async Task<IActionResult> Create(CreateDocumentRequest request, CancellationToken cancellationToken)
         => Result(await access.CreateAsync(new(request.DocumentId, request.Name), User.GetDocumentActor(), cancellationToken), 201);
 
+    /// <summary>List persistent document access grants. Only an Owner can read identities of other members.</summary>
+    [HttpGet("{documentId}/members"), ProducesResponseType<DocumentMembersResponse>(200)]
+    [EndpointSummary("List authorized document members (Owner only)")]
+    [EndpointDescription("Returns the persistent access list, regardless of online presence, with identity details only for users in this document's ACL.")]
+    public async Task<ActionResult<DocumentMembersResponse>> ListMembers(Guid documentId, CancellationToken ct)
+    {
+        var actor = User.GetDocumentActor();
+        var grants = await access.ReadMembersAsync(documentId, actor, ct);
+        if (grants is null) return Forbid();
+        var users = HttpContext.RequestServices.GetService<IdentityUserDirectory>();
+        var identities = users is null ? [] : await users.ReadMembersAsync(grants.Select(grant => grant.MemberId).ToArray(), ct);
+        var byId = identities.ToDictionary(user => user.Id, StringComparer.Ordinal);
+        Response.Headers.CacheControl = "no-store";
+        return Ok(new DocumentMembersResponse(grants.Select(grant =>
+        {
+            var identity = byId.GetValueOrDefault(grant.MemberId);
+            return new DocumentMemberItem(grant.MemberId, grant.Role.ToString(), identity?.Name, identity?.Email,
+                grant.IsStorageOwner, grant.MemberId == actor.Id, identity is { Enabled: false });
+        }).ToArray()));
+    }
+
+    /// <summary>Grant access to a new member only. Existing grants are not overwritten.</summary>
+    [HttpPost("{documentId}/members"), ProducesResponseType<DocumentAccessResponse>(200)]
+    [EndpointSummary("Add a new member (Owner only)")]
+    public Task<IActionResult> AddMember(Guid documentId, SetDocumentMemberRequest request, CancellationToken ct)
+        => ChangeMember(documentId, request, ct, MemberWriteMode.Add);
+
+    /// <summary>Change an existing grant without creating a new one if it was removed concurrently.</summary>
+    [HttpPatch("{documentId}/members"), ProducesResponseType<DocumentAccessResponse>(200)]
+    [EndpointSummary("Change an existing member role (Owner only)")]
+    public Task<IActionResult> UpdateMemberRole(Guid documentId, SetDocumentMemberRequest request, CancellationToken ct)
+        => ChangeMember(documentId, request, ct, MemberWriteMode.Update);
+
     /// <summary>Assign or replace a member role. Only an Owner may perform this operation.</summary>
     [HttpPut("{documentId}/members"), ProducesResponseType<DocumentAccessResponse>(200)]
     [EndpointSummary("Assign a member role (Owner only)")]
-    public async Task<IActionResult> SetMember(Guid documentId, SetDocumentMemberRequest request, CancellationToken cancellationToken)
+    public Task<IActionResult> SetMember(Guid documentId, SetDocumentMemberRequest request, CancellationToken cancellationToken)
+        => ChangeMember(documentId, request, cancellationToken, MemberWriteMode.Upsert);
+
+    private enum MemberWriteMode { Upsert, Add, Update }
+
+    private async Task<IActionResult> ChangeMember(Guid documentId, SetDocumentMemberRequest request, CancellationToken cancellationToken, MemberWriteMode mode)
     {
+        var actor = User.GetDocumentActor();
         var memberId = request.MemberId;
         if (HttpContext.RequestServices.GetService<IdentityUserDirectory>() is { } users)
         {
+            if (await access.ReadMembersAsync(documentId, actor, cancellationToken) is null) return Forbid();
             memberId = await users.ResolveMemberAsync(memberId) ?? "";
             if (memberId.Length == 0) return BadRequest(ApiErrors.Create(400, "INVALID_MEMBER"));
         }
         var role = Enum.Parse<DocumentRole>(request.Role);
-        var result = await access.SetMemberAsync(documentId, memberId, role, User.GetDocumentActor(), cancellationToken);
+        var result = mode switch
+        {
+            MemberWriteMode.Add => await access.AddMemberAsync(documentId, memberId, role, actor, cancellationToken),
+            MemberWriteMode.Update => await access.UpdateMemberRoleAsync(documentId, memberId, role, actor, cancellationToken),
+            _ => await access.SetMemberAsync(documentId, memberId, role, actor, cancellationToken)
+        };
         if (result.Accepted && role == DocumentRole.Viewer)
             await HttpContext.RequestServices.GetRequiredService<McpAccessRegistry>().RevokeAsync(documentId, memberId, CancellationToken.None);
         return Result(result);
@@ -86,8 +131,10 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
         CancellationToken cancellationToken)
         {
         var users = HttpContext.RequestServices.GetService<IdentityUserDirectory>();
+        var actor = User.GetDocumentActor();
+        if (users is not null && await access.ReadMembersAsync(documentId, actor, cancellationToken) is null) return Forbid();
         var resolvedMemberId = users is null ? memberId : await users.ResolveMemberAsync(memberId, includeDisabled: true) ?? memberId;
-        var result = await access.RemoveMemberAsync(documentId, resolvedMemberId, User.GetDocumentActor(), cancellationToken);
+        var result = await access.RemoveMemberAsync(documentId, resolvedMemberId, actor, cancellationToken);
         if (result.Accepted)
             await HttpContext.RequestServices.GetRequiredService<McpAccessRegistry>().RevokeAsync(documentId, resolvedMemberId, CancellationToken.None);
         return Result(result);
@@ -99,7 +146,7 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
         var status = result.Code switch
         {
             "FORBIDDEN" => 403,
-            "DOCUMENT_EXISTS" or "LAST_OWNER" or "STORAGE_OWNER_REQUIRED" or "STORAGE_QUOTA_EXCEEDED" => 409,
+            "DOCUMENT_EXISTS" or "MEMBER_EXISTS" or "MEMBER_NOT_FOUND" or "LAST_OWNER" or "STORAGE_OWNER_REQUIRED" or "STORAGE_QUOTA_EXCEEDED" => 409,
             "INVALID_DOCUMENT_NAME" or "INVALID_ID" or "INVALID_MEMBER" or "INVALID_ROLE" => 400,
             _ => 500
         };

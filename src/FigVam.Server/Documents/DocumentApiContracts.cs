@@ -20,6 +20,10 @@ public sealed class SetDocumentMemberRequest
     public required string Role { get; init; }
 }
 
+public sealed record DocumentMemberItem(string MemberId, string Role, string? Name, string? Email,
+    bool IsStorageOwner, bool IsCurrentUser, bool IsDisabled);
+public sealed record DocumentMembersResponse(IReadOnlyList<DocumentMemberItem> Items);
+
 public sealed record DocumentAccessResponse(string Code, Guid DocumentId);
 
 public sealed record ApiError(string Type, string Title, int Status, string Code, string Detail, Guid? NodeId = null, string? Property = null, IReadOnlyList<FigVam.Application.Documents.TokenImportDiagnostic>? Diagnostics = null);

@@ -416,10 +416,17 @@ public sealed record ChangePasswordRequest(string CurrentPassword, string NewPas
 public sealed record ChangeEmailRequest(string NewEmail);
 public sealed record ResendConfirmationRequest(string Email);
 
+public sealed record MemberIdentity(string Id, string? Name, string? Email, bool Enabled);
+
 public sealed class IdentityUserDirectory(UserManager<FigVamIdentityUser> users)
 {
     public async Task<FigVamIdentityUser[]> ListAsync(bool enabledOnly = false) =>
         await users.Users.Where(user => !enabledOnly || user.Enabled).OrderBy(user => user.Email).ToArrayAsync();
+
+    // Query only the verified document's ACL IDs, never the entire directory.
+    public async Task<MemberIdentity[]> ReadMembersAsync(string[] memberIds, CancellationToken ct)
+        => await users.Users.Where(user => memberIds.Contains(user.Id))
+            .Select(user => new MemberIdentity(user.Id, user.DisplayName, user.Email, user.Enabled)).ToArrayAsync(ct);
 
     public async Task<bool> IsAdminAsync(string id) =>
         await users.Users.AnyAsync(user => user.Id == id && user.Enabled && user.IsAdmin);

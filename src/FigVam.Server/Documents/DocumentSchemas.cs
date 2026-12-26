@@ -41,6 +41,8 @@ public static class DocumentSchemas
         [nameof(FigVam.Application.Documents.DocumentListItem)] = typeof(FigVam.Application.Documents.DocumentListItem),
         [nameof(FigVam.Application.Documents.DocumentListResponse)] = typeof(FigVam.Application.Documents.DocumentListResponse),
         [nameof(DocumentAccessResponse)] = typeof(DocumentAccessResponse),
+        [nameof(DocumentMembersResponse)] = typeof(DocumentMembersResponse),
+        [nameof(DocumentMemberItem)] = typeof(DocumentMemberItem),
         [nameof(ApiError)] = typeof(ApiError),
         [nameof(AddComponentSlotRequest)] = typeof(AddComponentSlotRequest),
         [nameof(SetComponentSlotContentRequest)] = typeof(SetComponentSlotContentRequest),
