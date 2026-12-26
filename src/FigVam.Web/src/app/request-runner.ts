@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { SessionLifecycle } from '../core/session';
 import { aborted, errorMessage } from '../api/decode';
 
@@ -17,7 +18,7 @@ export function createRequestRunner(session: Pick<SessionLifecycle, 'generation'
     const { signal, current } = session.startRequest();
     retry = create ? null : action;
     if (!quiet) {
-      view.message(create ? 'Создание документа…' : 'Загрузка…');
+      view.message(create ? translate("Создание документа…") : translate("Загрузка…"));
       view.setBusy(true);
     }
     view.setControlsDisabled(true);
@@ -27,8 +28,8 @@ export function createRequestRunner(session: Pick<SessionLifecycle, 'generation'
       if (aborted(error)) return;
       // Stale work, including requests from a former session, cannot publish feedback.
       if (current !== session.generation) return;
-      const explanation = error instanceof TypeError ? 'Не удалось связаться с сервером. Проверьте соединение.' : errorMessage(error);
-      view.message('', explanation + (create && session.token ? ' Перед повторным созданием обновите список: запрос мог успеть выполниться.' : ''));
+      const explanation = error instanceof TypeError ? translate("Не удалось связаться с сервером. Проверьте соединение.") : errorMessage(error);
+      view.message('', explanation + (create && session.token ? translate(" Перед повторным созданием обновите список: запрос мог успеть выполниться.") : ''));
     } finally {
       if (current === session.generation) {
         if (!quiet) view.setBusy(false);

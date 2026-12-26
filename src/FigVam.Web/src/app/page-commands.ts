@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { createDocumentCommand, type DocumentCommandRequest, type DocumentCommandOperation } from '../api/document-commands';
 import { errorMessage } from '../api/decode';
 import type { ApiClient } from '../api/api-client';
@@ -52,12 +53,12 @@ export function createPageCommands(deps: Dependencies) {
   }
   function report(entry: Pending) {
     const state = entry.operation.getSnapshot();
-    if (entry.controller) { deps.message('Отправка изменений в общий черновик…'); return; }
+    if (entry.controller) { deps.message(translate("Отправка изменений в общий черновик…")); return; }
     if (state.kind === 'uncertain' || state.kind === 'confirmed') {
       deps.setRetry(() => execute(entry));
       deps.message('', state.kind === 'confirmed'
-        ? 'Команда подтверждена. Не удалось обновить документ. Повторите обновление.'
-        : 'Результат команды неизвестен. Повторите запрос с исходными параметрами: команда могла выполниться.');
+        ? translate("Команда подтверждена. Не удалось обновить документ. Повторите обновление.")
+        : translate("Результат команды неизвестен. Повторите запрос с исходными параметрами: команда могла выполниться."));
     }
   }
   async function execute(entry: Pending): Promise<void> {
@@ -68,7 +69,7 @@ export function createPageCommands(deps: Dependencies) {
     const current = () => active(context) && pending.get(id) === entry;
     deps.setRetry(null);
     deps.setBusy(true);
-    deps.message('Отправка изменений в общий черновик…');
+    deps.message(translate("Отправка изменений в общий черновик…"));
     try {
       const result = await entry.operation.execute({
         request: deps.request, signal: controller.signal, isCurrent: current,
@@ -82,7 +83,7 @@ export function createPageCommands(deps: Dependencies) {
         pending.delete(id);
         completeSelection(entry);
         entry.onSettled?.();
-        if (active(context)) deps.message('Изменения подтверждены в общем черновике.');
+        if (active(context)) deps.message(translate("Изменения подтверждены в общем черновике."));
       } else if (result.kind === 'conflict' || result.kind === 'rejected') {
         pending.delete(id);
         if (active(context)) {

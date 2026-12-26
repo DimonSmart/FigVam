@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { InlineError } from '../../ui/Feedback';
 import { useEffect, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
@@ -41,9 +42,9 @@ function Authentication({ state, submit }: {
   async function getLoginCsrf(): Promise<string> {
     if (csrfToken) return csrfToken;
     const response = await fetch('/api/auth/session', { credentials: 'same-origin', cache: 'no-store' });
-    if (!response.ok) throw new Error('Не удалось получить токен защиты формы.');
+    if (!response.ok) throw new Error(translate("Не удалось получить токен защиты формы."));
     const value = await response.json() as { csrfToken?: string };
-    if (!value.csrfToken) throw new Error('Не удалось получить токен защиты формы.');
+    if (!value.csrfToken) throw new Error(translate("Не удалось получить токен защиты формы."));
     setCsrfToken(value.csrfToken);
     return value.csrfToken;
   }
@@ -57,32 +58,32 @@ function Authentication({ state, submit }: {
       if(!response.ok){
         const body=await response.json().catch(()=>({})) as {code?:string};
         if(body.code==='INVALID_CSRF')setCsrfToken('');
-        setRegistrationError(body.code==='INVALID_CSRF'?'Не удалось проверить защиту формы. Повторите регистрацию.':
-          body.code==='INVALID_INVITATION'?'Приглашение недействительно, уже использовано или истекло. Запросите новую ссылку.':'Не удалось начать регистрацию. Повторите попытку.');
+        setRegistrationError(body.code==='INVALID_CSRF'?translate("Не удалось проверить защиту формы. Повторите регистрацию."):
+          body.code==='INVALID_INVITATION'?translate("Приглашение недействительно, уже использовано или истекло. Запросите новую ссылку."):translate("Не удалось начать регистрацию. Повторите попытку."));
         return;
       }
       location.assign('/api/auth/login?register=true');
-    }catch{setRegistrationError('Не удалось подключиться к серверу входа.');}
+    }catch{setRegistrationError(translate("Не удалось подключиться к серверу входа."));}
     finally{setRegistering(false);}
   }
   return <section id="authentication" aria-labelledby="authentication-title" hidden={!state.visible}>
-    <h1 id="authentication-title">{registeringByLink?'Регистрация по приглашению':'Вход'}</h1>
-    <p id="authentication-help">{registeringByLink?'Вас пригласили в FigVam. Для регистрации выберите Google-аккаунт.':state.mode === 'bearer'
-      ? 'Для API-режима введите выданный Bearer-токен. Вход через Google настроен отдельно.'
+    <h1 id="authentication-title">{registeringByLink?translate("Регистрация по приглашению"):translate("Вход")}</h1>
+    <p id="authentication-help">{registeringByLink?translate("Вас пригласили в FigVam. Для регистрации выберите Google-аккаунт."):state.mode === 'bearer'
+      ? translate("Для API-режима введите выданный Bearer-токен. Вход через Google настроен отдельно.")
       : state.developerAuthentication && state.passwordEnabled
         ? state.googleEnabled
-          ? 'Войдите с помощью Google или имени пользователя и пароля. Данные тестового пользователя уже подставлены.'
-          : 'Войдите с помощью имени пользователя и пароля. Данные тестового пользователя уже подставлены.'
+          ? translate("Войдите с помощью Google или имени пользователя и пароля. Данные тестового пользователя уже подставлены.")
+          : translate("Войдите с помощью имени пользователя и пароля. Данные тестового пользователя уже подставлены.")
       : state.googleEnabled && state.passwordEnabled
-        ? 'Войдите с помощью Google или имени пользователя и пароля.'
-        : state.googleEnabled ? 'Войдите с помощью Google.' : 'Войдите с помощью имени пользователя и пароля.'}</p>
+        ? translate("Войдите с помощью Google или имени пользователя и пароля.")
+        : state.googleEnabled ? translate("Войдите с помощью Google.") : translate("Войдите с помощью имени пользователя и пароля.")}</p>
     <InlineError id="authentication-error">{state.error}</InlineError>
     {registeringByLink&&<div className="registration-actions">
-      <Button type="button" className="registration-primary" disabled={registering||!state.googleEnabled} onClick={()=>void register()}>Зарегистрироваться через Google</Button>
-      {!state.googleEnabled&&<p role="alert">Регистрация через Google недоступна на этом сервере.</p>}
+      <Button type="button" className="registration-primary" disabled={registering||!state.googleEnabled} onClick={()=>void register()}>{translate("Зарегистрироваться через Google")}</Button>
+      {!state.googleEnabled&&<p role="alert">{translate("Регистрация через Google недоступна на этом сервере.")}</p>}
       <InlineError>{registrationError}</InlineError>
     </div>}
-    <a id="google-login" href="/api/auth/login" hidden={state.mode !== 'google' || !state.googleEnabled}>{registeringByLink?'Уже есть аккаунт? Войти через Google':'Войти через Google'}</a>
+    <a id="google-login" href="/api/auth/login" hidden={state.mode !== 'google' || !state.googleEnabled}>{registeringByLink?translate("Уже есть аккаунт? Войти через Google"):translate("Войти через Google")}</a>
     <form id="local-login-form" hidden={state.mode !== 'google' || !state.passwordEnabled || registeringByLink} onSubmit={async event => {
       event.preventDefault();
       try {
@@ -93,16 +94,16 @@ function Authentication({ state, submit }: {
         if (response.ok) { location.reload(); return; }
         if (response.status === 400) setCsrfToken('');
         document.getElementById('authentication-error')!.textContent = response.status === 400
-          ? 'Не удалось проверить защиту формы. Повторите вход.' : 'Неверное имя пользователя или пароль.';
+          ? translate("Не удалось проверить защиту формы. Повторите вход.") : translate("Неверное имя пользователя или пароль.");
       } catch {
-        document.getElementById('authentication-error')!.textContent = 'Не удалось подключиться к серверу входа.';
+        document.getElementById('authentication-error')!.textContent = translate("Не удалось подключиться к серверу входа.");
       }
     }}>
-      <label htmlFor="login-name">Имя пользователя</label>
+      <label htmlFor="login-name">{translate("Имя пользователя")}</label>
       <input id="login-name" autoComplete="username" value={draft} required onChange={event => setDraft(event.target.value)} />
-      <label htmlFor="login-password">Пароль</label>
+      <label htmlFor="login-password">{translate("Пароль")}</label>
       <input id="login-password" type="password" autoComplete="current-password" value={password} required onChange={event => setPassword(event.target.value)} />
-      <Button type="submit">Войти</Button>
+      <Button type="submit">{translate("Войти")}</Button>
     </form>
     <form id="resend-confirmation-form" hidden={state.mode !== 'google' || !state.passwordEnabled || registeringByLink}
       onSubmit={async event => {
@@ -117,27 +118,27 @@ function Authentication({ state, submit }: {
           });
           if (response.status === 400) setCsrfToken('');
           setConfirmationStatus(response.ok
-            ? 'Если адрес зарегистрирован и ожидает подтверждения, письмо будет отправлено.'
-            : 'Не удалось отправить запрос. Повторите попытку.');
+            ? translate("Если адрес зарегистрирован и ожидает подтверждения, письмо будет отправлено.")
+            : translate("Не удалось отправить запрос. Повторите попытку."));
         } catch {
-          setConfirmationStatus('Не удалось подключиться к серверу входа.');
+          setConfirmationStatus(translate("Не удалось подключиться к серверу входа."));
         }
       }}>
-      <label htmlFor="confirmation-email">Повторно отправить письмо подтверждения</label>
+      <label htmlFor="confirmation-email">{translate("Повторно отправить письмо подтверждения")}</label>
       <input id="confirmation-email" type="email" autoComplete="email" required
         value={confirmationEmail} onChange={event => setConfirmationEmail(event.target.value)} />
-      <Button type="submit">Отправить письмо</Button>
+      <Button type="submit">{translate("Отправить письмо")}</Button>
       <p role="status" aria-live="polite">{confirmationStatus}</p>
     </form>
     <form id="authentication-form" autoComplete="off" hidden={state.mode !== 'bearer'} onSubmit={event => {
       event.preventDefault();
       submit(draft.trim());
     }}>
-      <label htmlFor="token">Bearer-токен</label>
+      <label htmlFor="token">{translate("Bearer-токен")}</label>
       <input id="token" type="password" required autoComplete="off" spellCheck={false}
         aria-describedby="token-help" value={draft} onChange={event => setDraft(event.target.value)} />
-      <p id="token-help">Без префикса Bearer. Получение токена находится вне FigVam.</p>
-      <Button type="submit">Продолжить</Button>
+      <p id="token-help">{translate("Без префикса Bearer. Получение токена находится вне FigVam.")}</p>
+      <Button type="submit">{translate("Продолжить")}</Button>
     </form>
   </section>;
 }

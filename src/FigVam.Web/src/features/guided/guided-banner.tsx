@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useLayoutEffect, useRef, useState, type PointerEvent } from 'react';
 import { Grip, X } from 'lucide-react';
 import type { GuidedStep, GuidedView } from '../../canvas/guided-preview';
@@ -6,7 +7,7 @@ import { Button } from '../../ui/Button';
 import { floatingOffset, floatingPlacement, type ToolbarPlacement } from '../../ui/toolbar-placement';
 
 const titles:Record<GuidedStep['action'],string> = {
-  note:'Подсказка',banner:'Подсказка',highlight:'Обратите внимание',require:'Проверка экрана',click:'Нажать элемент',input:'Заполнить поле'
+  note:translate("Подсказка"),banner:translate("Подсказка"),highlight:translate("Обратите внимание"),require:translate("Проверка экрана"),click:translate("Нажать элемент"),input:translate("Заполнить поле")
 };
 type Floating=Extract<ToolbarPlacement,{mode:'floating'}>;
 type Point={x:number;y:number};
@@ -53,11 +54,11 @@ export function GuidedBanner({view,next,close}:{view:GuidedView;next():void;clos
     if(drag.current?.pointerId!==event.pointerId)return;
     drag.current=null;setDragging(false);
   }
-  const title=view.phase==='complete'?'Сценарий завершён':view.heading??(view.action?titles[view.action]:view.name);
-  return <aside ref={panel} className="guided-banner" aria-label="Ход сценария" data-dragging={dragging}
+  const title=view.phase==='complete'?translate("Сценарий завершён"):view.heading??(view.action?titles[view.action]:view.name);
+  return <aside ref={panel} className="guided-banner" aria-label={translate("Ход сценария")} data-dragging={dragging}
     style={position?{left:position.x,top:position.y,right:'auto'}:undefined}>
     <div className="guided-banner-bar">
-      <Button className="guided-grip" aria-label="Переместить подсказку" title="Перетащите подсказку или переместите стрелками"
+      <Button className="guided-grip" aria-label={translate("Переместить подсказку")} title={translate("Перетащите подсказку или переместите стрелками")}
         onPointerDown={begin} onPointerMove={pointerMove} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end}
         onKeyDown={event=>{
           if(!position)return;
@@ -69,19 +70,19 @@ export function GuidedBanner({view,next,close}:{view:GuidedView;next():void;clos
         }}>
         <Grip size={16} aria-hidden="true"/>
       </Button>
-      <small>Шаг {view.index} из {view.total}</small>
-      <Button id="close-preview" className="guided-close" aria-label="Закрыть показ" title="Закрыть показ (Esc)" ref={closeButton} onClick={close}>
+      <small>{translate("Шаг ")}{view.index}{translate(" из ")}{view.total}</small>
+      <Button id="close-preview" className="guided-close" aria-label={translate("Закрыть показ")} title={translate("Закрыть показ (Esc)")} ref={closeButton} onClick={close}>
         <X size={16} aria-hidden="true"/>
       </Button>
     </div>
     <div className="guided-banner-copy" aria-live="polite">
       <strong>{title}</strong>
       {view.phase!=='complete'&&view.text&&view.text!==title&&<p>{view.text}</p>}
-      {view.phase==='loading'&&<small>Открывается экран…</small>}
-      {view.phase==='step'&&view.mode==='try'&&view.action==='input'&&<small>Введите текст и выйдите из поля.</small>}
+      {view.phase==='loading'&&<small>{translate("Открывается экран…")}</small>}
+      {view.phase==='step'&&view.mode==='try'&&view.action==='input'&&<small>{translate("Введите текст и выйдите из поля.")}</small>}
       {view.phase==='blocked'&&<p role="alert">{view.message}</p>}
     </div>
     {view.phase==='step'&&(view.mode!=='try'||view.action!==undefined&&guidedPresentationOnly(view.action))&&
-      <Button className="guided-next" disabled={view.busy} onClick={next}>Дальше</Button>}
+      <Button className="guided-next" disabled={view.busy} onClick={next}>{translate("Дальше")}</Button>}
   </aside>;
 }

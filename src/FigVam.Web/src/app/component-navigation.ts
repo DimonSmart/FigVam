@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { ApiClient } from '../api/api-client';
 import { ApiError } from '../api/api-client';
 import { requiredRecord, array, text } from '../api/decode';
@@ -66,7 +67,7 @@ export function createComponentNavigation(options:Options) {
       }
       const synced=await options.refreshWorkspace(signal,0,valid,[...ancestors]);
       if(!synced||!valid())return;
-      if(previous.root&&options.layers().findLayer(previous.root)){authoringRoot=previous.root;authoringVariant=previous.variant;options.layers().setAuthoringRoot(previous.root);options.chrome.patch({authoring:{rootId:previous.root,name:options.layers().findLayer(previous.root)?.name||'Компонент',depth:authoringStack.length,variantName:previous.variantName,sampleIndex:authoringSamples.get(previous.root)}});}
+      if(previous.root&&options.layers().findLayer(previous.root)){authoringRoot=previous.root;authoringVariant=previous.variant;options.layers().setAuthoringRoot(previous.root);options.chrome.patch({authoring:{rootId:previous.root,name:options.layers().findLayer(previous.root)?.name||translate("Компонент"),depth:authoringStack.length,variantName:previous.variantName,sampleIndex:authoringSamples.get(previous.root)}});}
       options.layers().selectCommandResult(previous.selection);options.renderCanvas();options.viewport().restore(previous.viewport);
     });
   }
@@ -90,12 +91,12 @@ export function createComponentNavigation(options:Options) {
       let cursor=usage.nodeId;
       while(cursor!==screen){
         if(!valid())return;
-        if(seen.has(cursor)||seen.size>128)throw new Error('Не удалось определить путь к использованию.');
+        if(seen.has(cursor)||seen.size>128)throw new Error(translate("Не удалось определить путь к использованию."));
         seen.add(cursor);
         const response=requiredRecord(await options.request(base+'/nodes/'+encodeURIComponent(cursor)+'?fields=parentId&revision='+revision,{},signal,valid));
         if(!valid())return;
         const item=array(response.items,requiredRecord)[0];
-        if(!item||item.parentId==null)throw new Error('Использование больше недоступно.');
+        if(!item||item.parentId==null)throw new Error(translate("Использование больше недоступно."));
         cursor=text(item.parentId);
         if(cursor!==screen)ancestors.push(cursor);
       }
@@ -109,7 +110,7 @@ export function createComponentNavigation(options:Options) {
       usageReturn='usageKey' in usage?previous:null;
       if(root&&options.layers().findLayer(root)){
         authoringRoot=root;options.layers().setAuthoringRoot(root);
-        options.chrome.patch({authoring:{rootId:root,name:usage.ownerComponentName??'Компонент',depth:authoringStack.length}});
+        options.chrome.patch({authoring:{rootId:root,name:usage.ownerComponentName??translate("Компонент"),depth:authoringStack.length}});
       }
       usageTarget='usageKey' in usage?usage:null;options.layers().selectCommandResult([usage.nodeId]);options.shell.inspectorTarget.publish('layer');options.shell.showEditor();options.shell.rightTab.publish('design');
       usageFocus=usage.nodeId;options.renderCanvas();
@@ -146,12 +147,12 @@ export function createComponentNavigation(options:Options) {
       const ancestors:string[]=[],seen=new Set<string>();
       let cursor=rootId;
       while(!screenPages.has(cursor)){
-        if(seen.has(cursor)||seen.size>128)throw new Error('Не удалось определить экран шаблона.');
+        if(seen.has(cursor)||seen.size>128)throw new Error(translate("Не удалось определить экран шаблона."));
         seen.add(cursor);
         const response=requiredRecord(await options.request('/api/v1/documents/'+encodeURIComponent(id)+'/nodes/'+encodeURIComponent(cursor)+'?fields=parentId&revision='+revision,{},signal,valid));
         if(!valid())return;
         const item=array(response.items,requiredRecord)[0];
-        if(!item||item.parentId==null)throw new Error('Исходный слой шаблона не найден.');
+        if(!item||item.parentId==null)throw new Error(translate("Исходный слой шаблона не найден."));
         cursor=text(item.parentId);
         if(!screenPages.has(cursor))ancestors.push(cursor);
       }
@@ -167,7 +168,7 @@ export function createComponentNavigation(options:Options) {
       if(synced&&active()&&options.selection.selectedScreen===cursor&&options.layers().findLayer(rootId)){
         authoringStack.push(previous);authoringRoot=rootId;authoringVariant=null;authoringFit=true;
         if(sample!==undefined)authoringSamples.set(rootId,sample);else authoringSamples.delete(rootId);
-        options.chrome.patch({authoring:{rootId,name:options.layers().findLayer(rootId)?.name||'Компонент',depth:authoringStack.length,sampleIndex:sample}});
+        options.chrome.patch({authoring:{rootId,name:options.layers().findLayer(rootId)?.name||translate("Компонент"),depth:authoringStack.length,sampleIndex:sample}});
         options.layers().setAuthoringRoot(rootId);options.layers().selectById(rootId);options.shell.showEditor();options.shell.rightTab.publish('design');options.renderCanvas();
       }
     });

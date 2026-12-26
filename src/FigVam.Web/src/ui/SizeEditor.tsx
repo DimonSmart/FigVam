@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { useRef, useState, type ComponentProps, type ReactNode } from 'react';
 import { ArrowLeftRight, Check, ChevronDown } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
@@ -6,9 +7,9 @@ import { NumberInput } from './Inputs';
 
 export interface SizePreset { value:string; label:string }
 export const screenSizePresets:readonly SizePreset[]=[
-  {value:'1440x900',label:'Desktop · 1440 × 900'},
-  {value:'390x844',label:'Mobile · 390 × 844'},
-  {value:'768x1024',label:'Tablet · 768 × 1024'},
+  {value:'1440x900',label:translate("Desktop · 1440 × 900")},
+  {value:'390x844',label:translate("Mobile · 390 × 844")},
+  {value:'768x1024',label:translate("Tablet · 768 × 1024")},
 ];
 
 export function sizeSummary(width:string|number|null|undefined,height:string|number|null|undefined){
@@ -27,7 +28,7 @@ export function SizeEditorFields({width,height,onSwap,disabled=false}:{
 }){
   return <div className={'size-editor-fields'+(onSwap?' size-editor-fields--swap':'')}>
     <div className="size-editor-axis">{width}</div><div className="size-editor-axis">{height}</div>
-    {onSwap&&<Button type="button" className="size-editor-swap" title="Поменять ширину и высоту" aria-label="Поменять ширину и высоту"
+    {onSwap&&<Button type="button" className="size-editor-swap" title={translate("Поменять ширину и высоту")} aria-label={translate("Поменять ширину и высоту")}
       disabled={disabled} onClick={onSwap}><ArrowLeftRight size={15} aria-hidden="true"/></Button>}
   </div>;
 }
@@ -68,14 +69,14 @@ export function SizeEditor({label,summary,width,height,preset,onSwap,disabled=fa
       <Popover.Portal container={host}>
         <Popover.Positioner positionMethod="fixed" side={side} align={side==='right'?'start':'end'} sideOffset={4}
           collisionPadding={8} className="size-editor-positioner">
-          <Popover.Popup aria-label={label+' — настройка'} className="size-editor-popup" initialFocus={initialFocus}
+          <Popover.Popup aria-label={label+translate(" — настройка")} className="size-editor-popup" initialFocus={initialFocus}
             onKeyDown={event=>{if(event.key==='Escape'&&!event.nativeEvent.isComposing){
               event.preventDefault();event.stopPropagation();setOpen(false);trigger.current?.focus();
             }}}>
             <SizeEditorFields width={width} height={height} onSwap={onSwap} disabled={disabled}/>
             {feedback}
             {preset&&<div className="size-editor-presets" id={preset.id} role="group" aria-label={preset.label}>
-              <span className="size-editor-presets-title">Типовые размеры</span>
+              <span className="size-editor-presets-title">{translate("Типовые размеры")}</span>
               {preset.options.map(option=><Button type="button" key={option.value} className="size-editor-preset"
                 data-preset={option.value} aria-pressed={preset.value===option.value} disabled={disabled}
                 onClick={()=>preset.onChange(option.value)}>

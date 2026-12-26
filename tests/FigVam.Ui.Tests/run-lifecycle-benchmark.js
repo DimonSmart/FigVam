@@ -22,7 +22,7 @@ async function main() {
       const fixture = await loadFixture(path.resolve(dir));
       const series = { fixture: fixture.identity, samples: [] }; result.series.push(series);
       const server = await startServer(dll, fixture.database);
-      const context = await browser.newContext({ viewport: result.environment.viewport, serviceWorkers: 'block' });
+      const context = await browser.newContext({ locale: 'ru-RU', viewport: result.environment.viewport, serviceWorkers: 'block' });
       try {
         const page = await context.newPage(); page.setDefaultTimeout(timeout);
         const cdp = await context.newCDPSession(page); await cdp.send('Network.enable');

@@ -82,3 +82,27 @@ A complete revision published by another concurrent synchronization satisfies a 
 - Multi-element mutations use `POST /api/v1/documents/{documentId}/commands/edit-nodes` with a commandId, expectedRevision and operations (1–128). Actions: set, remove, add, move and delete. Each operation specifies nodeId and the appropriate properties, parentId, expectedParentId, position, kind, removeProperties or screenId/variantId. The existing batch executor validates commands against a staged state and commits one document patch and revision, or rolls back the entire batch. Undo/Redo uses the same document history as other commands.
 - MCP agents can compose base-screen and variant operations using the existing `execute_batch` tool with `set_node_properties`, `remove_node_properties`, `create_node`, `move_node` and `delete_node`, or `create_screen_variant`, `set_screen_variant_properties` and `remove_screen_variant_override`. Selection and grid settings remain local. Shared guides use the document command edit-screen-guides.
 - Regression coverage is in `tests/visual-geometry.test.ts`, `tests/visual-tools.test.ts` and `tests/FigVam.Ui.Tests/canvas-node-editor.spec.js` (repository root). Verify with the normal frontend and server/UI CI workflow.
+
+## Interface languages
+
+English (`en`), Russian (`ru`) and Spanish (`es`) share the same application, with one small
+localization module in `src/i18n/`. The language selector is available before
+sign-in, in the document catalog and in Settings → Interface. The initial
+language follows the browser's supported language preferences, with English
+as the fallback. An explicit selection is saved in browser storage and in a
+non-authentication cookie used by the server-rendered OAuth consent page.
+The application reloads on a language change so existing React views and
+imperative canvas controllers start with the same locale; normal unsaved-draft
+protection still applies. The local bearer flow continues to require sign-in
+after a full reload and never persists a bearer token in storage.
+
+Use `t(source, ...values)` from `i18n/language` for application-owned text, aria
+labels, help and errors. Add translations to the relevant `en.ts` or
+`ru.ts` catalog and to `es.ts`, keyed by the exact source phrase. For interpolation use numbered
+placeholders (for example `t("Страница {0}", page)`); do not concatenate translated
+sentences where grammar depends on a value. Keep wire identifiers, option
+values, document names, node text, dataset content, Markdown/DSL syntax and
+other user-authored data unchanged. Format dates and plurals using
+`applicationLanguage`. The localization unit tests guard against missing
+catalog entries, broken placeholders and new unlocalized JSX copy; the browser
+test changes the language and verifies that the document does not change.

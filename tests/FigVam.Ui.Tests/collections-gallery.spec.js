@@ -335,10 +335,10 @@ test('Collection gallery is authored through MCP and preserves keyed state acros
   });
   await inspector.getByRole('button',{name:'s:a',exact:true}).click();
   await expect(inspector.getByText('first draft',{exact:true})).toBeVisible();
-  await inspector.getByRole('button',{name:'Back to records'}).click();
-  await inspector.getByRole('button',{name:'Next data page'}).click();
+  await inspector.getByRole('button',{name:'К записям'}).click();
+  await inspector.getByRole('button',{name:'Следующая страница данных'}).click();
   await expect(inspector.getByRole('button',{name:'s:c',exact:true})).toBeVisible();
-  await inspector.getByRole('button',{name:'Previous data page'}).click();
+  await inspector.getByRole('button',{name:'Предыдущая страница данных'}).click();
   await expect(firstInput).toHaveValue('first draft');
   await page.getByRole('button',{name:'Закрыть инспектор состояния'}).click();
   await root.screenshot({path:testInfo.outputPath('collections-gallery.png')});

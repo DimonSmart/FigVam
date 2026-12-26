@@ -246,12 +246,12 @@ test('explains duplicate repeater keys without changing the saved collection', a
   await show(page, 'design');
   await page.locator(`#layers [data-id="${nodeId}"] > .layer-label`).click();
   const inspector = page.locator('#visual-inspector');
-  await inspector.getByText('Collection / Repeater', { exact: true }).click();
-  const key = inspector.getByRole('textbox', { name: 'Stable key field', exact: true });
+  await inspector.getByText('Коллекция / Repeater', { exact: true }).click();
+  const key = inspector.getByRole('textbox', { name: 'Поле стабильного ключа', exact: true });
   await expect(key).toHaveValue('id');
   await key.fill('category');
   const pending = page.waitForResponse(r => r.request().method() === 'POST' && r.url().endsWith('/commands/edit-nodes'));
-  await inspector.getByRole('button', { name: 'Apply collection', exact: true }).click();
+  await inspector.getByRole('button', { name: 'Применить коллекцию', exact: true }).click();
   const rejected = await pending;
   expect(rejected.status()).toBe(409);
   expect((await rejected.json()).code).toBe('DUPLICATE_ITEM_KEY');

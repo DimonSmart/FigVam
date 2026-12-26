@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { GuidedWorkspace, type GuidedActions } from '../guided/guided-workspace';
 import { ComponentPropertyPickerContext,type ComponentPropertyPicker } from './component-property-picker';
 import { ComponentInspectorContext } from '../components/component-inspector-context';
@@ -33,10 +34,10 @@ import { Popover } from '@base-ui/react/popover';
 import { inlineRenameEvents } from '../../ui/inline-rename';
 import { History, Pencil, Download, Info, X, ChevronDown, ArrowLeft, CircleAlert } from 'lucide-react';
 
-const libraryTabs=[['styles','Стили'],['tokens','Токены'],['images','Изображения'],['fonts','Шрифты']] as const;
+const libraryTabs=[['styles',translate("Стили")],['tokens',translate("Токены")],['images',translate("Изображения")],['fonts',translate("Шрифты")]] as const;
 type LibraryTab=typeof libraryTabs[number][0];
 export type DocumentMode = 'editor' | 'library' | 'datasets' | 'guided' | 'settings';
-const documentModes = [['editor','Редактор'],['library','Библиотека'],['datasets','Датасеты'],['guided','Сценарии'],['settings','Настройки']] as const;
+const documentModes = [['editor',translate("Редактор")],['library',translate("Библиотека")],['datasets',translate("Датасеты")],['guided',translate("Сценарии")],['settings',translate("Настройки")]] as const;
 interface ShellActions {
   guided:GuidedActions;
   previewChrome:PreviewChrome;
@@ -61,7 +62,7 @@ interface ShellActions {
 }
 export function createEditorShell(actions:ShellActions) {
   const drawingTools=createPanelStore<readonly string[]>([]);
-  const signoutLabel=createPanelStore('Выйти из аккаунта');
+  const signoutLabel=createPanelStore(translate("Выйти из аккаунта"));
   const accountIdentity=createPanelStore<AccountIdentity>(null);
   const componentLibraryIntent=createPanelStore(0);
   const inspectorTarget=createPanelStore<'layer'|'component'>('layer');
@@ -78,8 +79,8 @@ export function createEditorShell(actions:ShellActions) {
   };
 }
 export type EditorShellController=ReturnType<typeof createEditorShell>;
-const leftTabs=[['layers','Слои'],['components','Компоненты']] as const;
-const rightTabs=[['design','Дизайн'],['prototype','Взаимодействия']] as const;
+const leftTabs=[['layers',translate("Слои")],['components',translate("Компоненты")]] as const;
+const rightTabs=[['design',translate("Дизайн")],['prototype',translate("Взаимодействия")]] as const;
 type LeftTab=typeof leftTabs[number][0];
 type RightTab=typeof rightTabs[number][0];
 function TabBar<K extends string>({entries,label,selected,select}:{entries:readonly (readonly [K,string])[];label:string;selected:K;select(key:K,focus?:boolean):void}){
@@ -99,7 +100,7 @@ function clampSplit(value:number){return Math.round(Math.min(72,Math.max(22,valu
 function TokenWorkspace({active,views}:{active:boolean;views:ApplicationViews}){
   useEffect(()=>{const menu=document.getElementById('token-menu');if(!active&&menu?.matches(':popover-open'))menu.hidePopover();},[active]);
   return (
-    <section id="token-workspace" className="token-workspace" aria-label="Токены" hidden={!active}>
+    <section id="token-workspace" className="token-workspace" aria-label={translate("Токены")} hidden={!active}>
       <views.tokens.panel.Component/>
     </section>
   );
@@ -109,54 +110,53 @@ function CanvasSetting({icon: Icon,label,...props}:ComponentProps<typeof Button>
   return <Button className="canvas-setting" title={label} aria-label={label} {...props}><Icon size={15} aria-hidden="true"/>{label}</Button>;
 }
 function PreviewAction({shell,unavailable}:{shell:EditorShellController;unavailable?:string}){
-  return <><IconButton id="open-preview" icon={Play} label="Preview" title={unavailable??'Предпросмотр'}
+  return <><IconButton id="open-preview" icon={Play} label="Preview" title={unavailable??translate("Предпросмотр")}
     disabled={!!unavailable} aria-describedby={unavailable?'preview-unavailable-reason':undefined} onClick={shell.openPreview}/>
     {unavailable&&<span className="visually-hidden" id="preview-unavailable-reason">{unavailable}</span>}</>;
 }
 function CanvasToolbar({shell,theme,previewUnavailable,active}:{shell:EditorShellController;theme:Theme;previewUnavailable?:string;active:boolean}){
   const state=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot);
-  return <div className="viewport-controls" role="group" aria-label="Управление холстом" aria-describedby="canvas-selection">
+  return <div className="viewport-controls" role="group" aria-label={translate("Управление холстом")} aria-describedby="canvas-selection">
     <p id="canvas-selection" className="visually-hidden">{state.caption}</p>
-    <div className="canvas-zoom-controls" role="group" aria-label="Масштабирование">
+    <div className="canvas-zoom-controls" role="group" aria-label={translate("Масштабирование")}>
       <div className="canvas-zoom-segments">
-        <IconButton id="zoom-out" icon={Minus} label="Уменьшить" disabled={!state.available} onClick={shell.zoomOut}/>
-        <output id="zoom-level" aria-label="Масштаб" title={state.caption?'Текущий масштаб · '+state.caption:'Текущий масштаб'}>{state.zoomPercent+'%'}</output>
-        <IconButton id="zoom-in" icon={Plus} label="Увеличить" disabled={!state.available} onClick={shell.zoomIn}/>
+        <IconButton id="zoom-out" icon={Minus} label={translate("Уменьшить")} disabled={!state.available} onClick={shell.zoomOut}/>
+        <output id="zoom-level" aria-label={translate("Масштаб")} title={state.caption?translate("Текущий масштаб · ")+state.caption:translate("Текущий масштаб")}>{state.zoomPercent+'%'}</output>
+        <IconButton id="zoom-in" icon={Plus} label={translate("Увеличить")} disabled={!state.available} onClick={shell.zoomIn}/>
       </div>
-      <IconButton id="fit-screen" icon={Scan} label="Вместить экран" title="Вместить экран в холст" disabled={!state.available} onClick={shell.fitCanvas}/>
-      <Button id="actual-size" title="Исходный масштаб (100%)" disabled={!state.available} onClick={shell.actualSize}>100%</Button>
+      <IconButton id="fit-screen" icon={Scan} label={translate("Вместить экран")} title={translate("Вместить экран в холст")} disabled={!state.available} onClick={shell.fitCanvas}/>
+      <Button id="actual-size" title={translate("Исходный масштаб (100%)")} disabled={!state.available} onClick={shell.actualSize}>100%</Button>
     </div>
-    <div className="canvas-view-toggles" role="group" aria-label="Сетка и привязка">
-      <IconButton id="grid-visible" icon={Grid3X3} label="Показать сетку" aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
-      <IconButton id="snap-objects" icon={Magnet} label="Привязка к объектам" aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>
-      <IconButton id="snap-grid" icon={Grid2X2Check} label="Привязка к сетке" aria-pressed={state.grid.snap} disabled={!state.available} onClick={()=>shell.setGrid({snap:!state.grid.snap})}/>
+    <div className="canvas-view-toggles" role="group" aria-label={translate("Сетка и привязка")}>
+      <IconButton id="grid-visible" icon={Grid3X3} label={translate("Показать сетку")} aria-pressed={state.grid.visible} disabled={!state.available} onClick={()=>shell.setGrid({visible:!state.grid.visible})}/>
+      <IconButton id="snap-objects" icon={Magnet} label={translate("Привязка к объектам")} aria-pressed={state.grid.snapObjects} disabled={!state.available} onClick={()=>shell.setGrid({snapObjects:!state.grid.snapObjects})}/>
+      <IconButton id="snap-grid" icon={Grid2X2Check} label={translate("Привязка к сетке")} aria-pressed={state.grid.snap} disabled={!state.available} onClick={()=>shell.setGrid({snap:!state.grid.snap})}/>
     </div>
     <Popover.Root>
-      <Popover.Trigger id="canvas-view-trigger" className="canvas-view-trigger" type="button" aria-label="Вид" title="Настройки вида холста"><SlidersHorizontal size={16} aria-hidden="true"/></Popover.Trigger>
+      <Popover.Trigger id="canvas-view-trigger" className="canvas-view-trigger" type="button" aria-label={translate("Вид")} title={translate("Настройки вида холста")}><SlidersHorizontal size={16} aria-hidden="true"/></Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner positionMethod="fixed" side="top" align="end" sideOffset={6} collisionPadding={8} className="canvas-view-positioner">
-          <Popover.Popup className="canvas-view-popup" aria-label="Настройки вида холста">
+          <Popover.Popup className="canvas-view-popup" aria-label={translate("Настройки вида холста")}>
             <section aria-labelledby="canvas-grid-heading">
-              <h3 id="canvas-grid-heading">Сетка</h3>
-              <label className="canvas-setting">Шаг сетки
-                <select id="grid-step" title="Шаг сетки" value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select>
+              <h3 id="canvas-grid-heading">{translate("Сетка")}</h3>
+              <label className="canvas-setting">{translate("Шаг сетки")}<select id="grid-step" title={translate("Шаг сетки")} value={state.grid.step} disabled={!state.available} onChange={event=>shell.setGrid({step:Number(event.currentTarget.value)})}>{[5,10,20,25,50,100].map(step=><option key={step} value={step}>{step}</option>)}</select>
               </label>
             </section>
             <section role="group" aria-labelledby="canvas-snap-heading">
-              <h3 id="canvas-snap-heading">Привязка</h3>
-              <CanvasSetting id="snap-guides" icon={ArrowLeftToLine} label="Привязка к направляющим" aria-pressed={state.grid.snapGuides!==false} disabled={!state.available} onClick={()=>shell.setGrid({snapGuides:state.grid.snapGuides===false})}/>
+              <h3 id="canvas-snap-heading">{translate("Привязка")}</h3>
+              <CanvasSetting id="snap-guides" icon={ArrowLeftToLine} label={translate("Привязка к направляющим")} aria-pressed={state.grid.snapGuides!==false} disabled={!state.available} onClick={()=>shell.setGrid({snapGuides:state.grid.snapGuides===false})}/>
             </section>
             <section aria-labelledby="canvas-guides-heading">
-              <h3 id="canvas-guides-heading">Направляющие</h3>
-              <CanvasSetting id="guides-visible" icon={state.grid.guidesVisible!==false?Eye:EyeOff} label="Показать направляющие" aria-pressed={state.grid.guidesVisible!==false} disabled={!state.available} onClick={()=>shell.setGrid({guidesVisible:state.grid.guidesVisible===false})}/>
-              <CanvasSetting id="guide-vertical" icon={MoveHorizontal} label="Добавить вертикальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('x')}/>
-              <CanvasSetting id="guide-horizontal" icon={MoveVertical} label="Добавить горизонтальную направляющую" disabled={!state.canEditGuides} onClick={()=>shell.addGuide('y')}/>
+              <h3 id="canvas-guides-heading">{translate("Направляющие")}</h3>
+              <CanvasSetting id="guides-visible" icon={state.grid.guidesVisible!==false?Eye:EyeOff} label={translate("Показать направляющие")} aria-pressed={state.grid.guidesVisible!==false} disabled={!state.available} onClick={()=>shell.setGrid({guidesVisible:state.grid.guidesVisible===false})}/>
+              <CanvasSetting id="guide-vertical" icon={MoveHorizontal} label={translate("Добавить вертикальную направляющую")} disabled={!state.canEditGuides} onClick={()=>shell.addGuide('x')}/>
+              <CanvasSetting id="guide-horizontal" icon={MoveVertical} label={translate("Добавить горизонтальную направляющую")} disabled={!state.canEditGuides} onClick={()=>shell.addGuide('y')}/>
             </section>
             <section aria-labelledby="canvas-display-heading">
-              <h3 id="canvas-display-heading">Отображение</h3>
-              <CanvasSetting id="show-data-preview" icon={Database} label="Показать данные на холсте" aria-pressed={state.showDataPreview!==false} disabled={!state.available||!!state.authoring} onClick={()=>shell.setShowDataPreview?.(state.showDataPreview===false)}/>
-              <CanvasSetting id="show-presence-cursors" icon={MousePointer2} label="Курсоры участников" aria-pressed={state.showPresenceCursors!==false} onClick={()=>shell.setShowPresenceCursors?.(state.showPresenceCursors===false)}/>
-              <div className="canvas-setting canvas-theme-setting">Тема документа <ThemeSwitch id="design-theme" label="Тема документа" theme={theme} onChange={shell.changePreviewTheme}/></div>
+              <h3 id="canvas-display-heading">{translate("Отображение")}</h3>
+              <CanvasSetting id="show-data-preview" icon={Database} label={translate("Показать данные на холсте")} aria-pressed={state.showDataPreview!==false} disabled={!state.available||!!state.authoring} onClick={()=>shell.setShowDataPreview?.(state.showDataPreview===false)}/>
+              <CanvasSetting id="show-presence-cursors" icon={MousePointer2} label={translate("Курсоры участников")} aria-pressed={state.showPresenceCursors!==false} onClick={()=>shell.setShowPresenceCursors?.(state.showPresenceCursors===false)}/>
+              <div className="canvas-setting canvas-theme-setting">{translate("Тема документа ")}<ThemeSwitch id="design-theme" label={translate("Тема документа")} theme={theme} onChange={shell.changePreviewTheme}/></div>
             </section>
           </Popover.Popup>
         </Popover.Positioner>
@@ -171,8 +171,8 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   const activeMenu=useSyncExternalStore(shell.menu.subscribe,shell.menu.getSnapshot);
   function menuClick(id:MenuId){return (event:React.MouseEvent)=>{event.preventDefault();shell.menu.toggle(id);};}
   const preview=useSyncExternalStore(shell.previewChrome.subscribe,shell.previewChrome.getSnapshot);
-  const previewUnavailable=authoring?'Завершите редактирование компонента, чтобы открыть Preview.'
-    : !preview.available?'Создайте или выберите экран, чтобы открыть Preview.':undefined;
+  const previewUnavailable=authoring?translate("Завершите редактирование компонента, чтобы открыть Preview.")
+    : !preview.available?translate("Создайте или выберите экран, чтобы открыть Preview."):undefined;
   const documentPanel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
   function openDocumentPanel(panel:'rename'|'history'|'details'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
   function closeDocumentPanel(){shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById('file-menu-trigger')?.focus());}
@@ -183,8 +183,8 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   },[documentPanel]);
   useEffect(()=>{if(documentPanel==='rename'&&(!canEditDocument(state.role)||state.quotaReadOnly))shell.documentPanel.publish(null);},[documentPanel,state.role,state.quotaReadOnly,shell]);
   const canEdit=canEditDocument(state.role)&&!state.quotaReadOnly;
-  const connectionLabel=state.connectionState==='connected'?'Подключено':state.connectionState==='recovering'?'Восстановление соединения':state.connectionState==='offline'?'Связь прервана':state.connectionState==='idle'?'':'Соединение…';
-  const documentRole=state.role==='Owner'?'Владелец':state.role==='Editor'?'Редактор':state.role==='Viewer'?'Просмотр':state.role;
+  const connectionLabel=state.connectionState==='connected'?translate("Подключено"):state.connectionState==='recovering'?translate("Восстановление соединения"):state.connectionState==='offline'?translate("Связь прервана"):state.connectionState==='idle'?'':translate("Соединение…");
+  const documentRole=state.role==='Owner'?translate("Владелец"):state.role==='Editor'?translate("Редактор"):state.role==='Viewer'?translate("Просмотр"):state.role;
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
   const signoutLabel=useSyncExternalStore(shell.signoutLabel.subscribe,shell.signoutLabel.getSnapshot);
   const accountIdentity=useSyncExternalStore(shell.accountIdentity.subscribe,shell.accountIdentity.getSnapshot);
@@ -322,14 +322,14 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   },[]);
   return (
     <div id="editor-design" className="app-shell" hidden={preview.active}>
-      <header className="document-panel app-toolbar" aria-label="Панель документа">
+      <header className="document-panel app-toolbar" aria-label={translate("Панель документа")}>
         <div className="document-identity">
-          <a href="/" data-navigation="" className="document-back" title="Вернуться к списку документов" aria-label="← Документы"><ArrowLeft size={16} aria-hidden="true"/><span>Документы</span></a>
+          <a href="/" data-navigation="" className="document-back" title={translate("Вернуться к списку документов")} aria-label={translate("← Документы")}><ArrowLeft size={16} aria-hidden="true"/><span>{translate("Документы")}</span></a>
           <span className="header-separator" aria-hidden="true"/>
           <div className="editor-menu document-menu" data-editor-menu="file">
             <Menu.Root modal={false} open={activeMenu==='file'} onOpenChange={open=>open?shell.menu.publish('file'):shell.menu.close('file')}>
               <h1 className="document-heading" aria-labelledby="document-title">
-                <Menu.Trigger id="file-menu-trigger" className="file-command-trigger" aria-label={'Меню документа '+state.title} aria-describedby="connection-status" title={state.title}>
+                <Menu.Trigger id="file-menu-trigger" className="file-command-trigger" aria-label={translate("Меню документа ")+state.title} aria-describedby="connection-status" title={state.title}>
                   <span id="document-title">{state.title}</span><ChevronDown size={13} aria-hidden="true"/>
                   <span className="document-connection-indicator" data-state={state.connectionState} title={state.connectionStatus||connectionLabel} aria-hidden="true">
                     {state.connectionState==='offline'||state.connectionState==='recovering'?<CircleAlert size={14}/>:<span className="connection-dot"/>}
@@ -344,17 +344,17 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
                       <span>{state.revisionLabel}</span>
                     </div>
                     <Menu.Separator className="file-command-separator"/>
-                    <Menu.Item disabled={!canEdit} onClick={()=>openDocumentPanel('rename')}><Pencil size={15} aria-hidden="true"/>Переименовать…</Menu.Item>
+                    <Menu.Item disabled={!canEdit} onClick={()=>openDocumentPanel('rename')}><Pencil size={15} aria-hidden="true"/>{translate("Переименовать…")}</Menu.Item>
                     <Menu.SubmenuRoot>
-                      <Menu.SubmenuTrigger><Download size={15} aria-hidden="true"/>Экспорт <ChevronRight className="command-chevron" size={14} aria-hidden="true"/></Menu.SubmenuTrigger>
+                      <Menu.SubmenuTrigger><Download size={15} aria-hidden="true"/>{translate("Экспорт ")}<ChevronRight className="command-chevron" size={14} aria-hidden="true"/></Menu.SubmenuTrigger>
                       <Menu.Portal>
                         <Menu.Positioner side="right" align="start" sideOffset={4} className="file-command-positioner" data-editor-menu="file">
                           <Menu.Popup className="file-command-menu"><views.documentExport.Component/></Menu.Popup>
                         </Menu.Positioner>
                       </Menu.Portal>
                     </Menu.SubmenuRoot>
-                    <Menu.Item id="open-version-history" onClick={()=>openDocumentPanel('history')}><History size={15} aria-hidden="true"/>История версий</Menu.Item>
-                    <Menu.Item onClick={()=>openDocumentPanel('details')}><Info size={15} aria-hidden="true"/>Сведения о документе</Menu.Item>
+                    <Menu.Item id="open-version-history" onClick={()=>openDocumentPanel('history')}><History size={15} aria-hidden="true"/>{translate("История версий")}</Menu.Item>
+                    <Menu.Item onClick={()=>openDocumentPanel('details')}><Info size={15} aria-hidden="true"/>{translate("Сведения о документе")}</Menu.Item>
                   </Menu.Popup>
                 </Menu.Positioner>
               </Menu.Portal>
@@ -363,33 +363,33 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
           <span id="revision" className="visually-hidden">{state.revisionLabel}</span>
           <span id="connection-status" className="visually-hidden" role="status" aria-live="polite">{state.connectionStatus||connectionLabel}</span>
         </div>
-        <div className="document-mode-switch" role="tablist" aria-label="Режим документа" onKeyDown={modeKeyDown}>
+        <div className="document-mode-switch" role="tablist" aria-label={translate("Режим документа")} onKeyDown={modeKeyDown}>
           {documentModes.map(([id,label])=><Button key={id} id={'document-mode-'+id} className="editor-tab"
             role="tab" aria-selected={mode===id} aria-controls={id==='datasets'?'dataset-workspace':id+'-workspace'} tabIndex={mode===id?0:-1}
             onClick={()=>selectMode(id)}>{label}</Button>)}
         </div>
       </header>
       <section id="document-rename-dialog" className="document-operation-panel rename-document-panel" role="dialog" aria-labelledby="rename-dialog-title" hidden={documentPanel!=='rename'||!canEdit}>
-        <div className="operation-panel-header"><h2 id="rename-dialog-title">Переименовать документ</h2><IconButton icon={X} label="Закрыть переименование" onClick={closeDocumentPanel}/></div>
+        <div className="operation-panel-header"><h2 id="rename-dialog-title">{translate("Переименовать документ")}</h2><IconButton icon={X} label={translate("Закрыть переименование")} onClick={closeDocumentPanel}/></div>
         <form id="document-rename" onSubmit={event=>{event.preventDefault();shell.renameDocument(state.renameRetry);}}>
-          <label htmlFor="rename-document-name">Имя документа</label>
+          <label htmlFor="rename-document-name">{translate("Имя документа")}</label>
           <TextInput id="rename-document-name" value={state.renameName} onChange={event=>shell.document.patch({renameName:event.currentTarget.value,renameError:''})} readOnly={state.renameBusy||state.renameRetry} required maxLength={256} autoComplete="off" {...inlineRenameEvents(()=>{if(!shell.document.getSnapshot().renameRetry)shell.renameDocument();},cancelRename)}/>
           <p id="document-rename-error" role="alert">{state.renameError}</p>
-          <Button type="submit" hidden={!state.renameRetry} disabled={state.renameBusy}>Повторить переименование</Button>
+          <Button type="submit" hidden={!state.renameRetry} disabled={state.renameBusy}>{translate("Повторить переименование")}</Button>
         </form>
       </section>
       <section id="document-details-dialog" className="document-operation-panel rename-document-panel" role="dialog" aria-labelledby="document-details-title" hidden={documentPanel!=='details'}>
-        <div className="operation-panel-header"><h2 id="document-details-title">Сведения о документе</h2><IconButton id="close-document-details" icon={X} label="Закрыть сведения" onClick={closeDocumentPanel}/></div>
+        <div className="operation-panel-header"><h2 id="document-details-title">{translate("Сведения о документе")}</h2><IconButton id="close-document-details" icon={X} label={translate("Закрыть сведения")} onClick={closeDocumentPanel}/></div>
         <dl className="document-details-list">
-          <dt>Название</dt><dd>{state.title}</dd>
-          {documentRole&&<><dt>Доступ</dt><dd>{documentRole}</dd></>}
-          <dt>Текущий черновик</dt><dd>{state.revisionLabel}</dd>
-          <dt>Соединение</dt><dd>{state.connectionStatus||connectionLabel}</dd>
+          <dt>{translate("Название")}</dt><dd>{state.title}</dd>
+          {documentRole&&<><dt>{translate("Доступ")}</dt><dd>{documentRole}</dd></>}
+          <dt>{translate("Текущий черновик")}</dt><dd>{state.revisionLabel}</dd>
+          <dt>{translate("Соединение")}</dt><dd>{state.connectionStatus||connectionLabel}</dd>
         </dl>
       </section>
-      <aside id="version-history-panel" className="document-operation-panel version-history-panel" aria-label="История версий" hidden={documentPanel!=='history'}>
-        <div className="operation-panel-header"><h2>История версий</h2><IconButton id="close-version-history" icon={X} label="Закрыть историю версий" onClick={closeDocumentPanel}/></div>
-        <div className="version-current"><strong>Текущий черновик</strong><span>{state.revisionLabel} · {state.connectionStatus}</span></div>
+      <aside id="version-history-panel" className="document-operation-panel version-history-panel" aria-label={translate("История версий")} hidden={documentPanel!=='history'}>
+        <div className="operation-panel-header"><h2>{translate("История версий")}</h2><IconButton id="close-version-history" icon={X} label={translate("Закрыть историю версий")} onClick={closeDocumentPanel}/></div>
+        <div className="version-current"><strong>{translate("Текущий черновик")}</strong><span>{state.revisionLabel} · {state.connectionStatus}</span></div>
         <views.history.form.Component/>
         <views.history.list.Component/>
       </aside>
@@ -403,19 +403,19 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
           }
         }}>
         <aside id="workspace-layers" className="layers-sidebar" aria-labelledby="tree-title">
-          <h2 id="tree-title" className="visually-hidden">{"Страницы и слои"}</h2>
-          <TabBar entries={leftTabs} label="Разделы документа" selected={leftTab} select={selectLeft}/>
+          <h2 id="tree-title" className="visually-hidden">{translate("Страницы и слои")}</h2>
+          <TabBar entries={leftTabs} label={translate("Разделы документа")} selected={leftTab} select={selectLeft}/>
           <div className="panel-stage">
             <div className="layers-page panel-page" ref={layersPage} id="shell-layers" role="tabpanel" aria-labelledby="tab-layers" hidden={leftTab!=="layers"}>
               <div className="layers-master" style={{flexBasis: split+'%'}}>
                 <section className="editor-group">
-                  <h3 className="editor-group-title">{"Страницы и экраны"}</h3>
+                  <h3 className="editor-group-title">{translate("Страницы и экраны")}</h3>
                   <div className="navigator-toolbar" ref={navigatorToolbar}>
                     <div id="page-edit" hidden={!canEdit} inert={state.pageBusy}>
-                      <Button id="page-create" type="button" className="add-page-action" aria-label="Создать страницу" title="Создать страницу" onClick={shell.createPage}>{"Создать страницу"}</Button>
+                      <Button id="page-create" type="button" className="add-page-action" aria-label={translate("Создать страницу")} title={translate("Создать страницу")} onClick={shell.createPage}>{translate("Создать страницу")}</Button>
                     </div>
                     <details className="editor-menu inline-menu screen-options" hidden={!canEdit} ref={screenMenu} onToggle={onScreenMenuToggle} data-editor-menu="screen-create" open={activeMenu==='screen-create'}>
-                      <summary className="menu-trigger" onClick={menuClick('screen-create')}>{"+ Экран"}</summary>
+                      <summary className="menu-trigger" onClick={menuClick('screen-create')}>{translate("+ Экран")}</summary>
                       <div className="screen-options-body" popover="manual" ref={screenMenuBody}>
                         <form id="screen-create" hidden={!canEdit} inert={state.pageBusy} noValidate
                           onReset={event=>{event.preventDefault();setScreenSubmitAttempted(false);shell.document.resetScreenForm();}}
@@ -429,27 +429,27 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
                             }
                             shell.createScreen();
                           }}>
-                          <SizeEditor label="Размер экрана" summary={sizeSummary(state.screenWidth,state.screenHeight)} open={screenSizeOpen} onOpenChange={setScreenSizeOpen} keepOpenOnSubmit initialFocus={showScreenDimensionError?(invalidScreenWidth?screenWidth:screenHeight):undefined} side="right" disabled={!state.hasPage} feedback={screenSizeOpen&&showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>} preset={{id:'screen-preset',label:'Типовой размер экрана',value:state.screenPreset,
+                          <SizeEditor label={translate("Размер экрана")} summary={sizeSummary(state.screenWidth,state.screenHeight)} open={screenSizeOpen} onOpenChange={setScreenSizeOpen} keepOpenOnSubmit initialFocus={showScreenDimensionError?(invalidScreenWidth?screenWidth:screenHeight):undefined} side="right" disabled={!state.hasPage} feedback={screenSizeOpen&&showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>} preset={{id:'screen-preset',label:translate("Типовой размер экрана"),value:state.screenPreset,
                             options:screenSizePresets,onChange:shell.document.setScreenPreset}}
                             onSwap={()=>{shell.document.setScreenDimension('screenWidth',state.screenHeight);shell.document.setScreenDimension('screenHeight',state.screenWidth);}}
-                            width={<SizeNumberField label="Ширина" aria-label="Ширина экрана" id="screen-width" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenWidth} ref={screenWidth} disabled={!state.hasPage}
+                            width={<SizeNumberField label={translate("Ширина")} aria-label={translate("Ширина экрана")} id="screen-width" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenWidth} ref={screenWidth} disabled={!state.hasPage}
                               aria-invalid={screenSubmitAttempted&&invalidScreenWidth||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
                               onChange={event=>shell.document.setScreenDimension('screenWidth',event.currentTarget.value)}/>}
-                            height={<SizeNumberField label="Высота" aria-label="Высота экрана" id="screen-height" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenHeight} ref={screenHeight} disabled={!state.hasPage}
+                            height={<SizeNumberField label={translate("Высота")} aria-label={translate("Высота экрана")} id="screen-height" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenHeight} ref={screenHeight} disabled={!state.hasPage}
                               aria-invalid={screenSubmitAttempted&&invalidScreenHeight||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
                               onChange={event=>shell.document.setScreenDimension('screenHeight',event.currentTarget.value)}/>}/>
                           {!screenSizeOpen&&showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>}
-                          <Button type="submit" disabled={!state.hasPage}>{"Создать экран"}</Button>
+                          <Button type="submit" disabled={!state.hasPage}>{translate("Создать экран")}</Button>
                         </form>
                       </div>
                     </details>
-                    <Button id="page-refresh" type="button" title="Обновить страницы" onClick={shell.refreshPages}>{"Обновить страницы"}</Button>
+                    <Button id="page-refresh" type="button" title={translate("Обновить страницы")} onClick={shell.refreshPages}>{translate("Обновить страницы")}</Button>
                   </div>
                   <div className="navigator-tree-host"><views.navigator.Component/></div>
-                  <p id="page-access">{state.role==='Viewer'?'Только просмотр страниц.':state.role?'':'Права на редактирование не определены. Обновите страницу.'}</p>
+                  <p id="page-access">{state.role==='Viewer'?translate("Только просмотр страниц."):state.role?'':translate("Права на редактирование не определены. Обновите страницу.")}</p>
                 </section>
               </div>
-              <div className="layers-splitter" role="separator" tabIndex={0} aria-label="Изменить высоту навигации и дерева слоёв" aria-orientation="horizontal" aria-valuemin={22} aria-valuemax={72} aria-valuenow={split}
+              <div className="layers-splitter" role="separator" tabIndex={0} aria-label={translate("Изменить высоту навигации и дерева слоёв")} aria-orientation="horizontal" aria-valuemin={22} aria-valuemax={72} aria-valuenow={split}
           onPointerDown={event=>{if(event.button!==0)return;dragging.current=true;event.currentTarget.setPointerCapture(event.pointerId);resizeAt(event.clientY);event.preventDefault();}}
           onPointerMove={event=>{if(dragging.current)resizeAt(event.clientY);}} onPointerUp={()=>{dragging.current=false;}} onPointerCancel={()=>{dragging.current=false;}} onLostPointerCapture={()=>{dragging.current=false;}}
           onKeyDown={event=>{if(event.key!=='ArrowUp'&&event.key!=='ArrowDown')return;event.preventDefault();setSplit(value=>clampSplit(value+(event.key==='ArrowDown'?5:-5)));}}/>
@@ -457,7 +457,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
                 <section aria-labelledby="layers-title" className="layer-tree-group">
                   <h2 id="layers-title">{state.layersTitle}</h2>
                   <views.layers.status.Component/>
-                  <div id="layers" className={state.layerMoveEnabled ? "layer-move-enabled" : undefined} role="tree" aria-multiselectable="true" aria-label="Слои экрана"
+                  <div id="layers" className={state.layerMoveEnabled ? "layer-move-enabled" : undefined} role="tree" aria-multiselectable="true" aria-label={translate("Слои экрана")}
                     onClickCapture={event=>{
                       if(!pickPropertyLayer||!(event.target instanceof Element)||event.target.closest('button'))return;
                       const row=event.target.closest<HTMLElement>('[role=treeitem]');if(!row?.dataset.id)return;
@@ -480,32 +480,32 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
         <WorkspaceDivider side="left" collapsed={leftCollapsed} width={panels.widths.left} min={panels.min.left} max={panels.max.left}
           resize={width=>panels.resize('left',width)} toggle={()=>panels.setCollapsed('left',value=>!value)}/>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
-          {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>← Назад</Button> <strong>{authoring.sampleIndex!==undefined?'Collection template / ':'Components / '}{authoring.name}</strong> {authoring.sampleIndex!==undefined?<label>Sample record <input aria-label="Sample record" type="number" min={1} max={1000} value={authoring.sampleIndex+1} onChange={e=>shell.setAuthoringSample?.(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>:<small>Исходное определение · {authoring.depth>1?'Уровень '+authoring.depth+' · ':''}{authoring.variantName??'Base'}</small>}</div>}
+          {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>{translate("← Назад")}</Button> <strong>{authoring.sampleIndex!==undefined?translate("Collection template / "):translate("Components / ")}{authoring.name}</strong> {authoring.sampleIndex!==undefined?<label>{translate("Sample record ")}<input aria-label={translate("Sample record")} type="number" min={1} max={1000} value={authoring.sampleIndex+1} onChange={e=>shell.setAuthoringSample?.(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>:<small>{translate("Исходное определение · ")}{authoring.depth>1?translate("Уровень ")+authoring.depth+' · ':''}{authoring.variantName??translate("Base")}</small>}</div>}
           {pickPropertyLayer&&<div className="component-property-picker-banner" role="status">
             <Crosshair size={16} aria-hidden="true"/>{pickPropertyLayer.message}
-            <Button onClick={pickPropertyLayer.cancel}>Отмена</Button>
+            <Button onClick={pickPropertyLayer.cancel}>{translate("Отмена")}</Button>
           </div>}
-          <h2 id="canvas-title" className="visually-hidden">{"Холст"}</h2>
-          <p id="canvas-help" className="visually-hidden">{"Перетащите слой для перемещения или его нижний правый угол для изменения размера. Стрелки перемещают выбранный слой, Shift со стрелками меняет размер, Delete удаляет. Для панорамирования перетащите фон, удерживайте Alt или нажмите среднюю кнопку мыши. Alt со стрелками панорамирует с клавиатуры. Колесо меняет масштаб. Shift при изменении размера сохраняет пропорции. Ctrl или Command временно отключает привязку."}</p>
+          <h2 id="canvas-title" className="visually-hidden">{translate("Холст")}</h2>
+          <p id="canvas-help" className="visually-hidden">{translate("Перетащите слой для перемещения или его нижний правый угол для изменения размера. Стрелки перемещают выбранный слой, Shift со стрелками меняет размер, Delete удаляет. Для панорамирования перетащите фон, удерживайте Alt или нажмите среднюю кнопку мыши. Alt со стрелками панорамирует с клавиатуры. Колесо меняет масштаб. Shift при изменении размера сохраняет пропорции. Ctrl или Command временно отключает привязку.")}</p>
           <RenderFeedback model={shell.previewChrome.design} mode="design" retry={shell.retryRender} includeDiagnostics={!!authoring}/>
           <DockingSurface toolbars={[
-            {id:'drawing-tools',label:'Панель рисования',initialPlacement:{mode:'docked',edge:'top',position:0},toolbar:<div className="drawing-toolbar">
+            {id:'drawing-tools',label:translate("Панель рисования"),initialPlacement:{mode:'docked',edge:'top',position:0},toolbar:<div className="drawing-toolbar">
             <div className="drawing-tools">
-              {mode==='editor'&&<div className="document-history-tools" role="group" aria-label="История действий"><views.history.toolbar.Component/></div>}
+              {mode==='editor'&&<div className="document-history-tools" role="group" aria-label={translate("История действий")}><views.history.toolbar.Component/></div>}
               <DrawingTools available={availableTools} onSelect={()=>document.getElementById('viewport')?.focus()} onAdd={addFromToolbar}/>
               <details className="editor-menu palette-options" ref={paletteMenu} data-editor-menu="palette" open={activeMenu==='palette'} onToggle={positionPalette}>
-                <summary className="menu-trigger palette-add" aria-label="Добавить элемент" title="Добавить элемент" onClick={menuClick('palette')}><Plus size={16} aria-hidden="true"/></summary>
+                <summary className="menu-trigger palette-add" aria-label={translate("Добавить элемент")} title={translate("Добавить элемент")} onClick={menuClick('palette')}><Plus size={16} aria-hidden="true"/></summary>
                 <div ref={palettePopup} className="drawing-palette-popup" popover="manual" style={palettePosition}><views.propertyFields.palette.Component/></div>
               </details>
             </div>
           </div>},
-            {id:'canvas-controls',label:'Панель управления холстом',initialPlacement:{mode:'docked',edge:'top',position:1},toolbar:<CanvasToolbar shell={shell} theme={preview.theme} previewUnavailable={previewUnavailable} active={mode==='editor'}/>}
+            {id:'canvas-controls',label:translate("Панель управления холстом"),initialPlacement:{mode:'docked',edge:'top',position:1},toolbar:<CanvasToolbar shell={shell} theme={preview.theme} previewUnavailable={previewUnavailable} active={mode==='editor'}/>}
           ]}>
           <div className="canvas-blank" id="canvas-empty" hidden={state.hasScreen || state.structureLoading}>
-            <h2>{state.hasPage?"На странице нет экранов":"В документе нет страниц"}</h2>
-            {canEdit&&<p>{state.hasPage?'Добавьте экран в панели «Страницы и экраны».':'Добавьте первую страницу в панели «Страницы и экраны».'}</p>}
+            <h2>{state.hasPage?translate("На странице нет экранов"):translate("В документе нет страниц")}</h2>
+            {canEdit&&<p>{state.hasPage?translate("Добавьте экран в панели «Страницы и экраны»."):translate("Добавьте первую страницу в панели «Страницы и экраны».")}</p>}
           </div>
-          <div id="viewport" tabIndex={0} role="region" aria-label="Область холста" aria-describedby="canvas-help"
+          <div id="viewport" tabIndex={0} role="region" aria-label={translate("Область холста")} aria-describedby="canvas-help"
             onPointerDownCapture={event=>{if(pickPropertyLayer&&event.button===0){event.preventDefault();event.stopPropagation();}}}
             onClickCapture={event=>{
               if(event.button!==0||!(event.target instanceof Element))return;
@@ -522,14 +522,14 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
         <WorkspaceDivider side="right" collapsed={rightCollapsed} width={panels.widths.right} min={panels.min.right} max={panels.max.right}
           resize={width=>panels.resize('right',width)} toggle={()=>panels.setCollapsed('right',value=>!value)}/>
         <aside id="workspace-inspector" className="properties-sidebar" aria-labelledby={componentInspector?'component-inspector-title':'inspector-title'}>
-          {!componentInspector&&<TabBar entries={rightTabs} label="Разделы инспектора" selected={rightTab} select={selectRight}/>}
+          {!componentInspector&&<TabBar entries={rightTabs} label={translate("Разделы инспектора")} selected={rightTab} select={selectRight}/>}
           <div className="component-inspector" hidden={!componentInspector}>
-            <h2 id="component-inspector-title">Компонент</h2>
+            <h2 id="component-inspector-title">{translate("Компонент")}</h2>
             <div className="component-inspector-content"><views.components.InspectorComponent/></div>
           </div>
           <div className="panel-stage" hidden={componentInspector}>
             <div className="inspector-page panel-page" id="shell-design" role="tabpanel" aria-labelledby="tab-design" hidden={rightTab!=="design"}>
-              <h2 id="inspector-title">{"Инспектор"}</h2>
+              <h2 id="inspector-title">{translate("Инспектор")}</h2>
               {variantInInspector&&<views.screenVariants.Component/>}
               <div className="inspector-selection-header">
                 <views.layers.caption.Component/>
@@ -552,13 +552,13 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
       {mode==='editor'?<StatusBar start={<>{!authoring&&state.hasScreen&&<views.diagnostics.Component/>}<PresenceShortcut views={views} open={()=>openSettings('collaboration')}/><EditorStorageIndicator active={active} controls={shell.storage}/></>}
         middle={<CanvasHint shell={shell}/>}
         end={authoring?<span>{authoring.name}</span>:state.hasScreen?
-          <><span className="screen-status-context" title={state.screenName}>{state.screenName||'Экран'} ·</span>
-            {variantInInspector?<strong data-variant-active={!!variant?.selected}>{variant?.selected?variant.selectedName||'Сохранённый вариант':'Базовый'}</strong>:
-              <ScreenVariantManagementContext.Provider value={false}><views.screenVariants.Component/></ScreenVariantManagementContext.Provider>}</>:<span>Экран не выбран</span>}/>
-        :<><StatusBar start={<EditorStorageIndicator active={active} controls={shell.storage}/>}/>{mode!=='settings'&&<div className="workspace-command-bar" role="group" aria-label="Действия документа"><views.history.toolbar.Component/><PreviewAction shell={shell} unavailable={previewUnavailable}/></div>}</>}
+          <><span className="screen-status-context" title={state.screenName}>{state.screenName||translate("Экран")} ·</span>
+            {variantInInspector?<strong data-variant-active={!!variant?.selected}>{variant?.selected?variant.selectedName||translate("Сохранённый вариант"):translate("Базовый")}</strong>:
+              <ScreenVariantManagementContext.Provider value={false}><views.screenVariants.Component/></ScreenVariantManagementContext.Provider>}</>:<span>{translate("Экран не выбран")}</span>}/>
+        :<><StatusBar start={<EditorStorageIndicator active={active} controls={shell.storage}/>}/>{mode!=='settings'&&<div className="workspace-command-bar" role="group" aria-label={translate("Действия документа")}><views.history.toolbar.Component/><PreviewAction shell={shell} unavailable={previewUnavailable}/></div>}</>}
       <section id="library-workspace" className="document-library" role="tabpanel" aria-labelledby="document-mode-library" hidden={mode!=='library'}>
-        <nav className="document-library-nav" aria-label="Разделы библиотеки">
-          <h2>Библиотека</h2>
+        <nav className="document-library-nav" aria-label={translate("Разделы библиотеки")}>
+          <h2>{translate("Библиотека")}</h2>
           {libraryTabs.map(([key,label])=><Button key={key} id={'library-'+key} aria-pressed={librarySection===key} aria-controls={'library-panel-'+key} onClick={()=>selectLibrarySection(key)}>{label}</Button>)}
         </nav>
         <div id="library-panel-styles" className="document-library-panel library-styles" hidden={librarySection!=='styles'} aria-labelledby="library-styles"><views.styles.panel.Component key={assetContext?.scope}/></div>

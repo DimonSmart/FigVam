@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useEffect, useState } from 'react';
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { createViewModel } from '../../app/view-model';
@@ -11,10 +12,10 @@ function ResizeView({available, visible, draft, readOnly, pending, retry, error,
 }) {
   const [open,setOpen]=useState(false);
   useEffect(()=>{if(!visible)setOpen(false);},[visible]);
-  const feedback=<><Button id="resize-retry" hidden={!retry} onClick={repeat}>Повторить</Button>
-    <StatusMessage id="screen-size-status">{pending?'Сохранение…':''}</StatusMessage>
+  const feedback=<><Button id="resize-retry" hidden={!retry} onClick={repeat}>{translate("Повторить")}</Button>
+    <StatusMessage id="screen-size-status">{pending?translate("Сохранение…"):''}</StatusMessage>
     <InlineError id="screen-size-error">{error}</InlineError></>;
-  const field=(axis:Axis)=><SizeNumberField label={axis==='width'?'Ширина':'Высота'} id={'resize-'+axis}
+  const field=(axis:Axis)=><SizeNumberField label={axis==='width'?translate("Ширина"):translate("Высота")} id={'resize-'+axis}
     min={0} required readOnly={readOnly} value={draft[axis]}
     onChange={event=>change(axis,event.currentTarget.value)}
     onKeyDown={event=>{
@@ -25,12 +26,12 @@ function ResizeView({available, visible, draft, readOnly, pending, retry, error,
   const dimensions=draft.width+'x'+draft.height;
   const preset=screenSizePresets.some(item=>item.value===dimensions)?dimensions:'custom';
   return <section aria-labelledby="screen-size-title" hidden={!visible}>
-    <h2 id="screen-size-title" className="visually-hidden">Размер экрана</h2>
-    <p id="screen-size-empty" hidden={available}>Выберите экран.</p>
+    <h2 id="screen-size-title" className="visually-hidden">{translate("Размер экрана")}</h2>
+    <p id="screen-size-empty" hidden={available}>{translate("Выберите экран.")}</p>
     <form id="screen-resize" hidden={!available} noValidate onSubmit={event => {event.preventDefault(); apply();}}
       onBlur={event => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) apply();}}>
-      <SizeEditor label="Размер экрана" summary={sizeSummary(draft.width,draft.height)} open={open} onOpenChange={setOpen} feedback={open?feedback:undefined} width={field('width')} height={field('height')} disabled={readOnly}
-        preset={{label:'Стандартный размер выбранного экрана',value:preset,options:screenSizePresets,
+      <SizeEditor label={translate("Размер экрана")} summary={sizeSummary(draft.width,draft.height)} open={open} onOpenChange={setOpen} feedback={open?feedback:undefined} width={field('width')} height={field('height')} disabled={readOnly}
+        preset={{label:translate("Стандартный размер выбранного экрана"),value:preset,options:screenSizePresets,
           onChange:value=>{const [width,height]=value.split('x');if(width&&height){change('width',width);change('height',height);apply();}}}}
         onSwap={()=>{change('width',draft.height);change('height',draft.width);apply();}}/>
       {!open&&feedback}
@@ -78,7 +79,7 @@ export function createScreenResize({ model, request, refreshPages, workspace }: 
     model.publish({
       available:!!screen,visible:!!screen&&!workspace.hasLayerSelection,
       draft:{...draft},readOnly:!canEdit||!!operation,pending:operation?.state==='pending',
-      retry:operation?.state==='uncertain'||operation?.state==='sync',error:operation?.state==='uncertain'?'Не удалось определить результат сохранения. Повторите.':operation?.state==='sync'?'Размер сохранён, но экран не обновился. Повторите.':resizeError??'',
+      retry:operation?.state==='uncertain'||operation?.state==='sync',error:operation?.state==='uncertain'?translate("Не удалось определить результат сохранения. Повторите."):operation?.state==='sync'?translate("Размер сохранён, но экран не обновился. Повторите."):resizeError??'',
       change,apply:applyResize,cancel:cancelDraft,repeat
     });
   }
@@ -100,7 +101,7 @@ export function createScreenResize({ model, request, refreshPages, workspace }: 
     if (!workspace.documentId || !workspace.selectedScreen || !['Owner', 'Editor'].includes(workspace.documentRole ?? '')) return;
     const width = draft.width === '' ? NaN : Number(draft.width), height = draft.height === '' ? NaN : Number(draft.height);
     if (!Number.isFinite(width) || !Number.isFinite(height) || width < 0 || height < 0) {
-      resizeError = 'Введите конечные неотрицательные ширину и высоту.'; renderScreenSize(); return;
+      resizeError = translate("Введите конечные неотрицательные ширину и высоту."); renderScreenSize(); return;
     }
     const key = resizeKey(workspace.documentId, workspace.selectedScreen);
     if (resizeOperations.has(key)) return;

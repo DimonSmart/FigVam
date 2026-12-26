@@ -1,3 +1,5 @@
+import { initializeApplicationLanguage } from '../i18n/language';
+import { t as translate } from "../i18n/language";
 import { confirmation, requestConfirmation } from '../ui/confirmation';
 import { createComponentCreation } from '../features/components/component-creation';
 import { createGuidedDocumentController } from '../features/guided/guided-document';
@@ -70,21 +72,22 @@ const previewChrome=createPreviewChrome(),canvasChrome=createCanvasChrome();
 const editorShell = createEditorShell({ storage: {
   read: async signal=>{
     const id=workspace.documentId;
-    if(!id)throw new Error('Документ не открыт');
+    if(!id)throw new Error(translate("Документ не открыт"));
     const usage=parseUserStorageUsage(await request('/api/v1/documents/'+encodeURIComponent(id)+'/storage-usage',{},signal));
     if(workspace.documentId===id&&!signal.aborted)applyQuotaReadOnly(usage.readOnly===true);
     return usage;
   },
   maintain: async (clearHistory,deleteSavedVersions)=>{
     const id=workspace.documentId, expectedRevision=revisions.revision;
-    if(!id||expectedRevision===null)throw new Error('Документ не открыт');
+    if(!id||expectedRevision===null)throw new Error(translate("Документ не открыт"));
     const result=await request('/api/v1/documents/'+encodeURIComponent(id)+'/storage-maintenance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({expectedRevision,clearHistory,deleteSavedVersions})},sessionState.navigationSignal);
-    if(!result||typeof result!=='object'||!('beforeBytes' in result)||!('afterBytes' in result)||!('compacted' in result)||typeof result.beforeBytes!=='number'||typeof result.afterBytes!=='number'||typeof result.compacted!=='boolean')throw new Error('Некорректный результат обслуживания');
+    if(!result||typeof result!=='object'||!('beforeBytes' in result)||!('afterBytes' in result)||!('compacted' in result)||typeof result.beforeBytes!=='number'||typeof result.afterBytes!=='number'||typeof result.compacted!=='boolean')throw new Error(translate("Некорректный результат обслуживания"));
     if(workspace.documentId===id){documentHistory.prepare();void documentHistory.load();}
     return {beforeBytes:result.beforeBytes,afterBytes:result.afterBytes,compacted:result.compacted};
   }
 }, guided: {screens:signal=>guideDocuments.screens(signal),nodes:(id,signal)=>guideDocuments.nodes(id,signal),geometry:(id,signal)=>guideDocuments.geometry(id,signal),read:signal=>guideDocuments.read(signal),compile:(...args)=>guideDocuments.compile(...args),write:(changes,rev)=>guideDocuments.write(changes,rev),start:(...args)=>guideDocuments.start(...args),next:()=>guideDocuments.next()}, canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),setShowDataPreview:next=>{canvasChrome.patch({showDataPreview:next});visualScreens.setShowDataPreview(next);},setShowPresenceCursors:next=>{canvasChrome.patch({showPresenceCursors:next});presence.setShowCursors(next);},addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, leaveAuthoring:()=>{void componentNavigation.leave();},setAuthoringSample:index=>componentNavigation.selectSample(index), openPreview:()=>{if(!componentNavigation.root)visualScreens.openPreview();}, closePreview:()=>visualScreens.closePreview(),openDataset:id=>{const open=()=>{if(previewChrome.getSnapshot().active)visualScreens.closePreview();editorShell.showDatasets();datasets.select(id);};if(scenarios.requestLeave(open))open();},configurePlayground:patch=>visualScreens.configurePlayground(patch),restorePlayground:()=>visualScreens.restorePlayground(),refreshPlaygroundSource:()=>void visualScreens.refreshPlaygroundSource(),loadPlaygroundChoices:kind=>void visualScreens.loadPlaygroundChoices(kind),loadPlaygroundFixture:id=>visualScreens.loadPlaygroundFixture(id),clearPlaygroundJournal:()=>visualScreens.clearPlaygroundJournal(),duplicatePlayground:()=>void visualScreens.duplicatePlayground(),activateComparison:()=>visualScreens.activateComparison(),closeComparison:()=>visualScreens.closeComparison(),changePlaygroundEnvironment:patch=>visualScreens.changePlaygroundEnvironment(patch),setPlaygroundVariable:(id,value,item,surface)=>void visualScreens.setPlaygroundVariable(id,value,item,surface),setPlaygroundInspectState:(states,control,variant)=>void visualScreens.setPlaygroundInspectState(states,control,variant),selectPlaygroundRuntimeTarget:id=>visualScreens.selectPlaygroundRuntimeTarget(id),selectPlaygroundSlot:id=>visualScreens.selectPlaygroundSlot(id),inspectPreview:(open,surface,offset)=>visualScreens.inspectPreview(open,surface,offset),inspectCollections:(open,repeater,item,offset)=>visualScreens.inspectCollections(open,repeater,item,offset),changeCollection:(repeater,event,value)=>visualScreens.changeCollection(repeater,event,value), changePreviewTheme:theme=>{visualScreens.changeTheme(theme);components.refreshView();}, changePreviewMode:mode=>visualScreens.changePreviewMode(mode), changeResponsiveWidth:width=>visualScreens.changeResponsiveWidth(width), resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(previewChrome.getSnapshot().playground||layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), navigateStyle: id => styles.select(id), addTool: kind => visualNodeEditor.addFromToolbar(kind), canInsertImage:()=>componentEditorContext().canInsert, insertImage:id=>{if(!componentEditorContext().canInsert)return false;if(!visualNodeEditor.insertImage(id))return false;editorShell.showEditor();return true;}, signOut: () => { void signOut(); }, createPage, document: documentShell, deletion: deletionView, renameDocument, retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
 const views = createApplicationViews();
+initializeApplicationLanguage();
 mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views, model: shellState, actions: {
   createDocument: () => { void documentCreation.createDocument(); }, changeDocumentName: documentName => shellState.patch({ documentName }),
   chooseImportFile: importFile => shellState.patch({ importFile }), importDocument: () => { void documentCreation.importDocument(); },
@@ -128,9 +131,9 @@ const request: ApiClient = createApiClient({
     const signInFailed = pendingBearerSignIn;
     clearSession();
     if (signInFailed) {
-      authenticationView.setError('Не удалось войти. Проверьте токен и попробуйте снова.');
+      authenticationView.setError(translate("Не удалось войти. Проверьте токен и попробуйте снова."));
       authenticationView.focusToken();
-    } else message('', 'Сессия завершена. Войдите повторно.');
+    } else message('', translate("Сессия завершена. Войдите повторно."));
   }
 });
 
@@ -139,7 +142,7 @@ const accountProfile = createAccountProfile(views.accountProfile, request, profi
 const documentCreation = createDocumentCreation({
   auth,
   shellState, request, run, message, navigate, loadList, session: sessionState,
-  onUnauthorized: () => { clearSession(); message('', 'Сессия завершена. Войдите повторно.'); }
+  onUnauthorized: () => { clearSession(); message('', translate("Сессия завершена. Войдите повторно.")); }
 });
 
 const diagnostics: ReturnType<typeof createScreenDiagnostics> = createScreenDiagnostics({ model: views.diagnostics,
@@ -147,12 +150,12 @@ const diagnostics: ReturnType<typeof createScreenDiagnostics> = createScreenDiag
   openLayer: (id, current) => {
     const select = () => {
       if (!current()) return;
-      if (!layers.currentSnapshot()) { message('', 'Слои ещё загружаются. Повторите переход.'); return; }
+      if (!layers.currentSnapshot()) { message('', translate("Слои ещё загружаются. Повторите переход.")); return; }
       if (componentNavigation.root && !layers.findLayer(id)) componentNavigation.clear();
       if (layers.selectFromCanvas(id)) {
         editorShell.showEditor();
         editorShell.rightTab.publish('design');
-      } else message('', 'Слой больше недоступен. Обновите страницы.');
+      } else message('', translate("Слой больше недоступен. Обновите страницы."));
     };
     if (scenarios.requestLeave(select)) select();
   },
@@ -214,7 +217,7 @@ const { start: startLive, stop: stopLive } = createDocumentCollaboration({
   readRole: documentQueries.findRole, onRoleChanged: setDocumentRole,
   onUnauthorized: () => {
     clearSession();
-    message('', 'Сессия завершена. Войдите повторно.');
+    message('', translate("Сессия завершена. Войдите повторно."));
   }
 });
 
@@ -223,7 +226,7 @@ const documentExport: ReturnType<typeof createDocumentExport> = createDocumentEx
   model: views.documentExport, isEditorVisible, getContext: () => ({ token: sessionState.token, documentId: workspace.documentId, documentRole: getDocumentRole(), revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch }),
   onUnauthorized: () => {
     clearSession();
-    message('', 'Сессия завершена. Войдите повторно.');
+    message('', translate("Сессия завершена. Войдите повторно."));
   }
 });
 
@@ -357,7 +360,7 @@ function closeInaccessibleDocument(status: number) {
     discardDocumentReceipts(id, true);
     shellState.patch({ view: 'none' });
     workspace.transition(null);
-    document.title = 'FigVam — доступ потерян';
+    document.title = translate("FigVam — доступ потерян");
     renderScreens();
   })) return;
   discardDocumentReceipts(id);
@@ -366,9 +369,9 @@ function closeInaccessibleDocument(status: number) {
   const loading = loadList(), epoch = sessionState.navigationEpoch;
   void loading.then(() => {
     if (sessionState.navigationEpoch !== epoch || !sessionState.token) return;
-    message('Доступ к документу больше не предоставлен.', status === 404
-      ? 'Документ удалён или больше недоступен.'
-      : 'Доступ к документу потерян. Запросите права у владельца и откройте документ снова.');
+    message(translate("Доступ к документу больше не предоставлен."), status === 404
+      ? translate("Документ удалён или больше недоступен.")
+      : translate("Доступ к документу потерян. Запросите права у владельца и откройте документ снова."));
   });
 }
 
@@ -408,7 +411,7 @@ function clearSession() {
   renderCanvas();
   documentShell.patch({ screenPreset: '1440x900', screenWidth: '1440', screenHeight: '900', pageBusy: false, title: '', revisionLabel: '' });
   resetDocumentRename();
-  document.title = 'FigVam — документы';
+  document.title = translate("FigVam — документы");
   shellState.patch({ authenticated: false, view: 'none', busy: false, controlsDisabled: false, catalog: null });
   authenticationView.setVisible(true);
   catalog.reset();
@@ -600,8 +603,8 @@ function renderScreens(reuseResources = false) {
   renderCanvas(reuseResources); screenResize.render();
   const activeScreen = selectionState.activeScreen;
   documentShell.patch({ layersTitle: activeScreen
-    ? `Слои · ${activeScreen.name ?? 'Экран ' + (selectionState.screens.indexOf(activeScreen) + 1)}`
-    : 'Слои выбранного экрана' });
+    ? translate("Слои · {0}",activeScreen.name ?? translate('Экран ') + (selectionState.screens.indexOf(activeScreen) + 1))
+    : translate("Слои выбранного экрана") });
   // Only suggest creation on the first empty page. Opening the popover on every
   // navigation obscures the page tree, and closing a user-opened menu mid-command
   // makes the form unusable while the page creation is still being committed.
@@ -690,17 +693,17 @@ function componentInsertPlacement(){
 }
 function componentEditorContext():LibraryEditorContext {
   const canCreate=!componentNavigation.variant&&!!workspace.documentId&&revisions.revision!==null&&canEditDocument(getDocumentRole())&&!previewChrome.getSnapshot().active&&!screenVariants.selectedVariantId&&!visualNodeEditor.editPending;
-  if(!workspace.documentId||!selectionState.selectedScreen)return {canEdit:false,canInsert:false,canCreate,selectionCount:0,selected:null,reason:'Выберите экран'};
+  if(!workspace.documentId||!selectionState.selectedScreen)return {canEdit:false,canInsert:false,canCreate,selectionCount:0,selected:null,reason:translate("Выберите экран")};
   const model=visualScreens.designModel;
   const selected=model&&layers.selection?model.nodes.get(layers.selection.id)??null:null;
   const canEdit=!componentNavigation.variant&&canEditDocument(getDocumentRole())&&!!model&&model.revision===revisions.revision&&
     !previewChrome.getSnapshot().active&&!screenVariants.selectedVariantId&&!visualNodeEditor.editPending;
-  return {canEdit,canCreate,selectionCount:layers.selectedIds.length,canInsert:canEdit&&!!componentInsertPlacement(),selected,reason:canEdit?'':'Редактирование недоступно'};
+  return {canEdit,canCreate,selectionCount:layers.selectedIds.length,canInsert:canEdit&&!!componentInsertPlacement(),selected,reason:canEdit?'':translate("Редактирование недоступно")};
 }
 function renderCanvas(nodeEdit = false) {
   canvasViewport.render();
   const activeScreen=selectionState.activeScreen;
-  documentShell.patch({ structureLoading: selectionState.loading, hasPage: Boolean(selectionState.selectedPage), hasScreen: Boolean(selectionState.selectedScreen), screenName: activeScreen?(activeScreen.name??'Экран '+(selectionState.screens.indexOf(activeScreen)+1)):'', selectedPageEmpty: !selectionState.loading && Boolean(selectionState.selectedPage) && selectionState.screens.length===0 });
+  documentShell.patch({ structureLoading: selectionState.loading, hasPage: Boolean(selectionState.selectedPage), hasScreen: Boolean(selectionState.selectedScreen), screenName: activeScreen?(activeScreen.name??translate("Экран ")+(selectionState.screens.indexOf(activeScreen)+1)):'', selectedPageEmpty: !selectionState.loading && Boolean(selectionState.selectedPage) && selectionState.screens.length===0 });
   visualScreens.refresh(nodeEdit);
   visualNodeEditor.refresh();
 }
@@ -708,15 +711,15 @@ function renderRevision() {
   const id=workspace.documentId, revision=revisions.revision;
   if(id&&revision!==null) editorShell.assetContext.publish({
     documentId:id, revision, scope:id+':'+sessionState.navigationEpoch, signal:workspace.signal, request,
-    synchronize:next=>synchronizeWorkspace(next),editable:()=>workspace.documentId===id&&canEditDocument(getDocumentRole()),navigateUsage:target=>{if(workspace.documentId!==id||revisions.revision!==revision)return;if(target.datasetId){editorShell.openDataset?.(target.datasetId);return;}if(!target.nodeId||!target.pageId||!target.screenId)return;void componentNavigation.navigateUsage({chain:[],collectionId:null,collectionName:null,definitionId:target.componentId??target.nodeId,kind:'imageAsset',nodeId:target.nodeId,nodeName:'Изображение',ownerComponentId:target.componentId,ownerComponentName:null,pageId:target.pageId,pageName:null,screenId:target.screenId,screenName:null,targetKey:null,targetName:null,usageKey:target.nodeId,variantId:target.variantId,variantName:null});}
+    synchronize:next=>synchronizeWorkspace(next),editable:()=>workspace.documentId===id&&canEditDocument(getDocumentRole()),navigateUsage:target=>{if(workspace.documentId!==id||revisions.revision!==revision)return;if(target.datasetId){editorShell.openDataset?.(target.datasetId);return;}if(!target.nodeId||!target.pageId||!target.screenId)return;void componentNavigation.navigateUsage({chain:[],collectionId:null,collectionName:null,definitionId:target.componentId??target.nodeId,kind:'imageAsset',nodeId:target.nodeId,nodeName:translate("Изображение"),ownerComponentId:target.componentId,ownerComponentName:null,pageId:target.pageId,pageName:null,screenId:target.screenId,screenName:null,targetKey:null,targetName:null,usageKey:target.nodeId,variantId:target.variantId,variantName:null});}
   });
-  documentShell.patch({ revisionLabel: `Общий черновик · ревизия ${revisions.revision}` });
+  documentShell.patch({ revisionLabel: translate("Общий черновик · ревизия {0}",revisions.revision) });
   documentExport.render();
 }
 
 function applyLayerSnapshot(snapshot: Parameters<typeof layers.applySnapshot>[0],
   selection: Parameters<typeof layers.applySnapshot>[1]) {
-  if(componentNavigation.root&&!snapshot.nodes.some(n=>n.id===componentNavigation.root)){componentNavigation.clear(false);message('', 'Исходный компонент больше недоступен.');}
+  if(componentNavigation.root&&!snapshot.nodes.some(n=>n.id===componentNavigation.root)){componentNavigation.clear(false);message('', translate("Исходный компонент больше недоступен."));}
   if (snapshot.screen) visualScreens.rememberSourceNodes(snapshot.documentId, snapshot.screen, snapshot.revision, snapshot.nodes);
   layers.applySnapshot(snapshot, selection);
 }
@@ -824,7 +827,7 @@ function resetDocumentRename() {
 const documentMutations=createDocumentMutations({
   sessionState,shellState,documentShell,deletionView,request,getDocumentId:()=>workspace.documentId,getRevision:()=>revisions.revision,
   loadList,openDocument,refresh:(signal,current,revision)=>revision === undefined ? readPages(signal,0,null,current) : synchronizeConfirmation(signal,revision,current),message,setRetry:requestRunner.setRetry,
-  navigateHome:()=>history.pushState(null,'','/'),confirmDeletion:message=>requestConfirmation(message,{action:'Удалить'}),
+  navigateHome:()=>history.pushState(null,'','/'),confirmDeletion:message=>requestConfirmation(message,{action:translate("Удалить")}),
 });
 function retryDeletion(){documentMutations.retryDeletion();}
 function renameDocument(retry=false){return documentMutations.renameDocument(retry);}
@@ -850,7 +853,7 @@ async function refreshPages(offset = 0): Promise<void> {
   try {
     await run(() => refreshPages(offset), async (signal, current) => {
       const refreshed=await documentSync.refreshForegroundWorkspace(signal, offset, current);
-      if (refreshed && current()) message('Страницы обновлены.');
+      if (refreshed && current()) message(translate("Страницы обновлены."));
     });
   } finally {
     if (generation === pageRefreshGeneration) layers.setPageRefreshPending(false);
@@ -882,12 +885,12 @@ const workspaceNavigation = createWorkspaceNavigation({
   replaceCatalogRoute:()=>history.replaceState(null,'','/'),
   transition:id=>{
     confirmation.cancel();
-    if(id!==null){shellState.patch({view:'none'});document.title='FigVam — открытие документа';}
+    if(id!==null){shellState.patch({view:'none'});document.title=translate("FigVam — открытие документа");}
     workspace.transition(id);
   },
   showCatalog:()=>{
     shellState.patch({view:'documents'});selectHomeView('documents');documentListView.clear();
-    shellState.patch({catalog:null});document.title='FigVam — документы';
+    shellState.patch({catalog:null});document.title=translate("FigVam — документы");
   },
   publishCatalog:(items,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes)=>{
     pendingBearerSignIn = false;
@@ -916,10 +919,10 @@ async function finishInspectorEdits(){
     const result=await visualNodeEditor.flushDrafts();
     if(!current()||result==='stale')return false;
     if(result==='saved')return true;
-    const message=result==='sync'?'Изменение подтверждено, но документ не обновился.':
-      result==='uncertain'?'Сервер не подтвердил сохранение. Изменение могло сохраниться.':'Часть изменений свойств не сохранена.';
-    return await requestConfirmation(message+'\nМожно остаться и проверить свойства. При выходе локальные изменения будут потеряны.',
-      {action:'Выйти без сохранения',cancelLabel:'Остаться'})&&current();
+    const message=result==='sync'?translate("Изменение подтверждено, но документ не обновился."):
+      result==='uncertain'?translate("Сервер не подтвердил сохранение. Изменение могло сохраниться."):translate("Часть изменений свойств не сохранена.");
+    return await requestConfirmation(message+translate("\nМожно остаться и проверить свойства. При выходе локальные изменения будут потеряны."),
+      {action:translate("Выйти без сохранения"),cancelLabel:translate("Остаться")})&&current();
   }finally{leavingDocument=false;}
 }
 
@@ -941,7 +944,7 @@ function navigate(path: string) { navigation.navigate(path); }
 
 function submitBearerToken(supplied: string) {
   if (!isValidBearerToken(supplied)) {
-    message('', 'Введите токен без пробелов и префикса Bearer.');
+    message('', translate("Введите токен без пробелов и префикса Bearer."));
     return;
   }
   authenticationView.setError('');
@@ -957,7 +960,7 @@ function submitBearerToken(supplied: string) {
 async function signOut() {
   const epoch = sessionState.sessionEpoch;
   if(visualNodeEditor.hasDirtyDraft()&&!(await finishInspectorEdits()))return;
-  if(datasets.hasDirtyDraft()&&!(await requestConfirmation('Есть несохранённые датасеты. Выйти без сохранения?',{action:'Выйти'})))return;
+  if(datasets.hasDirtyDraft()&&!(await requestConfirmation(translate("Есть несохранённые датасеты. Выйти без сохранения?"),{action:translate("Выйти")})))return;
   if(epoch!==sessionState.sessionEpoch)return;
   if (auth.isGoogleMode()) {
     try {
@@ -997,15 +1000,15 @@ const navigatorView = createDocumentNavigator(views.navigator, {
   async deletePage(item) {
     const revision = revisions.revision, doc = workspace.documentId, epoch = sessionState.navigationEpoch, session = sessionState.sessionEpoch;
     if (revision === null || !doc || !navigatorCanEdit()) return;
-    if (!(await requestConfirmation('Удалить страницу «' + item.name + '»?\nВсе экраны страницы и их содержимое будут удалены.',{action:'Удалить'}))) return;
+    if (!(await requestConfirmation(translate("Удалить страницу «") + item.name + translate("»?\nВсе экраны страницы и их содержимое будут удалены."),{action:translate("Удалить")}))) return;
     if (revision !== revisions.revision || doc !== workspace.documentId || epoch !== sessionState.navigationEpoch || session !== sessionState.sessionEpoch || !navigatorCanEdit()) return;
     void pageCommand('delete-page', {pageId:item.id, expectedRevision: revision});
   },
   async deleteScreen(item) {
-    const name = item.name ?? 'Экран ' + (selectionState.screens.indexOf(item) + 1);
+    const name = item.name ?? translate("Экран ") + (selectionState.screens.indexOf(item) + 1);
     const revision = revisions.revision, doc = workspace.documentId, epoch = sessionState.navigationEpoch, session = sessionState.sessionEpoch;
     if (revision === null || !doc || !navigatorCanEdit()) return;
-    if (!(await requestConfirmation('Удалить экран «' + name + '»?\nВсе элементы и варианты экрана будут удалены.',{action:'Удалить'}))) return;
+    if (!(await requestConfirmation(translate("Удалить экран «") + name + translate("»?\nВсе элементы и варианты экрана будут удалены."),{action:translate("Удалить")}))) return;
     if (revision !== revisions.revision || doc !== workspace.documentId || epoch !== sessionState.navigationEpoch || session !== sessionState.sessionEpoch || !navigatorCanEdit()) return;
     void pageCommand('delete-screen', {screenId:item.id, expectedRevision: revision});
   },
@@ -1042,13 +1045,13 @@ async function initializeAuthentication() {
     auth.configureAuth(mode);
     if (mode === 'bearer') {
       authenticationView.setMode('bearer');
-      editorShell.setSignoutLabel('Забыть токен');
+      editorShell.setSignoutLabel(translate("Забыть токен"));
       return;
     }
     authenticationView.setMode('google');
     authenticationView.setMethods(googleEnabled, passwordEnabled, developerAuthentication, developerUserName, developerUserPassword);
     const authError = new URLSearchParams(location.search).get('auth_error');
-    if (authError) authenticationView.setError(authError==='invitation_required'?'Для регистрации нового аккаунта нужна ссылка-приглашение от администратора.':authError==='invalid_invitation'?'Приглашение недействительно, уже использовано, истекло или предназначено для другого email. Запросите новую ссылку.':'Google-аккаунт не подтверждён или доступ к FigVam не разрешён.');
+    if (authError) authenticationView.setError(authError==='invitation_required'?translate("Для регистрации нового аккаунта нужна ссылка-приглашение от администратора."):authError==='invalid_invitation'?translate("Приглашение недействительно, уже использовано, истекло или предназначено для другого email. Запросите новую ссылку."):translate("Google-аккаунт не подтверждён или доступ к FigVam не разрешён."));
     const session = await restoreGoogleSession();
     if (!session || epoch !== sessionState.sessionEpoch) return;
     const resumeOAuth = sessionStorage.getItem('figvam-mcp-authorize');

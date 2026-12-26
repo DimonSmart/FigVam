@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useEffect, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
@@ -32,17 +33,17 @@ function AccountProfile({request,signal,onSaved}:{request:ApiClient;signal:Abort
     }catch(e){if(!signal.aborted)setError(errorMessage(e));}
     finally{if(!signal.aborted)setPending(false);}
   }
-  if(!profile)return <div>{error?<><p role="alert">{error}</p><Button disabled={pending} onClick={()=>void load()}>Повторить</Button></>:<p>Загрузка профиля…</p>}</div>;
+  if(!profile)return <div>{error?<><p role="alert">{error}</p><Button disabled={pending} onClick={()=>void load()}>{translate("Повторить")}</Button></>:<p>{translate("Загрузка профиля…")}</p>}</div>;
   const changed=name.trim()!==(profile.name??'')||about.trim()!==(profile.about??'');
   return <form className="account-profile-form" onSubmit={e=>{e.preventDefault();void save();}}>
-    <label htmlFor="profile-email">Email</label>
+    <label htmlFor="profile-email">{translate("Email")}</label>
     <TextInput id="profile-email" readOnly value={profile.email}/>
-    <label htmlFor="profile-name">Отображаемое имя</label>
+    <label htmlFor="profile-name">{translate("Отображаемое имя")}</label>
     <TextInput id="profile-name" autoComplete="name" maxLength={100} required value={name} onChange={e=>{setName(e.currentTarget.value);setSaved(false);}} disabled={pending}/>
-    <label htmlFor="profile-about">О себе <span>Необязательно, видно администраторам</span></label>
+    <label htmlFor="profile-about">{translate("О себе ")}<span>{translate("Необязательно, видно администраторам")}</span></label>
     <textarea id="profile-about" rows={3} maxLength={300} value={about} onChange={e=>{setAbout(e.currentTarget.value);setSaved(false);}} disabled={pending}/>
-    <div className="account-profile-actions"><Button type="submit" className="home-primary" disabled={pending||!changed||!name.trim()}>Сохранить</Button>
-      <span role="status">{saved?'Профиль сохранён.':''}</span></div>
+    <div className="account-profile-actions"><Button type="submit" className="home-primary" disabled={pending||!changed||!name.trim()}>{translate("Сохранить")}</Button>
+      <span role="status">{saved?translate("Профиль сохранён."):''}</span></div>
     {error&&<p role="alert">{error}</p>}
   </form>;
 }

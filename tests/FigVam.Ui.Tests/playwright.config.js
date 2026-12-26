@@ -11,6 +11,7 @@ module.exports = defineConfig({
   workers: process.env.CI ? 2 : 1,
   use: {
     browserName: 'chromium',
+    locale: 'ru-RU',
     viewport: demoMode ? null : { width: 1280, height: 720 },
     launchOptions: { slowMo, args: demoMode ? ['--start-maximized'] : [] }
   }

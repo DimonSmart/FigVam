@@ -177,7 +177,7 @@ function recordNetwork(page, cdp, captureRecovery) {
 }
 
 async function openClient(browser, server, bearer, fixture, timeout, observeEvents = false, interruptibleStream = false) {
-  const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+  const context = await browser.newContext({ locale: 'ru-RU', viewport, serviceWorkers: 'block' });
   try {
     await context.addInitScript(installNavigationObserver);
     await context.addInitScript(installSynchronizationObserver, { observeEvents, interruptibleStream });

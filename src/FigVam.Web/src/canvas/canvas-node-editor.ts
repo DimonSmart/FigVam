@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { authoredParent, isComponentVisual } from './canvas-model';
 import { nodeTransform, rotatesAroundCenter } from './node-transform';
 import { planComponentDrop, type ComponentPlacement } from './component-placement';
@@ -124,7 +125,7 @@ export function createCanvasNodeEditor({
         if(!handles||!track||!planTrackResize(model,parent,axis,index,0))return;
         const handle=document.createElement('div');handle.className='canvas-grid-track-handle';
         handle.dataset.gridAxis=axis;handle.dataset.gridIndex=String(index);
-        handle.title=axis==='row'?'Изменить размер строки':'Изменить размер столбца';
+        handle.title=axis==='row'?translate("Изменить размер строки"):translate("Изменить размер столбца");
         const scale=getScale();
         const thickness=8/scale;
         Object.assign(handle.style,axis==='row'
@@ -261,7 +262,7 @@ export function createCanvasNodeEditor({
     const stack = writable() && selected?.inStack;
     if(gridGesture&&(gridGesture.model!==getModel()||!writable())){finishGrid(false);return;}
     if(!gridGesture){gridOverlay.remove();const model=getModel(),parent=id?model?.nodes.get(id):undefined;if(model&&parent&&gridGeometry(model,parent))drawGrid(model,parent,!!selected&&writable()&&!isEditPending());}
-    setHint(stack ? 'Положение слоя задаёт стек. Размер можно изменить по доступным осям.' : '');
+    setHint(stack ? translate("Положение слоя задаёт стек. Размер можно изменить по доступным осям.") : '');
     if (selectedWrapper && selected && !stack && writable()) selectedWrapper.dataset.canvasEditable = '';
     paintOverlay();
   }
@@ -543,20 +544,20 @@ export function createCanvasNodeEditor({
     event.preventDefault();
     const plan=componentDropPlan(event);
     event.dataTransfer.dropEffect=plan?'copy':'none';
-    if(!plan){componentDropMarker.hidden=true;setHint('Вставка в эту область недоступна.');return;}
+    if(!plan){componentDropMarker.hidden=true;setHint(translate("Вставка в эту область недоступна."));return;}
     const b=plan.placement.bounds;
     const origin=viewport.getBoundingClientRect();
     Object.assign(componentDropMarker.style,{left:(plan.rect.left-origin.left+b.x*plan.scale)+'px',
       top:(plan.rect.top-origin.top+b.y*plan.scale)+'px',width:Math.max(3,b.width*plan.scale)+'px',height:Math.max(3,b.height*plan.scale)+'px'});
     componentDropMarker.hidden=false;
-    setHint('Вставка: '+(plan.model.nodes.get(plan.placement.parentId)?.name||'Экран'));
+    setHint(translate("Вставка: ")+(plan.model.nodes.get(plan.placement.parentId)?.name||translate("Экран")));
   },{signal});
   viewport.addEventListener('dragleave',event=>{if(!(event.relatedTarget instanceof Node)||!viewport.contains(event.relatedTarget))clearComponentDrop();},{signal});
   viewport.addEventListener('drop',event=>{
     if(!componentDrag()||!event.dataTransfer?.types.includes('application/x-figvam-component'))return;
     event.preventDefault();const plan=componentDropPlan(event);
     clearComponentDrop();finishComponentDrag();
-    if(!plan||!insertComponent(plan.id,plan.placement,plan.model.revision))setHint('Не удалось вставить компонент в выбранную область.');
+    if(!plan||!insertComponent(plan.id,plan.placement,plan.model.revision))setHint(translate("Не удалось вставить компонент в выбранную область."));
   },{signal});
   window.addEventListener('dragend',()=>{if(!componentDropMarker.hidden)clearComponentDrop();finishComponentDrag();},{signal});
   function authoredWrapper(wrapper:HTMLElement|null):HTMLElement|null {

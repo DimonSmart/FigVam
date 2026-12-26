@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useState,useEffect,type ReactNode } from 'react';
 import { RotateCcw } from 'lucide-react';
 import { ThemeSwitch } from '../../ui/ThemeSwitch';
@@ -24,9 +25,9 @@ function inspectText(value:unknown):string{
   return JSON.stringify(value)??String(value);
 }
 function originText(origin:RuntimePropertyOrigin|undefined){
-  if(!origin)return 'Источник не указан';
+  if(!origin)return translate("Источник не указан");
   const identity=origin.name??origin.sourceId??'';
-  const labels:Record<string,string>={authored:'Исходное свойство',componentParameter:'Параметр компонента',controlTemplateParameter:'Параметр control template',controlContext:'Контекст контрола',screenVariant:'Вариант экрана',designStyle:'Стиль',designToken:'Токен',inlineTypography:'Встроенная типографика',dataBinding:'Привязка данных',collectionItemBinding:'Привязка записи коллекции',prototypeBinding:'Prototype binding',runtimeVariable:'Runtime variable',runtimeInteraction:'Runtime interaction',runtimeControl:'Состояние контрола',inspectState:'Inspect State',controlTemplateVariant:'Вариант control template',layoutOverride:'Временное layout-переопределение',nodeProperty:'Свойство узла'};
+  const labels:Record<string,string>={authored:translate("Исходное свойство"),componentParameter:translate("Параметр компонента"),controlTemplateParameter:translate("Параметр control template"),controlContext:translate("Контекст контрола"),screenVariant:translate("Вариант экрана"),designStyle:translate("Стиль"),designToken:translate("Токен"),inlineTypography:translate("Встроенная типографика"),dataBinding:translate("Привязка данных"),collectionItemBinding:translate("Привязка записи коллекции"),prototypeBinding:translate("Prototype binding"),runtimeVariable:translate("Runtime variable"),runtimeInteraction:translate("Runtime interaction"),runtimeControl:translate("Состояние контрола"),inspectState:translate("Inspect State"),controlTemplateVariant:translate("Вариант control template"),layoutOverride:translate("Временное layout-переопределение"),nodeProperty:translate("Свойство узла")};
   return [labels[origin.kind]??origin.kind,identity,origin.parameterId&&`parameterId=${origin.parameterId}`,origin.variantId&&`variantId=${origin.variantId}`,origin.detail].filter(Boolean).join(' · ');
 }
 
@@ -41,19 +42,17 @@ export function PlaygroundQuickControls({state,theme,configure,changeTheme,reset
   changeTheme(theme:Theme):void;reset():void;goBack?:()=>void;
 }){
   const c=state.configuration,d=state.definition;
-  return <div className="playground-quick-controls" role="group" aria-label="Быстрые настройки Playground">
-    {(!state.templateKind||!!state.diagnostics?.length)&&<label className="playground-quick-field">Вариант
-      <select aria-label="Вариант" value={c.variantId??''} onChange={event=>configure({variantId:event.currentTarget.value||null})}>
-        <option value="">Базовый</option>{d.variants.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
+  return <div className="playground-quick-controls" role="group" aria-label={translate("Быстрые настройки Playground")}>
+    {(!state.templateKind||!!state.diagnostics?.length)&&<label className="playground-quick-field">{translate("Вариант")}<select aria-label={translate("Вариант")} value={c.variantId??''} onChange={event=>configure({variantId:event.currentTarget.value||null})}>
+        <option value="">{translate("Базовый")}</option>{d.variants.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
     </label>}
-    <div className="playground-quick-field"><span id="preview-theme-label">Тема</span>
-      <ThemeSwitch id="preview-theme" label="Тема эксперимента" theme={theme} onChange={changeTheme}/>
+    <div className="playground-quick-field"><span id="preview-theme-label">{translate("Тема")}</span>
+      <ThemeSwitch id="preview-theme" label={translate("Тема эксперимента")} theme={theme} onChange={changeTheme}/>
     </div>
-    {goBack&&<Button id="preview-back" onClick={goBack}>Назад по сценарию</Button>}
-    <Button id="preview-reset" title="Сбросить состояние взаимодействий, сохранив настройки" onClick={reset}>
-      <RotateCcw size={16} aria-hidden="true"/>Сбросить
-    </Button>
+    {goBack&&<Button id="preview-back" onClick={goBack}>{translate("Назад по сценарию")}</Button>}
+    <Button id="preview-reset" title={translate("Сбросить состояние взаимодействий, сохранив настройки")} onClick={reset}>
+      <RotateCcw size={16} aria-hidden="true"/>{translate("Сбросить")}</Button>
   </div>;
 }
 
@@ -119,145 +118,145 @@ export function PlaygroundConfigurationPanel({state,configure,restore,refreshSou
       clear={Object.hasOwn(c.rootSize??{},field.name)?()=>{const fields={...c.rootSize};delete fields[field.name];configure({rootSize:fields});}:undefined}/>;
   }
   return <div className="playground-configuration">
-    {state.sourceChanged&&<section aria-label="Обновление источника"><p role="status">Источник изменился. Эксперимент остаётся на ревизии {state.revision}.</p>{confirmRefresh?<><p>Обновление сбросит тестовые настройки и runtime обеих конфигураций. Вторая конфигурация будет закрыта.</p><Button disabled={state.busy} onClick={()=>{setConfirmRefresh(false);refreshSource();}}>Подтвердить обновление</Button><Button onClick={()=>setConfirmRefresh(false)}>Отмена</Button></>:<Button disabled={state.busy||state.comparison?.busy} onClick={()=>setConfirmRefresh(true)}>Обновить источник</Button>}</section>}
-    {state.busy&&<p role="status">Обновление Playground…</p>}
-    {state.error&&<><p role="alert">{state.error}</p><Button onClick={retry}>Повторить</Button></>}
-    {!!state.diagnostics?.length&&<section aria-label="Диагностика шаблона" role="status">
-      <strong>Незавершённый шаблон · только визуализация</strong>
-      <p>Показано авторское определение, а не стандартный контрол. Для исправления ролей вернитесь к исходному компоненту.</p>
+    {state.sourceChanged&&<section aria-label={translate("Обновление источника")}><p role="status">{translate("Источник изменился. Эксперимент остаётся на ревизии ")}{state.revision}.</p>{confirmRefresh?<><p>{translate("Обновление сбросит тестовые настройки и runtime обеих конфигураций. Вторая конфигурация будет закрыта.")}</p><Button disabled={state.busy} onClick={()=>{setConfirmRefresh(false);refreshSource();}}>{translate("Подтвердить обновление")}</Button><Button onClick={()=>setConfirmRefresh(false)}>{translate("Отмена")}</Button></>:<Button disabled={state.busy||state.comparison?.busy} onClick={()=>setConfirmRefresh(true)}>{translate("Обновить источник")}</Button>}</section>}
+    {state.busy&&<p role="status">{translate("Обновление Playground…")}</p>}
+    {state.error&&<><p role="alert">{state.error}</p><Button onClick={retry}>{translate("Повторить")}</Button></>}
+    {!!state.diagnostics?.length&&<section aria-label={translate("Диагностика шаблона")} role="status">
+      <strong>{translate("Незавершённый шаблон · только визуализация")}</strong>
+      <p>{translate("Показано авторское определение, а не стандартный контрол. Для исправления ролей вернитесь к исходному компоненту.")}</p>
       {state.diagnostics.map((diagnostic,i)=><p key={i}>{diagnostic.code}: {diagnostic.message}</p>)}
     </section>}
-    <fieldset className="playground-public-parameters"><legend className="visually-hidden">Параметры ({d.parameters.length})</legend>
-      {!d.parameters.length&&<p>Публичных параметров нет.</p>}
-      {!!d.parameters.length&&!state.resources&&<p>Загрузка ресурсов…</p>}
+    <fieldset className="playground-public-parameters"><legend className="visually-hidden">{translate("Параметры (")}{d.parameters.length})</legend>
+      {!d.parameters.length&&<p>{translate("Публичных параметров нет.")}</p>}
+      {!!d.parameters.length&&!state.resources&&<p>{translate("Загрузка ресурсов…")}</p>}
       {state.resources&&d.parameters.map(p=>{
         const effective=state.effective?.[p.id],temporary=c.overrides?.[p.id],saved=!c.ignoreSourceOverrides?(state.sourceInstance?.parameterOverrides[p.id]??state.sourceTemplate?.overrides?.[p.id]):undefined;
         const contextBinding=state.contextBindings?.[p.id]??state.sourceTemplate?.assignment.contextBindings[p.id];
-        if(contextBinding)return <p key={p.id}>{p.name} · Контекст: {contextBinding} (только чтение)</p>;
+        if(contextBinding)return <p key={p.id}>{p.name}{translate(" · Контекст: ")}{contextBinding}{translate(" (только чтение)")}</p>;
         const value=temporary??saved??(effective?.source==='override'?p.defaultValue:effective?.value??p.defaultValue);
-        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?'Изменено':saved?'Значение экземпляра':effective?.source==='variant'?'Вариант: '+(d.variants.find(v=>v.id===effective.variantId)?.name??''):'Базовое значение'}
+        return <ValueEditor key={p.id} parameter={p} value={value} source={temporary?translate("Изменено"):saved?translate("Значение экземпляра"):effective?.source==='variant'?translate("Вариант: ")+(d.variants.find(v=>v.id===effective.variantId)?.name??''):translate("Базовое значение")}
           resources={state.resources!} bindings={d.bindings?.filter(b=>b.parameterId===p.id).map(b=>b.property)??[]}
           compact autoApply save={v=>override(p.id,v)} clear={temporary?()=>override(p.id,null):undefined}/>;
       })}
-      {!!d.parameters.length&&<Button disabled={!Object.keys(c.overrides??{}).length} onClick={()=>configure({overrides:{}})}>Сбросить изменения</Button>}
+      {!!d.parameters.length&&<Button disabled={!Object.keys(c.overrides??{}).length} onClick={()=>configure({overrides:{}})}>{translate("Сбросить изменения")}</Button>}
     </fieldset>
-    <fieldset className="playground-size-section"><legend className="visually-hidden">Размер контейнера</legend>
-      <SizeEditor label="Размер контейнера" summary={sizeSummary(width,height)} preset={{label:'Стандартный размер Playground',value:viewportKey(c.viewport),
+    <fieldset className="playground-size-section"><legend className="visually-hidden">{translate("Размер контейнера")}</legend>
+      <SizeEditor label={translate("Размер контейнера")} summary={sizeSummary(width,height)} preset={{label:translate("Стандартный размер Playground"),value:viewportKey(c.viewport),
         options:viewportPresets.map(size=>({value:viewportKey(size),label:size.width+' × '+size.height})),
         onChange:value=>{const size=viewportPresets.find(item=>viewportKey(item)===value);if(size)configure({viewport:size});}}}
         onSwap={()=>{setWidth(height);setHeight(width);dimensions(height,width);}}
-        width={<SizeNumberField id="playground-viewport-width" label="Ширина" aria-label="Ширина Playground" min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/>}
-        height={<SizeNumberField label="Высота" aria-label="Высота Playground" min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/>}/>
+        width={<SizeNumberField id="playground-viewport-width" label={translate("Ширина")} aria-label={translate("Ширина Playground")} min={1} max={10000} value={width} onChange={e=>{setWidth(e.target.value);dimensions(e.target.value,height);}}/>}
+        height={<SizeNumberField label={translate("Высота")} aria-label={translate("Высота Playground")} min={1} max={10000} value={height} onChange={e=>{setHeight(e.target.value);dimensions(width,e.target.value);}}/>}/>
     </fieldset>
-    {!!state.sizeFields?.length&&<fieldset className="playground-size-section"><legend className="visually-hidden">Размер экземпляра</legend>
-      <SizeEditor label="Размер экземпляра" summary={sizeSummary(instanceDimension('width'),instanceDimension('height'))}
-        width={<>{sizeField('widthMode','Режим ширины')}{sizeField('width','Ширина')}</>}
-        height={<>{sizeField('heightMode','Режим высоты')}{sizeField('height','Высота')}</>}>
-        {!!state.sizeFields.some(field=>/^min|^max/.test(field.name))&&<details className="playground-size-limits"><summary>Ограничения размеров</summary>
-          <SizeEditorFields width={<>{sizeField('minWidth','Мин. ширина')}{sizeField('maxWidth','Макс. ширина')}</>}
-            height={<>{sizeField('minHeight','Мин. высота')}{sizeField('maxHeight','Макс. высота')}</>}/>
+    {!!state.sizeFields?.length&&<fieldset className="playground-size-section"><legend className="visually-hidden">{translate("Размер экземпляра")}</legend>
+      <SizeEditor label={translate("Размер экземпляра")} summary={sizeSummary(instanceDimension('width'),instanceDimension('height'))}
+        width={<>{sizeField('widthMode',translate("Режим ширины"))}{sizeField('width',translate("Ширина"))}</>}
+        height={<>{sizeField('heightMode',translate("Режим высоты"))}{sizeField('height',translate("Высота"))}</>}>
+        {!!state.sizeFields.some(field=>/^min|^max/.test(field.name))&&<details className="playground-size-limits"><summary>{translate("Ограничения размеров")}</summary>
+          <SizeEditorFields width={<>{sizeField('minWidth',translate("Мин. ширина"))}{sizeField('maxWidth',translate("Макс. ширина"))}</>}
+            height={<>{sizeField('minHeight',translate("Мин. высота"))}{sizeField('maxHeight',translate("Макс. высота"))}</>}/>
         </details>}
-        {!!Object.keys(c.rootSize??{}).length&&<Button onClick={()=>configure({rootSize:null})}>Восстановить размер экземпляра</Button>}
+        {!!Object.keys(c.rootSize??{}).length&&<Button onClick={()=>configure({rootSize:null})}>{translate("Восстановить размер экземпляра")}</Button>}
       </SizeEditor>
     </fieldset>}
     <div className="playground-advanced" id="playground-advanced" hidden={!advanced}>
       {comparison}
-    <p>{state.sourceInstance?'Экземпляр компонента':state.sourceTemplate?'Исходный контрол · '+state.sourceTemplate.role:state.templateKind?'Шаблон · '+state.templateKind:'Определение компонента'} · rev {state.revision}</p>
-    <small>Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют состояние взаимодействий.</small>
-      <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance||state.sourceTemplate?{ignoreSourceOverrides:true}:{})})}>Восстановить базовые параметры</Button>
-      {(state.sourceInstance||state.sourceTemplate)&&<label>Учитывать значения экземпляра<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
-    {state.templateKind&&<fieldset><legend>Назначение шаблона</legend>
-      {!state.diagnostics?.length&&<small>Обычная проверка использует штатные сопоставления состояний. Ручной вариант доступен в режиме проверки состояний.</small>}
-      <label>Назначение шаблона<select disabled={!!state.sourceTemplate} value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
-        <option value="">Автоматически (если однозначно)</option>{roles.map(role=><option key={role} value={role}>{role}</option>)}
+    <p>{state.sourceInstance?translate("Экземпляр компонента"):state.sourceTemplate?translate("Исходный контрол · ")+state.sourceTemplate.role:state.templateKind?translate("Шаблон · ")+state.templateKind:translate("Определение компонента")}{translate(" · rev ")}{state.revision}</p>
+    <small>{translate("Параметры и варианты перезапускают взаимодействия; тема и размеры сохраняют состояние взаимодействий.")}</small>
+      <Button onClick={()=>configure({variantId:null,overrides:{},...(state.sourceInstance||state.sourceTemplate?{ignoreSourceOverrides:true}:{})})}>{translate("Восстановить базовые параметры")}</Button>
+      {(state.sourceInstance||state.sourceTemplate)&&<label>{translate("Учитывать значения экземпляра")}<input type="checkbox" checked={!c.ignoreSourceOverrides} onChange={e=>configure({ignoreSourceOverrides:!e.target.checked})}/></label>}
+    {state.templateKind&&<fieldset><legend>{translate("Назначение шаблона")}</legend>
+      {!state.diagnostics?.length&&<small>{translate("Обычная проверка использует штатные сопоставления состояний. Ручной вариант доступен в режиме проверки состояний.")}</small>}
+      <label>{translate("Назначение шаблона")}<select disabled={!!state.sourceTemplate} value={c.templateRole??''} onChange={e=>configure({templateRole:e.target.value||null})}>
+        <option value="">{translate("Автоматически (если однозначно)")}</option>{roles.map(role=><option key={role} value={role}>{role}</option>)}
       </select></label>
     </fieldset>}
-    <fieldset disabled={state.busy||!!state.diagnostics?.length}><legend>Режим</legend>
-      <label>Проверка<select aria-label="Режим Playground" value={state.inspecting?'Inspect State':'Interactive'} onChange={e=>inspectState(e.target.value==='Inspect State'?[]:null)}>
-        <option>Interactive</option><option>Inspect State</option>
+    <fieldset disabled={state.busy||!!state.diagnostics?.length}><legend>{translate("Режим")}</legend>
+      <label>{translate("Проверка")}<select aria-label={translate("Режим Playground")} value={state.inspecting?'Inspect State':'Interactive'} onChange={e=>inspectState(e.target.value==='Inspect State'?[]:null)}>
+        <option value="Interactive">{translate("Interactive")}</option><option value="Inspect State">{translate("Inspect State")}</option>
       </select></label>
       {state.inspecting&&<>
-        <small>Действия на холсте отключены. Принудительные состояния используют отдельный временный снимок. При выходе возвращаются исходные runtime-значения.</small>
-        {state.controlContext&&<label>Вариант шаблона<select aria-label="Вариант шаблона Inspect State" value={state.inspectVariant??''}
+        <small>{translate("Действия на холсте отключены. Принудительные состояния используют отдельный временный снимок. При выходе возвращаются исходные runtime-значения.")}</small>
+        {state.controlContext&&<label>{translate("Вариант шаблона")}<select aria-label={translate("Вариант шаблона Inspect State")} value={state.inspectVariant??''}
           onChange={e=>inspectState([...state.forcedStates??[]],state.inspectControl,e.target.value||null)}>
-          <option value="">По state mappings</option><option value="Base">Base</option>
+          <option value="">{translate("По state mappings")}</option><option value="Base">{translate("Base")}</option>
           {d.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
         </select></label>}
-        <label>Функциональная часть<select aria-label="Функциональная часть Playground" value={target?.id??''} onChange={e=>{setTargetId(e.target.value);inspectState([],null,state.inspectVariant);}}>
+        <label>{translate("Функциональная часть")}<select aria-label={translate("Функциональная часть Playground")} value={target?.id??''} onChange={e=>{setTargetId(e.target.value);inspectState([],null,state.inspectVariant);}}>
           {target&&!pageInspectTargets.some(t=>t.id===target.id)&&inspectOption(target)}
           {pageInspectTargets.map(inspectOption)}
         </select></label>
-        {inspectTargets.length>runtimePageSize&&<div aria-label="Страницы Inspect State">
-          <Button disabled={currentInspectPage===0} onClick={()=>setInspectPage(currentInspectPage-1)}>Предыдущие части</Button>
+        {inspectTargets.length>runtimePageSize&&<div aria-label={translate("Страницы Inspect State")}>
+          <Button disabled={currentInspectPage===0} onClick={()=>setInspectPage(currentInspectPage-1)}>{translate("Предыдущие части")}</Button>
           <span role="status">{currentInspectPage*runtimePageSize+1}–{Math.min((currentInspectPage+1)*runtimePageSize,inspectTargets.length)} / {inspectTargets.length}</span>
-          <Button disabled={currentInspectPage===lastInspectPage} onClick={()=>setInspectPage(currentInspectPage+1)}>Следующие части</Button>
+          <Button disabled={currentInspectPage===lastInspectPage} onClick={()=>setInspectPage(currentInspectPage+1)}>{translate("Следующие части")}</Button>
         </div>}
-        {!target&&<p>Нет доступных функциональных частей.</p>}
-        {!!target?.derived.length&&<label>Производное состояние<select aria-label="Производное состояние Playground" value={state.inspectControl?.state??''}
+        {!target&&<p>{translate("Нет доступных функциональных частей.")}</p>}
+        {!!target?.derived.length&&<label>{translate("Производное состояние")}<select aria-label={translate("Производное состояние Playground")} value={state.inspectControl?.state??''}
           onChange={e=>inspectState(flags.length?[{...target.address,state:flags.join(', ')}]:[],e.target.value?{...target.address,state:e.target.value}:null,state.inspectVariant)}>
-          <option value="">Runtime</option>{target.derived.map(flag=><option key={flag}>{flag}</option>)}</select></label>}
+          <option value="">{translate("Runtime")}</option>{target.derived.map(flag=><option key={flag}>{flag}</option>)}</select></label>}
         {target?.flags.map(flag=><label key={flag}><input type="checkbox" checked={flags.includes(flag)} onChange={e=>setFlag(flag,e.target.checked)}/>{flag}</label>)}
-        <Button onClick={()=>inspectState([],null,state.inspectVariant)}>Снять фиксацию</Button>
+        <Button onClick={()=>inspectState([],null,state.inspectVariant)}>{translate("Снять фиксацию")}</Button>
       </>}
     </fieldset>
-    <fieldset><legend>Окружение</legend>
-      <label>Масштаб<select aria-label="Масштаб Playground" value={state.zoom??'Fit'} onChange={e=>environment({zoom:e.target.value==='Fit'?'Fit':Number(e.target.value)})}><option>Fit</option>{[25,50,75,100,125,150,200].map(n=><option key={n} value={n}>{n}%</option>)}</select></label>
-      <label>Фон<select aria-label="Фон Playground" value={['Default','Light','Dark','Checker'].includes(state.background??'Default')?state.background??'Default':'Custom'} onChange={e=>environment({background:e.target.value==='Custom'?'#e0e0e0':e.target.value})}><option value="Default">Стандартный</option><option value="Light">Светлый</option><option value="Dark">Тёмный</option><option value="Checker">Шахматный</option><option value="Custom">Цвет</option></select></label>
-      {state.background?.startsWith('#')&&<div>Цвет фона <ColorPicker label="Цвет фона Playground" value={state.background} onCommit={background=>environment({background})}/></div>}
+    <fieldset><legend>{translate("Окружение")}</legend>
+      <label>{translate("Масштаб")}<select aria-label={translate("Масштаб Playground")} value={state.zoom??'Fit'} onChange={e=>environment({zoom:e.target.value==='Fit'?'Fit':Number(e.target.value)})}><option value="Fit">{translate("Fit")}</option>{[25,50,75,100,125,150,200].map(n=><option key={n} value={n}>{n}%</option>)}</select></label>
+      <label>{translate("Фон")}<select aria-label={translate("Фон Playground")} value={['Default','Light','Dark','Checker'].includes(state.background??'Default')?state.background??'Default':'Custom'} onChange={e=>environment({background:e.target.value==='Custom'?'#e0e0e0':e.target.value})}><option value="Default">{translate("Стандартный")}</option><option value="Light">{translate("Светлый")}</option><option value="Dark">{translate("Тёмный")}</option><option value="Checker">{translate("Шахматный")}</option><option value="Custom">{translate("Цвет")}</option></select></label>
+      {state.background?.startsWith('#')&&<div>{translate("Цвет фона ")}<ColorPicker label={translate("Цвет фона Playground")} value={state.background} onCommit={background=>environment({background})}/></div>}
     </fieldset>
     {state.controlContext&&<PlaygroundContextPanel state={state} configure={configure}/>}
-    {(!!state.datasets?.length||state.datasetLoading||state.datasetError)&&<fieldset><legend>Данные</legend><label>Dataset<select aria-label="Dataset Playground" value={c.datasetId??''} onChange={e=>configure({datasetId:e.target.value||null,datasetFixtureJson:null})}>
-      <option value="">По умолчанию</option>{state.datasets?.map(dataset=><option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}
+    {(!!state.datasets?.length||state.datasetLoading||state.datasetError)&&<fieldset><legend>{translate("Данные")}</legend><label>{translate("Dataset")}<select aria-label={translate("Dataset Playground")} value={c.datasetId??''} onChange={e=>configure({datasetId:e.target.value||null,datasetFixtureJson:null})}>
+      <option value="">{translate("По умолчанию")}</option>{state.datasets?.map(dataset=><option key={dataset.id} value={dataset.id}>{dataset.name}</option>)}
     </select></label>
       {state.datasetError&&<small role="alert">{state.datasetError}</small>}
-      {state.datasetLoading&&<small role="status">Загрузка Dataset…</small>}
-      {(state.datasetError||state.datasetTotal!==undefined&&state.datasetTotal>(state.datasets?.length??0))&&<Button disabled={state.datasetLoading} onClick={()=>loadChoices('datasets')}>Загрузить ещё Dataset</Button>}
+      {state.datasetLoading&&<small role="status">{translate("Загрузка Dataset…")}</small>}
+      {(state.datasetError||state.datasetTotal!==undefined&&state.datasetTotal>(state.datasets?.length??0))&&<Button disabled={state.datasetLoading} onClick={()=>loadChoices('datasets')}>{translate("Загрузить ещё Dataset")}</Button>}
       <OpenDatasetButton id={c.datasetId}/>{c.datasetId&&<PlaygroundFixtureEditor key={c.datasetId} datasetId={c.datasetId} value={c.datasetFixtureJson??null} load={loadFixture} apply={value=>configure({datasetFixtureJson:value})}/>}
     </fieldset>}
     {!!state.variables?.length&&<PlaygroundVariablesPanel state={state} configure={configure} setRuntime={setRuntime}/>}
     {!state.templateKind&&d.slots.length>0&&<PlaygroundSlotsPanel state={state} configure={configure} highlightSlot={highlightSlot} loadMore={()=>loadChoices('components')}/>}
-    {state.templateContract&&<fieldset><legend>Контракт ролей {state.templateRole??state.templateKind}</legend>
-      <small>Требования к полному контролу и фактические вхождения в текущей проекции. Динамические роли могут отсутствовать до открытия контрола.</small>
+    {state.templateContract&&<fieldset><legend>{translate("Контракт ролей ")}{state.templateRole??state.templateKind}</legend>
+      <small>{translate("Требования к полному контролу и фактические вхождения в текущей проекции. Динамические роли могут отсутствовать до открытия контрола.")}</small>
       {state.templateContract.parts.map(part=>{const targets=state.runtimeTargets?.filter(t=>t.occurrenceId===state.anchorId&&t.role===part.name)??[];return <div key={part.name}>
-        <p>{part.name} · {Number(part.minimumCount)>0?'обязательная':'необязательная'} · {part.isFunctional===false?'визуальная':'функциональная'}{part.isDynamic?' · динамическая':''}</p>
+        <p>{part.name} · {Number(part.minimumCount)>0?translate("обязательная"):translate("необязательная")} · {part.isFunctional===false?translate("визуальная"):translate("функциональная")}{part.isDynamic?translate(" · динамическая"):''}</p>
         {targets.map(t=><Button key={t.id} onClick={()=>inspectTarget(t.id)}>{t.label}</Button>)}
       </div>;})}
     </fieldset>}
-    <fieldset><legend>Runtime Inspector</legend>
-      <label>Вхождение<select aria-label="Runtime Inspector" value={state.runtimeSelected??''} onChange={e=>inspectTarget(e.target.value)}>
-        <option value="">Выберите элемент</option>
+    <fieldset><legend>{translate("Runtime Inspector")}</legend>
+      <label>{translate("Вхождение")}<select aria-label={translate("Runtime Inspector")} value={state.runtimeSelected??''} onChange={e=>inspectTarget(e.target.value)}>
+        <option value="">{translate("Выберите элемент")}</option>
         {selectedRuntimeTarget&&!pageTargets.some(t=>t.id===selectedRuntimeTarget.id)&&runtimeOption(selectedRuntimeTarget)}
         {pageTargets.map(runtimeOption)}
       </select></label>
-      {runtimeTargets.length>runtimePageSize&&<div aria-label="Страницы Runtime Inspector">
-        <Button type="button" disabled={currentRuntimePage===0} onClick={()=>setRuntimePage(currentRuntimePage-1)}>Предыдущие вхождения</Button>
+      {runtimeTargets.length>runtimePageSize&&<div aria-label={translate("Страницы Runtime Inspector")}>
+        <Button type="button" disabled={currentRuntimePage===0} onClick={()=>setRuntimePage(currentRuntimePage-1)}>{translate("Предыдущие вхождения")}</Button>
         <span role="status">{currentRuntimePage*runtimePageSize+1}–{Math.min((currentRuntimePage+1)*runtimePageSize,runtimeTargets.length)} / {runtimeTargets.length}</span>
-        <Button type="button" disabled={currentRuntimePage===lastRuntimePage} onClick={()=>setRuntimePage(currentRuntimePage+1)}>Следующие вхождения</Button>
+        <Button type="button" disabled={currentRuntimePage===lastRuntimePage} onClick={()=>setRuntimePage(currentRuntimePage+1)}>{translate("Следующие вхождения")}</Button>
       </div>}
       {selectedRuntimeTarget&&<dl>
-        <dt>Геометрия</dt><dd>{selectedRuntimeTarget.bounds.width.toFixed(1)} × {selectedRuntimeTarget.bounds.height.toFixed(1)}; x={selectedRuntimeTarget.bounds.x.toFixed(1)}, y={selectedRuntimeTarget.bounds.y.toFixed(1)}</dd>
-        <dt>Визуальный узел</dt><dd>{selectedRuntimeTarget.visualNodeId}</dd>
-        <dt>Runtime occurrence</dt><dd>{selectedRuntimeTarget.occurrenceId}</dd>
-        <dt>Runtime surface</dt><dd>{selectedRuntimeTarget.surfaceId}</dd>
-        <dt>Visual surface</dt><dd>{selectedRuntimeTarget.visualSurfaceId}</dd>
-        {selectedRuntimeTarget.role&&<><dt>Роль</dt><dd>{selectedRuntimeTarget.role}</dd></>}
-        {selectedRuntimeTarget.tabId&&<><dt>Tab ID</dt><dd>{selectedRuntimeTarget.tabId}</dd></>}
-        {selectedRuntimeTarget.partKey&&<><dt>Dynamic part key</dt><dd>{selectedRuntimeTarget.partKey}</dd></>}
+        <dt>{translate("Геометрия")}</dt><dd>{selectedRuntimeTarget.bounds.width.toFixed(1)} × {selectedRuntimeTarget.bounds.height.toFixed(1)}; x={selectedRuntimeTarget.bounds.x.toFixed(1)}, y={selectedRuntimeTarget.bounds.y.toFixed(1)}</dd>
+        <dt>{translate("Визуальный узел")}</dt><dd>{selectedRuntimeTarget.visualNodeId}</dd>
+        <dt>{translate("Runtime occurrence")}</dt><dd>{selectedRuntimeTarget.occurrenceId}</dd>
+        <dt>{translate("Runtime surface")}</dt><dd>{selectedRuntimeTarget.surfaceId}</dd>
+        <dt>{translate("Visual surface")}</dt><dd>{selectedRuntimeTarget.visualSurfaceId}</dd>
+        {selectedRuntimeTarget.role&&<><dt>{translate("Роль")}</dt><dd>{selectedRuntimeTarget.role}</dd></>}
+        {selectedRuntimeTarget.tabId&&<><dt>{translate("Tab ID")}</dt><dd>{selectedRuntimeTarget.tabId}</dd></>}
+        {selectedRuntimeTarget.partKey&&<><dt>{translate("Dynamic part key")}</dt><dd>{selectedRuntimeTarget.partKey}</dd></>}
       </dl>}
-      {state.runtimeInspectionLoading&&<small role="status">Чтение runtime…</small>}
+      {state.runtimeInspectionLoading&&<small role="status">{translate("Чтение runtime…")}</small>}
       {state.runtimeInspectionError&&<p role="alert">{state.runtimeInspectionError}</p>}
       {state.runtimeInspection&&<>
-        <dl aria-label="Runtime source address">{Object.entries(runtimeAddress).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{inspectText(value)}</dd></div>)}</dl>
-        <dl aria-label="Effective properties">{Object.entries(inspectedProperties).map(([property,value])=>{
+        <dl aria-label={translate("Runtime source address")}>{Object.entries(runtimeAddress).map(([key,value])=><div key={key}><dt>{key}</dt><dd>{inspectText(value)}</dd></div>)}</dl>
+        <dl aria-label={translate("Effective properties")}>{Object.entries(inspectedProperties).map(([property,value])=>{
           const provenance=inspectedProvenance[property];
           return <div key={property}><dt>{property}</dt><dd>{inspectText(value)}</dd><dd>{originText(provenance?.effectiveSource)}</dd>
-            {!!provenance?.sources&&provenance.sources.length>1&&<details><summary>Вся цепочка источников ({provenance.sources.length})</summary>
+            {!!provenance?.sources&&provenance.sources.length>1&&<details><summary>{translate("Вся цепочка источников (")}{provenance.sources.length})</summary>
               <ol>{provenance.sources.map((origin,index)=><li key={index}>{originText(origin)}</li>)}</ol></details>}
           </div>;
         })}</dl>
       </>}
     </fieldset>
-    <Button disabled={state.busy} onClick={restore}>Восстановить начальную конфигурацию</Button>
+    <Button disabled={state.busy} onClick={restore}>{translate("Восстановить начальную конфигурацию")}</Button>
       {extra}
     </div>
   </div>;

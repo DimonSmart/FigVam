@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { layerDisplayName } from '../../core/layer-caption';
 import type { LayerCaptionSource } from '../../core/layer-caption';
 import type { ApiClient } from '../../api/api-client';
@@ -53,7 +54,7 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
       const page = requiredRecord(await request(base + '/' + path + '?' + q, {}, signal));
       if (page.revision !== revision || !Array.isArray(page.items) || typeof page.total !== 'number' || !Number.isSafeInteger(page.total) ||
           (total !== undefined && total !== page.total) || page.total < items.length + page.items.length || (!page.items.length && items.length < page.total))
-        throw new Error('Не удалось получить полный справочник взаимодействий.');
+        throw new Error(translate("Не удалось получить полный справочник взаимодействий."));
       items.push(...page.items.map(decode));
       total = page.total;
     } while (items.length < total);
@@ -62,8 +63,8 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
   const pages = await all('pages', { fields: 'name' }, named);
   const screenGroups = await Promise.all(pages.map(async page =>
     (await all('pages/' + encodeURIComponent(page.id) + '/screens', { fields: 'name' }, named))
-      .map((screen, index) => ({ ...screen, name: screen.name?.trim() || 'Экран ' + (index + 1), pageName: page.name?.trim() || 'Страница' }))));
-  const screens = disambiguate(screenGroups.flat(), s => s.pageName + ' / ' + (s.name?.trim() || 'Экран'));
+      .map((screen, index) => ({ ...screen, name: screen.name?.trim() || translate("Экран ") + (index + 1), pageName: page.name?.trim() || translate("Страница") }))));
+  const screens = disambiguate(screenGroups.flat(), s => s.pageName + ' / ' + (s.name?.trim() || translate("Экран")));
   const [datasets, colorTokens, variables, ...details] = await Promise.all([
     all('datasets', {}, named),
     all('tokens', {}, value=>{const token=requiredRecord(value);return {...named(value),type:token.type};}),
@@ -86,15 +87,15 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
       return {
         screenId: screen.id,
         nodes: disambiguate(nodes, n => path(n) + ' · ' + n.kind),
-        variants: disambiguate(variants, v => screen.label + ' / ' + (v.name?.trim() || 'Вариант'))
+        variants: disambiguate(variants, v => screen.label + ' / ' + (v.name?.trim() || translate("Вариант")))
       };
     })
   ]);
   return {
     screens,variables,
-    readDatasetFixture:async(datasetId,abort)=>{const fixture=requiredRecord(await request(base+'/datasets/'+encodeURIComponent(datasetId)+'/fixture?revision='+revision,{},abort));if(Number(fixture.revision)!==revision)throw Error('Fixture revision changed');return JSON.parse(text(fixture.fixtureJson));},
-    datasets: disambiguate(datasets, d => d.name?.trim() || 'Датасет'),
-    colorTokens: disambiguate(colorTokens.filter(t=>t.type===0), t=>t.name?.trim()||'Токен'),
+    readDatasetFixture:async(datasetId,abort)=>{const fixture=requiredRecord(await request(base+'/datasets/'+encodeURIComponent(datasetId)+'/fixture?revision='+revision,{},abort));if(Number(fixture.revision)!==revision)throw Error(translate("Fixture revision changed"));return JSON.parse(text(fixture.fixtureJson));},
+    datasets: disambiguate(datasets, d => d.name?.trim() || translate("Датасет")),
+    colorTokens: disambiguate(colorTokens.filter(t=>t.type===0), t=>t.name?.trim()||translate("Токен")),
     nodes: details.flatMap(d => d.nodes.map(n => ({ ...n, screenId: d.screenId }))),
     variants: details.flatMap(d => d.variants.map(v => ({ ...v, screenId: d.screenId })))
   };
@@ -103,5 +104,5 @@ export async function readInteractionCatalog(request: ApiClient, doc: string, re
 export function interactionObjectName(catalog: Catalog | null | undefined, kind: Exclude<keyof Catalog,'readDatasetFixture'>, id: string) {
   const items = catalog?.[kind] ?? [];
   return items.find(item => item.id === id)?.label ??
-    ({ screens: 'Экран недоступен', nodes: 'Элемент недоступен', variants: 'Вариант недоступен', datasets: 'Датасет недоступен', colorTokens: 'Токен недоступен', variables:'Variable unavailable' })[kind];
+    ({ screens: translate("Экран недоступен"), nodes: translate("Элемент недоступен"), variants: translate("Вариант недоступен"), datasets: translate("Датасет недоступен"), colorTokens: translate("Токен недоступен"), variables:translate("Variable unavailable") })[kind];
 }

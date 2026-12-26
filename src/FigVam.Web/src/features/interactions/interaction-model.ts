@@ -1,13 +1,14 @@
+import { t as translate } from "../../i18n/language";
 import type { components } from '../../api/schema.generated';
 import { expressionComplete, literal } from './behavior-expression-model';
 export type ActionKind='navigate'|'openOverlay'|'closeOverlay'|'showVariant'|'setDemoValue'|'resetControlValue'|'selectDataset'|'resetPreview'|'setVariable'|'resetVariable'|'if'|'collectionAction';
 export interface ActionDraft {type:ActionKind|'';screenId?:string;configuration?:components['schemas']['OverlayConfiguration']|null;variantId?:string|null;datasetId?:string|null;nodeId?:string;value?:string|null;variableId?:string;expression?:components['schemas']['BehaviorExpression'];condition?:components['schemas']['BehaviorExpression'];thenActions?:ActionDraft[];elseActions?:ActionDraft[];repeaterId?:string;operation?:number;scope?:number|null;view?:components['schemas']['CollectionView']|null;sort?:components['schemas']['CollectionSort'][]|null;target?:number|null;changes?:components['schemas']['CollectionFieldExpression'][]|null;destinationRepeaterId?:string|null;destinationParentKey?:components['schemas']['BehaviorExpression'];beforeKey?:components['schemas']['BehaviorExpression']}
 export interface ScenarioDraft {id:string;screenId:string;nodeId:string;event:number|null;interactionPointId?:string|null;actions:ActionDraft[]}
-export const eventLabels = ['По нажатию', 'При изменении', 'При наведении', 'При уходе указателя', 'При отправке', 'При фокусе', 'Контекстное меню'];
+export const eventLabels = [translate("По нажатию"), translate("При изменении"), translate("При наведении"), translate("При уходе указателя"), translate("При отправке"), translate("При фокусе"), translate("Контекстное меню")];
 export const actionLabels:Record<ActionKind,string> = {
-  navigate: 'Перейти на экран', openOverlay: 'Открыть оверлей', closeOverlay: 'Закрыть оверлей',
-  showVariant: 'Переключить вариант', setDemoValue: 'Установить значение', resetControlValue: 'Сбросить значение контрола',
-  selectDataset: 'Выбрать датасет', resetPreview: 'Сбросить Preview', setVariable:'Set variable',resetVariable:'Reset variable',if:'If',collectionAction:'Collection action'
+  navigate: translate("Перейти на экран"), openOverlay: translate("Открыть оверлей"), closeOverlay: translate("Закрыть оверлей"),
+  showVariant: translate("Переключить вариант"), setDemoValue: translate("Установить значение"), resetControlValue: translate("Сбросить значение контрола"),
+  selectDataset: translate("Выбрать датасет"), resetPreview: translate("Сбросить Preview"), setVariable:translate("Set variable"),resetVariable:translate("Reset variable"),if:translate('If'),collectionAction:translate("Collection action")
 };
 export const noValue = '__null__';
 export const id = (value:unknown) => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

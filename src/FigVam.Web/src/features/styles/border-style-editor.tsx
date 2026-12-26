@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { BorderEditor, borderDisplayValue, borderProperties, borderCorners, type BorderProperty, type BorderValues } from '../../ui/border-editor';
 import { ColorPicker } from '../../ui/ColorPicker';
 import { TextInput } from '../../ui/Inputs';
@@ -15,18 +16,18 @@ export function BorderStyleEditor(props:StylePropertyEditorProps&{scope:string})
     const value=direct?row.direct:effective;
     const corner=borderCorners.some(([field])=>field===name);
     const source=<StyleSourcePicker {...props} row={row} effectiveValue={effective}
-      inheritedLabel={corner&&(!props.parentName||!sample[name]?.value)?'Общий радиус':undefined}/>;
+      inheritedLabel={corner&&(!props.parentName||!sample[name]?.value)?translate("Общий радиус"):undefined}/>;
     return <div className={'border-style-value border-style-value--'+name} title={row.label}>
       {name==='borderColor'?<>
-        <ColorPicker label="Выбрать цвет рамки" value={value.slice(0,7)} onCommit={hex=>change(name,'literal',hex+(/^#[0-9a-f]{8}$/i.test(value)?value.slice(7):'FF'))}/>
-        <TextInput aria-label={row.label+': значение'} value={value} aria-invalid={!!invalid[name]||undefined}
+        <ColorPicker label={translate("Выбрать цвет рамки")} value={value.slice(0,7)} onCommit={hex=>change(name,'literal',hex+(/^#[0-9a-f]{8}$/i.test(value)?value.slice(7):'FF'))}/>
+        <TextInput aria-label={row.label+translate(": значение")} value={value} aria-invalid={!!invalid[name]||undefined}
           readOnly={alias} onChange={e=>change(name,'literal',e.currentTarget.value)}/>
       </>:name==='borderPattern'?<>
         <select aria-label={row.label} value={value} onChange={e=>change(name,'literal',e.currentTarget.value)}>
-          <option value="Solid">Сплошная</option><option value="Dashed">Штриховая</option><option value="Dotted">Точечная</option>
+          <option value="Solid">{translate("Сплошная")}</option><option value="Dashed">{translate("Штриховая")}</option><option value="Dotted">{translate("Точечная")}</option>
         </select>
       </>:<>
-        <TextInput aria-label={row.label+': значение'} inputMode="decimal" value={value}
+        <TextInput aria-label={row.label+translate(": значение")} inputMode="decimal" value={value}
           aria-invalid={!!invalid[name]||undefined} readOnly={alias} onChange={e=>change(name,'literal',e.currentTarget.value)}/>
         {!corner&&<span className="border-unit" aria-hidden="true">px</span>}
       </>}

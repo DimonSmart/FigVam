@@ -1,3 +1,4 @@
+import { applicationLanguage, t as translate } from "../../i18n/language";
 import { useState } from 'react';
 import { InvitationsPanel, parseInvitationList, parseCreatedInvitation, type InvitationList, type CreatedInvitation } from './invitations-panel';
 import { createViewModel } from '../../app/view-model';
@@ -28,12 +29,12 @@ async function call(auth: AuthPolicy, path: string, signal: AbortSignal, options
   });
   if (!response.ok) {
     const body = await response.json().catch(()=>({})) as {code?:string};
-    if(body.code==='INVITATION_NOT_ACTIVE')throw new Error('Приглашение уже использовано, отозвано или истекло.');
-    if(body.code==='INVALID_INVITATION_LIFETIME')throw new Error('Выберите допустимый срок действия.');
-    if(body.code==='INVALID_EMAIL')throw new Error('Укажите корректный email.');
+    if(body.code==='INVITATION_NOT_ACTIVE')throw new Error(translate("Приглашение уже использовано, отозвано или истекло."));
+    if(body.code==='INVALID_INVITATION_LIFETIME')throw new Error(translate("Выберите допустимый срок действия."));
+    if(body.code==='INVALID_EMAIL')throw new Error(translate("Укажите корректный email."));
     throw new Error(response.status === 409
-      ? 'Конфликт: пользователь уже существует или это последний администратор.'
-      : response.status === 403 ? 'Недостаточно прав.' : 'Не удалось выполнить запрос.');
+      ? translate("Конфликт: пользователь уже существует или это последний администратор.")
+      : response.status === 403 ? translate("Недостаточно прав.") : translate("Не удалось выполнить запрос."));
   }
   return response.json();
 }
@@ -51,15 +52,15 @@ interface Props {
 function localDate(value?:string|null){
   if(!value)return '—';
   const date=new Date(value);
-  return Number.isNaN(date.getTime())?'—':date.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+  return Number.isNaN(date.getTime())?'—':date.toLocaleString(applicationLanguage,{dateStyle:'short',timeStyle:'short'});
 }
 function UserUsage({user}:{user:User}){
   const used=user.ownedStorageBytes??null,quota=user.userQuotaBytes??null;
   const percent=used!==null&&quota!==null&&quota>0?used/quota*100:null;
   return <div className="user-row-usage" data-severity={quotaState({ownedStorageBytes:used,userQuotaBytes:quota})}>
-    <strong>{user.documentCount==null?'—':user.documentCount} док.</strong>
-    <span>{used===null?'Размер недоступен':formatBytes(used)}{quota!==null?' / '+formatBytes(quota):''}{percent!==null?' · '+Math.floor(percent)+'%':''}</span>
-    {percent!==null&&<progress aria-label={'Использование квоты '+(user.name||user.email)} max={100} value={Math.min(100,percent)}/>}
+    <strong>{user.documentCount==null?'—':user.documentCount}{translate(" док.")}</strong>
+    <span>{used===null?translate("Размер недоступен"):formatBytes(used)}{quota!==null?' / '+formatBytes(quota):''}{percent!==null?' · '+Math.floor(percent)+'%':''}</span>
+    {percent!==null&&<progress aria-label={translate("Использование квоты ")+(user.name||user.email)} max={100} value={Math.min(100,percent)}/>}
   </div>;
 }
 function UserRow({ user, save }: { user: User; save: Props['save'] }) {
@@ -74,29 +75,29 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
   return <li>
     <div className="user-row-label">
       <strong>{user.name || user.email}</strong>
-      <span className="user-row-details">{user.name ? user.email : 'Имя не указано'}</span>
-      <span className="user-row-binding">{user.hasPassword ? 'Локальный пароль настроен' : 'Локальный пароль не настроен'}</span>
+      <span className="user-row-details">{user.name ? user.email : translate("Имя не указано")}</span>
+      <span className="user-row-binding">{user.hasPassword ? translate("Локальный пароль настроен") : translate("Локальный пароль не настроен")}</span>
       {user.about&&<span className="user-row-details">{user.about}</span>}
     </div>
     <UserUsage user={user}/>
-    <div className="user-row-dates"><span>Регистрация: {localDate(user.createdUtc)}</span><span>Последний вход: {localDate(user.lastLoginUtc)}</span></div>
-    <label>Доступ<Checkbox checked={draft?.enabled ?? user.enabled} disabled={pending}
+    <div className="user-row-dates"><span>{translate("Регистрация: ")}{localDate(user.createdUtc)}</span><span>{translate("Последний вход: ")}{localDate(user.lastLoginUtc)}</span></div>
+    <label>{translate("Доступ")}<Checkbox checked={draft?.enabled ?? user.enabled} disabled={pending}
       onChange={event => void change(event.target.checked, user.isAdmin)} /></label>
-    <label>Администратор<Checkbox checked={draft?.admin ?? user.isAdmin} disabled={pending}
+    <label>{translate("Администратор")}<Checkbox checked={draft?.admin ?? user.isAdmin} disabled={pending}
       onChange={event => void change(user.enabled, event.target.checked)} /></label>
   </li>;
 }
 function UserAdmin({ users, feedback, invitations, created, invitationFeedback, invite, revoke, refreshInvitations, refreshUsers, save }: Props) {
   const [tab,setTab]=useState<'users'|'invitations'>('users');
   return <>
-    <h2 id="user-admin-title">Пользователи FigVam</h2>
-    <nav className="user-admin-tabs" aria-label="Управление пользователями">
-      <Button aria-pressed={tab==='users'} onClick={()=>{setTab('users');void refreshUsers();}}>Пользователи</Button>
-      <Button aria-pressed={tab==='invitations'} onClick={()=>{setTab('invitations');void refreshInvitations();}}>Приглашения</Button>
+    <h2 id="user-admin-title">{translate("Пользователи FigVam")}</h2>
+    <nav className="user-admin-tabs" aria-label={translate("Управление пользователями")}>
+      <Button aria-pressed={tab==='users'} onClick={()=>{setTab('users');void refreshUsers();}}>{translate("Пользователи")}</Button>
+      <Button aria-pressed={tab==='invitations'} onClick={()=>{setTab('invitations');void refreshInvitations();}}>{translate("Приглашения")}</Button>
     </nav>
     {tab==='users'?<>
-      <div className="user-list-toolbar"><p id="user-admin-status" role="status">{feedback||"Документы и объём учитываются по владельцу хранилища."}</p><Button onClick={()=>void refreshUsers()}>Обновить</Button></div>
-      <ul id="user-admin-list" aria-label="Пользователи приложения">{users.map(user => <UserRow key={user.id} user={user} save={save} />)}</ul>
+      <div className="user-list-toolbar"><p id="user-admin-status" role="status">{feedback||translate("Документы и объём учитываются по владельцу хранилища.")}</p><Button onClick={()=>void refreshUsers()}>{translate("Обновить")}</Button></div>
+      <ul id="user-admin-list" aria-label={translate("Пользователи приложения")}>{users.map(user => <UserRow key={user.id} user={user} save={save} />)}</ul>
     </>:<InvitationsPanel list={invitations} created={created} feedback={invitationFeedback} create={invite} revoke={revoke} refresh={refreshInvitations}/>}
   </>;
 }
@@ -118,7 +119,7 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
     const value = await call(auth, '/api/users', current.signal);
     if (!active(current)) return;
     if (!value || typeof value !== 'object' || !('users' in value) || !Array.isArray(value.users) || !value.users.every(isUser))
-      throw new TypeError('Некорректный список пользователей.');
+      throw new TypeError(translate("Некорректный список пользователей."));
     users = value.users;
     render();
   }
@@ -165,7 +166,7 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
     try {
       await call(auth, '/api/users/' + encodeURIComponent(user.id), current.signal,
         { method: 'PUT', body: JSON.stringify({ enabled, admin }) });
-      if (active(current)) feedback = 'Изменения сохранены.';
+      if (active(current)) feedback = translate("Изменения сохранены.");
     } catch (error) { if (active(current)) feedback = errorMessage(error); }
     if (!active(current)) return;
     try { await refresh(current); }

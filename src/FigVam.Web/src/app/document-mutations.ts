@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { ApiError, type ApiClient } from '../api/api-client';
 import { errorMessage } from '../api/decode';
 import type { DocumentListItem } from '../api/document-list';
@@ -31,15 +32,15 @@ function leaveDeletion() {
   // Until the original request settles, a retry would be ignored by the
   // command operation. Keep its pending state even outside the workspace.
   if (state.kind === 'pending' || (state.kind === 'confirmed' && state.synchronization === 'pending')) {
-    deletionView.publish({status:'pending',message:'Удаление документа…'});
+    deletionView.publish({status:'pending',message:translate("Удаление документа…")});
     return;
   }
   showDeletionOutcome(deletion, state.kind === 'confirmed');
 }
 function showDeletionOutcome(entry: Deletion, confirmed: boolean) {
   deletionView.publish({ status: 'uncertain', message: confirmed
-    ? 'Удаление подтверждено. Обновите список документов.'
-    : `Результат удаления документа «${entry.name}» неизвестен. Повторите запрос, чтобы получить подтверждение; документ мог быть удалён.` });
+    ? translate("Удаление подтверждено. Обновите список документов.")
+    : translate("Результат удаления документа «{0}» неизвестен. Повторите запрос, чтобы получить подтверждение; документ мог быть удалён.",entry.name) });
 }
 async function deleteCatalogDocument(item: DocumentListItem, command: DeleteCatalogCommand): Promise<void> {
   const id = item.documentId, sessionEpoch = sessionState.sessionEpoch;
@@ -52,20 +53,20 @@ async function deleteCatalogDocument(item: DocumentListItem, command: DeleteCata
     return active() && shellState.getSnapshot().catalog !== null;
   };
   const result = await entry.operation.execute({request,isCurrent:active,
-    validate:confirmation=>{if(confirmation.revision!==(entry.expectedRevision===null?0:entry.expectedRevision+1))throw new TypeError('Некорректная ревизия удаления');},
+    validate:confirmation=>{if(confirmation.revision!==(entry.expectedRevision===null?0:entry.expectedRevision+1))throw new TypeError(translate("Некорректная ревизия удаления"));},
     synchronize:refresh});
   if (!active()) {
     if(catalogDeletions.get(id)===entry&&(result.kind==='rejected'||result.kind==='conflict'))catalogDeletions.delete(id);
     return;
   }
   if (result.kind === 'confirmed' && result.synchronization === 'synced') {
-    catalogDeletions.delete(id); message('Документ удалён.');
+    catalogDeletions.delete(id); message(translate("Документ удалён."));
   } else if (result.kind === 'conflict' || result.kind === 'rejected') {
     await refresh();
     if(active()){catalogDeletions.delete(id);message('',errorMessage(result.error));}
   } else if (result.kind === 'uncertain' || result.kind === 'confirmed') {
     setRetry(()=>deleteCatalogDocument(item,command));
-    message('',result.kind==='confirmed'?'Удаление подтверждено. Повторите обновление списка.':'Результат удаления неизвестен. Повторите запрос: документ мог быть удалён.');
+    message('',result.kind==='confirmed'?translate("Удаление подтверждено. Повторите обновление списка."):translate("Результат удаления неизвестен. Повторите запрос: документ мог быть удалён."));
   }
 }
 
@@ -73,7 +74,7 @@ async function deleteDocument() {
   if (deletion || !getDocumentId() || getDocumentRole() !== 'Owner' || getRevision() === null || !Number.isSafeInteger(getRevision()) || shellState.getSnapshot().view !== 'editor') return;
   const id = getDocumentId()!, expectedRevision = getRevision()!, epoch = sessionState.navigationEpoch, session = sessionState.sessionEpoch;
   const name = documentShell.getSnapshot().title ?? '';
-  if (!(await confirmDeletion(`Удалить документ «${name}»?\nЭто действие нельзя отменить.`))) return;
+  if (!(await confirmDeletion(translate("Удалить документ «{0}»?\nЭто действие нельзя отменить.",name)))) return;
   if (deletion || id !== getDocumentId() || expectedRevision !== getRevision() || epoch !== sessionState.navigationEpoch || session !== sessionState.sessionEpoch || getDocumentRole() !== 'Owner' || shellState.getSnapshot().view !== 'editor') return;
   deletion = { id, name, expectedRevision, operation: createDocumentCommand(id,'delete-document',{expectedRevision}) };
   void submitDeletion(deletion);
@@ -91,14 +92,14 @@ async function submitDeletion(entry: Deletion): Promise<void> {
   let epoch=sessionState.navigationEpoch;
   const active=()=>deletion===entry&&sessionState.sessionEpoch===sessionEpoch&&
     (epoch===sessionState.navigationEpoch||entry.accessLossEpoch===sessionState.navigationEpoch);
-  deletionView.publish({status:'pending',message:'Удаление документа…'});
+  deletionView.publish({status:'pending',message:translate("Удаление документа…")});
   const refresh=async()=>{
     navigateHome();
     const loading=loadList();epoch=sessionState.navigationEpoch;await loading;
     return active()&&shellState.getSnapshot().catalog!==null;
   };
   const result=await entry.operation.execute({request,isCurrent:active,
-    validate:confirmation=>{if(confirmation.revision!==entry.expectedRevision+1)throw new TypeError('Некорректная ревизия удаления');},
+    validate:confirmation=>{if(confirmation.revision!==entry.expectedRevision+1)throw new TypeError(translate("Некорректная ревизия удаления"));},
     synchronize:refresh});
   if(!active()){
     if(deletion===entry&&sessionState.sessionEpoch===sessionEpoch){
@@ -108,7 +109,7 @@ async function submitDeletion(entry: Deletion): Promise<void> {
     return;
   }
   if(result.kind==='confirmed'&&result.synchronization==='synced'){
-    resetDeletion();message('Документ удалён.');return;
+    resetDeletion();message(translate("Документ удалён."));return;
   }
   if(result.kind==='confirmed'||result.kind==='uncertain'){
     if(getDocumentId()===id)shellState.patch({view:'none'});
@@ -119,12 +120,12 @@ async function submitDeletion(entry: Deletion): Promise<void> {
     const error=result.error,status=statusOf(error);
     resetDeletion();
     if(status===403||status===404){
-      const explanation=status===403?'Нет прав на удаление документа или доступ к нему потерян.':'Документ уже удалён или больше недоступен.';
+      const explanation=status===403?translate("Нет прав на удаление документа или доступ к нему потерян."):translate("Документ уже удалён или больше недоступен.");
       navigateHome();const loading=loadList(),nextEpoch=sessionState.navigationEpoch;await loading;
       if(sessionState.sessionEpoch===sessionEpoch&&nextEpoch===sessionState.navigationEpoch)message('',explanation);
     }else if(result.kind==='conflict'){
       const reopening=openDocument(id),nextEpoch=sessionState.navigationEpoch;await reopening;
-      if(sessionState.sessionEpoch===sessionEpoch&&nextEpoch===sessionState.navigationEpoch&&getDocumentId()===id)message('','Документ изменился. Проверьте обновлённую ревизию и повторите удаление.');
+      if(sessionState.sessionEpoch===sessionEpoch&&nextEpoch===sessionState.navigationEpoch&&getDocumentId()===id)message('',translate("Документ изменился. Проверьте обновлённую ревизию и повторите удаление."));
     }else{message('',errorMessage(error));}
   }
 }
@@ -136,7 +137,7 @@ async function renameDocument(retry=false) {
   if(!renames.has(id)){
     if(name===documentShell.getSnapshot().title)return;
     if(!name||name.length>256||/[\u0000-\u001f\u007f-\u009f]/.test(name)){
-      documentShell.patch({renameError:'Укажите непустое имя без управляющих символов.'});return;
+      documentShell.patch({renameError:translate("Укажите непустое имя без управляющих символов.")});return;
     }
   }
   const previous=renames.get(id);
@@ -146,7 +147,7 @@ async function renameDocument(retry=false) {
   const {operation}=entry;
   renames.set(id,entry);
   const active=()=>renames.get(id)===entry&&sessionState.sessionEpoch===sessionEpoch&&sessionState.navigationEpoch===epoch&&getDocumentId()===id&&canEditDocument(getDocumentRole());
-  documentShell.patch({renameBusy:true,renameStatus:'Сохранение имени…',renameError:''});
+  documentShell.patch({renameBusy:true,renameStatus:translate("Сохранение имени…"),renameError:''});
   try{
     const result=await operation.execute({request,isCurrent:active,synchronize:async confirmation=>{
       const synchronized=await refresh(sessionState.navigationSignal,active,confirmation.revision);
@@ -157,11 +158,11 @@ async function renameDocument(retry=false) {
       return;
     }
     if(result.kind==='confirmed'&&result.synchronization==='synced'){
-      renames.delete(id);documentShell.patch({renameName:documentShell.getSnapshot().title,renameRetry:false,renameStatus:'Имя документа изменено.'});
+      renames.delete(id);documentShell.patch({renameName:documentShell.getSnapshot().title,renameRetry:false,renameStatus:translate("Имя документа изменено.")});
     }else if(result.kind==='conflict'||result.kind==='rejected'){
       renames.delete(id);documentShell.patch({renameRetry:false,renameStatus:'',renameError:errorMessage(result.error)});
     }else if(result.kind==='uncertain'||result.kind==='confirmed'){
-      documentShell.patch({renameRetry:true,renameStatus:'',renameError:result.kind==='confirmed'?'Команда подтверждена. Повторите обновление документа.':'Результат неизвестен. Повторите сохранение с исходным именем.'});
+      documentShell.patch({renameRetry:true,renameStatus:'',renameError:result.kind==='confirmed'?translate("Команда подтверждена. Повторите обновление документа."):translate("Результат неизвестен. Повторите сохранение с исходным именем.")});
     }
   }finally{
     if(sessionState.sessionEpoch===sessionEpoch&&sessionState.navigationEpoch===epoch&&getDocumentId()===id){
@@ -175,7 +176,7 @@ function restoreRename(id:string|null){
   if(!entry)return;
   const state=entry.operation.getSnapshot();
   documentShell.patch({renameName:entry.name,renameRetry:true,renameStatus:'',
-    renameError:state.kind==='confirmed'?'Команда подтверждена. Повторите обновление документа.':'Результат предыдущего переименования неизвестен. Повторите исходную операцию.'});
+    renameError:state.kind==='confirmed'?translate("Команда подтверждена. Повторите обновление документа."):translate("Результат предыдущего переименования неизвестен. Повторите исходную операцию.")});
 }
 // Only an automatic loss-of-access closure may transfer a pending deletion to
 // the new navigation epoch. Ordinary user navigation must not do so.

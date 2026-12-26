@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { requestConfirmation } from '../../ui/confirmation';
 import { useEffect,useMemo,useRef,useState } from 'react';
 import { ApiError } from '../../api/api-client';
@@ -35,7 +36,7 @@ export function ComponentInspector(p:ComponentInspectorProps){
         if(!active())return;
         const obj=requiredRecord(value),instance=requiredRecord(obj.instance),definition=requiredRecord(obj.component);
         if(obj.documentId!==documentId||obj.revision!==revision||instance.nodeId!==node.id||instance.definitionId!==definition.id)
-          throw new TypeError('Некорректный ответ инспекции экземпляра.');
+          throw new TypeError(translate("Некорректный ответ инспекции экземпляра."));
         setLoad({key,data:obj as unknown as Inspection,error:''});onInstanceState?.(selectionKey,true);
       }).catch(error=>{
         if(!active())return;
@@ -48,8 +49,8 @@ export function ComponentInspector(p:ComponentInspectorProps){
     <ComponentSourceEditor {...p}/>
     {load?.key===key&&load.data&&<InstanceView key={load.data.instance.nodeId} {...p} inspection={load.data}/>}
   </>;
-  if(load?.key!==key)return load?.data===null&&!load.error?(p.instanceOnly?null:<ComponentSourceEditor {...p} blocked/>):<small role="status">Загрузка сведений о компоненте…</small>;
-  if(load.error)return <div><small role="alert">{load.error}</small><Button type="button" onClick={()=>retry(v=>v+1)}>Повторить загрузку компонента</Button></div>;
+  if(load?.key!==key)return load?.data===null&&!load.error?(p.instanceOnly?null:<ComponentSourceEditor {...p} blocked/>):<small role="status">{translate("Загрузка сведений о компоненте…")}</small>;
+  if(load.error)return <div><small role="alert">{load.error}</small><Button type="button" onClick={()=>retry(v=>v+1)}>{translate("Повторить загрузку компонента")}</Button></div>;
   if(!load.data)return p.instanceOnly?null:<ComponentSourceEditor {...p}/>;
   return <InstanceView key={load.data.instance.nodeId} {...p} inspection={load.data}/>;
 }
@@ -100,61 +101,61 @@ function InstanceView(p:ComponentInspectorProps&{inspection:Inspection}){
   },[p.request,p.documentId,p.revision,instance.nodeId,component.id,detachKey]);
   const edit=(change:Edit,extra:NodeEdit[]=[])=>
     p.apply?.([...extra,{action:'edit-component-contract',nodeId:component.id,componentEdit:{...change,definitionId:component.id,nodeId:instance.nodeId}}])===true;
-  function save(change:Edit,extra:NodeEdit[]=[]){setError(edit(change,extra)?'':'Не удалось начать изменение. Завершите текущую операцию.');}
+  function save(change:Edit,extra:NodeEdit[]=[]){setError(edit(change,extra)?'':translate("Не удалось начать изменение. Завершите текущую операцию."));}
   const children=[...p.nodes.values()].filter(n=>n.parentId===instance.nodeId);
-  const childName=(id:string)=>{const n=p.nodes.get(id);return n?.name||n?.kind||'Элемент недоступен';};
+  const childName=(id:string)=>{const n=p.nodes.get(id);return n?.name||n?.kind||translate("Элемент недоступен");};
   function slotChange(slotId:string,ids:string[]){save({action:'set-instance-slot',targetId:slotId,nodeIds:ids});}
-  return <section className="component-instance-inspector component-properties-primary" aria-label="Экземпляр компонента">
-    <small>Экземпляр компонента</small><h2>{component.name}</h2>
+  return <section className="component-instance-inspector component-properties-primary" aria-label={translate("Экземпляр компонента")}>
+    <small>{translate("Экземпляр компонента")}</small><h2>{component.name}</h2>
     <div className="component-property-actions">
-      <Button className="component-source-link" onClick={()=>p.openDefinition?.(component.rootNodeId)}>Перейти к исходному компоненту</Button>
-      {p.openPlayground&&<Button onClick={()=>p.openPlayground?.(component.id,instance.variantId,null,instance.nodeId)}>Открыть Playground</Button>}
+      <Button className="component-source-link" onClick={()=>p.openDefinition?.(component.rootNodeId)}>{translate("Перейти к исходному компоненту")}</Button>
+      {p.openPlayground&&<Button onClick={()=>p.openPlayground?.(component.id,instance.variantId,null,instance.nodeId)}>{translate("Открыть Playground")}</Button>}
     </div>
-    {component.variants.length>0&&<label>Вариант <select aria-label="Вариант экземпляра" disabled={p.blocked} value={instance.variantId??''} onChange={e=>save({action:'set-instance-variant',variantId:e.target.value||null})}>
-      <option value="">Base</option>{component.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+    {component.variants.length>0&&<label>{translate("Вариант ")}<select aria-label={translate("Вариант экземпляра")} disabled={p.blocked} value={instance.variantId??''} onChange={e=>save({action:'set-instance-variant',variantId:e.target.value||null})}>
+      <option value="">{translate("Base")}</option>{component.variants.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
     </select></label>}
     <fieldset className="component-instance-properties" disabled={p.blocked}>
-      <legend>Параметры компонента</legend>
-      {!component.parameters.length&&<p>У компонента нет открытых свойств.</p>}
+      <legend>{translate("Параметры компонента")}</legend>
+      {!component.parameters.length&&<p>{translate("У компонента нет открытых свойств.")}</p>}
       {component.parameters.map(parameter=>{
         const local=Object.hasOwn(instance.parameterOverrides,parameter.id),effective=effectiveParameters[parameter.id];
-        const source=local?'Изменено в этом экземпляре':effective?.source==='variant'?'Унаследовано: '+(component.variants.find(v=>v.id===effective.variantId)?.name??'Вариант'):'По умолчанию';
+        const source=local?translate("Изменено в этом экземпляре"):effective?.source==='variant'?translate("Унаследовано: ")+(component.variants.find(v=>v.id===effective.variantId)?.name??translate("Вариант")):translate("По умолчанию");
         return <div key={parameter.id} className="component-property-row"><ValueEditor compact parameter={parameter} value={effective?.value??parameter.defaultValue} resources={p}
           source={source} bindings={[]} allowExplicitOverride={!local} save={value=>save({action:'set-instance-value',targetId:parameter.id,value})}
           clear={local?()=>save({action:'set-instance-value',targetId:parameter.id,value:null}):undefined}/>
-          <details className="component-property-binding"><summary>Привязка данных</summary><ParameterBindingEditor {...p} parameter={parameter}/></details></div>;
+          <details className="component-property-binding"><summary>{translate("Привязка данных")}</summary><ParameterBindingEditor {...p} parameter={parameter}/></details></div>;
       })}
-      {!!Object.keys(instance.parameterOverrides).length&&<Button onClick={()=>save({action:'reset-instance-overrides'})}>Сбросить все переопределения</Button>}
+      {!!Object.keys(instance.parameterOverrides).length&&<Button onClick={()=>save({action:'reset-instance-overrides'})}>{translate("Сбросить все переопределения")}</Button>}
     </fieldset>
-    <details className="component-instance-extra"><summary>Дополнительные настройки</summary>
+    <details className="component-instance-extra"><summary>{translate("Дополнительные настройки")}</summary>
       <fieldset disabled={p.blocked}>
 
-      {(component.interactionPoints??[]).length>0&&<fieldset><legend>Interaction Points</legend>{component.interactionPoints!.map(point=><div key={point.id}><strong>{point.name}</strong> · {point.event===0?'Click':'Change'}{point.description&&<small> · {point.description}</small>}</div>)}<small>Назначьте реакцию на вкладке взаимодействий.</small></fieldset>}
-      <Button onClick={()=>p.findUsages?.(component.id)}>Найти другие использования</Button>
+      {(component.interactionPoints??[]).length>0&&<fieldset><legend>{translate("Interaction Points")}</legend>{component.interactionPoints!.map(point=><div key={point.id}><strong>{point.name}</strong> · {point.event===0?translate("Click"):translate("Change")}{point.description&&<small> · {point.description}</small>}</div>)}<small>{translate("Назначьте реакцию на вкладке взаимодействий.")}</small></fieldset>}
+      <Button onClick={()=>p.findUsages?.(component.id)}>{translate("Найти другие использования")}</Button>
       <ComponentVisual loader={loader} context={{documentId:p.documentId,revision:p.revision,theme:p.theme??'Light'}} id={component.id} instanceId={instance.nodeId} large highlightedIds={highlight?visual?.slotVisualNodes[highlight]:undefined} onData={setVisual}/>
-      {component.slots.length>0&&<h4>Области содержимого</h4>}
+      {component.slots.length>0&&<h4>{translate("Области содержимого")}</h4>}
       {component.slots.map(slot=>{
         const ids=instance.slotContent[slot.id]??[],available=children.filter(n=>!ids.includes(n.id));
         const selected=available.find(n=>n.id===addChild[slot.id])?.id??available[0]?.id??'';
         return <fieldset key={slot.id}><legend>{slot.name}</legend>
-          <Button type="button" aria-pressed={highlight===slot.id} onClick={()=>setHighlight(v=>v===slot.id?null:slot.id)}>Показать область {slot.name}</Button>
-          {ids.length===0&&<small>Нет содержимого</small>}
+          <Button type="button" aria-pressed={highlight===slot.id} onClick={()=>setHighlight(v=>v===slot.id?null:slot.id)}>{translate("Показать область ")}{slot.name}</Button>
+          {ids.length===0&&<small>{translate("Нет содержимого")}</small>}
           <ol>{ids.map((id,i)=><li key={id}><Button type="button" onClick={()=>p.selectLayer?.(id)}>{childName(id)}</Button>
-            <Button type="button" disabled={i===0} aria-label={'Выше: '+childName(id)} onClick={()=>{const next=[...ids];const before=next[i-1];if(before){next[i-1]=id;next[i]=before;slotChange(slot.id,next);}}}>↑</Button>
-            <Button type="button" disabled={i===ids.length-1} aria-label={'Ниже: '+childName(id)} onClick={()=>{const next=[...ids];const after=next[i+1];if(after){next[i+1]=id;next[i]=after;slotChange(slot.id,next);}}}>↓</Button>
-            <Button type="button" onClick={()=>slotChange(slot.id,ids.filter(item=>item!==id))}>Исключить</Button></li>)}</ol>
-          {available.length>0&&<><label>Существующий дочерний слой <select value={selected} onChange={e=>setAddChild(v=>({...v,[slot.id]:e.target.value}))}>
+            <Button type="button" disabled={i===0} aria-label={translate("Выше: ")+childName(id)} onClick={()=>{const next=[...ids];const before=next[i-1];if(before){next[i-1]=id;next[i]=before;slotChange(slot.id,next);}}}>↑</Button>
+            <Button type="button" disabled={i===ids.length-1} aria-label={translate("Ниже: ")+childName(id)} onClick={()=>{const next=[...ids];const after=next[i+1];if(after){next[i+1]=id;next[i]=after;slotChange(slot.id,next);}}}>↓</Button>
+            <Button type="button" onClick={()=>slotChange(slot.id,ids.filter(item=>item!==id))}>{translate("Исключить")}</Button></li>)}</ol>
+          {available.length>0&&<><label>{translate("Существующий дочерний слой ")}<select value={selected} onChange={e=>setAddChild(v=>({...v,[slot.id]:e.target.value}))}>
             {available.map(n=><option key={n.id} value={n.id}>{n.name||n.kind}</option>)}
-          </select></label><Button type="button" disabled={!selected} onClick={()=>slotChange(slot.id,[...ids,selected])}>Назначить в слот</Button></>}
-          <Button type="button" disabled={p.node.canContainChildren!==true} onClick={()=>{const id=crypto.randomUUID();save({action:'set-instance-slot',targetId:slot.id,nodeIds:[...ids,id]},[{action:'add',nodeId:id,parentId:instance.nodeId,kind:'Frame',name:slot.name+' content'}]);}}>Добавить Frame в слот</Button>
+          </select></label><Button type="button" disabled={!selected} onClick={()=>slotChange(slot.id,[...ids,selected])}>{translate("Назначить в слот")}</Button></>}
+          <Button type="button" disabled={p.node.canContainChildren!==true} onClick={()=>{const id=crypto.randomUUID();save({action:'set-instance-slot',targetId:slot.id,nodeIds:[...ids,id]},[{action:'add',nodeId:id,parentId:instance.nodeId,kind:'Frame',name:slot.name+' content'}]);}}>{translate("Добавить Frame в слот")}</Button>
         </fieldset>;
       })}
       <Button type="button" disabled={detach?.key!==detachKey||!detach.compatible} onClick={async()=>{
-        if(!(await requestConfirmation('Отсоединить экземпляр?\nИзменения исходного компонента больше не будут применяться.',{action:'Отсоединить'}))||liveDetach.current!==detachKey)return;
+        if(!(await requestConfirmation(translate("Отсоединить экземпляр?\nИзменения исходного компонента больше не будут применяться."),{action:translate("Отсоединить")}))||liveDetach.current!==detachKey)return;
         if(!p.submit(createDocumentCommand(p.documentId,'detach-component-instance',{nodeId:instance.nodeId,expectedRevision:p.revision})))
-          setError('Не удалось начать отсоединение.');
-      }}>Отсоединить экземпляр</Button>
-      {detach?.key!==detachKey?<small role="status">Проверка возможности отсоединения…</small>:!detach.compatible&&<small role="status">{detach.message||'Отсоединение в этом контексте недоступно.'}</small>}
+          setError(translate("Не удалось начать отсоединение."));
+      }}>{translate("Отсоединить экземпляр")}</Button>
+      {detach?.key!==detachKey?<small role="status">{translate("Проверка возможности отсоединения…")}</small>:!detach.compatible&&<small role="status">{detach.message||translate("Отсоединение в этом контексте недоступно.")}</small>}
     </fieldset>
     </details>
     {error&&<p role="alert">{error}</p>}
@@ -192,16 +193,16 @@ function ParameterBindingEditor(p:ComponentSourceProps&{parameter:S['ComponentPa
     const payload={commandId:crypto.randomUUID(),expectedRevision:p.revision,nodeId:p.node.id,property:key};
     const operation=remove?prepareDocumentCommand(p.documentId,'remove-property-binding',payload):
       draft?prepareDocumentCommand(p.documentId,'set-property-binding',{...payload,expression:draft}):null;
-    if(operation&&!p.submit(operation))setError('Не удалось начать изменение.');
+    if(operation&&!p.submit(operation))setError(translate("Не удалось начать изменение."));
     else {setOpen(false);setDraft(null);}
   };
   return <div className="behavior-variable-row">
-    <small>{saved?'Binding: '+describeExpression(saved,catalog)+' (сохранённое значение — fallback)':'Без динамической привязки'}</small>
-    <Button type="button" disabled={p.blocked} onClick={()=>{setOpen(v=>!v);setDraft(saved??(expected===3?{type:'itemValue',parent:false,binding:{path:[],operation:0,expectedType:4}}:literal(expected)));}}>{saved?'Изменить Binding':'Binding'}</Button>
-    {saved&&<Button type="button" disabled={p.blocked} onClick={()=>submit(true)}>Удалить Binding</Button>}
+    <small>{saved?translate("Binding: ")+describeExpression(saved,catalog)+translate(" (сохранённое значение — fallback)"):translate("Без динамической привязки")}</small>
+    <Button type="button" disabled={p.blocked} onClick={()=>{setOpen(v=>!v);setDraft(saved??(expected===3?{type:'itemValue',parent:false,binding:{path:[],operation:0,expectedType:4}}:literal(expected)));}}>{saved?translate("Изменить Binding"):translate("Binding")}</Button>
+    {saved&&<Button type="button" disabled={p.blocked} onClick={()=>submit(true)}>{translate("Удалить Binding")}</Button>}
     {open&&draft&&catalog&&<fieldset disabled={p.blocked}><ExpressionEditor value={draft} onChange={setDraft} expected={expected} catalog={catalog} screenId={catalog.nodes.find(n=>n.id===p.node.id)?.screenId}/>
-      <Button type="button" disabled={!expressionComplete(draft)||expressionType(draft,catalog)!==expected} onClick={()=>submit(false)}>Сохранить Binding</Button>
-      <Button type="button" onClick={()=>setOpen(false)}>Отмена</Button></fieldset>}
+      <Button type="button" disabled={!expressionComplete(draft)||expressionType(draft,catalog)!==expected} onClick={()=>submit(false)}>{translate("Сохранить Binding")}</Button>
+      <Button type="button" onClick={()=>setOpen(false)}>{translate("Отмена")}</Button></fieldset>}
     {error&&<small role="alert">{error}</small>}
   </div>;
 }

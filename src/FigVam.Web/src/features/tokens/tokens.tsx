@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { createTokenModels, type ImportKey, type ImportValues } from './token-views';
 export { createTokenModels } from './token-views';
 import { knownType, literalValue, types, themes, categories, allowedCategories, typeIndex, categoryIndex, literalExpression, directText, typeOf, categoryOf, typographyFields, groupKey, type TypographyPart } from './token-values';
@@ -68,7 +69,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
   function publishPanel(){
     const item=selected();
     models.panel.publish({error,status,editable:editable(),busy:busy(),detailBusy:detailBusy||!!pending()&&pending()?.input[0]!=='set-token-value',retryVisible:editable()&&!!pending()&&!pending()?.running,retry:()=>{const op=pending();if(op)void executeTokenCommand(op).then(saved=>{if(saved)void flushThemeSaves();});},importOpen,importMode,importValues:{...importValues},importReset,
-      search,creating,selected:!!item,selectionCount:selectedIds.size,placeholder:group.length?group.join('.')+'.…':'Имя токена',newName,newType,newCategory,categoryOptions:allowedCategories[newType]??[],
+      search,creating,selected:!!item,selectionCount:selectedIds.size,placeholder:group.length?group.join('.')+'.…':translate("Имя токена"),newName,newType,newCategory,categoryOptions:allowedCategories[newType]??[],
       title:item?.name??'',type:item?[typeOf(item),categoryOf(item)].filter(Boolean).join(' · '):'',diagnostic,renaming,renameName:renaming&&renameName===renameOriginal?item?.name??renameName:renameName,usagesReady,usageCount:tokenUsages.length,
       Menu:models.menu.Component,Groups:models.groups.Component,Table:models.table.Component,CreateFields:models.createFields.Component,DetailFields:models.detailFields.Component,Usage:models.usage.Component,
       changeSearch:value=>{search=value;group=[];renderTokens(false);},changeImport:(key,value)=>{importValues[key]=value;publishPanel();},
@@ -105,7 +106,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     if(!file)return;
     const current=()=>epoch===importEpoch&&load===fileLoads[theme]&&documentId===getContext().documentId;
     try{
-      if(file.size>(theme==='combined'?2*1024*1024+4096:1024*1024))throw new Error('Файл токенов слишком большой.');
+      if(file.size>(theme==='combined'?2*1024*1024+4096:1024*1024))throw new Error(translate("Файл токенов слишком большой."));
       const value=await file.text();
       if(current()){importValues[theme]=value;publishPanel();}
     }catch(failure){if(current())setError(errorMessage(failure));}
@@ -122,10 +123,10 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
       const mapping=requiredRecord(JSON.parse(importValues.mapping||'{}'));
       const convert=(values:unknown,names:readonly string[])=>Object.fromEntries(Object.entries(values==null?{}:requiredRecord(values)).map(([key,value])=>{
         const index=typeof value==='number'?value:typeof value==='string'?names.indexOf(value):-1;
-        if (!Number.isInteger(index) || index < 0 || index >= names.length) throw new Error('Неизвестный тип или категория: ' + value);
+        if (!Number.isInteger(index) || index < 0 || index >= names.length) throw new Error(translate("Неизвестный тип или категория: ") + value);
         return [key,index];
       }));
-      const revision=getContext().revision;if(revision===null)throw new Error('Документ не открыт.');
+      const revision=getContext().revision;if(revision===null)throw new Error(translate("Документ не открыт."));
       tokenCommand('import-design-tokens', { expectedRevision: revision, lightJson, darkJson,
         dimensionTypes: convert(mapping.dimensionTypes, types),
         dimensionCategories: convert(mapping.dimensionCategories, categories),
@@ -141,7 +142,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
       async function readTheme(name:Theme){
         const result=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(documentId??'')+'/token-export?theme='+name+'&revision='+revision));
         const diagnostics=array(result.diagnostics??[],d=>text(requiredRecord(d).message));
-        if(!result.tokens||diagnostics.length||result.revision!==revision)throw new Error(diagnostics.join('; ')||'Экспорт темы '+name+' недоступен.');
+        if(!result.tokens||diagnostics.length||result.revision!==revision)throw new Error(diagnostics.join('; ')||translate("Экспорт темы ")+name+translate(" недоступен."));
         return result.tokens;
       }
       let data;
@@ -212,7 +213,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
       expression?.expression==='alias'?{type:'token',tokenId:expression.tokenId}:null,direct,label,label,{
         theme,customDirect:true,validateChoices:true,getToken:id=>tokenItems.find(item=>item.id===id),
         getCompatible:()=>allowedAliases(type,category,ownerId??null).filter(item=>!dependsOn(item.id,ownerId,theme)),
-        resolve:id=>dependsOn(id,ownerId,theme)?{value:null,error:'Цикл ссылок дизайн-токенов.'}:
+        resolve:id=>dependsOn(id,ownerId,theme)?{value:null,error:translate("Цикл ссылок дизайн-токенов.")}:
           resolveTokenValue({type:'token',tokenId:id},tokenIndex(),theme,type,category)
       });
   }
@@ -230,7 +231,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
   function replaceThemeControls(hostId:string,_previous:ValueField[],type:TokenType,category:TokenCategory|null,item:DesignToken|null):ValueField[] {
     const fields=themes.map((theme,index)=>{
       const prefix=(item?'token-':'new-token-')+theme.toLowerCase();
-      const spec=makeTokenSpec(prefix,theme,type,category,theme,item?.values?.[theme],item?.id);
+      const spec=makeTokenSpec(prefix,translate(theme),type,category,theme,item?.values?.[theme],item?.id);
       let field:ValueField;
       function onEdit(kind:EditKind){
         if(!item||kind==='input'||kind==='color-preview'||(busy()&&!activeThemeSave)||!editable()||selectedToken!==item.id)return;
@@ -285,9 +286,9 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     do {
       const result=requiredRecord(await request(`${path}?revision=${revision}&offset=${items.length}&limit=100`,{},signal,isCurrent));
       if (result.revision !== revision || !Array.isArray(result.items) || typeof result.total!=='number'||!Number.isInteger(result.total))
-        throw new Error('Некорректный ответ о токенах.');
+        throw new Error(translate("Некорректный ответ о токенах."));
       items.push(...result.items.map(decode)); total=result.total;
-      if (!result.items.length && items.length < total) throw new Error('Неполный ответ о токенах.');
+      if (!result.items.length && items.length < total) throw new Error(translate("Неполный ответ о токенах."));
     } while (items.length < total);
     return items;
   }
@@ -344,7 +345,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     const visibleIds=displayed.map(item=>item.id);selectedIds=new Set([...selectedIds].filter(id=>visibleIds.includes(id)));
     models.groups.publish({tree,group:[...group],collapsed:new Set(collapsed),
       toggle:key=>{if(collapsed.has(key))collapsed.delete(key);else collapsed.add(key);renderTokens(false);},
-      select:segments=>{group=segments;clearSelection();anchor=null;renderTokens(false);},rootLabel:'Все токены',kind:'tokens',scope:getContext().documentId??'',readOnly:!editable()||busy(),items:tokenItems,explicitPaths:folderPaths,
+      select:segments=>{group=segments;clearSelection();anchor=null;renderTokens(false);},rootLabel:translate("Все токены"),kind:'tokens',scope:getContext().documentId??'',readOnly:!editable()||busy(),items:tokenItems,explicitPaths:folderPaths,
       edit:(operation:FolderEdit)=>{const revision=getContext().revision;if(revision!==null)void tokenCommand('edit-resource-folders',{...operation,kind:'tokens',expectedRevision:revision});}});
     models.table.publish({tokenItems,displayed,group:[...group],search,selectedToken,usagesReady,usageCount:tokenUsages.length,
       hasTypes:selectedTypes.size>0,selectedIds:new Set(selectedIds),readOnly:!editable()||busy(),scope:getContext().documentId??'',explicitPaths:folderPaths,selectToken:(id,range,toggle)=>{if(busy())return;const next=selectResource(selectedIds,visibleIds,id,anchor,range,toggle);if(!range)anchor=id;if(next.size===1){const originalAnchor=anchor;void selectToken([...next][0]!);anchor=originalAnchor;}else{clearSelection();selectedIds=next;renderTokens(false);}},
@@ -411,7 +412,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     const [command,data,selection]=entry.input;
     const originSelection=selectedToken;
     const active=()=>getContext().documentId===doc&&getContext().navigationEpoch===epoch&&pendingCommands.get(doc)===entry;
-    entry.running=true;commandBusy=true;detailBusy=command!=='set-token-value';error='';status='Сохранение…';renderTokens(false);
+    entry.running=true;commandBusy=true;detailBusy=command!=='set-token-value';error='';status=translate("Сохранение…");renderTokens(false);
     try{
       const result=await entry.operation.execute({request,isCurrent:()=>active()&&editable(),
         synchronize:async confirmation=>{
@@ -441,7 +442,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
           error=diagnostics||(failure instanceof ApiError&&failure.code==='INVALID_TOKEN'&&failure.detail?failure.message+' '+failure.detail:errorMessage(failure));
         }
         if(pendingCommands.get(doc)===entry)pendingCommands.delete(doc);
-      }else if(active())error=result.kind==='confirmed'?'Команда подтверждена. Повторите обновление.':'Результат неизвестен. Повторите ту же операцию.';
+      }else if(active())error=result.kind==='confirmed'?translate("Команда подтверждена. Повторите обновление."):translate("Результат неизвестен. Повторите ту же операцию.");
       return false;
     }finally{
       entry.running=false;
@@ -454,7 +455,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
       const type=newType,category=allowedCategories[type]?newCategory:null;
       const name = qualifyTokenName(newName.trim(), group);
       const error = tokenNameError(name, tokenItems,null,folderPaths); if (error) throw new Error(error);
-      const id=crypto.randomUUID();const [light,dark]=createControls;if(!light||!dark)throw new Error('Отсутствуют значения тем.');
+      const id=crypto.randomUUID();const [light,dark]=createControls;if(!light||!dark)throw new Error(translate("Отсутствуют значения тем."));
       const values:Record<Theme,TokenExpression>={Light:readExpression(light),Dark:readExpression(dark)};
       tokenCommand('add-token', { tokenId: id, name, type: typeIndex(type),
         category: categoryIndex(category), values }, id);

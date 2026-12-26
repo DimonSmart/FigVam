@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { ApiClient } from '../api/api-client';
 import { array, requiredRecord, text } from '../api/decode';
 import type { paths } from '../api/schema.generated';
@@ -51,7 +52,7 @@ export async function readScreenLayout(request: ApiClient, documentId: string, s
       (expectedTotal !== undefined && total !== expectedTotal) ||
       !Array.isArray(boxes) || boxes.length !== Math.min(pageSize, total - offset) ||
       (projected !== undefined && projected !== (renderNodes != null))) {
-      throw new TypeError('Сервер вернул неполный или несогласованный результат компоновки.');
+      throw new TypeError(translate("Сервер вернул неполный или несогласованный результат компоновки."));
     }
 
     return {

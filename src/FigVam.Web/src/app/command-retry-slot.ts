@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { CommandState, DocumentCommandOperation } from '../api/document-commands';
 
 interface Entry<T> { documentId:string; key:string; operation:DocumentCommandOperation; value:T }
@@ -10,7 +11,7 @@ export function createCommandRetrySlot<T>() {
     prepare(documentId:string,key:string,create:()=>{operation:DocumentCommandOperation;value:T}):Entry<T> {
       if(entry){
         if(entry.documentId===documentId&&entry.key===key)return entry;
-        throw new Error('Сначала подтвердите результат предыдущей команды либо обновите документ.');
+        throw new Error(translate("Сначала подтвердите результат предыдущей команды либо обновите документ."));
       }
       entry={documentId,key,...create()};
       return entry;

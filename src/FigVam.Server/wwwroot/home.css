@@ -199,7 +199,7 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
   body:has(#documents-view:not([hidden])) .feedback, body:has(#documents-view:not([hidden]) #home-users:not([hidden])) .feedback { margin: -24px 0 0; padding-inline: 20px; }
 }
 @media (max-width: 560px) {
-  body:has(#documents-view:not([hidden])) > #figvam-app > .brand { height: 56px; gap: 8px; padding-inline: 12px; }
+  body:has(#documents-view:not([hidden])) > #figvam-app > .brand { min-height: 56px; height: auto; gap: 8px; padding: 8px 12px; flex-wrap: wrap; }
   .brand .brand-section { display: none; }
   #documents-view .home-heading { align-items: flex-start; margin-bottom: 22px; }
   #documents-view #document-list { grid-template-columns: repeat(auto-fill, minmax(min(195px, 100%), 1fr)); }
@@ -258,7 +258,6 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 #home-mcp-content .mcp-access-copy{display:grid;place-items:center;align-self:stretch;width:40px;min-height:36px;padding:0;flex:none}
 @media (prefers-reduced-motion:reduce){#home-mcp-content .mcp-access-switch-thumb{transition:none}}
 #home-mcp-content .mcp-account-documents label span{overflow-wrap:anywhere}
-}
 
 #home-profile-content{max-width:560px;min-width:0}
 #home-profile-content h1{font-size:24px;margin:0 0 16px}
@@ -284,4 +283,5 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
   #documents-view .user-row-label{flex-basis:100%}
   #documents-view .user-row-usage,.user-row-dates{flex:1 1 120px}
   .account-profile-form{padding:14px}
+}
 }

@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { useLayoutEffect, useRef, useState, type ReactNode, type CSSProperties } from 'react';
 import { DndContext, PointerSensor, KeyboardSensor, useSensor, useSensors, useDraggable, useDroppable,
   pointerWithin, rectIntersection, type DragEndEvent } from '@dnd-kit/core';
@@ -6,7 +7,7 @@ import { Grip, ChevronDown, Check } from 'lucide-react';
 import { dockEdges, isDockEdge, defaultToolbarPlacement, parseToolbarPlacement,
   floatingOffset, floatingPlacement, dockedPlacement, dockingGrid, type DockEdge, type ToolbarPlacement } from './toolbar-placement';
 
-const edgeNames: Record<DockEdge, string> = { top: 'Сверху', bottom: 'Снизу', left: 'Слева', right: 'Справа' };
+const edgeNames: Record<DockEdge, string> = { top: translate("Сверху"), bottom: translate("Снизу"), left: translate("Слева"), right: translate("Справа") };
 function DockTarget({ edge, active }: { edge: DockEdge; active: boolean }) {
   const { setNodeRef, isOver } = useDroppable({ id: edge });
   return <div ref={setNodeRef} className="toolbar-dock-target" data-edge={edge}
@@ -28,11 +29,11 @@ function DockableToolbar({ id, label, placement, defaultPlacement, offset, gridP
   return <div ref={setNodeRef} className="dockable-toolbar" data-toolbar-id={id} role="group" aria-label={label} data-placement={position} data-dragging={isDragging} style={style}>
     <div className="dockable-toolbar-handle">
       <button type="button" className="toolbar-grip" ref={setActivatorNodeRef} {...attributes} {...listeners}
-        aria-label="Переместить панель инструментов" title="Перетащите панель к границе холста или в свободное место">
+        aria-label={translate("Переместить панель инструментов")} title={translate("Перетащите панель к границе холста или в свободное место")}>
         <Grip size={16} aria-hidden="true"/>
       </button>
       <Menu.Root modal={false}>
-        <Menu.Trigger className="toolbar-placement-trigger" aria-label="Положение панели инструментов" title="Положение панели инструментов">
+        <Menu.Trigger className="toolbar-placement-trigger" aria-label={translate("Положение панели инструментов")} title={translate("Положение панели инструментов")}>
           <ChevronDown size={14} aria-hidden="true"/>
         </Menu.Trigger>
         <Menu.Portal>
@@ -42,9 +43,8 @@ function DockableToolbar({ id, label, placement, defaultPlacement, offset, gridP
                 {position === edge && <Check size={14} aria-hidden="true"/>}{edgeNames[edge]}
               </Menu.Item>)}
               <Menu.Item onClick={() => onPlace(defaultPlacement.mode === 'floating' ? defaultPlacement : { mode: 'floating', x: 0.5, y: 0 })}>
-                {position === 'floating' && <Check size={14} aria-hidden="true"/>}Плавающая
-              </Menu.Item>
-              <Menu.Item onClick={() => onPlace(defaultPlacement)}>Сбросить положение</Menu.Item>
+                {position === 'floating' && <Check size={14} aria-hidden="true"/>}{translate("Плавающая")}</Menu.Item>
+              <Menu.Item onClick={() => onPlace(defaultPlacement)}>{translate("Сбросить положение")}</Menu.Item>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>

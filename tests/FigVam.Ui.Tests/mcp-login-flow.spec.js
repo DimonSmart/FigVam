@@ -90,7 +90,7 @@ test('MCP builds the login prototype, both editors see changes and restart prese
   };
   const { token, endpoint } = await grant(page);
   const call = await connect(request, endpoint, token);
-  const second = await browser.newPage({ viewport: { width: 1700, height: 1100 } });
+  const second = await browser.newPage({ locale: 'ru-RU', viewport: { width: 1700, height: 1100 } });
   try {
     await signIn(second, server);
     await second.getByRole('link', { name: 'MCP Login Prototype' }).click();
@@ -194,7 +194,7 @@ test('MCP builds the login prototype, both editors see changes and restart prese
     await server.restart();
     const old = await request.get(server.url + '/mcp', { headers: { Authorization: 'Bearer ' + token } });
     expect(old.status()).not.toBe(401);
-    const reopened = await browser.newPage({ viewport: { width: 1700, height: 1100 } });
+    const reopened = await browser.newPage({ locale: 'ru-RU', viewport: { width: 1700, height: 1100 } });
     try {
       await signIn(reopened, server);
       await reopened.getByRole('link', { name: 'MCP Login Prototype' }).click();

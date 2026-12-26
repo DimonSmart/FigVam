@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { ArrowLeftRight } from 'lucide-react';
 import { TypographyEditor as TypographyLayout, TypographyToggle, formatting, typographyProperties } from '../../ui/typography-editor';
 import { TextInput } from '../../ui/Inputs';
@@ -22,7 +23,7 @@ export function TypographyEditor(props:TypographyEditorProps){
     return <div className={'typography-field typography-field--'+field} title={row.label}>
       {Icon&&<Icon size={16} aria-hidden="true" className="typography-field-icon"/>}
       <Input aria-label={row.label} aria-invalid={!!invalid[field]||undefined}
-        readOnly={alias} value={value} placeholder={field==='fontFamily'?'Системный':undefined}
+        readOnly={alias} value={value} placeholder={field==='fontFamily'?translate("Системный"):undefined}
         onChange={e=>change(field,'literal',e.currentTarget.value)}/>
       {unit&&<span className="typography-unit" aria-hidden="true">{unit}</span>}
       {source(row)}
@@ -32,18 +33,18 @@ export function TypographyEditor(props:TypographyEditorProps){
     if(name==='textColor'){
       const color=byField(name),colorValue=color.active&&color.mode==='literal'?color.direct:displayStyleValue(name,sample);
       return <div className="typography-field typography-field--textColor">
-        <ColorPicker label="Выбрать цвет текста" value={colorValue.slice(0,7)} onCommit={hex=>change(name,'literal',hex+(/^#[0-9a-f]{8}$/i.test(colorValue)?colorValue.slice(7):'FF'))}/>
-        <TextInput aria-label="Цвет текста" value={colorValue} aria-invalid={!!invalid.textColor||undefined}
+        <ColorPicker label={translate("Выбрать цвет текста")} value={colorValue.slice(0,7)} onCommit={hex=>change(name,'literal',hex+(/^#[0-9a-f]{8}$/i.test(colorValue)?colorValue.slice(7):'FF'))}/>
+        <TextInput aria-label={translate("Цвет текста")} value={colorValue} aria-invalid={!!invalid.textColor||undefined}
           readOnly={color.active&&color.mode==='alias'} onChange={e=>change(name,'literal',e.currentTarget.value)}/>
         {source(color)}
       </div>;
     }
     if(name==='fontFallback'){
       const fallback=byField(name);
-      return <label>Запасной шрифт <div className="typography-field">
-        <select aria-label="Запасной шрифт" value={fallback.active?fallback.direct:displayStyleValue(name,sample)}
+      return <label>{translate("Запасной шрифт ")}<div className="typography-field">
+        <select aria-label={translate("Запасной шрифт")} value={fallback.active?fallback.direct:displayStyleValue(name,sample)}
           onChange={e=>change(name,'literal',e.currentTarget.value)}>
-          <option value="SansSerif">Sans serif</option><option value="Serif">Serif</option><option value="Monospace">Monospace</option>
+          <option value="SansSerif">{translate("Sans serif")}</option><option value="Serif">{translate("Serif")}</option><option value="Monospace">{translate("Monospace")}</option>
         </select>{source(fallback)}
       </div></label>;
     }

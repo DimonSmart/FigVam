@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { ColorPicker } from '../../ui/ColorPicker';
 import { TextInput } from '../../ui/Inputs';
 import { StatusMessage } from '../../ui/Feedback';
@@ -18,16 +19,16 @@ function participant(value:unknown):Participant {
 }
 type Marker={p:Participant;i:number;x:number;y:number};
 function PresenceList({participants}:{participants:Participant[]}){
-  return <>{participants.map((p,i)=><li key={p.actorId??i}><details><summary><span className="presence-swatch" style={{backgroundColor:p.color}} aria-hidden="true"/>{p.name}</summary><small>{'Цвет '+p.color+' · экран: '+(p.screenId||'не выбран')+' · выбранные ID: '+(p.selectedIds.length?p.selectedIds.join(', '):'нет')+' · '+(p.cursor?'курсор: '+p.cursor.x+', '+p.cursor.y:'курсор недоступен')}</small></details></li>)}</>;
+  return <>{participants.map((p,i)=><li key={p.actorId??i}><details><summary><span className="presence-swatch" style={{backgroundColor:p.color}} aria-hidden="true"/>{p.name}</summary><small>{translate("Цвет ")+p.color+translate(" · экран: ")+(p.screenId||translate("не выбран"))+translate(" · выбранные ID: ")+(p.selectedIds.length?p.selectedIds.join(', '):translate("нет"))+' · '+(p.cursor?translate("курсор: ")+p.cursor.x+', '+p.cursor.y:translate("курсор недоступен"))}</small></details></li>)}</>;
 }
 function PresenceBadge({participants}:{participants:Participant[]}){
-  return participants.length>1?<span className="presence-count" aria-label={'Участников: '+participants.length} title={'Участников: '+participants.length}>{participants.length}</span>:null;
+  return participants.length>1?<span className="presence-count" aria-label={translate("Участников: ")+participants.length} title={translate("Участников: ")+participants.length}>{participants.length}</span>:null;
 }
 function PresenceMarkers({visible,animate=false}:{visible:Marker[];animate?:boolean}){
   return <>{visible.map(({p,i,x,y})=><span key={p.actorId??i} className="presence-marker" data-animate={animate} style={{left:x,top:y,borderColor:p.color}}>{'◆ '+p.name}</span>)}</>;
 }
 function PresenceSettings({name,color,status,changeName,changeColor}:{name:string;color:string;status:string;changeName(value:string):void;changeColor(value:string):void}){
-  return <><label htmlFor="presence-name">Ваше имя для участников</label><TextInput id="presence-name" maxLength={128} value={name} autoComplete="off" onChange={event=>changeName(event.currentTarget.value)}/><label htmlFor="presence-color">Ваш цвет</label><ColorPicker id="presence-color" label="Ваш цвет" value={color} onCommit={changeColor}/><StatusMessage id="presence-status">{status}</StatusMessage></>;
+  return <><label htmlFor="presence-name">{translate("Ваше имя для участников")}</label><TextInput id="presence-name" maxLength={128} value={name} autoComplete="off" onChange={event=>changeName(event.currentTarget.value)}/><label htmlFor="presence-color">{translate("Ваш цвет")}</label><ColorPicker id="presence-color" label={translate("Ваш цвет")} value={color} onCommit={changeColor}/><StatusMessage id="presence-status">{status}</StatusMessage></>;
 }
 export function createPresenceModels(){return {list:createViewModel(PresenceList),badge:createViewModel(PresenceBadge),markers:createViewModel(PresenceMarkers),settings:createViewModel(PresenceSettings)};}
 const cursorPreference = 'figvam.presence.showCursors';
@@ -42,7 +43,7 @@ export function createPresence({auth,models,element,getContext,toViewportPoint,i
   let participants:Participant[]=[],cursor:Point|null=null,cursorScreen:string|null=null,lastRead=0,ownActorId:string|null=null;
   let streamLive=false,streamEpoch=0,readFallback:(()=>void)|undefined;
   let showCursors=loadCursorPreference();
-  let name='Участник',color='#2455a4',status='';
+  let name=translate("Участник"),color='#2455a4',status='';
   function renderSettings(){
     models.settings.publish({name,color,status,changeName:value=>{name=value;renderSettings();},changeColor:value=>{color=value;renderSettings();}});
   }
@@ -74,7 +75,7 @@ export function createPresence({auth,models,element,getContext,toViewportPoint,i
     const next=array(result.participants,participant);
     if(result.selfActorId!=null)ownActorId=text(result.selfActorId);
     participants=next;lastRead=Date.now();render(true);
-    setStatus(participants.length?'Присутствующие участники обновлены.':'Сейчас участников нет.');
+    setStatus(participants.length?translate("Присутствующие участники обновлены."):translate("Сейчас участников нет."));
   }
   function receive(value:unknown){
     if(!controller||controller.signal.aborted||!isEditorVisible())return;
@@ -104,10 +105,10 @@ export function createPresence({auth,models,element,getContext,toViewportPoint,i
     function failed(error:unknown){
       if(!active()||aborted(error))return false;
       if(error instanceof ApiError&&[401,403,404].includes(error.status)){
-        stop();setStatus('Присутствие недоступно: доступ к документу потерян.');return false;
+        stop();setStatus(translate("Присутствие недоступно: доступ к документу потерян."));return false;
       }
       if(!streamLive&&Date.now()-lastRead>=60000){participants=[];render();}
-      setStatus('Не удалось обновить присутствие. Повторная попытка автоматически.');
+      setStatus(translate("Не удалось обновить присутствие. Повторная попытка автоматически."));
       return true;
     }
     // Slow read fallback for disconnected streams and older servers. Never let a
@@ -129,7 +130,7 @@ export function createPresence({auth,models,element,getContext,toViewportPoint,i
     async function tick(){
       if(!active())return;
       const {selectedLayer,selectedScreen}=getContext();
-      const payload=JSON.stringify({name:name.trim().slice(0,128)||'Участник',color,
+      const payload=JSON.stringify({name:name.trim().slice(0,128)||translate("Участник"),color,
         cursor:cursorScreen===selectedScreen?cursor:null,selectedIds:selectedLayer?[selectedLayer.id]:[],screenId:selectedScreen});
       const now=Date.now();
       if(now>=nextSendAt&&(payload!==lastSent||now-lastSentAt>=heartbeatInterval)){
@@ -146,7 +147,7 @@ export function createPresence({auth,models,element,getContext,toViewportPoint,i
       }
       if(active())sendTimer=setTimeout(()=>void tick(),sendInterval);
     }
-    setStatus('Загрузка участников…');void tick();void read();
+    setStatus(translate("Загрузка участников…"));void tick();void read();
   }
   return {start,stop,render:()=>render(),receive,streamLost,setShowCursors,get showCursors(){return showCursors;},
     setCursor(point:Point|null,screen:string|null){cursor=point;cursorScreen=screen;}};

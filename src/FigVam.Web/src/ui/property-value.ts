@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import catalog from 'virtual:figvam-lucide';
 import type { ColorChannels, DesignToken, GradientStop, LinearGradientValue, NodePropertyValue, Resolution, ResolvableValue, ShadowValue, Theme, TokenMap } from '../core/tokens/token-model';
 import { compatibleToken, resolvePropertyToken, resolveTokenValue, tokenColorHex } from '../core/tokens/token-resolution';
@@ -6,51 +7,51 @@ import type { ControlDefinition, PropertyModel, RawValue, TokenControlOptions } 
 import { rawArray, rawText } from './property-control-contract';
 
 const labels:Record<string,string> = {
-  editorLocked:'Заблокирован', aspectRatioLocked:'Сохранять пропорции',
-  x: 'X', y: 'Y', width: 'Ширина', height: 'Высота',
-  minWidth: 'Мин. ширина', maxWidth: 'Макс. ширина', minHeight: 'Мин. высота', maxHeight: 'Макс. высота',
-  widthWeight: 'Вес ширины', heightWeight: 'Вес высоты',
-  positionMode: 'Позиционирование', horizontalConstraint: 'Горизонтальная привязка', verticalConstraint: 'Вертикальная привязка', rightOffset: 'Отступ справа', bottomOffset: 'Отступ снизу',
-  stickyHorizontal: 'Закрепление при прокрутке по горизонтали', stickyVertical: 'Закрепление при прокрутке по вертикали',
-  stickyOffsetX: 'Отступ закрепления по горизонтали', stickyOffsetY: 'Отступ закрепления по вертикали', controlSlot: 'Слот контрола',
-  widthMode: 'Режим ширины', heightMode: 'Режим высоты', visible: 'Видимость', opacity: 'Непрозрачность',
-  layout: 'Компоновка', paddingTop: 'Отступ сверху', paddingRight: 'Отступ справа',
-  paddingBottom: 'Отступ снизу', paddingLeft: 'Отступ слева', gap: 'Между элементами', layoutWrap: 'Перенос элементов', lineGap: 'Между рядами',
-  headerSize: 'Размер панели вкладок', headerSizeMode: 'Режим размера панели', headerGap: 'Интервал заголовков',
-  headerPaddingTop: 'Отступ панели сверху', headerPaddingRight: 'Отступ панели справа',
-  headerPaddingBottom: 'Отступ панели снизу', headerPaddingLeft: 'Отступ панели слева',
-  headerAlignment: 'Выравнивание заголовков', headerCrossAlignment: 'Поперечное выравнивание',
-  headerOverflow: 'Переполнение панели', headerScrollbarVisibility: 'Прокрутка панели',
-  headerBackgroundColor: 'Фон панели', headerBorderColor: 'Цвет рамки панели', headerBorderWidth: 'Толщина рамки панели',
-  splitOrientation: 'Ориентация Split', splitRatio: 'Пропорция панелей', splitterThickness: 'Толщина разделителя', splitterColor: 'Цвет разделителя',
-  gridColumns: 'Столбцы Grid', gridRows: 'Строки Grid', gridColumnGap: 'Между столбцами', gridRowGap: 'Между строками',
-  gridRow: 'Строка (0 — авто)', gridColumn: 'Столбец (0 — авто)',
-  gridRowSpan: 'Занимаемые строки', gridColumnSpan: 'Занимаемые столбцы',
-  gridHorizontalAlignment: 'По горизонтали в ячейке', gridVerticalAlignment: 'По вертикали в ячейке',
-  mainAlignment: 'Выравнивание вдоль оси', crossAlignment: 'Выравнивание поперёк оси',
-  overflow: 'Переполнение', scrollbarVisibility: 'Полосы прокрутки', text: 'Текст', textColor: 'Цвет текста', textAlignment: 'Выравнивание текста',
-  fontSize: 'Размер шрифта', fontFamily: 'Семейство шрифта', fontFallback: 'Запасное семейство шрифта',
-  fontWeight: 'Толщина шрифта', fontStyle: 'Начертание', underline: 'Подчёркнутый', strikethrough: 'Зачёркнутый', lineHeight: 'Межстрочный интервал',
-  letterSpacing: 'Межбуквенный интервал', wrap: 'Перенос строк',
-  enabled: 'Доступность', placeholder: 'Подсказка', value: 'Демонстрационное значение', multiline: 'Многострочный режим',
-  placeholderColor: 'Цвет подсказки', focusBorderColor: 'Цвет рамки при фокусе', focusBorderWidth: 'Толщина рамки при фокусе',
-  validationPattern: 'Шаблон проверки (regex)', inputType: 'Тип ввода', textStyle: 'Стиль текста', borderStyle: 'Стиль рамки',
-  typography: 'Типографика', shadow: 'Drop shadow',
-  backgroundColor: 'Цвет фона', borderColor: 'Цвет рамки', borderWidth: 'Толщина рамки', cornerRadius: 'Радиус углов',
-  rotation: 'Поворот (°)', transformScale: 'Масштаб', iconName: 'Иконка Lucide', strokeColor: 'Цвет линии', strokeWidth: 'Толщина линии',
-  lineDirection: 'Направление линии', startArrow: 'Начальный наконечник', endArrow: 'Конечный наконечник',
-  borderPattern: 'Тип линии', imageClip: 'Форма обрезки', linearGradient: 'Линейный градиент',
-  radiusTopLeft: 'Верхний левый радиус', radiusTopRight: 'Верхний правый радиус',
-  radiusBottomRight: 'Нижний правый радиус', radiusBottomLeft: 'Нижний левый радиус',
-  asset: 'Ассет', altText: 'Альтернативное описание', fit: 'Режим отображения',
-  checked: 'Выбран', allowIndeterminate: 'Разрешить неопределённое состояние', indeterminate: 'Неопределённое состояние',
-  group: 'Группа выбора', options: 'Варианты (id=подпись)', allowEmpty: 'Разрешить отсутствие выбора', allowCustom: 'Разрешить произвольный ввод',
-  minimum: 'Минимум', maximum: 'Максимум', step: 'Шаг', orientation: 'Ориентация',
-  minimumDate: 'Минимальная дата', maximumDate: 'Максимальная дата', weekStartsOn: 'Первый день недели',
-  minimumTime: 'Минимальное время', maximumTime: 'Максимальное время', minuteStep: 'Шаг в минутах', hourCycle: 'Формат времени',
-  trackColor: 'Цвет дорожки', activeColor: 'Активный цвет', invalid: 'Некорректное состояние', designState: 'Состояние в Design',
-  hoverBackgroundColor: 'Фон при наведении', pressedBackgroundColor: 'Фон при нажатии', invalidBorderColor: 'Цвет рамки ошибки',
-  showAlpha: 'Редактировать прозрачность', swatches: 'Образцы цветов'
+  editorLocked:translate("Заблокирован"), aspectRatioLocked:translate("Сохранять пропорции"),
+  x: 'X', y: 'Y', width: translate("Ширина"), height: translate("Высота"),
+  minWidth: translate("Мин. ширина"), maxWidth: translate("Макс. ширина"), minHeight: translate("Мин. высота"), maxHeight: translate("Макс. высота"),
+  widthWeight: translate("Вес ширины"), heightWeight: translate("Вес высоты"),
+  positionMode: translate("Позиционирование"), horizontalConstraint: translate("Горизонтальная привязка"), verticalConstraint: translate("Вертикальная привязка"), rightOffset: translate("Отступ справа"), bottomOffset: translate("Отступ снизу"),
+  stickyHorizontal: translate("Закрепление при прокрутке по горизонтали"), stickyVertical: translate("Закрепление при прокрутке по вертикали"),
+  stickyOffsetX: translate("Отступ закрепления по горизонтали"), stickyOffsetY: translate("Отступ закрепления по вертикали"), controlSlot: translate("Слот контрола"),
+  widthMode: translate("Режим ширины"), heightMode: translate("Режим высоты"), visible: translate("Видимость"), opacity: translate("Непрозрачность"),
+  layout: translate("Компоновка"), paddingTop: translate("Отступ сверху"), paddingRight: translate("Отступ справа"),
+  paddingBottom: translate("Отступ снизу"), paddingLeft: translate("Отступ слева"), gap: translate("Между элементами"), layoutWrap: translate("Перенос элементов"), lineGap: translate("Между рядами"),
+  headerSize: translate("Размер панели вкладок"), headerSizeMode: translate("Режим размера панели"), headerGap: translate("Интервал заголовков"),
+  headerPaddingTop: translate("Отступ панели сверху"), headerPaddingRight: translate("Отступ панели справа"),
+  headerPaddingBottom: translate("Отступ панели снизу"), headerPaddingLeft: translate("Отступ панели слева"),
+  headerAlignment: translate("Выравнивание заголовков"), headerCrossAlignment: translate("Поперечное выравнивание"),
+  headerOverflow: translate("Переполнение панели"), headerScrollbarVisibility: translate("Прокрутка панели"),
+  headerBackgroundColor: translate("Фон панели"), headerBorderColor: translate("Цвет рамки панели"), headerBorderWidth: translate("Толщина рамки панели"),
+  splitOrientation: translate("Ориентация Split"), splitRatio: translate("Пропорция панелей"), splitterThickness: translate("Толщина разделителя"), splitterColor: translate("Цвет разделителя"),
+  gridColumns: translate("Столбцы Grid"), gridRows: translate("Строки Grid"), gridColumnGap: translate("Между столбцами"), gridRowGap: translate("Между строками"),
+  gridRow: translate("Строка (0 — авто)"), gridColumn: translate("Столбец (0 — авто)"),
+  gridRowSpan: translate("Занимаемые строки"), gridColumnSpan: translate("Занимаемые столбцы"),
+  gridHorizontalAlignment: translate("По горизонтали в ячейке"), gridVerticalAlignment: translate("По вертикали в ячейке"),
+  mainAlignment: translate("Выравнивание вдоль оси"), crossAlignment: translate("Выравнивание поперёк оси"),
+  overflow: translate("Переполнение"), scrollbarVisibility: translate("Полосы прокрутки"), text: translate("Текст"), textColor: translate("Цвет текста"), textAlignment: translate("Выравнивание текста"),
+  fontSize: translate("Размер шрифта"), fontFamily: translate("Семейство шрифта"), fontFallback: translate("Запасное семейство шрифта"),
+  fontWeight: translate("Толщина шрифта"), fontStyle: translate("Начертание"), underline: translate("Подчёркнутый"), strikethrough: translate("Зачёркнутый"), lineHeight: translate("Межстрочный интервал"),
+  letterSpacing: translate("Межбуквенный интервал"), wrap: translate("Перенос строк"),
+  enabled: translate("Доступность"), placeholder: translate("Подсказка"), value: translate("Демонстрационное значение"), multiline: translate("Многострочный режим"),
+  placeholderColor: translate("Цвет подсказки"), focusBorderColor: translate("Цвет рамки при фокусе"), focusBorderWidth: translate("Толщина рамки при фокусе"),
+  validationPattern: translate("Шаблон проверки (regex)"), inputType: translate("Тип ввода"), textStyle: translate("Стиль текста"), borderStyle: translate("Стиль рамки"),
+  typography: translate("Типографика"), shadow: translate("Drop shadow"),
+  backgroundColor: translate("Цвет фона"), borderColor: translate("Цвет рамки"), borderWidth: translate("Толщина рамки"), cornerRadius: translate("Радиус углов"),
+  rotation: translate("Поворот (°)"), transformScale: translate("Масштаб"), iconName: translate("Иконка Lucide"), strokeColor: translate("Цвет линии"), strokeWidth: translate("Толщина линии"),
+  lineDirection: translate("Направление линии"), startArrow: translate("Начальный наконечник"), endArrow: translate("Конечный наконечник"),
+  borderPattern: translate("Тип линии"), imageClip: translate("Форма обрезки"), linearGradient: translate("Линейный градиент"),
+  radiusTopLeft: translate("Верхний левый радиус"), radiusTopRight: translate("Верхний правый радиус"),
+  radiusBottomRight: translate("Нижний правый радиус"), radiusBottomLeft: translate("Нижний левый радиус"),
+  asset: translate("Ассет"), altText: translate("Альтернативное описание"), fit: translate("Режим отображения"),
+  checked: translate("Выбран"), allowIndeterminate: translate("Разрешить неопределённое состояние"), indeterminate: translate("Неопределённое состояние"),
+  group: translate("Группа выбора"), options: translate("Варианты (id=подпись)"), allowEmpty: translate("Разрешить отсутствие выбора"), allowCustom: translate("Разрешить произвольный ввод"),
+  minimum: translate("Минимум"), maximum: translate("Максимум"), step: translate("Шаг"), orientation: translate("Ориентация"),
+  minimumDate: translate("Минимальная дата"), maximumDate: translate("Максимальная дата"), weekStartsOn: translate("Первый день недели"),
+  minimumTime: translate("Минимальное время"), maximumTime: translate("Максимальное время"), minuteStep: translate("Шаг в минутах"), hourCycle: translate("Формат времени"),
+  trackColor: translate("Цвет дорожки"), activeColor: translate("Активный цвет"), invalid: translate("Некорректное состояние"), designState: translate("Состояние в Design"),
+  hoverBackgroundColor: translate("Фон при наведении"), pressedBackgroundColor: translate("Фон при нажатии"), invalidBorderColor: translate("Цвет рамки ошибки"),
+  showAlpha: translate("Редактировать прозрачность"), swatches: translate("Образцы цветов")
 };
 
 export const propertyLabel = (name:string) => labels[name] ?? name;
@@ -100,18 +101,18 @@ function gradientSpec(initial:LinearGradientValue,model:PropertyModel):GradientS
     initial:[String(initial.angle),...initial.stops.map(stop=>[String(stop.position),stop.tokenId??'',rgb(stop.color),String(stop.color?.alpha??255)])],
     validate(raw){
       const [a,...rows]=rawArray(raw),angle=finite(a);
-      if(angle===null||rows.length<2)return invalid('Укажите угол и минимум две цветовые точки.');
+      if(angle===null||rows.length<2)return invalid(translate("Укажите угол и минимум две цветовые точки."));
       const stops:GradientStop[]=[];
       for(const row of rows){
         const [p,id,hex,alpha]=rawArray(row),position=finite(p,0,1),tokenId=rawText(id);
-        if(position===null)return invalid('Позиция точки должна быть от 0 до 1.');
+        if(position===null)return invalid(translate("Позиция точки должна быть от 0 до 1."));
         if(tokenId){
           if(!tokens.some(([id])=>id===tokenId)||resolveTokenValue({type:'token',tokenId},model.tokens,model.theme??'Light','Color').error)
-            return invalid('Выберите действительный цветовой токен.');
+            return invalid(translate("Выберите действительный цветовой токен."));
           stops.push({position,tokenId});
         }else{
           const result=colorSpec('',null).validate([hex??'',alpha??'']);
-          if(result.value?.type!=='color')return invalid(result.error??'Некорректный цвет.');
+          if(result.value?.type!=='color')return invalid(result.error??translate("Некорректный цвет."));
           const {red,green,blue,alpha:a}=result.value;
           stops.push({position,color:{red,green,blue,alpha:a}});
         }
@@ -127,8 +128,8 @@ function colorSpec(label:string,initial:ColorChannels|null|undefined,compact=fal
   return {kind:'color',label,compact,count:compact?4:2,initial:[rgb(initial),String(initial?.alpha??255)],
     validate(raw){
       const [hex,a]=rawArray(raw),alpha=finite(a,0,255,true);
-      if(!/^#[0-9a-f]{6}$/i.test(rawText(hex)))return invalid('Введите цвет в формате #RRGGBB.',compact?1:0);
-      if(alpha===null)return invalid(compact?'Введите целое значение Alpha от 0 до 255.':'Введите целое значение от 0 до 255.',compact?2:1);
+      if(!/^#[0-9a-f]{6}$/i.test(rawText(hex)))return invalid(translate("Введите цвет в формате #RRGGBB."),compact?1:0);
+      if(alpha===null)return invalid(compact?translate("Введите целое значение Alpha от 0 до 255."):translate("Введите целое значение от 0 до 255."),compact?2:1);
       const [red=0,green=0,blue=0]=[1,3,5].map(i=>parseInt(rawText(hex).slice(i,i+2),16));
       return {value:{type:'color',red,green,blue,alpha}};
     },
@@ -143,12 +144,12 @@ export function createShadowSpec(initial:Pick<ShadowValue,'offsetX'|'offsetY'|'b
       const values=rawArray(raw);
       const geometry=shadowDimensions.map(([, ,min,max],i)=>finite(values[i],min,max));
       const bad=geometry.findIndex(v=>v===null);
-      if(bad>=0)return invalid('Enter a finite value in the indicated range.',bad);
+      if(bad>=0)return invalid(translate("Enter a finite value in the indicated range."),bad);
       const result=color.validate(colorEditor?values[4]??null:values.slice(4));
       if(result.error)return {...result,index:4+(result.index??0)};
       const [offsetX=0,offsetY=0,blurRadius=0,spreadRadius=0]=geometry.map(v=>v??0);
       if(colorEditor&&result.value?.type==='token')return {value:{type:'shadowFields',offsetX,offsetY,blurRadius,spreadRadius,color:{expression:'alias',tokenId:result.value.tokenId}}};
-      if(result.value?.type!=='color')return invalid('Некорректный цвет.',4);
+      if(result.value?.type!=='color')return invalid(translate("Некорректный цвет."),4);
       const {type,...channels}=result.value;
       return {value:{type:'shadow',offsetX,offsetY,blurRadius,spreadRadius,color:channels}};
     },
@@ -166,7 +167,7 @@ function weightSpec(label:string,initial:NodePropertyValue|null|undefined):Weigh
       const [mode,value]=rawArray(raw);
       if(mode!=='Custom')return {value:{type:'enum',value:rawText(mode)}};
       const n=finite(value,1,1000,true);
-      return n===null?invalid('Введите целую толщину шрифта от 1 до 1000.',1):{value:{type:'number',value:n}};
+      return n===null?invalid(translate("Введите целую толщину шрифта от 1 до 1000."),1):{value:{type:'number',value:n}};
     },
     resolvedRaw(result){return ['Custom',result.error||!result.value||!('value' in result.value)?'':String(result.value.value)];}
   };
@@ -180,9 +181,9 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
   const type=definition.type,assets=[...model.assets.values()].filter(a=>!a.contentType||a.contentType.startsWith('image/'));
   let choices:Choice[]|undefined,placeholder:string|undefined;
   switch(type){
-    case 'Asset':choices=assets.map(a=>[a.id,`${a.contentType?.split('/')[1]?.replace('+xml','').toUpperCase() ?? 'Image'} ${a.width} × ${a.height} · ${a.id}`]);placeholder=assets.length?'Выберите ассет':'В документе нет ассетов';break;
-    case 'TokenReference':choices=[...model.tokens.values()].filter(t=>definition.tokenType==null||t.type===definition.tokenType).map(t=>[t.id,t.name]);placeholder=choices.length?'Выберите токен':'Нет доступных токенов';break;
-    case 'StyleReference':choices=styleReferenceChoices(model,definition.styleType);placeholder=choices.length?'Выберите стиль':'Нет стилей данного типа';break;
+    case 'Asset':choices=assets.map(a=>[a.id,`${a.contentType?.split('/')[1]?.replace('+xml','').toUpperCase() ?? 'Image'} ${a.width} × ${a.height} · ${a.id}`]);placeholder=assets.length?translate("Выберите ассет"):translate("В документе нет ассетов");break;
+    case 'TokenReference':choices=[...model.tokens.values()].filter(t=>definition.tokenType==null||t.type===definition.tokenType).map(t=>[t.id,t.name]);placeholder=choices.length?translate("Выберите токен"):translate("Нет доступных токенов");break;
+    case 'StyleReference':choices=styleReferenceChoices(model,definition.styleType);placeholder=choices.length?translate("Выберите стиль"):translate("Нет стилей данного типа");break;
     case 'Enum':choices=(definition.enumValues??[]).map(v=>[v,v]);break;
   }
   if (name === 'validationPattern') placeholder = '[0-9]{5}';
@@ -198,15 +199,15 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
     validate(raw){
       if(type==='Number'){
         const n=finite(raw,definition.minimum??undefined,definition.maximum??undefined);
-        if(n!==null&&(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].includes(name))&&!Number.isInteger(n))return invalid('Введите целое число.');
-        return n===null?invalid(`Введите число от ${definition.minimum??'−∞'} до ${definition.maximum??'∞'}.`):{value:{type:'number',value:compactGeometry?Number(n.toFixed(2)):n}};
+        if(n!==null&&(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].includes(name))&&!Number.isInteger(n))return invalid(translate("Введите целое число."));
+        return n===null?invalid(translate("Введите число от {0} до {1}.",definition.minimum??'−∞',definition.maximum??'∞')):{value:{type:'number',value:compactGeometry?Number(n.toFixed(2)):n}};
       }
       const v=rawText(raw);
-      if(type==='String'&&definition.maxLength!=null&&v.length>definition.maxLength)return invalid(`Максимальная длина — ${definition.maxLength}.`);
-      if(pattern&&pattern.exec(v)?.[0]!==v)return invalid('Проверьте формат значения.');
+      if(type==='String'&&definition.maxLength!=null&&v.length>definition.maxLength)return invalid(translate("Максимальная длина — {0}.",definition.maxLength));
+      if(pattern&&pattern.exec(v)?.[0]!==v)return invalid(translate("Проверьте формат значения."));
       if(choices&&!choices.some(([value])=>value===v)){
         if(reference&&!definition.required&&!v)return {};
-        return invalid(placeholder??'Выберите допустимое значение.');
+        return invalid(placeholder??translate("Выберите допустимое значение."));
       }
       switch(type){
         case 'Boolean':return{value:{type:'boolean',value:raw===true}};
@@ -215,7 +216,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
         case 'Asset':return{value:{type:'asset',assetId:v}};
         case 'TokenReference':return{value:{type:'token',tokenId:v}};
         case 'StyleReference':return{value:{type:'style',styleId:v}};
-        default:return invalid('Неподдерживаемый тип свойства: '+type);
+        default:return invalid(translate("Неподдерживаемый тип свойства: ")+type);
       }
     },
     resolvedRaw(result){

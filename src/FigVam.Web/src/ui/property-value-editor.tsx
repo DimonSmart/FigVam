@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link2, ArrowUpRight } from 'lucide-react';
 import { FontFamilyInput } from '../features/assets/font-family-input';
@@ -33,7 +34,7 @@ function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
   else if(spec.type==='select')control=<select {...common} aria-label={ariaLabel} required={spec.required} value={value} onChange={e=>onEdit(e.currentTarget.value,'discrete')}>
     {spec.placeholder&&<option value="">{spec.placeholder}</option>}
     {spec.choices?.map(([id,name])=><option key={id} value={id}>{name}</option>)}
-    {value&&!spec.choices?.some(([id])=>id===value)&&<option value={value} disabled>{'Недоступен · '+value}</option>}
+    {value&&!spec.choices?.some(([id])=>id===value)&&<option value={value} disabled>{translate("Недоступен · ")+value}</option>}
   </select>;
   else if(spec.type==='checkbox')control=<Checkbox {...common} aria-label={ariaLabel} checked={raw===true} onChange={e=>onEdit(e.currentTarget.checked,'discrete')}/>;
   else if(spec.type==='number')control=<NumberInput {...common} aria-label={ariaLabel} required step="any" min={spec.minimum} max={spec.maximum} value={value} placeholder={p.placeholder}
@@ -43,7 +44,7 @@ function ScalarEditor(p:EditorProps&{spec:ScalarSpec}){
     const Input=spec.fontFamily?FontFamilyInput:TextInput;
     control=<Input {...common} aria-label={ariaLabel} maxLength={spec.maxLength} value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/>;
   }
-  if(spec.manageStyle&&openStyleLibrary&&!p.bare)return <div className={'style-property-picker'+(p.compact?' style-property-picker--compact':'')}><Labeled label={label}>{control}</Labeled><Button type="button" aria-label="Управление стилями" title="Управление стилями" onClick={()=>openStyleLibrary(value)}>{p.compact?<ArrowUpRight size={14}/>: 'Управление стилями'}</Button></div>;
+  if(spec.manageStyle&&openStyleLibrary&&!p.bare)return <div className={'style-property-picker'+(p.compact?' style-property-picker--compact':'')}><Labeled label={label}>{control}</Labeled><Button type="button" aria-label={translate("Управление стилями")} title={translate("Управление стилями")} onClick={()=>openStyleLibrary(value)}>{p.compact?<ArrowUpRight size={14}/>: translate("Управление стилями")}</Button></div>;
   return p.bare?control:spec.type==='checkbox'?<label className="ui-checkbox-row"><span>{label}</span>{control}</label>:<Labeled label={label}>{control}</Labeled>;
 }
 function ColorEditor(p:EditorProps&{spec:ColorSpec}){
@@ -52,15 +53,15 @@ function ColorEditor(p:EditorProps&{spec:ColorSpec}){
   const validHex=/^#[0-9a-f]{6}$/i;
   const savedHex=rawText(rawArray(p.baseline??spec.initial)[0]);
   const pickerValue=validHex.test(hex)?hex:validHex.test(savedHex)?savedHex:'#000000';
-  const picker=<ColorPicker {...propsFor(p)} scope={p.scope} label={spec.label+(spec.compact?' — палитра':' — выбор цвета')} value={pickerValue}
+  const picker=<ColorPicker {...propsFor(p)} scope={p.scope} label={spec.label+(spec.compact?translate(" — палитра"):translate(" — выбор цвета"))} value={pickerValue}
     onCommit={value=>onEdit([value,alpha],'discrete')}/>;
-  const opacity=<Labeled label="Альфа (0–255)"><NumberInput {...propsFor(p,spec.compact?2:1)} ref={alphaRef} aria-label={spec.label+' — альфа'} min={0} max={255} step={1} required value={alpha}
+  const opacity=<Labeled label={translate("Альфа (0–255)")}><NumberInput {...propsFor(p,spec.compact?2:1)} ref={alphaRef} aria-label={spec.label+translate(" — альфа")} min={0} max={255} step={1} required value={alpha}
     onChange={e=>onEdit([hex,e.currentTarget.value],'input')} onBlur={e=>onEdit([hex,e.currentTarget.value],'commit')}/></Labeled>;
   useLayoutEffect(()=>{if(open)alphaRef.current?.focus();},[open]);
-  if(!spec.compact)return <><div>Цвет {picker}</div>{opacity}</>;
+  if(!spec.compact)return <><div>{translate("Цвет ")}{picker}</div>{opacity}</>;
   return <div className="token-color-editor">{picker}<TextInput {...propsFor(p,1)} maxLength={7} spellCheck={false} className="token-color-hex" aria-label={spec.label} value={hex}
     onChange={e=>onEdit([e.currentTarget.value,alpha],'input')} onBlur={e=>onEdit([e.currentTarget.value,alpha],'commit')}/>
-    <Button {...propsFor(p,3)} className="token-color-alpha-button" title="Изменить Alpha" aria-label="Изменить Alpha" aria-expanded={open} onClick={()=>setOpen(value=>!value)}>A</Button>
+    <Button {...propsFor(p,3)} className="token-color-alpha-button" title={translate("Изменить Alpha")} aria-label={translate("Изменить Alpha")} aria-expanded={open} onClick={()=>setOpen(value=>!value)}>A</Button>
     <div className="token-color-alpha-panel" hidden={!open}>{opacity}</div>
   </div>;
 }
@@ -69,7 +70,7 @@ function ReferenceEditor(p:EditorProps&{spec:ReferenceSpec}){
   const [open,setOpen]=useState(false),[search,setSearch]=useState('');
   const root=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null),popover=useRef<HTMLDivElement>(null),searchRef=useRef<HTMLInputElement>(null);
   const resolved=linked?spec.resolve(tokenId):null,item=linked?spec.getToken(tokenId):undefined;
-  const name=linked?(item?.name??'Удалённый токен · '+tokenId.slice(0,8)):'';
+  const name=linked?(item?.name??translate("Удалённый токен · ")+tokenId.slice(0,8)):'';
   const resultText=resolved?(resolved.error??tokenValueText(resolved.value))+' · '+spec.theme:'';
   const color=resolved&&!resolved.error&&resolved.value?.type==='color'?resolved.value:null;
   function close(focus=false){setOpen(false);if(focus)trigger.current?.focus();}
@@ -98,16 +99,16 @@ function ReferenceEditor(p:EditorProps&{spec:ReferenceSpec}){
         <span className="token-value-name">{name}</span><span className={'token-value-resolved'+(resolved?.error?' is-invalid':'')}>{resultText}</span>
       </div>
       <Button {...propsFor(p,spec.direct.count)} ref={trigger} disabled={false} className="token-value-link" aria-haspopup="dialog" aria-expanded={open} aria-pressed={linked}
-        title={!linked&&p.inheritedFrom?'Наследуется: '+p.inheritedFrom:undefined} aria-label={p.disabled?'Просмотреть дизайн-токен':linked?'Изменить привязку токена':'Привязать токен'} onClick={()=>{if(open)close(true);else{setSearch('');setOpen(true);}}}><Link2 size={14} aria-hidden="true"/></Button>
+        title={!linked&&p.inheritedFrom?translate("Наследуется: ")+p.inheritedFrom:undefined} aria-label={p.disabled?translate("Просмотреть дизайн-токен"):linked?translate("Изменить привязку токена"):translate("Привязать токен")} onClick={()=>{if(open)close(true);else{setSearch('');setOpen(true);}}}><Link2 size={14} aria-hidden="true"/></Button>
     </div>
-    <div ref={popover} className={'token-value-popover'+(p.inlineTokenPopup?' token-value-popover--inline':'')} hidden={!open} role="dialog" aria-label={spec.label+' — дизайн-токены'}>
-      <TextInput ref={searchRef} type="search" className="token-value-search" placeholder="Поиск токена" aria-label="Поиск токена" value={search} onChange={event=>setSearch(event.currentTarget.value)}/>
+    <div ref={popover} className={'token-value-popover'+(p.inlineTokenPopup?' token-value-popover--inline':'')} hidden={!open} role="dialog" aria-label={spec.label+translate(" — дизайн-токены")}>
+      <TextInput ref={searchRef} type="search" className="token-value-search" placeholder={translate("Поиск токена")} aria-label={translate("Поиск токена")} value={search} onChange={event=>setSearch(event.currentTarget.value)}/>
       <div className="token-value-choices">
-        {!matches.length&&<p className="token-value-empty">{compatible.length?'По запросу токены не найдены.':'Нет совместимых токенов.'}</p>}
+        {!matches.length&&<p className="token-value-empty">{compatible.length?translate("По запросу токены не найдены."):translate("Нет совместимых токенов.")}</p>}
         {matches.map(token=>{const result=spec.resolve(token.id),invalid=Boolean(spec.validateChoices&&result.error);return <Button key={token.id} className="token-value-option" data-invalid={String(invalid)} disabled={p.disabled||invalid} aria-pressed={linked&&token.id===tokenId}
           onClick={()=>{close(true);onEdit(['token',literal??null,token.id],'discrete');}}><span className="token-value-option-name">{token.name}</span><small className="token-value-option-preview">{result.error??tokenValueText(result.value)}</small></Button>;})}
       </div>
-      <Button className="token-value-unlink" hidden={!linked||p.disabled} onClick={()=>{if(!linked||p.disabled)return;const result=spec.resolve(tokenId);close(true);onEdit([spec.mode,spec.direct.resolvedRaw?.(result)??'', ''],'discrete');}}>Отвязать токен</Button>
+      <Button className="token-value-unlink" hidden={!linked||p.disabled} onClick={()=>{if(!linked||p.disabled)return;const result=spec.resolve(tokenId);close(true);onEdit([spec.mode,spec.direct.resolvedRaw?.(result)??'', ''],'discrete');}}>{translate("Отвязать токен")}</Button>
     </div>
   </div>;
 }
@@ -117,22 +118,22 @@ export function GradientEditor(p:EditorProps&{spec:GradientSpec}){
     onEdit(replace(raw,row+1,replace(rows[row]??null,index,next)),kind);
   }
   return <section className="gradient-editor">
-    <Labeled label="Угол (°)"><NumberInput {...propsFor(p)} step="any" value={rawText(values[0])}
+    <Labeled label={translate("Угол (°)")}><NumberInput {...propsFor(p)} step="any" value={rawText(values[0])}
       onChange={e=>onEdit(replace(raw,0,e.currentTarget.value),'input')} onBlur={e=>onEdit(replace(raw,0,e.currentTarget.value),'commit')}/></Labeled>
     {rows.map((row,index)=>{const [position,tokenId,hex,alpha]=rawArray(row);return <fieldset key={index} disabled={disabled}>
-      <legend>{'Точка '+(index+1)}</legend>
-      <Labeled label="Позиция (0–1)"><NumberInput min={0} max={1} step="any" value={rawText(position)}
+      <legend>{translate("Точка ")+(index+1)}</legend>
+      <Labeled label={translate("Позиция (0–1)")}><NumberInput min={0} max={1} step="any" value={rawText(position)}
         onChange={e=>update(index,0,e.currentTarget.value,'input')} onBlur={e=>update(index,0,e.currentTarget.value,'commit')}/></Labeled>
-      <Labeled label="Источник цвета"><select value={rawText(tokenId)} onChange={e=>update(index,1,e.currentTarget.value,'discrete')}>
-        <option value="">Цвет</option>{spec.tokens.map(([id,name])=><option key={id} value={id}>{name}</option>)}
+      <Labeled label={translate("Источник цвета")}><select value={rawText(tokenId)} onChange={e=>update(index,1,e.currentTarget.value,'discrete')}>
+        <option value="">{translate("Цвет")}</option>{spec.tokens.map(([id,name])=><option key={id} value={id}>{name}</option>)}
       </select></Labeled>
-      {!tokenId&&<><ColorPicker scope={p.scope} label={'Цвет точки '+(index+1)} value={rawText(hex)} disabled={disabled}
+      {!tokenId&&<><ColorPicker scope={p.scope} label={translate("Цвет точки ")+(index+1)} value={rawText(hex)} disabled={disabled}
         onCommit={value=>update(index,2,value,'discrete')}/>
-        <Labeled label="Alpha (0–255)"><NumberInput min={0} max={255} step={1} value={rawText(alpha)}
+        <Labeled label={translate("Alpha (0–255)")}><NumberInput min={0} max={255} step={1} value={rawText(alpha)}
           onChange={e=>update(index,3,e.currentTarget.value,'input')} onBlur={e=>update(index,3,e.currentTarget.value,'commit')}/></Labeled></>}
-      <Button type="button" disabled={disabled||rows.length<=2} onClick={()=>onEdit(values.filter((_,i)=>i!==index+1),'discrete')}>Удалить точку</Button>
+      <Button type="button" disabled={disabled||rows.length<=2} onClick={()=>onEdit(values.filter((_,i)=>i!==index+1),'discrete')}>{translate("Удалить точку")}</Button>
     </fieldset>;})}
-    <Button type="button" disabled={disabled} onClick={()=>onEdit([...values,['0.5','','#ffffff','255']],'discrete')}>Добавить точку</Button>
+    <Button type="button" disabled={disabled} onClick={()=>onEdit([...values,['0.5','','#ffffff','255']],'discrete')}>{translate("Добавить точку")}</Button>
   </section>;
 }
 function ValueEditor(p:EditorProps){
@@ -144,21 +145,21 @@ function ValueEditor(p:EditorProps){
     case 'reference':return <ReferenceEditor {...p} spec={spec}/>;
     case 'weight':{
       const mode=rawText(values[0]),value=rawText(values[1]);
-      return <><Labeled label={spec.label}><select {...propsFor(p)} aria-label={spec.label+' — пресет'} value={mode} onChange={e=>{const mode=e.currentTarget.value;onEdit([mode,mode==='Custom'?value:String(weightPresets[mode]??400)],'discrete');}}>
-        {['Normal','Medium','Semibold','Bold','Custom'].map(v=><option key={v} value={v}>{v==='Custom'?'Числовое значение':v}</option>)}</select></Labeled>
-        <NumberInput {...propsFor(p,1)} aria-label={spec.label+' — числовое значение'} hidden={mode!=='Custom'} min={1} max={1000} step={1} required value={value} onChange={e=>onEdit([mode,e.currentTarget.value],'input')} onBlur={e=>onEdit([mode,e.currentTarget.value],'commit')}/></>;
+      return <><Labeled label={spec.label}><select {...propsFor(p)} aria-label={spec.label+translate(" — пресет")} value={mode} onChange={e=>{const mode=e.currentTarget.value;onEdit([mode,mode==='Custom'?value:String(weightPresets[mode]??400)],'discrete');}}>
+        {['Normal','Medium','Semibold','Bold','Custom'].map(v=><option key={v} value={v}>{v==='Custom'?translate("Числовое значение"):v}</option>)}</select></Labeled>
+        <NumberInput {...propsFor(p,1)} aria-label={spec.label+translate(" — числовое значение")} hidden={mode!=='Custom'} min={1} max={1000} step={1} required value={value} onChange={e=>onEdit([mode,e.currentTarget.value],'input')} onBlur={e=>onEdit([mode,e.currentTarget.value],'commit')}/></>;
     }
-    case 'shadow':return <><div className="shadow-geometry">{shadowDimensions.map(([,label,min,max],index)=><Labeled key={label} label={label}><NumberInput {...propsFor(p,index)} aria-label={'Drop shadow '+label} min={min} max={max} required step="any" value={rawText(values[index])} onChange={e=>onEdit(replace(raw,index,e.currentTarget.value),'input')} onBlur={e=>onEdit(replace(raw,index,e.currentTarget.value),'commit')}/></Labeled>)}</div>
+    case 'shadow':return <><div className="shadow-geometry">{shadowDimensions.map(([,label,min,max],index)=><Labeled key={label} label={translate(label)}><NumberInput {...propsFor(p,index)} aria-label={translate("Drop shadow {0}",translate(label))} min={min} max={max} required step="any" value={rawText(values[index])} onChange={e=>onEdit(replace(raw,index,e.currentTarget.value),'input')} onBlur={e=>onEdit(replace(raw,index,e.currentTarget.value),'commit')}/></Labeled>)}</div>
       <ValueEditor {...childProps(p,spec.color,spec.nestedColor?values[4]??null:values.slice(4),4,(next,kind)=>onEdit([...values.slice(0,4),...(spec.nestedColor?[next]:rawArray(next))],kind),spec.nestedColor?baseline[4]??null:baseline.slice(4))}/></>;
     case 'token-scalar':{
       const value=rawText(raw);
       const Input=spec.fontFamily?FontFamilyInput:TextInput;
       return <div className="token-scalar-direct">
-        {spec.color&&<ColorPicker {...propsFor(p,1)} scope={p.scope} label={'Выбрать цвет '+spec.label} value={value.slice(0,7)}
+        {spec.color&&<ColorPicker {...propsFor(p,1)} scope={p.scope} label={translate("Выбрать цвет ")+spec.label} value={value.slice(0,7)}
           onCommit={hex=>onEdit(hex+(/^#[0-9a-f]{8}$/i.test(value)?value.slice(7):'FF'),'discrete')}/>}
-        {spec.weight&&<select {...propsFor(p,1)} aria-label={'Пресет толщины '+spec.label} value={['400','500','600','700'].includes(value)?value:''} onChange={e=>{if(e.currentTarget.value)onEdit(e.currentTarget.value,'discrete');}}>
+        {spec.weight&&<select {...propsFor(p,1)} aria-label={translate("Пресет толщины ")+spec.label} value={['400','500','600','700'].includes(value)?value:''} onChange={e=>{if(e.currentTarget.value)onEdit(e.currentTarget.value,'discrete');}}>
           {[['','Custom'],['400','Normal'],['500','Medium'],['600','Semibold'],['700','Bold']].map(([v,name])=><option key={v} value={v}>{name}</option>)}</select>}
-        <Input {...propsFor(p)} id={spec.inputId} autoComplete="off" aria-label={spec.inputId.startsWith('token-')?spec.label+' — значение токена':spec.label} placeholder={spec.color?'#RRGGBBAA':undefined}
+        <Input {...propsFor(p)} id={spec.inputId} autoComplete="off" aria-label={spec.inputId.startsWith('token-')?spec.label+translate(" — значение токена"):spec.label} placeholder={spec.color?'#RRGGBBAA':undefined}
           value={value} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')} onKeyDown={e=>{if(e.key==='Enter'&&!e.nativeEvent.isComposing){e.preventDefault();e.currentTarget.blur();}}}/>
       </div>;
     }

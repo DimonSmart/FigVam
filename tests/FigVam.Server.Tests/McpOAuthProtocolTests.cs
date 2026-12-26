@@ -160,14 +160,15 @@ public sealed class McpOAuthProtocolTests
         var consentCookies=browserHandler.CookieContainer.GetCookies(probe.BaseAddress!).Cast<System.Net.Cookie>()
             .Select(cookie=>new Microsoft.Playwright.Cookie { Name=cookie.Name,Value=cookie.Value,
                 Domain=new Uri(probe.BaseAddress!.AbsoluteUri).Host,Path=cookie.Path,Secure=cookie.Secure,HttpOnly=cookie.HttpOnly }).ToArray();
-        async Task<Uri> Consent(bool allow)
+        async Task<Uri> Consent(bool allow, string language = "ru")
         {
             await using var context=await chromium.NewContextAsync(new()
             {
-                IgnoreHTTPSErrors=true, Locale=allow?"en-US":"ru-RU", ColorScheme=allow?ColorScheme.Light:ColorScheme.Dark,
+                IgnoreHTTPSErrors=true, Locale="ru-RU", ColorScheme=allow?ColorScheme.Light:ColorScheme.Dark,
                 ViewportSize=allow?new() { Width=1280,Height=720 }:new() { Width=320,Height=640 }
             });
             await context.AddCookiesAsync(consentCookies);
+            if (language != "ru") await context.AddCookiesAsync([new Microsoft.Playwright.Cookie { Name="figvam-language", Value=language, Domain=probe.BaseAddress!.Host, Path="/" }]);
             var page=await context.NewPageAsync();
             var errors=new List<string>();
             page.Console+=(_,message)=>{if(message.Type=="error"&&message.Text.Contains("Content Security Policy",StringComparison.OrdinalIgnoreCase))errors.Add(message.Text);};
@@ -196,15 +197,15 @@ public sealed class McpOAuthProtocolTests
             Assert.Equal(200,response.Status);
             var csp=await response.HeaderValueAsync("content-security-policy");
             Assert.Equal("default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self' "+callbackOrigin+"; base-uri 'none'; frame-ancestors 'none'",csp);
-            Assert.Equal(allow?"en":"ru",await page.Locator("html").GetAttributeAsync("lang"));
-            Assert.Contains(allow?"Connect":"Подключить",await page.Locator("h1").InnerTextAsync());
+            Assert.Equal(language,await page.Locator("html").GetAttributeAsync("lang"));
+            Assert.Contains(language switch { "en" => "Connect", "es" => "Conectar", _ => "Подключить" },await page.Locator("h1").InnerTextAsync());
             Assert.Contains(chatGpt?"ChatGPT":"Test OAuth client",await page.Locator("h1").InnerTextAsync());
             Assert.Contains("test@example.invalid",await page.Locator(".oauth-account").InnerTextAsync());
             Assert.Equal(3,await page.Locator(".oauth-card li").CountAsync());
             Assert.Equal(allow?"rgb(255, 255, 255)":"rgb(32, 40, 54)",
                 await page.Locator(".oauth-card").EvaluateAsync<string>("el => getComputedStyle(el).backgroundColor"));
             Assert.True(await page.EvaluateAsync<bool>("document.documentElement.scrollWidth <= innerWidth"));
-            await page.GetByRole(AriaRole.Button,new() { Name=allow?"Allow access":"Отмена",Exact=true }).ClickAsync();
+            await page.GetByRole(AriaRole.Button,new() { Name=language switch { "en" => allow?"Allow access":"Cancel", "es" => allow?"Permitir acceso":"Cancelar", _ => allow?"Разрешить доступ":"Отмена" },Exact=true }).ClickAsync();
             Uri destination;
             try { destination=await received.Task.WaitAsync(TimeSpan.FromSeconds(10)); }
             catch (TimeoutException) { throw new InvalidOperationException("OAuth callback was not reached: "+string.Join("; ",errors)); }
@@ -216,7 +217,9 @@ public sealed class McpOAuthProtocolTests
         Assert.Equal("access_denied",deniedCallback["error"].ToString());
         Assert.Equal(issuer,deniedCallback["iss"].ToString());
         Assert.Equal("test-state",deniedCallback["state"].ToString());
-        var callback=QueryHelpers.ParseQuery((await Consent(true)).Query);
+        var spanishDenied=QueryHelpers.ParseQuery((await Consent(false, "es")).Query);
+        Assert.Equal("access_denied",spanishDenied["error"].ToString());
+        var callback=QueryHelpers.ParseQuery((await Consent(true, "en")).Query);
         Assert.Equal("test-state",callback["state"].ToString());
         Assert.Equal(issuer,callback["iss"].ToString());
         var code=callback["code"].ToString();Assert.NotEmpty(code);

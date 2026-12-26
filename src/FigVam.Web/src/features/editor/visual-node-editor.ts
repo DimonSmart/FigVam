@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { isTypographyField } from '../../core/tokens/token-model';
 import { typographyProperties } from '../../ui/typography-editor';
 import { borderNumber, isBorderProperty } from '../../ui/border-editor';
@@ -144,7 +145,7 @@ export function createVisualNodeEditor({
       if(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].some(name=>Object.hasOwn(properties,name))){
         const drawing=gridEditModel(),selected=drawing?.nodes.get(target.nodeId);
         if(current.documentId!==target.documentId||!drawing||drawing.revision!==current.revision||!selected||!gridPlacementFits(drawing,selected,properties)){
-          entry.rejected=true;state.error='Недопустимая область Grid или устаревшая геометрия.';updateControls();continue;
+          entry.rejected=true;state.error=translate("Недопустимая область Grid или устаревшая геометрия.");updateControls();continue;
         }
       }
       const expectedRevision = Number.isSafeInteger(current.revision)
@@ -155,14 +156,14 @@ export function createVisualNodeEditor({
       const key=scopeKey(target);if(!key)continue;
       const changes:NodeEdit[]=entry.common?commonEdits(entry):[{action:'set',nodeId:target.nodeId,properties}];
       if(!changes.length||changes.length>128){
-        entry.rejected=true;state.error='Изменение несовместимо с ограничениями выбранных элементов.';updateControls();continue;
+        entry.rejected=true;state.error=translate("Изменение несовместимо с ограничениями выбранных элементов.");updateControls();continue;
       }
       let translated:NodeEdit[]|null=entry.common?changes:null;
       if(target.authoringRoot){
         const sameComponent=current.authoringRoot===target.authoringRoot&&current.authoringVariant===target.authoringVariant;
         translated=sameComponent?authoringEdits(changes,current):null;
       }
-      if(target.authoringRoot&&!translated){entry.rejected=true;state.error='Изменение не разрешено в этом варианте или контекст компонента изменился.';updateControls();continue;}
+      if(target.authoringRoot&&!translated){entry.rejected=true;state.error=translate("Изменение не разрешено в этом варианте или контекст компонента изменился.");updateControls();continue;}
       const op:Operation= { key, command: translated?'edit-nodes':target.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
         state: 'ready', draft: state, documentId: target.documentId, screen: target.screen,
         body: { commandId: crypto.randomUUID(), ...body,...(translated?{expectedRevision,operations:translated}:{}) }, auto: true, sent };
@@ -241,7 +242,7 @@ export function createVisualNodeEditor({
         closeInaccessibleDocument(error.status);
         return;
       }
-      loadError=errorMessage(error)|| 'Не удалось загрузить профиль и свойства.';
+      loadError=errorMessage(error)|| translate("Не удалось загрузить профиль и свойства.");
       updateControls();
     });
   }
@@ -326,7 +327,7 @@ export function createVisualNodeEditor({
         const value=resolved.type==='fontFamily'?{type:'string' as const,value:resolved.value}:
           ['dimension','fontWeight','spacing'].includes(resolved.type)&&'value' in resolved&&typeof resolved.value==='number'?{type:'number' as const,value:resolved.value}:
           propertyValue(resolved);
-        if(value)inherited.set(name,{value,label:composite?.type==='token'?model.tokens.get(composite.tokenId)?.name??'Токен типографики':composite?'Типографика':style?.name??'Стиль текста'});
+        if(value)inherited.set(name,{value,label:composite?.type==='token'?model.tokens.get(composite.tokenId)?.name??translate("Токен типографики"):composite?translate("Типографика"):style?.name??translate("Стиль текста")});
       }
       return inherited;
     }
@@ -369,7 +370,7 @@ export function createVisualNodeEditor({
       if(!previous||previous.signature!==signature){
         const spec=createNodeValueSpec(name,controlDefinition,model,initial,prefix);
         if(prefix==='visual-property'&&definition.type==='StyleReference'&&spec.kind==='scalar')spec.manageStyle=true;
-        if(canClearBorderStyle&&spec.kind==='scalar'&&spec.choices?.length)spec.placeholder='Без стиля';
+        if(canClearBorderStyle&&spec.kind==='scalar'&&spec.choices?.length)spec.placeholder=translate("Без стиля");
         if(prefix==='visual-property'&&definition.type==='Asset'&&spec.kind==='scalar'&&!canClearImage)spec.required=true;
         field={...createValueField(spec,prefix+'-'+name,{onEdit:update,validateInitial:values?.[name]?.type==='token'}),signature,valueSignature};
         function update(kind:EditKind){
@@ -433,8 +434,8 @@ export function createVisualNodeEditor({
                     if(!state.values.has(name)&&sameRaw(other.readBaseline(),raw))state.values.delete(otherName);
                     else state.values.set(otherName,raw);
                     scheduleApply(state,otherName,other,discrete);}
-                }else{scheduleApply(state,name,undefined);state.error='Изменение нарушает ограничения пропорций.';updateControls();return;}
-              }else{scheduleApply(state,name,undefined);state.error='Для сохранения пропорций оба размера должны быть числовыми, без привязок к токенам.';updateControls();return;}
+                }else{scheduleApply(state,name,undefined);state.error=translate("Изменение нарушает ограничения пропорций.");updateControls();return;}
+              }else{scheduleApply(state,name,undefined);state.error=translate("Для сохранения пропорций оба размера должны быть числовыми, без привязок к токенам.");updateControls();return;}
             }
             scheduleApply(state, name, field, discrete);
           }
@@ -606,22 +607,22 @@ export function createVisualNodeEditor({
       !palette?.values.has(name) || field.validate(false).value !== undefined);
     addDisabled=paletteBlocked||!validParent||!requiredReady||!optionalReady;
     const autoEntry = inspector?automatic.get(inspector):undefined;
-    models.canvasFeedback.publish({error:canvas?.error||'',status:op?.canvas?operationStatus(op,'Сохранение геометрии…'):canvas?.status||'',retryHidden:!editable||!op?.canvas||!retryable(op),retry:()=>retryOperation(false)});
+    models.canvasFeedback.publish({error:canvas?.error||'',status:op?.canvas?operationStatus(op,translate("Сохранение геометрии…")):canvas?.status||'',retryHidden:!editable||!op?.canvas||!retryable(op),retry:()=>retryOperation(false)});
     const defaults = model?.kinds.get(palette?.kind??'')?.properties;
     const geometry = ['width', 'height', 'x', 'y'].map(name => definitionValue(defaults?.[name]?.defaultValue));
     const geometryHint = geometry.every(Number.isFinite) ?
-      `Размер ${geometry[0]} × ${geometry[1]}, положение X ${geometry[2]}, Y ${geometry[3]}.` : '';
-    const loading = scopeKey(context) && !model && !loadError ? 'Загрузка профиля…' : '';
+      translate("Размер {0} × {1}, положение X {2}, Y {3}.",geometry[0],geometry[1],geometry[2],geometry[3]) : '';
+    const loading = scopeKey(context) && !model && !loadError ? translate("Загрузка профиля…") : '';
     const paletteStatus = !validParent && model?.kinds.size ?
-      'Выбранный слой не допускает дочерние элементы. Укажите экран или выберите контейнер.' :
-      model && !model.kinds.size ? 'Профиль документа не содержит визуальных видов.' : geometryHint;
-    const kinds=[...model?.kinds.keys()??[]],parents=context.screen?[{value:context.authoringRoot??context.screen,text:context.authoringRoot?'Корень компонента':'Выбранный экран'}]:[];
-    if(node&&context.selection&&node.id!==context.authoringRoot)parents.push({value:node.id,text:`Выбранный слой · ${context.selection.name?.trim()||context.selection.kind}`});
+      translate("Выбранный слой не допускает дочерние элементы. Укажите экран или выберите контейнер.") :
+      model && !model.kinds.size ? translate("Профиль документа не содержит визуальных видов.") : geometryHint;
+    const kinds=[...model?.kinds.keys()??[]],parents=context.screen?[{value:context.authoringRoot??context.screen,text:context.authoringRoot?translate("Корень компонента"):translate("Выбранный экран")}]:[];
+    if(node&&context.selection&&node.id!==context.authoringRoot)parents.push({value:node.id,text:translate("Выбранный слой · {0}",context.selection.name?.trim()||context.selection.kind)});
     const hidden=!scopeKey(context)||!editable,formHidden=!model?.kinds.size;
     models.palette.publish({hidden,formHidden,blocked:paletteBlocked,addDisabled,kind:palette?.kind??'',kinds,parent:currentParent(),parents,optionalHidden,optionalOpen,
       Required:models.required.Component,Optional:models.optional.Component,changeKind,changeParent,toggleOptional:open=>{optionalOpen=open;},submit:submitPalette,
       loadRetryHidden:!loadError,loadRetry:retryLoad,retryHidden:!editable||!adding||!retryable(op),retry:()=>retryOperation(false),
-      error:loadError||palette?.error||'',status:adding?operationStatus(op,'Добавление элемента…'):loading||[palette?.status,paletteStatus].filter(Boolean).join(' ')});
+      error:loadError||palette?.error||'',status:adding?operationStatus(op,translate("Добавление элемента…")):loading||[palette?.status,paletteStatus].filter(Boolean).join(' ')});
     const single=(context.selectedIds?.length??0)<=1;
     const tabInspector:TabInspectorProps|undefined = single&&node?.tabControl&&context.documentId&&context.revision!==null&&!context.variantId?{
       nodeId:node.id,config:node.tabControl,targetKey:context.usageTarget?.kind==='TabItemTemplate'?context.usageTarget.targetKey:undefined,showCommon:context.usageTarget?.kind==='TabHeaderTemplate',documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!(model&&inheritedLock(model,node.id)),openTemplate,openPlayground,
@@ -650,14 +651,14 @@ export function createVisualNodeEditor({
     models.inspectorPanel.publish({retrySync:op?.state==='sync',repeaterInspector,tabInspector,controlTemplateInspector,componentSource,hidden:!scopeKey(context)||!context.selection&&!componentSource?.authoringRoot,formHidden:!node||!model?.kinds.has(node.kind)||!single,blocked,resetHidden:!editable||!inspector?.values.size,
       Fields:models.inspector.Component,submit:()=>finishApply(inspector),reset:resetInspector,loadRetryHidden:!loadError,loadRetry:retryLoad,
       retryHidden:!editable||!(editing&&retryable(op)||autoEntry?.rejected&&autoEntry.fields.size),retry:()=>retryOperation(true),error:loadError||inspector?.error||'',
-      status:editing?operationStatus(op,'Сохранение свойств…'):loading||(autoEntry?.fields.size&&!autoEntry.rejected?'Сохранение свойств…':inspector?.status||'')});
+      status:editing?operationStatus(op,translate("Сохранение свойств…")):loading||(autoEntry?.fields.size&&!autoEntry.rejected?translate("Сохранение свойств…"):inspector?.status||'')});
     publishCommonProperties(!editable||Boolean(op&&!op.auto));
     publishVisualActions(blocked);
     onDrawingToolsChanged(!hidden&&!formHidden&&!paletteBlocked?kinds:[]);
   }
 
   function operationStatus(op:Operation|undefined,pending:string) {
-    return op?.state==='sync'?'Команда подтверждена. Повторите обновление.':op?.state === 'uncertain' ? 'Подтверждение не получено. Повторите ту же команду.' : pending;
+    return op?.state==='sync'?translate("Команда подтверждена. Повторите обновление."):op?.state === 'uncertain' ? translate("Подтверждение не получено. Повторите ту же команду.") : pending;
   }
 
   function readProperties(fields:ReadonlyMap<string,Field>,names:Iterable<string>):NodeProperties|null{
@@ -781,7 +782,7 @@ export function createVisualNodeEditor({
         catch(error){operations.delete(op.key);op.draft.error=errorMessage(error);const entry=automatic.get(op.draft);if(entry)entry.rejected=true;return;}
       }
       const outcome=await op.mutation.execute({request,isCurrent:current,
-        validate:ack=>{if(op.command==='component-authoring')return;if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError('Некорректное подтверждение элемента');},
+        validate:ack=>{if(op.command==='component-authoring')return;if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError(translate("Некорректное подтверждение элемента"));},
         synchronize:async ack=>{
           const view=getContext();
           const activeDocument=visible(view)&&canEdit(view.documentRole);
@@ -819,7 +820,7 @@ export function createVisualNodeEditor({
         op.draft.values.clear();
         op.draft.coordinateParentId = undefined;
       }
-      op.draft.status = adding ? 'Элемент добавлен.' : op.canvas ? 'Геометрия сохранена.' : 'Свойства сохранены.';
+      op.draft.status = adding ? translate("Элемент добавлен.") : op.canvas ? translate("Геометрия сохранена.") : translate("Свойства сохранены.");
       if (visible(view) && scopeKey(view) === op.key && (!op.auto || resolvedModelKey === modelKey)) render();
     } catch (error) {
       if (!(error instanceof ApiError) || classifyCommandFailure(error,current())==='uncertain') op.state = 'uncertain';

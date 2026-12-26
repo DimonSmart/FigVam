@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import type { AuthPolicy } from '../../api/auth-client.js';
 import { ApiError } from '../../api/api-client.js';
 import { contiguousChanges, decodeCommittedChange, type CommittedChange } from '../../app/change-impact';
@@ -58,22 +59,22 @@ export function createDocumentCollaboration({
       if (!pending.length || !active()) { pending.length = 0; return; }
       const batch = pending.splice(0, pending.length);
       const current = workspace.revision;
-      if (!isRevision(current)) throw new Error('Некорректная текущая ревизия');
+      if (!isRevision(current)) throw new Error(translate("Некорректная текущая ревизия"));
       const target = Math.max(...batch.map(change => change.revision));
       if (target <= current) return;
       const changes = contiguousChanges(id, current, target, batch);
-      if (!changes) throw new Error('Пропуск ревизии');
+      if (!changes) throw new Error(translate("Пропуск ревизии"));
       await readRevision(signal, target, changes);
-      if (active() && (workspace.revision ?? -1) < target) throw new Error('Не удалось применить ревизию');
-      if (active()) onConnectionStatus('Подключено · изменения участников получаются автоматически.', 'connected');
+      if (active() && (workspace.revision ?? -1) < target) throw new Error(translate("Не удалось применить ревизию"));
+      if (active()) onConnectionStatus(translate("Подключено · изменения участников получаются автоматически."), 'connected');
     }
     async function frame(raw: string) {
       const data = raw.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
       if (!data || !active()) return;
       const event: unknown = JSON.parse(data);
-      if (!isRecord(event) || typeof event.code !== 'string') throw new Error('Некорректное событие');
+      if (!isRecord(event) || typeof event.code !== 'string') throw new Error(translate("Некорректное событие"));
       if (event.code === 'FORBIDDEN') throw new ApiError(403, {});
-      if (event.code === 'RECONNECT_REQUIRED') throw new Error('Требуется восстановление');
+      if (event.code === 'RECONNECT_REQUIRED') throw new Error(translate("Требуется восстановление"));
       if (event.code === 'PRESENCE') { onPresence?.(event); return; }
       if (event.code !== 'CHANGE') {
         await flushChanges();
@@ -82,7 +83,7 @@ export function createDocumentCollaboration({
       }
       const change = decodeCommittedChange(event.change, id);
       if (!change || !isRevision(event.revision) || event.revision !== change.revision)
-        throw new Error('Некорректное событие');
+        throw new Error(translate("Некорректное событие"));
       if (change.revision <= (workspace.revision ?? -1)) return;
       // Coalesce frames already received in a transport chunk. Never wait for
       // additional network data before publishing and never buffer unboundedly.
@@ -97,10 +98,10 @@ export function createDocumentCollaboration({
       try {
         pending.length = 0;
         onRecovering?.();
-        onConnectionStatus('Восстановление соединения…', 'recovering');
+        onConnectionStatus(translate("Восстановление соединения…"), 'recovering');
         const recovery = await request(`${base}/reconnect?lastSeenRevision=${workspace.revision}`, {}, signal);
         if (!active()) return;
-        if (!isRecord(recovery) || typeof recovery.code !== 'string' || !['EVENTS', 'SNAPSHOT'].includes(recovery.code) || !isRevision(recovery.revision) || !isRevision(workspace.revision)) throw new Error('Некорректный ответ восстановления');
+        if (!isRecord(recovery) || typeof recovery.code !== 'string' || !['EVENTS', 'SNAPSHOT'].includes(recovery.code) || !isRevision(recovery.revision) || !isRevision(workspace.revision)) throw new Error(translate("Некорректный ответ восстановления"));
         if (recovery.revision > workspace.revision) {
           const changes = recovery.code === 'EVENTS' && Array.isArray(recovery.events)
             ? contiguousChanges(id, workspace.revision, recovery.revision, recovery.events) : null;
@@ -108,7 +109,7 @@ export function createDocumentCollaboration({
           await readRevision(signal, recovery.revision, changes ?? undefined);
         }
         if (!active()) return;
-        if ((workspace.revision ?? -1) < recovery.revision) throw new Error('Не удалось восстановить ревизию');
+        if ((workspace.revision ?? -1) < recovery.revision) throw new Error(translate("Не удалось восстановить ревизию"));
         const response = await fetch(`${base}/events?lastSeenRevision=${workspace.revision}`, {
           signal, cache: 'no-store', credentials: auth.credentialsMode(), redirect: 'error', headers: {...auth.authHeaders(workspace.token ?? ''), 'X-FigVam-Presence': '1'}
         });
@@ -116,13 +117,13 @@ export function createDocumentCollaboration({
         if (!active()) return;
         if (response.status === 401) { onUnauthorized(); return; }
         if (!response.ok) { throw new ApiError(response.status, {}); }
-        if (!response.headers.get('content-type')?.startsWith('text/event-stream')) throw new Error('Некорректный поток');
-        if (!body) throw new Error('Пустой поток');
+        if (!response.headers.get('content-type')?.startsWith('text/event-stream')) throw new Error(translate("Некорректный поток"));
+        if (!body) throw new Error(translate("Пустой поток"));
         reader = body.getReader();
         signal.addEventListener('abort', cancelReader, { once: true });
         const decoder = new TextDecoder(); let buffer = '';
         onConnected?.();
-        onConnectionStatus('Подключено · изменения участников получаются автоматически.', 'connected');
+        onConnectionStatus(translate("Подключено · изменения участников получаются автоматически."), 'connected');
         delay = 1000;
         while (active()) {
           const chunk = await reader.read();
@@ -133,7 +134,7 @@ export function createDocumentCollaboration({
           while ((boundary = buffer.indexOf('\n\n')) >= 0) {
             const raw = buffer.slice(0, boundary); buffer = buffer.slice(boundary + 2); await frame(raw);
           }
-          if (buffer.length > 1048576) throw new Error('Слишком большое событие');
+          if (buffer.length > 1048576) throw new Error(translate("Слишком большое событие"));
           await flushChanges();
         }
       } catch (error) {
@@ -152,7 +153,7 @@ export function createDocumentCollaboration({
       }
       if (!active()) return;
       onRecovering?.();
-      onConnectionStatus('Связь прервана · повторное подключение автоматически. Показана последняя полученная ревизия.', 'offline');
+      onConnectionStatus(translate("Связь прервана · повторное подключение автоматически. Показана последняя полученная ревизия."), 'offline');
       if (!active()) return;
       await new Promise<void>(resolve => {
         const done = () => { clearTimeout(timer); signal.removeEventListener('abort', done); resolve(); };

@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { components } from './schema.generated';
 
 /** Decode the actual JSON response; OpenAPI's number|string also describes accepted request representations. */
@@ -23,12 +24,12 @@ export type DocumentListResponse = Pick<WireDocumentListResponse, 'nextCursor'> 
 
 function record(value: unknown): Record<string, unknown> {
   if (typeof value !== 'object' || value === null || Array.isArray(value))
-    throw new TypeError('Некорректный ответ списка документов');
+    throw new TypeError(translate("Некорректный ответ списка документов"));
   return value as Record<string, unknown>;
 }
 
 function string(value: unknown): string {
-  if (typeof value !== 'string') throw new TypeError('Некорректный ответ списка документов');
+  if (typeof value !== 'string') throw new TypeError(translate("Некорректный ответ списка документов"));
   return value;
 }
 
@@ -39,14 +40,14 @@ function optionalString(value: unknown): string | null {
 function optionalNumber(value: unknown): number | null {
   if (value == null) return null;
   if (typeof value !== 'number' || !Number.isFinite(value))
-    throw new TypeError('Некорректный ответ списка документов');
+    throw new TypeError(translate("Некорректный ответ списка документов"));
   return value;
 }
 
 function optionalBytes(value: unknown): number | null {
   const size = optionalNumber(value);
   if (size !== null && (!Number.isSafeInteger(size) || size < 0))
-    throw new TypeError('Некорректный размер документа');
+    throw new TypeError(translate("Некорректный размер документа"));
   return size;
 }
 
@@ -54,7 +55,7 @@ export type UserStorageUsage = { ownedStorageBytes: number | null; userQuotaByte
 export function parseUserStorageUsage(value: unknown): UserStorageUsage {
   const data = record(value);
   const userQuotaBytes = optionalBytes(data.userQuotaBytes);
-  if (userQuotaBytes === 0) throw new TypeError('Некорректная квота хранилища');
+  if (userQuotaBytes === 0) throw new TypeError(translate("Некорректная квота хранилища"));
   return { ownedStorageBytes: optionalBytes(data.ownedStorageBytes), userQuotaBytes,
     ...(typeof data.readOnly === 'boolean' ? {readOnly:data.readOnly} : {}),
     ...(typeof data.canMaintain === 'boolean' ? {canMaintain:data.canMaintain} : {}),
@@ -65,7 +66,7 @@ export function parseUserStorageUsage(value: unknown): UserStorageUsage {
 
 export function parseDocumentList(value: unknown): DocumentListResponse {
   const response = record(value);
-  if (!Array.isArray(response.items)) throw new TypeError('Некорректный ответ списка документов');
+  if (!Array.isArray(response.items)) throw new TypeError(translate("Некорректный ответ списка документов"));
   return {
     items: response.items.map((value: unknown) => {
       const item = record(value);

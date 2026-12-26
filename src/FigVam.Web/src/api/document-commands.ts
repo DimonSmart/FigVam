@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { ApiError } from './api-client';
 import { array, requiredRecord, text } from './decode';
 import type { paths, components } from './schema.generated';
@@ -25,7 +26,7 @@ export function decodeCommandConfirmation(raw: unknown, documentId: string, comm
   if (value.status !== 'ACCEPTED' || typeof value.revision !== 'number' || !Number.isSafeInteger(value.revision) || value.revision < 0 ||
       text(value.documentId).toLowerCase() !== documentId.toLowerCase() ||
       text(value.commandId).toLowerCase() !== commandId.toLowerCase())
-    throw new TypeError('Некорректное подтверждение команды.');
+    throw new TypeError(translate("Некорректное подтверждение команды."));
   const nullableId = (id: unknown) => id === null ? null : text(id);
   return {status: value.status, documentId: text(value.documentId), commandId: text(value.commandId),
     revision: value.revision, pageId: nullableId(value.pageId), screenId: nullableId(value.screenId),

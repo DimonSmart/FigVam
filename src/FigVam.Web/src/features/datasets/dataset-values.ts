@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 export type Json = null | boolean | number | string | Json[] | { [key:string]: Json };
 export type Row = { [key:string]:Json };
 export type Parsed = {valid:true;value:Json;rows:Row[]|null;lossless:boolean}|{valid:false;error:string};
@@ -33,12 +34,12 @@ function countProperties(value:Json):number {
   return 0;
 }
 export function parseFixture(text:string):Parsed {
-  if(new TextEncoder().encode(text).length>65536)return {valid:false,error:'Максимальный размер JSON — 64 КиБ.'};
+  if(new TextEncoder().encode(text).length>65536)return {valid:false,error:translate("Максимальный размер JSON — 64 КиБ.")};
   try{
     const value=JSON.parse(text) as Json;
     const source=inspect(text);
-    if(source.maxDepth>32)return {valid:false,error:'Максимальная глубина JSON — 32.'};
-    if(source.properties!==countProperties(value))return {valid:false,error:'JSON содержит повторяющиеся ключи.'};
+    if(source.maxDepth>32)return {valid:false,error:translate("Максимальная глубина JSON — 32.")};
+    if(source.properties!==countProperties(value))return {valid:false,error:translate("JSON содержит повторяющиеся ключи.")};
     const result=inspect(JSON.stringify(value));
     const lossless=JSON.stringify(source.numbers)===JSON.stringify(result.numbers);
     return {valid:true,value,lossless,rows:lossless&&Array.isArray(value)&&value.every(object)?value:null};
@@ -58,7 +59,7 @@ export function setCell(rows:readonly Row[],index:number,key:string,value:Json|u
 }
 export function renameColumn(rows:readonly Row[],oldKey:string,newKey:string):Row[]{
   if(oldKey===newKey)return [...rows];
-  if(columns(rows).includes(newKey))throw new Error('Поле с таким именем уже существует.');
+  if(columns(rows).includes(newKey))throw new Error(translate("Поле с таким именем уже существует."));
   return rows.map(row=>Object.fromEntries(Object.entries(row).map(([key,value])=>[key===oldKey?newKey:key,value])));
 }
 export const jsonType=(v:Json|undefined)=>v===undefined?'missing':v===null?'null':Array.isArray(v)?'array':typeof v;
@@ -117,32 +118,32 @@ export function bindingIssue(root:Json,binding:BindingShape):string|null{
   for(const segment of binding.path){
     if(segment.type==='property'){
       if(value===undefined)break;
-      if(!object(value))return 'Путь требует объект.';
+      if(!object(value))return translate("Путь требует объект.");
       value=typeof segment.name==='string'&&Object.hasOwn(value,segment.name)?value[segment.name]:undefined;
     }else if(segment.type==='index'){
       if(value===undefined)break;
-      if(!Array.isArray(value))return 'Путь требует массив.';
+      if(!Array.isArray(value))return translate("Путь требует массив.");
       value=value[Number(segment.index)];
-    }else return 'Неизвестный сегмент пути.';
+    }else return translate("Неизвестный сегмент пути.");
   }
   const op=binding.operation??0;
   if(op===3)return null; // IsPresent intentionally accepts missing.
-  if(value===undefined)return 'Отсутствует значение.';
+  if(value===undefined)return translate("Отсутствует значение.");
   if(op===4)return null; // IsNull accepts any present type.
-  if(op===1||op===2)return Array.isArray(value)?null:'Операция требует массив.';
+  if(op===1||op===2)return Array.isArray(value)?null:translate("Операция требует массив.");
   const expected=['any','string','number','boolean','object','array'][binding.expectedType??0];
-  return expected==='any'||jsonType(value)===expected?null:'Несовместимый тип значения.';
+  return expected==='any'||jsonType(value)===expected?null:translate("Несовместимый тип значения.");
 }
 export function usageIssue(root:Json,binding:BindingShape,source?:BindingShape|null):string|null{
   if(!source)return bindingIssue(root,binding);
   const error=bindingIssue(root,source);
   if(error)return error;
   const rows=valueAt(root,source.path);
-  if(!Array.isArray(rows))return 'Источник коллекции должен быть массивом.';
-  if(rows.length>1000)return 'Коллекция превышает лимит записей.';
+  if(!Array.isArray(rows))return translate("Источник коллекции должен быть массивом.");
+  if(rows.length>1000)return translate("Коллекция превышает лимит записей.");
   for(let i=0;i<rows.length;i++){
     const issue=bindingIssue(rows[i]!,binding);
-    if(issue)return 'Запись '+(i+1)+': '+issue;
+    if(issue)return translate("Запись ")+(i+1)+': '+issue;
   }
   return null;
 }
@@ -152,33 +153,33 @@ export function usageIssue(root:Json,binding:BindingShape,source?:BindingShape|n
 // for the final conversion and document-wide limits.
 export function previewCsv(csv:string):{valid:true;rows:number;fields:number}|{valid:false;error:string}{
   const bad=(error:string)=>({valid:false as const,error});
-  if(!csv||csv.charCodeAt(0)===0xfeff)return bad('CSV пуст или содержит BOM.');
-  if(new TextEncoder().encode(csv).length>65536)return bad('Максимальный размер CSV — 64 КиБ.');
+  if(!csv||csv.charCodeAt(0)===0xfeff)return bad(translate("CSV пуст или содержит BOM."));
+  if(new TextEncoder().encode(csv).length>65536)return bad(translate("Максимальный размер CSV — 64 КиБ."));
   const rows:string[][]=[];let row:string[]=[],field='',quoted=false,closed=false,start=true;
   const finish=()=>{row.push(field);field='';start=true;closed=false;};
   for(let i=0;i<csv.length;i++){
     const c=csv[i]!;
     if(quoted){
       if(c==='"'){if(csv[i+1]==='"'){field+='"';i++;}else{quoted=false;closed=true;}}
-      else if(c==='\r'){if(csv[i+1]!=='\n')return bad('Некорректный перевод строки.');field+='\r\n';i++;}
-      else if(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(c))return bad('Недопустимый символ CSV.');
+      else if(c==='\r'){if(csv[i+1]!=='\n')return bad(translate("Некорректный перевод строки."));field+='\r\n';i++;}
+      else if(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(c))return bad(translate("Недопустимый символ CSV."));
       else field+=c;
       continue;
     }
-    if(c==='"'){if(!start||closed)return bad('Некорректные кавычки CSV.');quoted=true;start=false;continue;}
+    if(c==='"'){if(!start||closed)return bad(translate("Некорректные кавычки CSV."));quoted=true;start=false;continue;}
     if(c===','||c==='\n'||c==='\r'){
-      if(c==='\r'&&csv[++i]!=='\n')return bad('Некорректный перевод строки.');
+      if(c==='\r'&&csv[++i]!=='\n')return bad(translate("Некорректный перевод строки."));
       finish();if(c!==','){rows.push(row);row=[];}continue;
     }
-    if(closed||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(c))return bad('Некорректное поле CSV.');
+    if(closed||/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(c))return bad(translate("Некорректное поле CSV."));
     field+=c;start=false;
   }
-  if(quoted)return bad('Незакрытые кавычки CSV.');
+  if(quoted)return bad(translate("Незакрытые кавычки CSV."));
   if(row.length||field.length||!start||closed){finish();rows.push(row);}
-  const headers=rows[0];if(!headers||headers.some(h=>!h.trim())||new Set(headers).size!==headers.length)return bad('Нужны уникальные непустые имена полей.');
-  if(rows.slice(1).some(r=>r.length!==headers.length))return bad('Количество значений в записи не совпадает с заголовком.');
+  const headers=rows[0];if(!headers||headers.some(h=>!h.trim())||new Set(headers).size!==headers.length)return bad(translate("Нужны уникальные непустые имена полей."));
+  if(rows.slice(1).some(r=>r.length!==headers.length))return bad(translate("Количество значений в записи не совпадает с заголовком."));
   const json=JSON.stringify(rows.slice(1).map(r=>Object.fromEntries(headers.map((h,i)=>[h,r[i]!]))));
-  if(new TextEncoder().encode(json).length>65536)return bad('Преобразованный JSON превышает 64 КиБ.');
+  if(new TextEncoder().encode(json).length>65536)return bad(translate("Преобразованный JSON превышает 64 КиБ."));
   return {valid:true,rows:rows.length-1,fields:headers.length};
 }
 
@@ -237,9 +238,9 @@ export function fixtureRanges(text:string):Map<string,{start:number;end:number}>
 }
 export function replaceTableValue(text:string,path:Segment[],value:Json):string{
   const parsed=parseFixture(text);
-  if(!parsed.valid||!parsed.lossless)throw new Error('Небезопасное изменение JSON.');
+  if(!parsed.valid||!parsed.lossless)throw new Error(translate("Небезопасное изменение JSON."));
   const range=fixtureRanges(text).get(pathKey(path));
-  if(!range)throw new Error('Источник таблицы больше не существует.');
+  if(!range)throw new Error(translate("Источник таблицы больше не существует."));
   return text.slice(0,range.start)+JSON.stringify(value)+text.slice(range.end);
 }
 

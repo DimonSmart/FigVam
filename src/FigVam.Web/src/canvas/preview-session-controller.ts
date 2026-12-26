@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { ApiClient } from '../api/api-client';
 import { ApiError } from '../api/api-client';
 import { requiredRecord, text } from '../api/decode';
@@ -58,7 +59,7 @@ export class PreviewSessionController {
     if (!sessionId || !Number.isSafeInteger(version) || version < 0 ||
         preview.documentId !== scope.documentId || Number(preview.revision) !== revision ||
         scope.sessionId && scope.sessionId !== sessionId)
-      throw new Error('Получен некорректный результат Preview.');
+      throw new Error(translate("Получен некорректный результат Preview."));
     const partStates = Array.isArray(result.partStates) ? result.partStates as Schema['ControlPartStateOverride'][] : [];
     const playgroundEvents=Array.isArray(result.playgroundEvents)?result.playgroundEvents as Schema['PlaygroundEventEntry'][]:undefined;
     return { sessionId, version, preview, partStates, ...(playgroundEvents?{playgroundEvents}:{}),
@@ -140,7 +141,7 @@ export class PreviewSessionController {
     try {
       const state = this.decode(scope, await this.request(path, {}, scope.abort.signal));
       if (scope.state && state.version < scope.state.version)
-        throw new Error('Получена устаревшая версия сессии Preview.');
+        throw new Error(translate("Получена устаревшая версия сессии Preview."));
       scope.state = state;
       scope.needsReconcile = false;
     } catch (error) {
@@ -152,7 +153,7 @@ export class PreviewSessionController {
   private enqueue(command: Omit<Schema['PreviewSessionCommand'], 'operationId' | 'expectedVersion' | 'revision'> &
     { revision?: number }): Promise<ConfirmedPreviewSession> {
     const scope = this.scope;
-    if (!scope) return Promise.reject(new Error('Preview session is not open.'));
+    if (!scope) return Promise.reject(new Error(translate("Preview session is not open.")));
     const operationId = crypto.randomUUID();
     // SetState replaces the visual flags for a single address. Supersede only
     // unsent states for that address within a contiguous visual segment. A
@@ -174,7 +175,7 @@ export class PreviewSessionController {
         throw cancelled();
       }
       if (scope.startFailure) throw scope.startFailure.error;
-      if (!scope.state) throw new Error('Preview session could not be started.');
+      if (!scope.state) throw new Error(translate("Preview session could not be started."));
       const path = `${this.path(scope)}/${scope.state.sessionId}`;
       if (scope.needsReconcile) await this.reconcile(scope, path);
       if (this.scope !== scope || scope.abort.signal.aborted) throw cancelled();
@@ -206,10 +207,10 @@ export class PreviewSessionController {
             !Number.isSafeInteger(completed) || completed < 0 || completed > requested ||
             (receipt.simulationStatus === 'Completed' ? completed !== requested :
               receipt.simulationStatus !== 'Rejected' || completed >= requested)))
-          throw new Error('Получен некорректный результат взаимодействия Preview.');
+          throw new Error(translate("Получен некорректный результат взаимодействия Preview."));
         const nextVersion = expectedVersion + (receipt?.simulationStatus === 'Rejected' && completed === 0 ? 0 : 1);
         if (state.version !== nextVersion)
-          throw new Error('Получена некорректная версия сессии Preview.');
+          throw new Error(translate("Получена некорректная версия сессии Preview."));
         if (revision != null) scope.revision = revision;
         return scope.state = state;
       } catch (error) {

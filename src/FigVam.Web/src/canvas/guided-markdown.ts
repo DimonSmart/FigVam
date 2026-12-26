@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { guidedAlias, type GuidedBinding, type GuidedMarkdown, type GuidedScenario } from './guided-preview';
 
 export function suggestedGuidedAlias(label:string, bindings:Record<string,GuidedBinding>, binding:GuidedBinding){
@@ -41,5 +42,5 @@ export function writeGuidedMarkdown(scenario:GuidedScenario,names:ReadonlyMap<st
     return ['## '+(step.heading??'—'),...(captionIsPlain?[step.text]:[]),
       ...(commands.length?['\x60\x60\x60figvam',...commands,'\x60\x60\x60']:[])].join('\n');
   });
-  return {text:['# '+(scenario.name.trim()||'Новый сценарий'),...sections].join('\n\n')+'\n',bindings:Object.fromEntries(active)};
+  return {text:['# '+(scenario.name.trim()||translate("Новый сценарий")),...sections].join('\n\n')+'\n',bindings:Object.fromEntries(active)};
 }

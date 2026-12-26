@@ -101,7 +101,7 @@ test('authoring isolates source nodes, resolves variants and restores the former
   await page.locator('#layers [data-id="'+childId+'"]').click();
   await expect(page.locator('.component-authoring-bar')).toContainText('Hover');
   await expect(page.locator('#visual-properties').getByText('Параметр: Title',{exact:true})).toBeVisible();
-  await variants.getByRole('button',{name:'Base',exact:true}).click();
+  await variants.getByRole('button',{name:'Базовый',exact:true}).click();
   await expect(canvas.locator('[data-visual-node="'+childId+'"]')).toContainText('Base title');
   await page.getByRole('button',{name:'← Назад',exact:true}).click();
   await expect(page.locator('.component-authoring-bar')).toHaveCount(0);
@@ -154,7 +154,7 @@ test('CV-01 CV-10 CV-13 CV-32 UX-007: library renders a readable authored varian
       expect(measured.textRoom).toBeGreaterThanOrEqual(measured.selectedTextWidth);
       expect(measured.fitsToolbar).toBeTruthy();
     }
-    await expectReadableSelection('Base');
+    await expectReadableSelection('Базовый');
     await picker.selectOption({label:'Hover'});
     await expectReadableSelection('Hover');
     await toolbar.screenshot({path:testInfo.outputPath('component-catalog-variant-sidebar.png'),animations:'disabled'});
@@ -195,7 +195,7 @@ test('Playground edits component parameters and variants without changing the so
   await expect(panel.locator('.playground-public-parameters')).toBeVisible();
   await expect(panel.getByRole('button',{name:/Размер контейнера:/})).toBeVisible();
   await expect(panel.getByLabel('Ширина Playground')).toBeHidden();
-  await expect(panel.getByLabel('Runtime Inspector')).toBeHidden();
+  await expect(panel.getByLabel('Инспектор Runtime')).toBeHidden();
   await expect(viewport).toContainText('Base title');
   const originalSession=await viewport.getAttribute('data-preview-session-id');
   await show(page,'playground-settings');
@@ -203,15 +203,15 @@ test('Playground edits component parameters and variants without changing the so
   await expect(settingsClose).toBeFocused();
   await settingsClose.press('Escape');
   await expect(panel).toBeVisible();
-  await expect(panel.getByLabel('Runtime Inspector')).toBeHidden();
+  await expect(panel.getByLabel('Инспектор Runtime')).toBeHidden();
   await expect(settingsClose).toBeFocused();
   await expect(viewport).toHaveAttribute('data-preview-session-id',originalSession);
   await show(page,'playground-settings');
   await page.getByRole('group',{name:'Быстрые настройки Playground'}).getByLabel('Вариант',{exact:true}).selectOption(variantId);await expect(viewport).toContainText('Hover title');
-  const runtimeInspector=panel.getByLabel('Runtime Inspector',{exact:true});
+  const runtimeInspector=panel.getByLabel('Инспектор Runtime',{exact:true});
   const titleTarget=runtimeInspector.locator('option').filter({hasText:'Title'}).first();
   await runtimeInspector.selectOption((await titleTarget.getAttribute('value'))??'');
-  const effectiveProperties=panel.getByLabel('Effective properties',{exact:true});
+  const effectiveProperties=panel.getByLabel('Действующие свойства',{exact:true});
   await expect(effectiveProperties).toContainText('Hover title');
   await expect(effectiveProperties).toContainText('Параметр компонента');
   await expect(effectiveProperties).toContainText(`variantId=${variantId}`);
@@ -505,7 +505,7 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   await expect(field).toHaveValue(changed);
   const firstSessionId=await viewport.getAttribute('data-preview-session-id');
   await page.locator('#close-preview').click();
-  await expect(page.getByRole('region',{name:/^Component Playground/})).toHaveCount(0);
+  await expect(page.getByRole('region',{name:/^Playground компонента/})).toHaveCount(0);
   expect((await request.get(base+'/preview/sessions/'+firstSessionId,{headers})).status()).toBe(404);
   const after=await request.get(base+'/components/'+gallery.source,{headers});
   expect(await after.json()).toEqual(component);
@@ -514,13 +514,13 @@ test('Component Playground Gallery generator creates eight usable demo screens',
     await expect(page.locator('#component-detail')).toBeVisible();
     await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
     const cycleViewport=page.locator('#preview-viewport');
-    await expect(page.getByRole('region',{name:/^Component Playground/})).toBeVisible();
+    await expect(page.getByRole('region',{name:/^Playground компонента/})).toBeVisible();
     await expect(cycleViewport).toHaveAttribute('data-preview-session-id',/.+/);
     await expect(panel).toBeVisible();
-    await expect(panel.getByLabel('Runtime Inspector')).toBeHidden();
+    await expect(panel.getByLabel('Инспектор Runtime')).toBeHidden();
     const cycleId=await cycleViewport.getAttribute('data-preview-session-id');
     await page.locator('#close-preview').click();
-    await expect(page.getByRole('region',{name:/^Component Playground/})).toHaveCount(0);
+    await expect(page.getByRole('region',{name:/^Playground компонента/})).toHaveCount(0);
     expect((await request.get(base+'/preview/sessions/'+cycleId,{headers})).status()).toBe(404);
   }
   console.info(`Component Playground smoke: 3 open/close cycles in ${(performance.now()-cycleStart).toFixed(1)} ms; every closed session returned 404`);
@@ -559,7 +559,7 @@ test('Playground inspectors page live occurrences beyond their former cutoffs',a
   await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
   const panel=page.getByRole('complementary',{name:'Конфигурация Playground'}),viewport=page.locator('#preview-viewport');
   await show(page,'playground-settings');
-  const select=panel.getByLabel('Runtime Inspector',{exact:true});
+  const select=panel.getByLabel('Инспектор Runtime',{exact:true});
   await expect(select.locator('option')).toHaveCount(101);
   const sessionId=await viewport.getAttribute('data-preview-session-id'),version=await viewport.getAttribute('data-preview-session-version');
   expect(sessionId).toBeTruthy();expect(version).not.toBeNull();

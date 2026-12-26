@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useState,useEffect } from 'react';
 import { Button } from '../../ui/Button';
 import type { PlaygroundChromeState } from '../../canvas/chrome-contracts';
@@ -16,20 +17,20 @@ export function PlaygroundFixtureEditor({datasetId,value,load,apply}:{datasetId:
   function save(){
     try{
       JSON.parse(draft);
-      if(new TextEncoder().encode(draft).length>64*1024)throw new Error('Размер fixture превышает 64 KiB.');
+      if(new TextEncoder().encode(draft).length>64*1024)throw new Error(translate("Размер fixture превышает 64 KiB."));
       setError('');apply(draft);
     }catch(e){setError(e instanceof Error?e.message:String(e));}
   }
-  return <details><summary>Временный fixture {value!==null?'· изменён':''}</summary>
-    <p>Применяется только к выбранному Dataset в эксперименте. Лимит 64 KiB действует на всю сериализованную конфигурацию, включая JSON-экранирование fixture. Удалите строки массива для проверки пустого состояния.</p>
-    <Button disabled={busy} onClick={()=>void read()}>Загрузить исходный fixture</Button>
-    <label>JSON fixture<textarea aria-label="JSON fixture Playground" rows={6} maxLength={65536} value={draft} onChange={e=>setDraft(e.target.value)}/></label>
+  return <details><summary>{translate("Временный fixture ")}{value!==null?translate("· изменён"):''}</summary>
+    <p>{translate("Применяется только к выбранному Dataset в эксперименте. Лимит 64 KiB действует на всю сериализованную конфигурацию, включая JSON-экранирование fixture. Удалите строки массива для проверки пустого состояния.")}</p>
+    <Button disabled={busy} onClick={()=>void read()}>{translate("Загрузить исходный fixture")}</Button>
+    <label>{translate("JSON fixture")}<textarea aria-label={translate("JSON fixture Playground")} rows={6} maxLength={65536} value={draft} onChange={e=>setDraft(e.target.value)}/></label>
     {error&&<p role="alert">{error}</p>}
-    <Button disabled={!draft.trim()||busy} onClick={save}>Применить fixture</Button>
-    <Button disabled={value===null} onClick={()=>apply(null)}>Восстановить fixture</Button>
+    <Button disabled={!draft.trim()||busy} onClick={save}>{translate("Применить fixture")}</Button>
+    <Button disabled={value===null} onClick={()=>apply(null)}>{translate("Восстановить fixture")}</Button>
   </details>;
 }
-export function VariableEditor({variable,value,apply,clear,label='Начальное значение'}:{label?:string;variable:S['PrototypeVariable'];value:Value;apply(v:Value):void;clear?:()=>void}){
+export function VariableEditor({variable,value,apply,clear,label=translate("Начальное значение")}:{label?:string;variable:S['PrototypeVariable'];value:Value;apply(v:Value):void;clear?:()=>void}){
   const raw=value.boolean??value.string??value.number??null;
   const [draft,setDraft]=useState(String(raw??'')),[isNull,setNull]=useState(raw===null);
   useEffect(()=>{setDraft(String(raw??''));setNull(raw===null);},[raw]);
@@ -42,12 +43,12 @@ export function VariableEditor({variable,value,apply,clear,label='Начальн
     else if(valid)apply({type,number:Number(draft)});
   }
   return <div className="node-property">
-    <strong>{variable.name}{variable.scope===1?' · Item':''}</strong>
-    {variable.allowNull&&<label>Null<input type="checkbox" checked={isNull} onChange={e=>setNull(e.target.checked)}/></label>}
+    <strong>{variable.name}{variable.scope===1?translate(" · Item"):''}</strong>
+    {variable.allowNull&&<label>{translate("Null")}<input type="checkbox" checked={isNull} onChange={e=>setNull(e.target.checked)}/></label>}
     <label>{label} {variable.name}{variable.type===0?
       <select disabled={isNull} value={draft==='true'?'true':'false'} onChange={e=>setDraft(e.target.value)}><option>true</option><option>false</option></select>:
       <input disabled={isNull} type={variable.type===2?'number':'text'} step="any" value={draft} maxLength={4096} onChange={e=>setDraft(e.target.value)}/>}</label>
-    <Button disabled={!isNull&&!valid} onClick={save}>Применить</Button>{clear&&<Button onClick={clear}>Исходное значение</Button>}
+    <Button disabled={!isNull&&!valid} onClick={save}>{translate("Применить")}</Button>{clear&&<Button onClick={clear}>{translate("Исходное значение")}</Button>}
   </div>;
 }
 export function PlaygroundVariablesPanel({state,configure,setRuntime}:{state:PlaygroundChromeState;configure(patch:Partial<S['ComponentPlaygroundStart']>):void;setRuntime(id:string,value:Value):void}){
@@ -56,13 +57,13 @@ export function PlaygroundVariablesPanel({state,configure,setRuntime}:{state:Pla
     const next={...values};if(value)next[id]=value;else delete next[id];
     configure({initialVariables:next});
   }
-  return <><fieldset disabled={state.busy}><legend>Начальные переменные</legend>
-    <small>Изменение начального значения перезапускает runtime текущей конфигурации.</small>
+  return <><fieldset disabled={state.busy}><legend>{translate("Начальные переменные")}</legend>
+    <small>{translate("Изменение начального значения перезапускает runtime текущей конфигурации.")}</small>
     {state.variables?.map(v=><VariableEditor key={v.id} variable={v} value={values[v.id]??v.initialValue}
       apply={value=>change(v.id,value)} clear={Object.hasOwn(values,v.id)?()=>change(v.id,null):undefined}/>)}
-    <Button disabled={!Object.keys(values).length} onClick={()=>configure({initialVariables:null})}>Восстановить начальные переменные</Button>
-  </fieldset><fieldset disabled={state.busy||state.inspecting}><legend>Текущие переменные runtime</legend>
-    <small>Не изменяют конфигурацию, исходный документ и историю переходов.</small>
-    {state.variables?.filter(v=>v.scope!==1&&state.runtimeVariables?.[v.id]!==undefined).map(v=><VariableEditor key={v.id} label="Текущее значение" variable={v} value={state.runtimeVariables![v.id]!} apply={value=>setRuntime(v.id,value)}/>)}
+    <Button disabled={!Object.keys(values).length} onClick={()=>configure({initialVariables:null})}>{translate("Восстановить начальные переменные")}</Button>
+  </fieldset><fieldset disabled={state.busy||state.inspecting}><legend>{translate("Текущие переменные runtime")}</legend>
+    <small>{translate("Не изменяют конфигурацию, исходный документ и историю переходов.")}</small>
+    {state.variables?.filter(v=>v.scope!==1&&state.runtimeVariables?.[v.id]!==undefined).map(v=><VariableEditor key={v.id} label={translate("Текущее значение")} variable={v} value={state.runtimeVariables![v.id]!} apply={value=>setRuntime(v.id,value)}/>)}
   </fieldset></>;
 }

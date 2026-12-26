@@ -1,3 +1,5 @@
+import { ApplicationLanguageSwitch } from '../ui/ApplicationLanguage';
+import { t as translate } from "../i18n/language";
 import { CatalogStorageUsage } from '../features/home/storage-usage';
 import { GuidedBanner } from '../features/guided/guided-banner';
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
@@ -24,7 +26,7 @@ import { VariableEditor } from '../features/components/playground-data';
 function ResponsiveWidthSelect({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}) {
   const width=preview.responsiveWidth??'auto';
   const custom=typeof width==='number'&&!responsiveWidths.some(preset=>preset===width);
-  return <select id="preview-responsive-width" aria-label="Ширина Responsive" title="Ширина логического viewport"
+  return <select id="preview-responsive-width" aria-label={translate("Ширина Responsive")} title={translate("Ширина логического viewport")}
     value={String(width)} onChange={event=>shell.changeResponsiveWidth?.(event.currentTarget.value==='auto'?'auto':Number(event.currentTarget.value))}>
     <option value="auto">100%</option>
     {responsiveWidths.map(preset=><option key={preset} value={preset}>{preset} px</option>)}
@@ -42,9 +44,9 @@ function ResponsiveWidthHandle({shell,preview}:{shell:EditorShellController;prev
     start.moved=true;
     shell.changeResponsiveWidth?.(start.width+x-start.x);
   }
-  return <div id="preview-responsive-handle" role="slider" tabIndex={0} aria-label="Изменить ширину Preview"
+  return <div id="preview-responsive-handle" role="slider" tabIndex={0} aria-label={translate("Изменить ширину Preview")}
     aria-orientation="horizontal" aria-valuemin={1} aria-valuemax={maxResponsiveWidth} aria-valuenow={width}
-    aria-valuetext={width+' px'} title="Перетащите для изменения ширины. Двойной щелчок — 100%."
+    aria-valuetext={width+' px'} title={translate("Перетащите для изменения ширины. Двойной щелчок — 100%.")}
     onPointerDown={event=>{
       if(event.button!==0||!event.isPrimary)return;
       const screen=document.getElementById('preview-viewport');
@@ -75,8 +77,8 @@ function PlaygroundResizeHandle({shell,state}:{shell:EditorShellController;state
     return {width:Math.min(10000,Math.max(1,Math.round(start.width+dx/start.scale))),height:Math.min(10000,Math.max(1,Math.round(start.height+dy/start.scale)))};
   };
   return <div className="playground-resize-row">
-    <button type="button" aria-label="Изменить размер контейнера перетаскиванием" disabled={state.busy}
-      title="Перетащите для изменения ширины и высоты; клавиши со стрелками изменяют размер на 10 px."
+    <button type="button" aria-label={translate("Изменить размер контейнера перетаскиванием")} disabled={state.busy}
+      title={translate("Перетащите для изменения ширины и высоты; клавиши со стрелками изменяют размер на 10 px.")}
       className="playground-resize-button"
       onPointerDown={e=>{
         if(e.button!==0||state.busy)return;
@@ -120,56 +122,56 @@ function CollectionInspector({shell,preview}:{shell:EditorShellController;previe
   const page=(offset:number)=>shell.inspectCollections(true,preview.collectionRepeater,preview.collectionItem,offset);
   const format=(value:components['schemas']['PrototypeValue'])=>value.string??value.number??(value.boolean==null?'null':String(value.boolean));
   return <details id="preview-collection-inspector" onToggle={event=>{if(event.target!==event.currentTarget)return;const next=event.currentTarget.open;setOpen(next);shell.inspectCollections(next);}}>
-    <summary>Collections</summary>
+    <summary>{translate("Collections")}</summary>
     {open&&<>
-      {preview.collectionLoading&&<small role="status">Updating…</small>}
+      {preview.collectionLoading&&<small role="status">{translate("Updating…")}</small>}
       {preview.collectionError&&<p role="alert">{preview.collectionError}</p>}
-      {preview.collectionRepeater&&<Button type="button" onClick={()=>{setSearch(undefined);shell.inspectCollections(true);}}>All collections</Button>}
+      {preview.collectionRepeater&&<Button type="button" onClick={()=>{setSearch(undefined);shell.inspectCollections(true);}}>{translate("All collections")}</Button>}
       {data&&!collection&&<>
         {data.collections.map(c=><p key={c.repeaterId}><Button type="button" onClick={()=>{setSearch(undefined);shell.inspectCollections(true,c.repeaterId);}}>{c.name}</Button> {c.visibleCount} / {c.sourceCount}</p>)}
-        {Number(data.total)===0&&<small>No collections on this surface</small>}
+        {Number(data.total)===0&&<small>{translate("No collections on this surface")}</small>}
       </>}
       {data&&collection&&<>
-        <p><strong>{collection.name}</strong> · {collection.visibleCount} visible / {collection.filteredCount} filtered / {collection.sourceCount} source · {collection.selectedCount} selected</p>
+        <p><strong>{collection.name}</strong> · {collection.visibleCount}{translate(" visible / ")}{collection.filteredCount}{translate(" filtered / ")}{collection.sourceCount}{translate(" source · ")}{collection.selectedCount}{translate(" selected")}</p>
         {collection.diagnostic&&<p role="alert">{collection.diagnostic.message}</p>}
         {collection.keyed&&!preview.collectionItem&&<>
-          {!!view.searchFields?.length&&<div><label>Search <input aria-label="Collection search" value={search??view.searchText??''} onChange={event=>setSearch(event.target.value)}/></label>
-            <Button type="button" disabled={preview.collectionLoading} onClick={()=>{changeView({searchText:search??view.searchText??'',pageIndex:0});setSearch(undefined);}}>Apply search</Button></div>}
-          {!!view.sort?.length&&<Button type="button" disabled={preview.collectionLoading} onClick={()=>changeView({sort:view.sort?.map((s,i)=>i===0?{...s,descending:!s.descending}:s),pageIndex:0})}>Reverse sort</Button>}
+          {!!view.searchFields?.length&&<div><label>{translate("Search ")}<input aria-label={translate("Collection search")} value={search??view.searchText??''} onChange={event=>setSearch(event.target.value)}/></label>
+            <Button type="button" disabled={preview.collectionLoading} onClick={()=>{changeView({searchText:search??view.searchText??'',pageIndex:0});setSearch(undefined);}}>{translate("Apply search")}</Button></div>}
+          {!!view.sort?.length&&<Button type="button" disabled={preview.collectionLoading} onClick={()=>changeView({sort:view.sort?.map((s,i)=>i===0?{...s,descending:!s.descending}:s),pageIndex:0})}>{translate("Reverse sort")}</Button>}
           {collection.pageSize!=null&&<div className="behavior-pagination">
-            <Button type="button" disabled={preview.collectionLoading||Number(collection.pageIndex)===0} onClick={()=>changeView({pageIndex:Number(collection.pageIndex)-1})}>Previous data page</Button>
-            <span>Page {Number(collection.pageIndex)+1}</span>
-            <Button type="button" disabled={preview.collectionLoading||(Number(collection.pageIndex)+1)*Number(collection.pageSize)>=Number(collection.filteredCount)} onClick={()=>changeView({pageIndex:Number(collection.pageIndex)+1})}>Next data page</Button>
+            <Button type="button" disabled={preview.collectionLoading||Number(collection.pageIndex)===0} onClick={()=>changeView({pageIndex:Number(collection.pageIndex)-1})}>{translate("Previous data page")}</Button>
+            <span>{translate("Page ")}{Number(collection.pageIndex)+1}</span>
+            <Button type="button" disabled={preview.collectionLoading||(Number(collection.pageIndex)+1)*Number(collection.pageSize)>=Number(collection.filteredCount)} onClick={()=>changeView({pageIndex:Number(collection.pageIndex)+1})}>{translate("Next data page")}</Button>
           </div>}
-          {collection.selectionMode===2&&<Button type="button" onClick={()=>shell.changeCollection(collection.repeaterId,'SelectAllCollectionItems',null)}>Select all filtered</Button>}
-          {collection.selectionMode!==0&&<Button type="button" onClick={()=>shell.changeCollection(collection.repeaterId,'SelectCollectionItem',null)}>Clear selection</Button>}
-          <Button type="button" onClick={()=>{setSearch(undefined);shell.changeCollection(collection.repeaterId,'SetCollectionView',null);}}>Restore authored view</Button>
+          {collection.selectionMode===2&&<Button type="button" onClick={()=>shell.changeCollection(collection.repeaterId,'SelectAllCollectionItems',null)}>{translate("Select all filtered")}</Button>}
+          {collection.selectionMode!==0&&<Button type="button" onClick={()=>shell.changeCollection(collection.repeaterId,'SelectCollectionItem',null)}>{translate("Clear selection")}</Button>}
+          <Button type="button" onClick={()=>{setSearch(undefined);shell.changeCollection(collection.repeaterId,'SetCollectionView',null);}}>{translate("Restore authored view")}</Button>
         </>}
-        {preview.collectionItem!==undefined&&<Button type="button" onClick={()=>shell.inspectCollections(true,collection.repeaterId)}>Back to records</Button>}
-        <table><thead><tr><th>Record key</th><th>Selection</th></tr></thead><tbody>
+        {preview.collectionItem!==undefined&&<Button type="button" onClick={()=>shell.inspectCollections(true,collection.repeaterId)}>{translate("Back to records")}</Button>}
+        <table><thead><tr><th>{translate("Record key")}</th><th>{translate("Selection")}</th></tr></thead><tbody>
           {data.records.map(r=><tr key={r.key}><td><Button type="button" onClick={()=>shell.inspectCollections(true,collection.repeaterId,r.key)}>{r.key}</Button></td>
-            <td>{collection.keyed&&collection.selectionMode!==0?<input type="checkbox" aria-label={'Select '+r.key} checked={r.selected} onChange={()=>shell.changeCollection(collection.repeaterId,'SelectCollectionItem',r.key)}/>:r.selected?'Selected':'—'}</td></tr>)}
+            <td>{collection.keyed&&collection.selectionMode!==0?<input type="checkbox" aria-label={translate("Select ")+r.key} checked={r.selected} onChange={()=>shell.changeCollection(collection.repeaterId,'SelectCollectionItem',r.key)}/>:r.selected?translate("Selected"):'—'}</td></tr>)}
         </tbody></table>
         {preview.collectionItem!==undefined&&<>
-          <strong>Occurrence state</strong>
-          <table><thead><tr><th>Control</th><th>Value</th><th>Expanded</th></tr></thead><tbody>
-            {data.controls.map(c=><tr key={c.occurrenceId}><td>{c.name}</td><td>{c.value??'—'}</td><td>{c.expanded?'Yes':'No'}</td></tr>)}
+          <strong>{translate("Occurrence state")}</strong>
+          <table><thead><tr><th>{translate("Control")}</th><th>{translate("Value")}</th><th>{translate("Expanded")}</th></tr></thead><tbody>
+            {data.controls.map(c=><tr key={c.occurrenceId}><td>{c.name}</td><td>{c.value??'—'}</td><td>{c.expanded?translate("Yes"):translate("No")}</td></tr>)}
           </tbody></table>
           {Object.entries(data.itemVariables).map(([id,v])=>{
             const variable=preview.playground?.variables?.find(x=>x.id===id&&x.scope===1);
             const occurrence=data.controls[0],itemKey=preview.collectionItem;
             return variable&&occurrence&&itemKey!==undefined?<fieldset key={id+':'+collection.repeaterId+':'+itemKey}
               disabled={preview.collectionLoading||preview.playground?.busy||preview.playground?.inspecting}>
-              <VariableEditor variable={variable} value={v} label="Текущее значение записи"
+              <VariableEditor variable={variable} value={v} label={translate("Текущее значение записи")}
                 apply={value=>shell.setPlaygroundVariable?.(id,value,{repeaterId:collection.repeaterId,itemKey,nodeId:occurrence.occurrenceId},data.surfaceId)}/>
             </fieldset>:<p key={id}>{variable?.name??id}: {format(v)}</p>;
           })}
         </>}
       </>}
       {data&&Number(data.total)>Number(data.limit)&&<div className="behavior-pagination">
-        <Button type="button" disabled={preview.collectionLoading||Number(data.offset)===0} onClick={()=>page(Number(data.offset)-Number(data.limit))}>Previous</Button>
+        <Button type="button" disabled={preview.collectionLoading||Number(data.offset)===0} onClick={()=>page(Number(data.offset)-Number(data.limit))}>{translate("Previous")}</Button>
         <span>{Number(data.offset)+1}–{Math.min(Number(data.total),Number(data.offset)+Number(data.limit))} / {data.total}</span>
-        <Button type="button" disabled={preview.collectionLoading||Number(data.offset)+Number(data.limit)>=Number(data.total)} onClick={()=>page(Number(data.offset)+Number(data.limit))}>Next</Button>
+        <Button type="button" disabled={preview.collectionLoading||Number(data.offset)+Number(data.limit)>=Number(data.total)} onClick={()=>page(Number(data.offset)+Number(data.limit))}>{translate("Next")}</Button>
       </div>}
     </>}
   </details>;
@@ -177,43 +179,43 @@ function CollectionInspector({shell,preview}:{shell:EditorShellController;previe
 
 function PreviewStateInspector({shell,preview,close}:{shell:EditorShellController;preview:PreviewChromeState;close?:()=>void}){
   const body=<div className="preview-inspector-body">
-      {preview.behavior?.length?<table><thead><tr><th>Variable</th><th>Initial</th><th>Current</th></tr></thead><tbody>
+      {preview.behavior?.length?<table><thead><tr><th>{translate("Variable")}</th><th>{translate("Initial")}</th><th>{translate("Current")}</th></tr></thead><tbody>
         {preview.behavior.map(v=><tr key={v.id}><td>{v.name}</td><td>{v.initial}</td><td className={v.changed?'behavior-changed':undefined}>{v.current}</td></tr>)}
-      </tbody></table>:<p>No prototype variables</p>}
-      <label>Surface <select aria-label="Inspect surface" value={preview.inspectionSurface??''} onChange={event=>shell.inspectPreview(true,event.currentTarget.value,0)}>
+      </tbody></table>:<p>{translate("No prototype variables")}</p>}
+      <label>{translate("Surface ")}<select aria-label={translate("Inspect surface")} value={preview.inspectionSurface??''} onChange={event=>shell.inspectPreview(true,event.currentTarget.value,0)}>
         {(preview.inspectionSurfaces??[]).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
       </select></label>
       <CollectionInspector shell={shell} preview={preview}/>
-      <strong>Effective bindings</strong>
-      {preview.inspectionLoading&&<small role="status">Updating…</small>}
+      <strong>{translate("Effective bindings")}</strong>
+      {preview.inspectionLoading&&<small role="status">{translate("Updating…")}</small>}
       {preview.inspectionError&&<p role="alert">{preview.inspectionError}</p>}
       {preview.inspection&&<>
-        <table><thead><tr><th>Element</th><th>Property</th><th>Current</th></tr></thead><tbody>
+        <table><thead><tr><th>{translate("Element")}</th><th>{translate("Property")}</th><th>{translate("Current")}</th></tr></thead><tbody>
           {preview.inspection.items.map(row=><tr key={row.nodeId+':'+row.property}><td>{row.name}</td><td>{row.property}</td><td>{row.value}</td></tr>)}
         </tbody></table>
-        {preview.inspection.total===0&&<small>No bindings on this surface</small>}
+        {preview.inspection.total===0&&<small>{translate("No bindings on this surface")}</small>}
         {preview.inspection.total>preview.inspection.limit&&<div className="behavior-pagination">
-          <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset===0} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)-32)}>Previous</Button>
+          <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset===0} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)-32)}>{translate("Previous")}</Button>
           <span>{preview.inspection.offset+1}–{Math.min(preview.inspection.total,preview.inspection.offset+preview.inspection.limit)} / {preview.inspection.total}</span>
-          <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset+preview.inspection.limit>=preview.inspection.total} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)+32)}>Next</Button>
+          <Button type="button" disabled={preview.inspectionLoading||preview.inspection.offset+preview.inspection.limit>=preview.inspection.total} onClick={()=>shell.inspectPreview(true,preview.inspection?.surfaceId,(preview.inspection?.offset??0)+32)}>{translate("Next")}</Button>
         </div>}
-        {preview.inspection.lastActions.length>0&&<><strong>Last executed actions</strong><ol>{preview.inspection.lastActions.map((action,i)=><li key={i}>{action}</li>)}</ol></>}
+        {preview.inspection.lastActions.length>0&&<><strong>{translate("Last executed actions")}</strong><ol>{preview.inspection.lastActions.map((action,i)=><li key={i}>{action}</li>)}</ol></>}
       </>}
-      {preview.playground&&<section aria-label="Журнал Playground">
-        <strong>Журнал взаимодействий</strong>
-        <Button type="button" disabled={preview.playground.busy||!preview.playground.journal?.length} onClick={()=>shell.clearPlaygroundJournal?.()}>Очистить журнал</Button>
-        {!preview.playground.journal?.length?<p>Нет событий</p>:<ol>{preview.playground.journal.map((event,index)=><li key={String(event.version)+':'+index}>{event.event}{event.role?' · '+event.role:''} · {event.result==='Completed'?'Выполнено':'Отклонено'}</li>)}</ol>}
+      {preview.playground&&<section aria-label={translate("Журнал Playground")}>
+        <strong>{translate("Журнал взаимодействий")}</strong>
+        <Button type="button" disabled={preview.playground.busy||!preview.playground.journal?.length} onClick={()=>shell.clearPlaygroundJournal?.()}>{translate("Очистить журнал")}</Button>
+        {!preview.playground.journal?.length?<p>{translate("Нет событий")}</p>:<ol>{preview.playground.journal.map((event,index)=><li key={String(event.version)+':'+index}>{event.event}{event.role?' · '+event.role:''} · {event.result==='Completed'?translate("Выполнено"):translate("Отклонено")}</li>)}</ol>}
       </section>}
-      {preview.lastAction&&<small>Last event: {preview.lastAction}</small>}
+      {preview.lastAction&&<small>{translate("Last event: ")}{preview.lastAction}</small>}
       {preview.behaviorError&&<p role="alert">{preview.behaviorError}</p>}
     </div>;
-  if(close)return <aside id="preview-state-inspector" className="preview-behavior-inspector preview-inspector-panel" aria-label="Инспектор состояния"
+  if(close)return <aside id="preview-state-inspector" className="preview-behavior-inspector preview-inspector-panel" aria-label={translate("Инспектор состояния")}
     onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!(event.target instanceof Element&&event.target.closest('dialog[open]'))){event.preventDefault();event.stopPropagation();close();}}}>
-    <header className="preview-inspector-heading"><strong>Инспектор состояния</strong><Button aria-label="Закрыть инспектор состояния" title="Закрыть" onClick={close}><X size={15} aria-hidden="true"/></Button></header>
+    <header className="preview-inspector-heading"><strong>{translate("Инспектор состояния")}</strong><Button aria-label={translate("Закрыть инспектор состояния")} title={translate("Закрыть")} onClick={close}><X size={15} aria-hidden="true"/></Button></header>
     {body}
   </aside>;
   return <details className="preview-behavior-inspector" id="preview-state-inspector" onToggle={event=>{if(event.target===event.currentTarget)shell.inspectPreview(event.currentTarget.open);}}>
-    <summary>Состояние и журнал</summary>{body}
+    <summary>{translate("Состояние и журнал")}</summary>{body}
   </details>;
 }
 
@@ -267,38 +269,38 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
   }
   const guided=preview.guided;
   return <section id="editor-preview" className={guided?'guided-preview-mode':playground?'playground-mode':preview.presentationMode==='responsive'?'responsive-mode':undefined}
-    aria-labelledby={guided?undefined:'preview-title'} aria-label={guided?'Показ сценария':undefined} hidden={!preview.active}>
+    aria-labelledby={guided?undefined:'preview-title'} aria-label={guided?translate("Показ сценария"):undefined} hidden={!preview.active}>
     {!guided&&(playground?<header className="document-panel playground-header">
-      <Button id="close-preview" aria-label="Вернуться в редактор" onClick={shell.closePreview}><ArrowLeft size={17} aria-hidden="true"/><span>Редактор</span></Button>
-      <h1 id="preview-title" aria-label={'Component Playground · '+playground.definition.name} title={playground.definition.name}>Playground / {playground.definition.name}</h1>
+      <Button id="close-preview" aria-label={translate("Вернуться в редактор")} onClick={shell.closePreview}><ArrowLeft size={17} aria-hidden="true"/><span>{translate("Редактор")}</span></Button>
+      <h1 id="preview-title" aria-label={translate("Component Playground · ")+playground.definition.name} title={playground.definition.name}>Playground / {playground.definition.name}</h1>
       <Button id="playground-panel-toggle" ref={panelButton} aria-expanded={panelOpen} aria-controls="playground-settings"
-        onClick={()=>panelOpen?hidePanel():setPanelOpen(true)}><PanelRight size={17} aria-hidden="true"/>Параметры</Button>
+        onClick={()=>panelOpen?hidePanel():setPanelOpen(true)}><PanelRight size={17} aria-hidden="true"/>{translate("Параметры")}</Button>
     </header>:<header className="document-panel preview-header">
       <div className="preview-header-start">
-        <Button id="close-preview" aria-label="Вернуться в редактор" title="Вернуться в редактор" onClick={shell.closePreview}><ArrowLeft size={16} aria-hidden="true"/>Редактор</Button>
+        <Button id="close-preview" aria-label={translate("Вернуться в редактор")} title={translate("Вернуться в редактор")} onClick={shell.closePreview}><ArrowLeft size={16} aria-hidden="true"/>{translate("Редактор")}</Button>
         <h1 id="preview-title">Preview</h1>
       </div>
       <div className="preview-header-controls">
-        <Button id="preview-back" disabled={!preview.canGoBack} title="Назад по истории переходов" onClick={shell.previewBack}><ArrowLeft size={16} aria-hidden="true"/>Назад</Button>
-        <Button id="preview-reset" title="Сбросить состояние Preview" onClick={shell.resetPreview}><RefreshCw size={16} aria-hidden="true"/>Сбросить</Button>
+        <Button id="preview-back" disabled={!preview.canGoBack} title={translate("Назад по истории переходов")} onClick={shell.previewBack}><ArrowLeft size={16} aria-hidden="true"/>{translate("Назад")}</Button>
+        <Button id="preview-reset" title={translate("Сбросить состояние Preview")} onClick={shell.resetPreview}><RefreshCw size={16} aria-hidden="true"/>{translate("Сбросить")}</Button>
         <div className="preview-presentation-controls">
-          <select id="preview-presentation-mode" aria-label="Режим Preview"
+          <select id="preview-presentation-mode" aria-label={translate("Режим Preview")}
             value={preview.presentationMode??'fit'} onChange={event=>shell.changePreviewMode?.(event.currentTarget.value as PreviewPresentationMode)}>
-            <option value="fit">По размеру окна</option><option value="actual">100%</option><option value="responsive">Адаптивный</option>
+            <option value="fit">{translate("По размеру окна")}</option><option value="actual">100%</option><option value="responsive">{translate("Адаптивный")}</option>
           </select>
           {preview.presentationMode==='responsive'&&<ResponsiveWidthSelect shell={shell} preview={preview}/>}
         </div>
       </div>
       <div className="preview-header-end">
-        <div className="preview-theme-control"><span id="preview-theme-label">Тема документа</span>
-          <ThemeSwitch id="preview-theme" label="Тема документа" theme={preview.theme} onChange={shell.changePreviewTheme}/>
+        <div className="preview-theme-control"><span id="preview-theme-label">{translate("Тема документа")}</span>
+          <ThemeSwitch id="preview-theme" label={translate("Тема документа")} theme={preview.theme} onChange={shell.changePreviewTheme}/>
         </div>
         <Menu.Root modal={false}>
-          <Menu.Trigger id="preview-more" className="preview-more-button" aria-label="Дополнительные действия Preview" title="Дополнительные действия"><Ellipsis size={17} aria-hidden="true"/></Menu.Trigger>
+          <Menu.Trigger id="preview-more" className="preview-more-button" aria-label={translate("Дополнительные действия Preview")} title={translate("Дополнительные действия")}><Ellipsis size={17} aria-hidden="true"/></Menu.Trigger>
           <Menu.Portal><Menu.Positioner align="end" sideOffset={4} className="file-command-positioner">
             <Menu.Popup className="file-command-menu">
-              <Menu.Item aria-label={inspectorOpen?'Скрыть инспектор состояния':'Инспектор состояния'} onClick={toggleInspector}>
-                <PanelRight size={15} aria-hidden="true"/><span>{inspectorOpen?'Скрыть инспектор состояния':'Инспектор состояния'}<small className="preview-menu-description">Переменные, привязки и журнал</small></span>
+              <Menu.Item aria-label={inspectorOpen?translate("Скрыть инспектор состояния"):translate("Инспектор состояния")} onClick={toggleInspector}>
+                <PanelRight size={15} aria-hidden="true"/><span>{inspectorOpen?translate("Скрыть инспектор состояния"):translate("Инспектор состояния")}<small className="preview-menu-description">{translate("Переменные, привязки и журнал")}</small></span>
               </Menu.Item>
             </Menu.Popup>
           </Menu.Positioner></Menu.Portal>
@@ -311,43 +313,42 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
     {!guided&&<RenderFeedback model={shell.previewChrome.preview} mode="preview" retry={shell.retryRender}/>}
     {playground&&(playground.inspecting||!panelOpen&&(playground.sourceChanged||playground.error||!!playground.diagnostics?.length)||!settings&&!!playground.comparison?.error)&&
       <div className="playground-chrome-feedback" role="status">
-        {playground.inspecting&&<span>Проверка состояний: взаимодействия на холсте отключены.
-          <Button disabled={playground.busy} onClick={()=>shell.setPlaygroundInspectState?.(null)}>Продолжить взаимодействие</Button>
+        {playground.inspecting&&<span>{translate("Проверка состояний: взаимодействия на холсте отключены.")}<Button disabled={playground.busy} onClick={()=>shell.setPlaygroundInspectState?.(null)}>{translate("Продолжить взаимодействие")}</Button>
         </span>}
-        {!panelOpen&&playground.sourceChanged&&<span>Источник изменился. Открыта ревизия {playground.revision}.</span>}
-        {!panelOpen&&!!playground.diagnostics?.length&&<span>Незавершённый шаблон: только визуализация.</span>}
+        {!panelOpen&&playground.sourceChanged&&<span>{translate("Источник изменился. Открыта ревизия ")}{playground.revision}.</span>}
+        {!panelOpen&&!!playground.diagnostics?.length&&<span>{translate("Незавершённый шаблон: только визуализация.")}</span>}
         {(!panelOpen&&playground.error||!settings&&playground.comparison?.error)&&<span>{playground.error??playground.comparison?.error}</span>}
-        {(!panelOpen||!settings&&playground.comparison?.error)&&<Button onClick={()=>openSettings()}>Подробнее в настройках</Button>}
+        {(!panelOpen||!settings&&playground.comparison?.error)&&<Button onClick={()=>openSettings()}>{translate("Подробнее в настройках")}</Button>}
       </div>}
     <div className={'preview-layout'+(playground&&panelOpen?' playground-settings-open':'')}>
       <div className="preview-stage">
         <div className={playground?'playground-experiments'+(playground.comparison?' playground-comparison-grid':''):undefined}>
           <div id="preview-presentation" className={playground?'playground-comparison-cell':undefined}
             style={playground?{'--playground-preview-width':Number(playground.configuration.viewport.width)*(typeof playground.zoom==='number'?playground.zoom/100:1)+'px'} as CSSProperties:undefined}>
-            {playground?.comparison&&<strong>Конфигурация {playground.side??'A'} · активная</strong>}
-            <div id="preview-display"><div id="preview-viewport" role="region" aria-label="Экран Preview"/>
+            {playground?.comparison&&<strong>{translate("Конфигурация ")}{playground.side??'A'}{translate(" · активная")}</strong>}
+            <div id="preview-display"><div id="preview-viewport" role="region" aria-label={translate("Экран Preview")}/>
               {!guided&&!playground&&preview.presentationMode==='responsive'&&<ResponsiveWidthHandle shell={shell} preview={preview}/>}
             </div>
             {playground&&<PlaygroundResizeHandle key={playground.side} shell={shell} state={playground}/>}
           </div>
           <div className="playground-comparison-cell" hidden={!playground?.comparison}>
-            {playground?.comparison&&<strong>Конфигурация {playground.comparison.other} · сохранённое состояние</strong>}
-            <div id="playground-compare-viewport" role="region" aria-label="Вторая конфигурация Playground"/>
+            {playground?.comparison&&<strong>{translate("Конфигурация ")}{playground.comparison.other}{translate(" · сохранённое состояние")}</strong>}
+            <div id="playground-compare-viewport" role="region" aria-label={translate("Вторая конфигурация Playground")}/>
           </div>
         </div>
       </div>
-      {playground?<aside id="playground-settings" aria-label="Конфигурация Playground" hidden={!panelOpen}
+      {playground?<aside id="playground-settings" aria-label={translate("Конфигурация Playground")} hidden={!panelOpen}
         onKeyDown={event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!(event.target instanceof Element&&event.target.closest('dialog[open]'))){event.preventDefault();if(settings)hideSettings();else hidePanel();}}}>
-        <div className="playground-settings-header"><h2>Параметры компонента{playground.comparison?' · '+(playground.side??'A'):''}</h2>
+        <div className="playground-settings-header"><h2>{translate("Параметры компонента")}{playground.comparison?' · '+(playground.side??'A'):''}</h2>
           <Button id="playground-settings-toggle" ref={settingsButton} aria-expanded={settings} aria-controls="playground-advanced"
-            onClick={()=>settings?hideSettings():openSettings()}><SlidersHorizontal size={14} aria-hidden="true"/>Дополнительно</Button>
+            onClick={()=>settings?hideSettings():openSettings()}><SlidersHorizontal size={14} aria-hidden="true"/>{translate("Дополнительно")}</Button>
         </div>
         <div className="playground-settings-body">
-          <PlaygroundConfigurationPanel key={playground.definition.id+':'+playground.side} state={playground} advanced={settings} comparison={<section aria-label="Сравнение конфигураций" className="playground-comparison-tools">
-            {!playground.comparison?<Button disabled={playground.busy} onClick={()=>shell.duplicatePlayground?.()}>Дублировать конфигурацию</Button>:<>
-              <Button disabled={playground.busy||playground.comparison.busy} onClick={()=>shell.activateComparison?.()}>Активировать {playground.comparison.other}</Button>
-              <Button disabled={playground.comparison.busy} onClick={()=>shell.closeComparison?.()}>Закрыть {playground.comparison.other}</Button>
-              <small>Дубликат начинает взаимодействия с начального состояния. Активная сторона редактируется; вторая показывает подтверждённое состояние.</small>
+          <PlaygroundConfigurationPanel key={playground.definition.id+':'+playground.side} state={playground} advanced={settings} comparison={<section aria-label={translate("Сравнение конфигураций")} className="playground-comparison-tools">
+            {!playground.comparison?<Button disabled={playground.busy} onClick={()=>shell.duplicatePlayground?.()}>{translate("Дублировать конфигурацию")}</Button>:<>
+              <Button disabled={playground.busy||playground.comparison.busy} onClick={()=>shell.activateComparison?.()}>{translate("Активировать ")}{playground.comparison.other}</Button>
+              <Button disabled={playground.comparison.busy} onClick={()=>shell.closeComparison?.()}>{translate("Закрыть ")}{playground.comparison.other}</Button>
+              <small>{translate("Дубликат начинает взаимодействия с начального состояния. Активная сторона редактируется; вторая показывает подтверждённое состояние.")}</small>
               {playground.comparison.error&&<p role="alert">{playground.comparison.error}</p>}
             </>}
           </section>}
@@ -355,7 +356,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
             configure={patch=>shell.configurePlayground?.(patch)} restore={()=>shell.restorePlayground?.()} refreshSource={()=>shell.refreshPlaygroundSource?.()} retry={shell.retryRender}
             environment={patch=>shell.changePlaygroundEnvironment?.(patch)} inspectState={(states,control,variant)=>shell.setPlaygroundInspectState?.(states,control,variant)}
             inspectTarget={id=>shell.selectPlaygroundRuntimeTarget?.(id)} highlightSlot={id=>shell.selectPlaygroundSlot?.(id)} loadChoices={kind=>shell.loadPlaygroundChoices?.(kind)}
-            setRuntime={(id,value)=>shell.setPlaygroundVariable?.(id,value)} loadFixture={id=>shell.loadPlaygroundFixture?.(id)??Promise.reject(new Error('Dataset недоступен.'))}/>
+            setRuntime={(id,value)=>shell.setPlaygroundVariable?.(id,value)} loadFixture={id=>shell.loadPlaygroundFixture?.(id)??Promise.reject(new Error(translate("Dataset недоступен.")))}/>
         </div>
       </aside>:ordinaryPreview&&inspectorOpen&&<PreviewStateInspector shell={shell} preview={preview} close={closeInspector}/>}
     </div>
@@ -369,7 +370,7 @@ const StableEditorShell = memo(EditorShell);
 const RenameFeedback = memo(function RenameFeedback({shell}:{shell:EditorShellController}){
   const state=useSyncExternalStore(shell.document.subscribe,shell.document.getSnapshot);
   const panel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
-  return <><p id="document-rename-status" role="status">{state.renameStatus}</p>{panel!=='rename'&&state.renameError&&<><p role="alert">{state.renameError}</p><Button onClick={()=>shell.documentPanel.publish('rename')}>Открыть переименование</Button></>}</>;
+  return <><p id="document-rename-status" role="status">{state.renameStatus}</p>{panel!=='rename'&&state.renameError&&<><p role="alert">{state.renameError}</p><Button onClick={()=>shell.documentPanel.publish('rename')}>{translate("Открыть переименование")}</Button></>}</>;
 });
 export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellController;views:ApplicationViews;model:ApplicationShellModel;actions:ApplicationShellActions}){
   const state=useSyncExternalStore(model.subscribe,model.getSnapshot);
@@ -386,81 +387,82 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
   const nameInput=useRef<HTMLInputElement>(null),fileInput=useRef<HTMLInputElement>(null);
   useEffect(()=>{if(!homeActive)setHomeDialog(null);},[homeActive]);
   return <ApplicationThemeProvider><ImagePickerContext.Provider value={assetContext}><DatasetNavigationContext.Provider value={shell.openDataset}>
-    <a className="skip" href="#content" hidden={!!preview.guided}>{"К содержимому"}</a>
+    <a className="skip" href="#content" hidden={!!preview.guided}>{translate("К содержимому")}</a>
     <header className="brand">
       <a className="brand-mark" href="/" data-navigation="">
         <span className="brand-symbol" aria-hidden="true">{"F"}</span>
         {"FigVam"}
       </a>
       <ApplicationThemeSwitch id="application-theme-root"/>
+      <ApplicationLanguageSwitch id="application-language-root"/>
       <Button id="disconnect" hidden={!state.authenticated} onClick={shell.signOut}>
         {signoutLabel}
       </Button>
     </header>
     <div id="authentication-root"><views.authentication.Component/></div>
     <main id="content" tabIndex={-1} hidden={!state.authenticated} aria-busy={state.busy}>
-      <section id="delete-result" hidden={deletion.status==='idle'} aria-label="Удаление документа">
+      <section id="delete-result" hidden={deletion.status==='idle'} aria-label={translate("Удаление документа")}>
         <p id="delete-message" role="alert">{deletion.message}</p>
-        <Button id="delete-retry" type="button" hidden={deletion.status!=='uncertain'} onClick={shell.retryDeletion}>{"Повторить проверку удаления"}</Button>
+        <Button id="delete-retry" type="button" hidden={deletion.status!=='uncertain'} onClick={shell.retryDeletion}>{translate("Повторить проверку удаления")}</Button>
       </section>
       <div id="documents-view" hidden={state.view !== 'documents'}>
         <div className="home-layout">
-          <aside className="home-sidebar" aria-label="Основные разделы">
-            <nav id="home-navigation" className="home-navigation" aria-label="Навигация"><views.homeNavigation.Component/></nav>
+          <aside className="home-sidebar" aria-label={translate("Основные разделы")}>
+            <nav id="home-navigation" className="home-navigation" aria-label={translate("Навигация")}><views.homeNavigation.Component/></nav>
             <div className="home-sidebar-footer">
               {"FigVam"}
               <br/>
-              {"Редактор интерфейсов"}
+              {translate("Редактор интерфейсов")}
             </div>
           </aside>
           <div className="home-main">
             <section id="home-documents-content" aria-labelledby="home-documents-title" hidden={state.homeView !== 'documents'}>
               <div className="home-heading">
                 <div className="home-heading-title">
-                  <h1 id="home-documents-title">Документы</h1>
-                  <span className="home-count" id="home-count" title="Документов на странице" aria-label="Документов на странице">{catalog?.count ?? ''}</span>
+                  <h1 id="home-documents-title">{translate("Документы")}</h1>
+                  <span className="home-count" id="home-count" title={translate("Документов на странице")} aria-label={translate("Документов на странице")}>{catalog?.count ?? ''}</span>
                 </div>
-                <div className="home-toolbar" aria-label="Действия с документами" role="group">
-                  <Button id="refresh" className="home-refresh" aria-label="Обновить список" title="Обновить список" onClick={actions.refresh}><RefreshCw size={17} aria-hidden="true"/></Button>
+                <div className="home-toolbar" aria-label={translate("Действия с документами")} role="group">
+                  <Button id="refresh" className="home-refresh" aria-label={translate("Обновить список")} title={translate("Обновить список")} onClick={actions.refresh}><RefreshCw size={17} aria-hidden="true"/></Button>
                   <Dialog.Root open={importOpen} onOpenChange={open=>setHomeDialog(open?'import':null)}>
-                    <Dialog.Trigger render={<Button id="open-import-document" disabled={quotaFull}/>}>Импорт…</Dialog.Trigger>
+                    <Dialog.Trigger render={<Button id="open-import-document" disabled={quotaFull}/>}>{translate("Импорт…")}</Dialog.Trigger>
                     <Dialog.Portal keepMounted>
                       <Dialog.Backdrop className="home-dialog-backdrop"/>
                       <Dialog.Popup className="home-dialog" initialFocus={fileInput}>
-                        <Dialog.Title className="home-dialog-title">Импорт документа</Dialog.Title>
-                        <Dialog.Description id="import-help">Импорт сохраняет идентификатор документа. Если такой документ уже есть в каталоге, копия не создаётся.</Dialog.Description>
+                        <Dialog.Title className="home-dialog-title">{translate("Импорт документа")}</Dialog.Title>
+                        <Dialog.Description id="import-help">{translate("Импорт сохраняет идентификатор документа. Если такой документ уже есть в каталоге, копия не создаётся.")}</Dialog.Description>
                         <form id="import-form" onSubmit={event => { event.preventDefault(); actions.importDocument(); }}>
-                          <label id="import-file-label" htmlFor="import-file">Файл документа (document.json или .figvam)</label>
+                          <label id="import-file-label" htmlFor="import-file">{translate("Файл документа (document.json или .figvam)")}</label>
                           <div className="home-file-picker">
                             <input ref={fileInput} key={state.importReset} onChange={event => actions.chooseImportFile(event.currentTarget.files?.[0] ?? null)} id="import-file" className="home-file-input" type="file" accept=".json,.figvam,application/json,application/zip" aria-labelledby="import-file-label" aria-describedby="import-help" required disabled={state.importBusy}/>
-                            <span className="home-file-trigger" aria-hidden="true">Выбрать файл</span>
-                            <span id="import-file-name" className="home-file-name" aria-live="polite">{state.importFile?.name || "Файл не выбран"}</span>
+                            <span className="home-file-trigger" aria-hidden="true">{translate("Выбрать файл")}</span>
+                            <span id="import-file-name" className="home-file-name" aria-live="polite">{state.importFile?.name || translate("Файл не выбран")}</span>
                           </div>
                           <p id="import-status" role="status" aria-live="polite">{state.importStatus}</p>
                           <p id="import-error" role="alert">{state.importError}</p>
-                          <ul id="import-diagnostics" aria-label="Диагностика импорта">{state.importDiagnostics.map((diagnostic,index)=><li key={index}>{diagnostic}</li>)}</ul>
+                          <ul id="import-diagnostics" aria-label={translate("Диагностика импорта")}>{state.importDiagnostics.map((diagnostic,index)=><li key={index}>{diagnostic}</li>)}</ul>
                           <div className="home-dialog-actions">
-                            <Dialog.Close render={<Button/>}>{state.importBusy?'Закрыть':'Отмена'}</Dialog.Close>
-                            <Button type="submit" className="home-primary" disabled={state.importBusy}>Импортировать документ</Button>
+                            <Dialog.Close render={<Button/>}>{state.importBusy?translate("Закрыть"):translate("Отмена")}</Dialog.Close>
+                            <Button type="submit" className="home-primary" disabled={state.importBusy}>{translate("Импортировать документ")}</Button>
                           </div>
                         </form>
                       </Dialog.Popup>
                     </Dialog.Portal>
                   </Dialog.Root>
                   <Dialog.Root open={createOpen} onOpenChange={open=>{if(open)setCreateAttempted(false);setHomeDialog(open?'create':null);}}>
-                    <Dialog.Trigger render={<Button id="open-create-document" className="home-primary" disabled={quotaFull}/>}>+ Новый документ</Dialog.Trigger>
+                    <Dialog.Trigger render={<Button id="open-create-document" className="home-primary" disabled={quotaFull}/>}>{translate("+ Новый документ")}</Dialog.Trigger>
                     <Dialog.Portal>
                       <Dialog.Backdrop className="home-dialog-backdrop"/>
                       <Dialog.Popup className="home-dialog" initialFocus={nameInput}>
-                        <Dialog.Title className="home-dialog-title">Новый документ</Dialog.Title>
+                        <Dialog.Title className="home-dialog-title">{translate("Новый документ")}</Dialog.Title>
                         <form id="create-form" onSubmit={event=>{event.preventDefault();setCreateAttempted(true);actions.createDocument();}}>
-                          <label htmlFor="document-name">Имя нового документа</label>
-                          <TextInput id="document-name" ref={nameInput} value={state.documentName} onChange={event=>actions.changeDocumentName(event.currentTarget.value)} required maxLength={256} autoComplete="off" placeholder="Например, LoginDialog"/>
+                          <label htmlFor="document-name">{translate("Имя нового документа")}</label>
+                          <TextInput id="document-name" ref={nameInput} value={state.documentName} onChange={event=>actions.changeDocumentName(event.currentTarget.value)} required maxLength={256} autoComplete="off" placeholder={translate("Например, LoginDialog")}/>
                           <p className="home-create-feedback" role="status">{createAttempted&&state.busy?state.status:''}</p>
                           <p className="home-create-feedback" role="alert">{createAttempted?state.error:''}</p>
                           <div className="home-dialog-actions">
-                            <Dialog.Close render={<Button/>}>Отмена</Dialog.Close>
-                            <Button type="submit" className="home-primary" disabled={state.controlsDisabled}>Создать документ</Button>
+                            <Dialog.Close render={<Button/>}>{translate("Отмена")}</Dialog.Close>
+                            <Button type="submit" className="home-primary" disabled={state.controlsDisabled}>{translate("Создать документ")}</Button>
                           </div>
                         </form>
                       </Dialog.Popup>
@@ -468,34 +470,34 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                   </Dialog.Root>
                 </div>
               </div>
-              {!importOpen&&(state.importStatus||state.importError)&&<div className="home-import-feedback" role="status">{state.importError||state.importStatus} <Button onClick={()=>setHomeDialog('import')}>Открыть импорт</Button></div>}
+              {!importOpen&&(state.importStatus||state.importError)&&<div className="home-import-feedback" role="status">{state.importError||state.importStatus} <Button onClick={()=>setHomeDialog('import')}>{translate("Открыть импорт")}</Button></div>}
               {catalog && <CatalogStorageUsage usage={catalog}/>}
-              <section className="home-projects" aria-label="Все документы">
-                <ul id="document-list" aria-label="Доступные документы"><views.documentList.Component/></ul>
+              <section className="home-projects" aria-label={translate("Все документы")}>
+                <ul id="document-list" aria-label={translate("Доступные документы")}><views.documentList.Component/></ul>
                 <div id="home-empty" className="home-empty" hidden={!catalog || catalog.count > 0 || catalog.index > 0}>
-                  <strong>Пока нет документов</strong>
-                  <p>Создайте документ или откройте существующий файл.</p>
+                  <strong>{translate("Пока нет документов")}</strong>
+                  <p>{translate("Создайте документ или откройте существующий файл.")}</p>
                 </div>
-                <nav id="home-pagination" className="pagination home-pagination" aria-label="Страницы списка" hidden={!catalog || (catalog.index === 0 && !catalog.canGoForward)}>
-                  <Button id="previous" type="button" disabled={state.controlsDisabled || !catalog?.canGoBack} onClick={actions.previous}>Предыдущая</Button>
-                  <span id="page-number">{catalog ? `Страница ${catalog.index + 1}` : ''}</span>
-                  <Button id="next" type="button" disabled={state.controlsDisabled || !catalog?.canGoForward} onClick={actions.next}>Следующая</Button>
+                <nav id="home-pagination" className="pagination home-pagination" aria-label={translate("Страницы списка")} hidden={!catalog || (catalog.index === 0 && !catalog.canGoForward)}>
+                  <Button id="previous" type="button" disabled={state.controlsDisabled || !catalog?.canGoBack} onClick={actions.previous}>{translate("Предыдущая")}</Button>
+                  <span id="page-number">{catalog ? translate("Страница {0}",catalog.index + 1) : ''}</span>
+                  <Button id="next" type="button" disabled={state.controlsDisabled || !catalog?.canGoForward} onClick={actions.next}>{translate("Следующая")}</Button>
                 </nav>
               </section>
             </section>
-            <section id="home-mcp-content" aria-label="MCP-доступ" hidden={state.homeView !== 'mcp'}>
+            <section id="home-mcp-content" aria-label={translate("MCP-доступ")} hidden={state.homeView !== 'mcp'}>
               {state.authenticated&&state.homeView==='mcp'&&state.view==='documents'&&<views.mcp.Component/>}
             </section>
             <section id="home-profile-content" aria-labelledby="home-profile-title" hidden={state.homeView !== 'profile'}>
-              <h1 id="home-profile-title">Мой профиль</h1>
+              <h1 id="home-profile-title">{translate("Мой профиль")}</h1>
               {state.authenticated&&state.homeView==='profile'&&state.view==='documents'&&<views.accountProfile.Component/>}
             </section>
             <section id="home-admin-content" aria-labelledby="home-admin-title" hidden={state.homeView !== 'users'}>
               <div className="home-heading">
                 <div>
-                  <p className="eyebrow">{"Настройки пространства"}</p>
-                  <h1 id="home-admin-title">{"Пользователи"}</h1>
-                  <p className="home-description">{"Управление доступом к FigVam"}</p>
+                  <p className="eyebrow">{translate("Настройки пространства")}</p>
+                  <h1 id="home-admin-title">{translate("Пользователи")}</h1>
+                  <p className="home-description">{translate("Управление доступом к FigVam")}</p>
                 </div>
               </div>
               <views.userAdmin.Component/>
@@ -510,9 +512,9 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
     </main>
     <div className="feedback" hidden={!!preview.guided}>
       {state.view==='editor'&&<><views.documentExport.Feedback/><views.history.feedback.Component/><RenameFeedback shell={shell}/></>}
-      <p id="status" className={homeActive&&state.status===`Документов на странице: ${catalog?.count}`?'visually-hidden':undefined} role="status" aria-live="polite">{state.status}</p>
+      <p id="status" className={homeActive&&state.status===translate("Документов на странице: {0}",catalog?.count)?'visually-hidden':undefined} role="status" aria-live="polite">{state.status}</p>
       <p id="error" role="alert">{state.error}</p>
-      <Button id="retry" hidden={!state.error || !state.canRetry} onClick={actions.retry}>{"Повторить запрос"}</Button>
+      <Button id="retry" hidden={!state.error || !state.canRetry} onClick={actions.retry}>{translate("Повторить запрос")}</Button>
     </div>
   </DatasetNavigationContext.Provider></ImagePickerContext.Provider><ConfirmationDialog/></ApplicationThemeProvider>;
 }

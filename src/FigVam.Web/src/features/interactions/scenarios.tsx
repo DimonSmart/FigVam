@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { requestConfirmation } from '../../ui/confirmation';
 import { BehaviorInspector } from './behavior-inspector';
 import { describeExpression } from './behavior-expression-editor';
@@ -32,27 +33,27 @@ interface ScenarioListProps {
 }
 function ScenarioList({items,c,catalog,collapsedGroups,blocked,activeId,Form,close,sourceName,description,actionText,selectSource,edit,remove,toggle}:ScenarioListProps){
   function renderScenario(scenario:ScenarioDraft,c:EditorContext) {
-    const event = (scenario.interactionPointId?'Interaction Point · ':'')+(eventLabels[scenario.event??-1] ?? 'Неизвестное событие');
+    const event = (scenario.interactionPointId?translate("Interaction Point · "):'')+(eventLabels[scenario.event??-1] ?? translate("Неизвестное событие"));
     const source = !c.node && catalog?.nodes.find(n => n.id === scenario.nodeId && n.screenId === c.screen);
     const expanded=activeId===scenario.id;
     const count=scenario.actions.length;
     const action=scenario.actions[0];
     const target=count===1&&action?.type==='navigate'?catalog?.screens.find(screen=>screen.id===action.screenId):undefined;
     const targetName=target&&(catalog?.screens.filter(screen=>screen.name===target.name).length===1?target.name??target.label:target.label);
-    const summary=count===1?(targetName??actionText(action!)):count+' '+(count%10===1&&count%100!==11?'действие':count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?'действия':'действий');
+    const summary=count===1?(targetName??actionText(action!)):count+' '+(count%10===1&&count%100!==11?translate("действие"):count%10>=2&&count%10<=4&&(count%100<12||count%100>14)?translate("действия"):translate("действий"));
     const details=event+' → '+scenario.actions.map(actionText).join('; ');
     const caption=<span className="scenario-row-caption"><strong>{event}</strong><span aria-hidden="true"> → </span>{summary}</span>;
     return <li key={scenario.id} className="scenario-entry" data-scenario-id={scenario.id}>
       <div className="scenario-row">
         {source?<Button className="scenario-row-trigger" aria-label={description(scenario)} title={details} onClick={()=>selectSource(source.id)}>{caption}</Button>:
-          c.editable&&c.node?<Button className="scenario-row-trigger" aria-label={'Изменить взаимодействие '+description(scenario)+' → '+summary} title={details}
+          c.editable&&c.node?<Button className="scenario-row-trigger" aria-label={translate("Изменить взаимодействие ")+description(scenario)+' → '+summary} title={details}
             aria-expanded={expanded} aria-controls={expanded?'scenario-edit':undefined} disabled={blocked&&!expanded}
             onClick={e=>expanded?close():edit(scenario,e.currentTarget)}>{caption}<ChevronDown size={14} aria-hidden="true"/></Button>:
           <span className="scenario-row-readonly" title={details}>{caption}</span>}
         {c.editable&&c.node&&<Menu.Root modal={false}>
-          <Menu.Trigger className="scenario-row-menu" aria-label={'Операции с взаимодействием '+description(scenario)} disabled={blocked}><Ellipsis size={15} aria-hidden="true"/></Menu.Trigger>
+          <Menu.Trigger className="scenario-row-menu" aria-label={translate("Операции с взаимодействием ")+description(scenario)} disabled={blocked}><Ellipsis size={15} aria-hidden="true"/></Menu.Trigger>
           <Menu.Portal><Menu.Positioner align="end" sideOffset={4} className="file-command-positioner"><Menu.Popup className="file-command-menu">
-            <Menu.Item onClick={()=>remove(scenario)}>Удалить взаимодействие</Menu.Item>
+            <Menu.Item onClick={()=>remove(scenario)}>{translate("Удалить взаимодействие")}</Menu.Item>
           </Menu.Popup></Menu.Positioner></Menu.Portal>
         </Menu.Root>}
       </div>
@@ -67,7 +68,7 @@ function ScenarioList({items,c,catalog,collapsedGroups,blocked,activeId,Form,clo
         toggle(nodeId,event.currentTarget.open);
       }}>
         <summary><span className="scenario-group-name">{sourceName(nodeId)}</span>
-          <span className="scenario-group-count" aria-label={'Взаимодействий: ' + entries.length}>{entries.length}</span></summary>
+          <span className="scenario-group-count" aria-label={translate("Взаимодействий: ") + entries.length}>{entries.length}</span></summary>
         <ul className="scenario-group-items">{entries.map(scenario=>renderScenario(scenario,c))}</ul>
       </details>
     </li>;
@@ -80,33 +81,33 @@ interface PanelProps {title:string;context:string;count:number|null;status:strin
 function ScenarioPanel(p:PanelProps){return (              <section aria-labelledby="scenarios-title">
                 <div className="scenarios-heading">
                   <h2 id="scenarios-title">{p.title}</h2>
-                  <span id="scenarios-count" role="status" hidden={p.count===null} aria-label={p.count===null?undefined:"Взаимодействий: "+p.count}>{p.count}</span>
+                  <span id="scenarios-count" role="status" hidden={p.count===null} aria-label={p.count===null?undefined:translate("Взаимодействий: ")+p.count}>{p.count}</span>
                 </div>
                 <p id="scenarios-context">{p.context}</p>
                 <p id="scenarios-status" role="status" aria-live="polite">{p.status}</p>
                 <p id="scenarios-error" role="alert">{p.error}</p>
-                <Button id="scenarios-retry" type="button" hidden={!p.error} onClick={p.load}>{"Повторить загрузку взаимодействий"}</Button>
+                <Button id="scenarios-retry" type="button" hidden={!p.error} onClick={p.load}>{translate("Повторить загрузку взаимодействий")}</Button>
                 <p id="scenario-command-status" role="status" aria-live="polite">{p.commandStatus}</p>
                 <p id="scenario-command-error" role="alert">{p.commandError}</p>
                 <Button id="scenario-command-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{p.retryTitle}</Button>
-                <ul id="scenarios-list" aria-label="Взаимодействия"><p.List/></ul>
+                <ul id="scenarios-list" aria-label={translate("Взаимодействия")}><p.List/></ul>
                 {!p.formInList&&<p.Form/>}
-                <Button id="scenario-create" type="button" hidden={p.createHidden} disabled={p.blocked} onClick={event=>p.create(event.currentTarget)}>{"Добавить взаимодействие"}</Button>
+                <Button id="scenario-create" type="button" hidden={p.createHidden} disabled={p.blocked} onClick={event=>p.create(event.currentTarget)}>{translate("Добавить взаимодействие")}</Button>
                 <p.Behavior/>
-                <div id="scenarios-pagination" role="group" aria-label="Страницы взаимодействий" hidden={!p.pagination}>
-                  <Button id="scenarios-previous" type="button" aria-label="Предыдущие взаимодействия" title="Предыдущая страница" disabled={p.previousDisabled} onClick={p.previous}><ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
+                <div id="scenarios-pagination" role="group" aria-label={translate("Страницы взаимодействий")} hidden={!p.pagination}>
+                  <Button id="scenarios-previous" type="button" aria-label={translate("Предыдущие взаимодействия")} title={translate("Предыдущая страница")} disabled={p.previousDisabled} onClick={p.previous}><ChevronLeft size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
                   <span id="scenarios-number" aria-live="polite">{p.pageNumber}</span>
-                  <Button id="scenarios-next" type="button" aria-label="Следующие взаимодействия" title="Следующая страница" disabled={p.nextDisabled} onClick={p.next}><ChevronRight size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
+                  <Button id="scenarios-next" type="button" aria-label={translate("Следующие взаимодействия")} title={translate("Следующая страница")} disabled={p.nextDisabled} onClick={p.next}><ChevronRight size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
                 </div>
                 <p.Dialog/>
               </section>);}
 interface LeaveProps {open:boolean;canSave:boolean;save():void;discard():void;stay():void}
 function LeaveDialog(p:LeaveProps){const ref=useRef<HTMLDialogElement>(null);useLayoutEffect(()=>{const node=ref.current;if(!node)return;if(p.open&&!node.open)node.showModal();else if(!p.open&&node.open)node.close();},[p.open]);return (                <dialog ref={ref} onCancel={event=>{event.preventDefault();p.stay();}} id="scenario-leave-dialog" aria-labelledby="scenario-leave-title">
-                  <h3 id="scenario-leave-title">{"Несохранённое взаимодействие"}</h3>
-                  <p>{"Сохранить изменения перед сменой контекста?"}</p>
-                  <Button type="button" id="scenario-leave-save" disabled={!p.canSave} onClick={p.save}>{"Сохранить"}</Button>
-                  <Button type="button" id="scenario-leave-discard" onClick={p.discard}>{"Отбросить изменения"}</Button>
-                  <Button type="button" id="scenario-leave-stay" onClick={p.stay}>{"Продолжить редактирование"}</Button>
+                  <h3 id="scenario-leave-title">{translate("Несохранённое взаимодействие")}</h3>
+                  <p>{translate("Сохранить изменения перед сменой контекста?")}</p>
+                  <Button type="button" id="scenario-leave-save" disabled={!p.canSave} onClick={p.save}>{translate("Сохранить")}</Button>
+                  <Button type="button" id="scenario-leave-discard" onClick={p.discard}>{translate("Отбросить изменения")}</Button>
+                  <Button type="button" id="scenario-leave-stay" onClick={p.stay}>{translate("Продолжить редактирование")}</Button>
                 </dialog>);}
 export function createScenarioModels(){return {list:createViewModel(ScenarioList),actions:createInteractionModel(),panel:createViewModel(ScenarioPanel),behavior:createViewModel(BehaviorInspector),dialog:createViewModel(LeaveDialog)};}
 
@@ -131,24 +132,24 @@ export function createScenarios({
   const name = (kind:Exclude<keyof Catalog,'readDatasetFixture'>,id:string|null|undefined)=>interactionObjectName(catalog,kind,id??'');
   function sourceName(id:string) {
     const node = catalog?.nodes.find(n => n.id === id) ?? findLayer(id);
-    if (!node) return 'Элемент недоступен';
+    if (!node) return translate("Элемент недоступен");
     const display = layerDisplayName(node);
     const caption = display.source === 'missing' ? node.kind : display.text;
     const duplicates = catalog?.nodes.filter(n => n.screenId === node.screenId && n.kind === node.kind && (layerDisplayName(n).source === 'missing' ? n.kind : layerDisplayName(n).text) === caption) ?? [];
     return duplicates.length > 1 ? (node.label ?? caption) : caption;
   }
-  const description = (scenario:ScenarioDraft) => sourceName(scenario.nodeId) + ' · ' + (eventLabels[scenario.event??-1] ?? 'Неизвестное событие');
+  const description = (scenario:ScenarioDraft) => sourceName(scenario.nodeId) + ' · ' + (eventLabels[scenario.event??-1] ?? translate("Неизвестное событие"));
   function actionText(action:ActionDraft) {
-    const label = (action.type?actionLabels[action.type]:undefined) ?? 'Неизвестное действие';
+    const label = (action.type?actionLabels[action.type]:undefined) ?? translate("Неизвестное действие");
     switch (action.type) {
       case 'navigate': case 'openOverlay': return label + ' · ' + name('screens', action.screenId);
-      case 'showVariant': return label + ' · ' + (action.variantId === null ? 'Базовое состояние' : name('variants', action.variantId));
-      case 'selectDataset': return label + ' · ' + (action.datasetId === null ? 'Без датасета' : name('datasets', action.datasetId));
+      case 'showVariant': return label + ' · ' + (action.variantId === null ? translate("Базовое состояние") : name('variants', action.variantId));
+      case 'selectDataset': return label + ' · ' + (action.datasetId === null ? translate("Без датасета") : name('datasets', action.datasetId));
       case 'setVariable': return label+' · '+name('variables',action.variableId)+' = '+(action.expression?describeExpression(action.expression,catalog):'?');
       case 'resetVariable':return label+' · '+name('variables',action.variableId);
       case 'if':return 'If '+(action.condition?describeExpression(action.condition,catalog):'?')+' · Then '+(action.thenActions?.length??0)+' / Else '+(action.elseActions?.length??0);
       case 'resetControlValue': return label + ' · ' + name('nodes',action.nodeId);
-      case 'setDemoValue': return label + ' · ' + name('nodes', action.nodeId) + ' · ' + (action.value === null ? 'null' : action.value === '' ? 'Пустая строка' : 'Значение задано');
+      case 'setDemoValue': return label + ' · ' + name('nodes', action.nodeId) + ' · ' + (action.value === null ? 'null' : action.value === '' ? translate("Пустая строка") : translate("Значение задано"));
       default: return label;
     }
   }
@@ -173,11 +174,11 @@ export function createScenarios({
 
   function render() {
     const c = context(), op = currentOperation(), selected = workspace.layerSelection;
-    const base:PanelProps={title:selected?sourceName(selected.id):'Взаимодействия',context:selected?selected.kind:c.screen?'Экран '+(catalog?.screens.find(s=>s.id===c.screen)?.name||''):'',
-      count:null,status:loadState==='loading'?'Загрузка взаимодействий…':loadState==='error'?'Не удалось загрузить взаимодействия.':'Выберите экран.',
-      error:loadState==='error'?'Не удалось загрузить взаимодействия. Повторите запрос.':'',createHidden:!c.editable||!c.node||loadState!=='ready'||!!editor.draft,blocked:opPending(),
-      commandStatus:op?.state==='pending'?'Сохранение изменений…':notice,commandError:op?.state==='sync'?'Команда подтверждена. Повторите обновление.':op?.state==='uncertain'?'Результат команды неизвестен. Повторите ту же команду.':errorNotice,
-      retryHidden:!c.editable||!retryable(op),retryTitle:op?.kind==='delete'?'Повторить удаление взаимодействия':'Повторить сохранение взаимодействия',
+    const base:PanelProps={title:selected?sourceName(selected.id):translate("Взаимодействия"),context:selected?selected.kind:c.screen?translate("Экран ")+(catalog?.screens.find(s=>s.id===c.screen)?.name||''):'',
+      count:null,status:loadState==='loading'?translate("Загрузка взаимодействий…"):loadState==='error'?translate("Не удалось загрузить взаимодействия."):translate("Выберите экран."),
+      error:loadState==='error'?translate("Не удалось загрузить взаимодействия. Повторите запрос."):'',createHidden:!c.editable||!c.node||loadState!=='ready'||!!editor.draft,blocked:opPending(),
+      commandStatus:op?.state==='pending'?translate("Сохранение изменений…"):notice,commandError:op?.state==='sync'?translate("Команда подтверждена. Повторите обновление."):op?.state==='uncertain'?translate("Результат команды неизвестен. Повторите ту же команду."):errorNotice,
+      retryHidden:!c.editable||!retryable(op),retryTitle:op?.kind==='delete'?translate("Повторить удаление взаимодействия"):translate("Повторить сохранение взаимодействия"),
       pagination:false,pageNumber:'',previousDisabled:true,nextDisabled:true,List:models.list.Component,Form:models.actions.form.Component,formInList:false,Dialog:models.dialog.Component,Behavior:models.behavior.Component,
       load:()=>{void load();},create:createDraft,retry:retryCommand,previous:()=>{offset=Math.max(0,offset-pageSize);render();},next:()=>{offset+=pageSize;render();}};
     publishDialog();
@@ -199,11 +200,11 @@ export function createScenarios({
     const items = rows.slice(offset, offset + pageSize);
     const activeId=editor.draft&&!editor.draft.creating?editor.draft.scenario.id:null;
     const formInList=!!activeId&&!!c.node&&items.some(item=>!Array.isArray(item)&&item.id===activeId);
-    models.panel.publish({...base,formInList,count:visible.length,status:visible.length||editor.draft?'':c.node?'Нет взаимодействий.':'Нет взаимодействий на выбранном экране.',
-      pagination:rows.length>pageSize,pageNumber:rows.length>pageSize?(offset+1)+'–'+(offset+items.length)+' из '+rows.length:'',previousDisabled:offset===0||!!editor.draft,nextDisabled:offset+items.length>=rows.length||!!editor.draft});
+    models.panel.publish({...base,formInList,count:visible.length,status:visible.length||editor.draft?'':c.node?translate("Нет взаимодействий."):translate("Нет взаимодействий на выбранном экране."),
+      pagination:rows.length>pageSize,pageNumber:rows.length>pageSize?(offset+1)+'–'+(offset+items.length)+translate(" из ")+rows.length:'',previousDisabled:offset===0||!!editor.draft,nextDisabled:offset+items.length>=rows.length||!!editor.draft});
     models.list.publish({items,c,catalog,collapsedGroups:new Set(collapsedGroups),blocked:opPending()||!!editor.draft,activeId:formInList?activeId:null,Form:models.actions.form.Component,close:()=>{if(!opPending()&&requestLeave(()=>render()))render();},name,sourceName,description,actionText,selectSource,
       edit:(scenario,opener)=>{editor.open(scenario,opener);render();},
-      remove:async scenario=>{if(await requestConfirmation('Удалить взаимодействие «'+description(scenario)+'»?',{action:'Удалить'})&&sameScreen(c))begin('delete',scenario,c.revision);},
+      remove:async scenario=>{if(await requestConfirmation(translate("Удалить взаимодействие «")+description(scenario)+'»?',{action:translate("Удалить")})&&sameScreen(c))begin('delete',scenario,c.revision);},
       toggle:(id,open)=>{if(open)collapsedGroups.delete(id);else collapsedGroups.add(id);}});
     editor.refreshControls();
   }
@@ -218,12 +219,12 @@ export function createScenarios({
       if (result.documentId !== c.doc || result.revision !== c.revision || result.offset !== items.length ||
           result.limit !== pageSize || typeof result.total!=='number'||!Number.isSafeInteger(result.total) || !Array.isArray(result.items) ||
           result.total < items.length + result.items.length || (!result.items.length && items.length < result.total) ||
-          (total !== undefined && total !== result.total)) throw new TypeError('Некорректный ответ о сценариях');
+          (total !== undefined && total !== result.total)) throw new TypeError(translate("Некорректный ответ о сценариях"));
       const decoded=result.items.map(readScenario);
       for (const s of decoded) {
         if (s.screenId !== c.screen || typeof s.id !== 'string' || typeof s.nodeId !== 'string' ||
             !Number.isInteger(s.event) || !eventLabels[s.event??-1] || !Array.isArray(s.actions))
-          throw new TypeError('Некорректное взаимодействие');
+          throw new TypeError(translate("Некорректное взаимодействие"));
       }
       items.push(...decoded); total = result.total;
     } while (items.length < total);
@@ -306,7 +307,7 @@ export function createScenarios({
     const latest = scenarios?.find(s => s.id === old.scenario.id);
     editor.close();
     if (latest && context().node === latest.nodeId && context().editable) editor.open(latest, null);
-    else if (!old.creating) errorNotice = 'Взаимодействие больше недоступно.';
+    else if (!old.creating) errorNotice = translate("Взаимодействие больше недоступно.");
     render();
   }
 
@@ -324,8 +325,8 @@ export function createScenarios({
     const op:Operation = { kind, body, mutation, state: 'ready', token: c.token, doc: c.doc, screen: c.screen };
     operations.set(k, op); notice = errorNotice = ''; send(op);
   }
-  const commandMessages = { create: 'Создание взаимодействия подтверждено.', update: 'Изменение взаимодействия подтверждено.', delete: 'Удаление взаимодействия подтверждено.' };
-  const sanitize = (value:unknown) => String(value ?? '').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, 'объект');
+  const commandMessages = { create: translate("Создание взаимодействия подтверждено."), update: translate("Изменение взаимодействия подтверждено."), delete: translate("Удаление взаимодействия подтверждено.") };
+  const sanitize = (value:unknown) => String(value ?? '').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, translate("объект"));
   async function send(op:Operation) {
     const c = context(), k = operationKey(op);
     if (!c.editable || op.token !== workspace.token || op.doc !== c.doc || op.screen !== c.screen || operations.get(k) !== op || op.state === 'pending') return;
@@ -333,7 +334,7 @@ export function createScenarios({
     op.state = 'pending'; render();
     try {
       const result=await op.mutation.execute({request,isCurrent:active,
-        validate:ack=>{if(ack.revision<=op.body.expectedRevision)throw new TypeError('Некорректное подтверждение');},
+        validate:ack=>{if(ack.revision<=op.body.expectedRevision)throw new TypeError(translate("Некорректное подтверждение"));},
         synchronize:async ack=>{await reloadPages(Math.max(workspace.revision??0,ack.revision),active);return active()&&(workspace.revision??0)>=ack.revision;}});
       if(operations.get(k)!==op)return;
       if(result.kind==='rejected'||result.kind==='conflict')throw result.error;
@@ -351,15 +352,15 @@ export function createScenarios({
         await reloadPages(null, () => sameScreen(c));
         if (!sameScreen(c)) return;
         editor.revisionChanged();
-        errorNotice = 'Документ изменился. Черновик не сохранён.';
+        errorNotice = translate("Документ изменился. Черновик не сохранён.");
       } else if (error.status === 403 || error.code === 'DOCUMENT_NOT_FOUND') {
         const role = error.code === 'DOCUMENT_NOT_FOUND' ? null : await findRole(op.doc).catch(() => undefined);
         if (!sameScreen(c)) return;
         if (role === null) { closeInaccessibleDocument(error.status); return; }
         if (role === 'Viewer') setDocumentRole(role);
-        errorNotice = 'Доступ к документу утрачен или недостаточен.';
+        errorNotice = translate("Доступ к документу утрачен или недостаточен.");
       } else {
-        errorNotice = 'Команда отклонена: ' + sanitize(error.message);
+        errorNotice = translate("Команда отклонена: ") + sanitize(error.message);
         if (!editor.draft && op.kind !== 'delete' && op.body.scenario && c.node === op.body.scenario.nodeId && workspace.revision === op.body.expectedRevision)
           editor.open(op.body.scenario, null, op.kind === 'create');
       }

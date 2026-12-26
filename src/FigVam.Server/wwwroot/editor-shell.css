@@ -2284,4 +2284,18 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 
 /* The quota status already explains read-only mode; avoid a redundant persistent toast. */
 body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { display:none; }
+
+.application-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+  color: var(--ui-text);
+}
+.application-language select {
+  max-width: 100%;
+  width: auto;
+  margin: 0;
+  font: inherit;
+}
 }

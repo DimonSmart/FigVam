@@ -1,8 +1,9 @@
+import { t as translate } from "../i18n/language";
 import { createPanelStore } from './panel-store';
 import type { ConnectionState } from '../features/collaboration/document-collaboration';
 
 export const NEW_SCREEN_MINIMUM_DIMENSION = 32;
-export const NEW_SCREEN_DIMENSION_ERROR = `Укажите ширину и высоту не меньше ${NEW_SCREEN_MINIMUM_DIMENSION}.`;
+export const NEW_SCREEN_DIMENSION_ERROR = translate("Укажите ширину и высоту не меньше {0}.",NEW_SCREEN_MINIMUM_DIMENSION);
 export function parseNewScreenDimension(value: string) {
   const size = Number(value);
   return Number.isFinite(size) && size >= NEW_SCREEN_MINIMUM_DIMENSION ? size : null;
@@ -36,7 +37,7 @@ export function canEditDocument(role: string | null) { return role === 'Owner' |
 export function createDocumentShellModel() {
   const initial: DocumentShellState = {
     role: null, quotaReadOnly:false, title: '', revisionLabel: '', connectionStatus: '', connectionState: 'idle', renameName: '', renameBusy: false, renameRetry: false, renameStatus: '', renameError: '',
-    pageBusy: false, layerMoveEnabled: false, structureLoading: true, selectedPageEmpty: false, hasPage: false, hasScreen: false, screenName: '', layersTitle: 'Слои выбранного экрана', screenPreset: '1440x900', screenWidth: '1440', screenHeight: '900',
+    pageBusy: false, layerMoveEnabled: false, structureLoading: true, selectedPageEmpty: false, hasPage: false, hasScreen: false, screenName: '', layersTitle: translate("Слои выбранного экрана"), screenPreset: '1440x900', screenWidth: '1440', screenHeight: '900',
   };
   const store = createPanelStore(initial);
   return {
