@@ -171,14 +171,14 @@ function TokenPanel(p:TokenPanelProps){
               <option value="Typography">{translate("Typography")}</option>
               <option value="Dimension">{translate("Dimension")}</option>
               <option value="Number">{translate("Number")}</option>
-              <option value="FontFamily">{"FontFamily"}</option>
-              <option value="FontWeight">{"FontWeight"}</option>
+              <option value="FontFamily">{translate("FontFamily")}</option>
+              <option value="FontWeight">{translate("FontWeight")}</option>
               <option value="Shadow">{translate("Shadow")}</option>
               <option value="Spacing">{translate("Spacing (legacy)")}</option>
               <option value="Geometry">{translate("Geometry (legacy)")}</option>
             </select>
             <label id="new-token-category-label" htmlFor="new-token-category" hidden={!p.categoryOptions.length}>{translate("Назначение")}</label>
-            <select id="new-token-category" hidden={!p.categoryOptions.length} value={p.newCategory} onChange={event=>p.changeCategory(event.currentTarget.value)}>{p.categoryOptions.map(option=><option key={option}>{option}</option>)}</select>
+            <select id="new-token-category" hidden={!p.categoryOptions.length} value={p.newCategory} onChange={event=>p.changeCategory(event.currentTarget.value)}>{p.categoryOptions.map(option=><option key={option} value={option}>{translate(option)}</option>)}</select>
             <div id="new-token-values" className="token-theme-values"><p.CreateFields/></div>
             <Button type="submit">{translate("Создать токен")}</Button>
             <Button id="new-token-cancel" type="button" onClick={p.cancelCreate}>{translate("Отмена")}</Button>

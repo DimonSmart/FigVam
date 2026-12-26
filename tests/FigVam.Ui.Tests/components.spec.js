@@ -505,7 +505,7 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   await expect(field).toHaveValue(changed);
   const firstSessionId=await viewport.getAttribute('data-preview-session-id');
   await page.locator('#close-preview').click();
-  await expect(page.getByRole('region',{name:/^Component Playground/})).toHaveCount(0);
+  await expect(page.getByRole('region',{name:/^Playground компонента/})).toHaveCount(0);
   expect((await request.get(base+'/preview/sessions/'+firstSessionId,{headers})).status()).toBe(404);
   const after=await request.get(base+'/components/'+gallery.source,{headers});
   expect(await after.json()).toEqual(component);
@@ -514,13 +514,13 @@ test('Component Playground Gallery generator creates eight usable demo screens',
     await expect(page.locator('#component-detail')).toBeVisible();
     await page.locator('#component-detail').getByRole('button',{name:'Открыть Playground',exact:true}).click();
     const cycleViewport=page.locator('#preview-viewport');
-    await expect(page.getByRole('region',{name:/^Component Playground/})).toBeVisible();
+    await expect(page.getByRole('region',{name:/^Playground компонента/})).toBeVisible();
     await expect(cycleViewport).toHaveAttribute('data-preview-session-id',/.+/);
     await expect(panel).toBeVisible();
     await expect(panel.getByLabel('Инспектор Runtime')).toBeHidden();
     const cycleId=await cycleViewport.getAttribute('data-preview-session-id');
     await page.locator('#close-preview').click();
-    await expect(page.getByRole('region',{name:/^Component Playground/})).toHaveCount(0);
+    await expect(page.getByRole('region',{name:/^Playground компонента/})).toHaveCount(0);
     expect((await request.get(base+'/preview/sessions/'+cycleId,{headers})).status()).toBe(404);
   }
   console.info(`Component Playground smoke: 3 open/close cycles in ${(performance.now()-cycleStart).toFixed(1)} ms; every closed session returned 404`);

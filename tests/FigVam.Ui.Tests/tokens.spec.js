@@ -144,7 +144,7 @@ test('group tree, global search, type filter, conflicts and deletion', async ({ 
   await menu.getByRole('checkbox', {name:'Все типы',exact:true}).uncheck();
   await menu.getByRole('checkbox', {name:'Цвет',exact:true}).check();
   await expect(table).toContainText('Нет токенов');
-  await menu.getByRole('checkbox', {name:'Spacing',exact:true}).check();
+  await menu.getByRole('checkbox', {name:'Отступ',exact:true}).check();
   await page.keyboard.press('Escape');
   await table.getByRole('button',{name:'Spacing.Small',exact:true}).click();
   await expect(page.locator('#token-detail-title')).toHaveText('Spacing.Small');
@@ -304,21 +304,21 @@ test('type menu filters tree and table together, retains navigation, and reveals
   const check = name => menu.getByRole('checkbox',{name,exact:true});
   await expect(all).toBeChecked();
   await expect(menu.getByRole('checkbox')).toHaveCount(10);
-  await expect(check('Shadow')).toBeChecked();
+  await expect(check('Тень')).toBeChecked();
   await all.uncheck();
   await expect(table).toContainText('Не выбраны типы');
   await expect(tree.getByRole('button',{name:'Все токены',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(page.locator('#token-detail')).toBeHidden();
   await expect(trigger).toHaveAttribute('data-filtered','true');
-  await check('Geometry').check();
+  await check('Геометрия').check();
   await expect(all).toHaveJSProperty('indeterminate',true);
   await expect(all).toHaveCSS('width','16px');
   await expect(all).toHaveCSS('height','16px');
-  await expect(check('Geometry')).toHaveCSS('width','16px');
-  await expect(check('Color')).toHaveCSS('width','16px');
+  await expect(check('Геометрия')).toHaveCSS('width','16px');
+  await expect(check('Цвет')).toHaveCSS('width','16px');
   await expect(table).toContainText('Mixed.Radius');
   await expect(tree.getByRole('button',{name:'Other',exact:true})).toHaveCount(0);
-  await check('Color').check();
+  await check('Цвет').check();
   await expect(table.locator('tr')).toHaveCount(2);
   await expect(tree.getByRole('button',{name:'Раскрыть Mixed',exact:true})).toBeVisible();
   await expect(menu).toBeVisible();
@@ -327,7 +327,7 @@ test('type menu filters tree and table together, retains navigation, and reveals
   await expect(trigger).toHaveAttribute('data-filtered','false');
   await expect(tree.getByRole('button',{name:'Раскрыть Mixed',exact:true})).toBeVisible();
   await page.keyboard.press('Escape'); await expect(menu).toBeHidden();
-  await trigger.click(); await all.uncheck(); await check('Geometry').check();
+  await trigger.click(); await all.uncheck(); await check('Геометрия').check();
   await page.locator('#token-search').click(); await expect(menu).toBeHidden();
   await page.locator('#token-search').fill('Radius');
   await expect(table.locator('tr')).toHaveCount(1);
@@ -343,9 +343,9 @@ test('type menu filters tree and table together, retains navigation, and reveals
   await expect(page.locator('#token-search')).toHaveValue('');
   await expect(tree.getByRole('button',{name:'New',exact:true})).toHaveAttribute('aria-pressed','true');
   await trigger.click();
-  await expect(check('Color')).toBeChecked();
-  await expect(check('Geometry')).toBeChecked();
-  await expect(check('Spacing')).not.toBeChecked();
+  await expect(check('Цвет')).toBeChecked();
+  await expect(check('Геометрия')).toBeChecked();
+  await expect(check('Отступ')).not.toBeChecked();
   await expect(menu).toBeVisible();
 });
 

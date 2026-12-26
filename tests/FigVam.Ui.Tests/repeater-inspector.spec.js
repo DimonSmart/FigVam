@@ -104,7 +104,7 @@ test('Repeater inspector restores saved configuration and applies edits without 
     await expect(openDataset).toBeEnabled();
     const itemBindings = inspector.getByText('Привязки элемента',{exact:true});
     if(await itemBindings.locator('..').getAttribute('open')===null) await itemBindings.click();
-    expect(JSON.parse(await label('Typed bindings JSON').inputValue())).toMatchObject([
+    expect(JSON.parse(await label('JSON типизированных привязок').inputValue())).toMatchObject([
       {nodeId:template,property:'text',binding:{path:path('title')}}
     ]);
   };
