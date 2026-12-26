@@ -162,7 +162,7 @@ async function browserProcessMetrics(browser) {
 async function withSession(browser, options, fixture, callback) {
   const server = await startServer(options.dll, fixture.database);
   try {
-    const context = await browser.newContext({ viewport, serviceWorkers: 'block' });
+    const context = await browser.newContext({ locale: 'ru-RU', viewport, serviceWorkers: 'block' });
     try {
       await context.addInitScript(installNavigationObserver);
       const page = await context.newPage();

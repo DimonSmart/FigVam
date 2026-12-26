@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { actionLabels, eventLabels, noValue, clone, isActionKind, actionComplete, emptyAction, parameter, type ActionKind, type ActionDraft, type ScenarioDraft } from './interaction-model';
 export { actionLabels, eventLabels, type ActionKind, type ActionDraft, type ScenarioDraft } from './interaction-model';
 import type { ComponentType } from 'react';
@@ -23,9 +24,9 @@ interface Choice {id:string;label:string;group?:string}
 interface Values {targetId?:string;screenId?:string|null;variantId?:string|null;datasetId?:string|null;demoNodeId?:string;demoValue?:string|null}
 function number(value:unknown):number{if(typeof value!=='number'||!Number.isInteger(value))throw new TypeError('Invalid event');return value;}
 function capability(value:unknown):Capability{const c=requiredRecord(value);return{events:array(c.events,number),interactionPoints:c.interactionPoints==null?[]:array(c.interactionPoints,value=>{const p=requiredRecord(value);return{id:text(p.id),name:text(p.name),nodeId:text(p.nodeId),event:number(p.event)};}),actions:array(c.actions,text),potentialActions:array(c.potentialActions,text),demoTargetIds:array(c.demoTargetIds,text),resetTargetIds:c.resetTargetIds==null?[]:array(c.resetTargetIds,text),navigationScreenId:c.navigationScreenId==null?null:text(c.navigationScreenId),demoScreenId:c.demoScreenId==null?null:text(c.demoScreenId)};}
-function ChoiceOptions({items,value,placeholder='Выберите значение'}:{items:Choice[];value:string|null|undefined;placeholder?:string}){
+function ChoiceOptions({items,value,placeholder=translate("Выберите значение")}:{items:Choice[];value:string|null|undefined;placeholder?:string}){
   const options:Choice[]=[{id:'',label:placeholder},...items];
-  if(value&&!options.some(o=>o.id===value))options.push({id:value,label:'Недоступное значение'});
+  if(value&&!options.some(o=>o.id===value))options.push({id:value,label:translate("Недоступное значение")});
   const groups=new Map<string,Choice[]>();
   for(const item of options)if(item.group){const group=groups.get(item.group)??[];group.push(item);groups.set(item.group,group);}
   const rendered=new Set<string>();
@@ -37,19 +38,19 @@ function ChoiceOptions({items,value,placeholder='Выберите значени
   })}</>;
 }
 function pickerLabel(type:ActionKind|''){
-  switch(type){case 'navigate':case 'openOverlay':return 'Целевой экран';case 'showVariant':return 'Вариант';case 'selectDataset':return 'Датасет';case 'resetControlValue':case 'setDemoValue':return 'Целевой элемент';default:return null;}
+  switch(type){case 'navigate':case 'openOverlay':return translate("Целевой экран");case 'showVariant':return translate("Вариант");case 'selectDataset':return translate("Датасет");case 'resetControlValue':case 'setDemoValue':return translate("Целевой элемент");default:return null;}
 }
 function TargetPicker({label,items,value,onChange}:{label:string;items:Choice[];value:string;onChange(value:string):void}){
-  const selected=items.find(item=>item.id===value)??(value?{id:value,label:'Недоступное значение'}:null);
+  const selected=items.find(item=>item.id===value)??(value?{id:value,label:translate("Недоступное значение")}:null);
   return <Combobox.Root items={items} value={selected} itemToStringLabel={item=>item.label} itemToStringValue={item=>item.id}
     isItemEqualToValue={(a,b)=>a.id===b.id} onValueChange={item=>onChange(item?.id??'')}>
     <Combobox.Trigger type="button" aria-label={label} className="interaction-target-trigger" title={selected?.label}>
-      <span>{selected?.label??'Выберите значение'}</span><ChevronDown size={13} aria-hidden="true"/>
+      <span>{selected?.label??translate("Выберите значение")}</span><ChevronDown size={13} aria-hidden="true"/>
     </Combobox.Trigger>
     <Combobox.Portal><Combobox.Positioner side="bottom" align="start" sideOffset={4} collisionPadding={8} className="interaction-target-positioner">
       <Combobox.Popup className="interaction-target-popup">
-        <Combobox.Input aria-label={'Поиск: '+label} placeholder="Поиск по имени" autoComplete="off"/>
-        <Combobox.Empty>Ничего не найдено</Combobox.Empty>
+        <Combobox.Input aria-label={translate("Поиск: ")+label} placeholder={translate("Поиск по имени")} autoComplete="off"/>
+        <Combobox.Empty>{translate("Ничего не найдено")}</Combobox.Empty>
         <Combobox.List>{(item:Choice)=><Combobox.Item key={item.id} value={item} className="interaction-target-option">{item.label}</Combobox.Item>}</Combobox.List>
       </Combobox.Popup>
     </Combobox.Positioner></Combobox.Portal>
@@ -81,16 +82,16 @@ function InteractionRows({actions,rows,catalog,sourceScreenId,eventNode,showErro
       return <li className="interaction-action" key={index}>
         <div className="interaction-action-tools">
           <span className="interaction-action-number" aria-hidden="true">{index+1}.</span>
-          <select aria-label={'Тип действия '+(index+1)} data-action-type={index} value={action.type}
+          <select aria-label={translate("Тип действия ")+(index+1)} data-action-type={index} value={action.type}
             onChange={event=>changeType(index,event.currentTarget.value)}>
-            <ChoiceOptions items={row.types} value={action.type} placeholder="Выберите действие"/>
+            <ChoiceOptions items={row.types} value={action.type} placeholder={translate("Выберите действие")}/>
           </select>
           <Menu.Root modal={false}>
-            <Menu.Trigger className="interaction-action-menu" aria-label={'Операции с действием '+(index+1)}><Ellipsis size={15} aria-hidden="true"/></Menu.Trigger>
+            <Menu.Trigger className="interaction-action-menu" aria-label={translate("Операции с действием ")+(index+1)}><Ellipsis size={15} aria-hidden="true"/></Menu.Trigger>
             <Menu.Portal><Menu.Positioner align="end" sideOffset={4} className="file-command-positioner"><Menu.Popup className="file-command-menu">
-              <Menu.Item disabled={index===0} onClick={()=>move(-1)}>Поднять действие</Menu.Item>
-              <Menu.Item disabled={index===actions.length-1} onClick={()=>move(1)}>Опустить действие</Menu.Item>
-              <Menu.Item onClick={()=>removeAction(index)}>Удалить действие</Menu.Item>
+              <Menu.Item disabled={index===0} onClick={()=>move(-1)}>{translate("Поднять действие")}</Menu.Item>
+              <Menu.Item disabled={index===actions.length-1} onClick={()=>move(1)}>{translate("Опустить действие")}</Menu.Item>
+              <Menu.Item onClick={()=>removeAction(index)}>{translate("Удалить действие")}</Menu.Item>
             </Menu.Popup></Menu.Positioner></Menu.Portal>
           </Menu.Root>
         </div>
@@ -100,9 +101,9 @@ function InteractionRows({actions,rows,catalog,sourceScreenId,eventNode,showErro
           {action.type==='openOverlay'&&<OverlayConfigurationEditor value={action.configuration} onChange={next=>set('configuration',next)} anchors={catalog?.nodes.filter(n=>n.screenId===sourceScreenId)??[]} colorTokens={catalog?.colorTokens??[]} />}
           {action.type==='setDemoValue'&&<>
             <ComputedControlValueEditor action={action} onChange={next=>replaceAction(index,next)} catalog={catalog} eventNode={eventNode}/>
-            {!action.expression&&<><label className="ui-checkbox-row"><span>Значение null</span><Checkbox aria-label="Значение null" checked={action.value===null}
+            {!action.expression&&<><label className="ui-checkbox-row"><span>{translate("Значение null")}</span><Checkbox aria-label={translate("Значение null")} checked={action.value===null}
               onChange={event=>set('value',event.currentTarget.checked?null:row.valueDraft)}/></label>
-            <label>Демонстрационное значение{secret?
+            <label>{translate("Демонстрационное значение")}{secret?
               <TextInput type="password" maxLength={4096} value={row.valueDraft} disabled={action.value===null}
                 onChange={event=>{setValue(index,event.currentTarget.value);}}/>:
               <textarea maxLength={4096} rows={2} value={row.valueDraft} disabled={action.value===null}
@@ -119,22 +120,22 @@ function InteractionForm(p:FormProps){return (                <form id="scenario
                   <h3 id="scenario-edit-title" className="scenario-sr-only" tabIndex={-1}>{p.title}</h3>
                   <p id="scenario-edit-source" className="scenario-sr-only">{p.source}</p>
                   <p id="scenario-edit-conflict" role="alert">{p.conflict}</p>
-                  <Button id="scenario-edit-reload" type="button" hidden={!p.conflict} disabled={!p.canReload} onClick={p.reload}>{"Загрузить актуальное взаимодействие"}</Button>
+                  <Button id="scenario-edit-reload" type="button" hidden={!p.conflict} disabled={!p.canReload} onClick={p.reload}>{translate("Загрузить актуальное взаимодействие")}</Button>
                   <fieldset id="scenario-edit-fields" disabled={p.disabled}>
-                    <legend className="scenario-sr-only">{"Настройка события и действий"}</legend>
+                    <legend className="scenario-sr-only">{translate("Настройка события и действий")}</legend>
                     <label className="interaction-event-field">
-                      <span>Событие</span>
-                      <select id="scenario-edit-event" aria-label="Событие" value={p.event} onChange={event=>p.changeEvent(event.currentTarget.value)}><ChoiceOptions items={p.events} value={p.event} placeholder="Выберите событие"/></select>
+                      <span>{translate("Событие")}</span>
+                      <select id="scenario-edit-event" aria-label={translate("Событие")} value={p.event} onChange={event=>p.changeEvent(event.currentTarget.value)}><ChoiceOptions items={p.events} value={p.event} placeholder={translate("Выберите событие")}/></select>
                     </label>
-                    <span className="interaction-actions-heading">Действия</span>
-                    <ol id="scenario-edit-actions" aria-label="Порядок действий"><p.Rows/></ol>
-                    <Button id="scenario-edit-add" type="button" disabled={p.addDisabled} onClick={p.add}>{"Добавить действие"}</Button>
+                    <span className="interaction-actions-heading">{translate("Действия")}</span>
+                    <ol id="scenario-edit-actions" aria-label={translate("Порядок действий")}><p.Rows/></ol>
+                    <Button id="scenario-edit-add" type="button" disabled={p.addDisabled} onClick={p.add}>{translate("Добавить действие")}</Button>
                   </fieldset>
                   <p id="scenario-edit-validation" role="status" aria-live="polite">{p.status}</p>
-                  <Button id="scenario-edit-recheck" type="button" hidden={p.recheckHidden} onClick={p.recheck}>{"Повторить проверку"}</Button>
+                  <Button id="scenario-edit-recheck" type="button" hidden={p.recheckHidden} onClick={p.recheck}>{translate("Повторить проверку")}</Button>
                   <div className="interaction-form-buttons">
-                    <Button id="scenario-edit-cancel" type="button" disabled={p.cancelDisabled} onClick={p.cancel}>{"Отмена"}</Button>
-                    <Button id="scenario-edit-submit" type="submit" aria-label="Сохранить взаимодействие" disabled={!p.canSave}>{"Сохранить"}</Button>
+                    <Button id="scenario-edit-cancel" type="button" disabled={p.cancelDisabled} onClick={p.cancel}>{translate("Отмена")}</Button>
+                    <Button id="scenario-edit-submit" type="submit" aria-label={translate("Сохранить взаимодействие")} disabled={!p.canSave}>{translate("Сохранить")}</Button>
                   </div>
                 </form>);}
 export function createInteractionModel(){return {...createViewModel(InteractionRows),form:createViewModel(InteractionForm)};}
@@ -146,10 +147,10 @@ export function createInteractionEditor({ model, element, request, current, cata
   const active = (d:Draft) => sameContext(d) && current().revision === d.revision && current().editable && !d.conflict;
   const dirty = () => !!draft && JSON.stringify(draft.scenario) !== draft.original;
   const canSave = () => !!draft && active(draft) && draft.valid && !pending();
-  const contextError = 'Документ изменился. Загрузите актуальное состояние или откажитесь от черновика.';
+  const contextError = translate("Документ изменился. Загрузите актуальное состояние или откажитесь от черновика.");
 
   function refreshControls(){
-    model.form.publish({visible:!!draft,title:draft?.creating?'Новое взаимодействие':'Редактирование взаимодействия',source:draft?'Элемент: '+sourceName(draft.scenario.nodeId):'',
+    model.form.publish({visible:!!draft,title:draft?.creating?translate("Новое взаимодействие"):translate("Редактирование взаимодействия"),source:draft?translate("Элемент: ")+sourceName(draft.scenario.nodeId):'',
       conflict:draft?.conflict?contextError:'',canReload:canReload(),disabled:!!draft&&(!active(draft)||pending()),event:draft?.scenario.interactionPointId?'point:'+draft.scenario.interactionPointId:draft?.scenario.event==null?'':String(draft.scenario.event),events,
       Rows:model.Component,addDisabled:!!draft&&draft.scenario.actions.length>=32,status:submitAttempted||!recheckHidden?status:"",recheckHidden,canSave:!!draft&&active(draft)&&!pending(),valid:canSave(),cancelDisabled:pending(),
       reload,changeEvent,add:addAction,recheck:()=>{void validate();},save:attemptSave,cancel:()=>close(true)});
@@ -163,7 +164,7 @@ export function createInteractionEditor({ model, element, request, current, cata
     model.clear();
     onClose();
     if (restoreFocus && old) {
-      const target = old.creating ? element('scenario-create') : [...element('scenarios-list').querySelectorAll<HTMLElement>(':scope > *')].find(card => card.dataset.scenarioId === old.scenario.id)?.querySelector<HTMLElement>('button[aria-label^="Изменить"]');
+      const target = old.creating ? element('scenario-create') : [...element('scenarios-list').querySelectorAll<HTMLElement>(':scope > *')].find(card => card.dataset.scenarioId === old.scenario.id)?.querySelector<HTMLElement>('button.scenario-row-trigger');
       (target ?? element('tab-prototype')).focus();
     }
   }
@@ -184,7 +185,7 @@ export function createInteractionEditor({ model, element, request, current, cata
   function changed(immediate = false) {
     if (!draft) return;
     draft.valid = false; submitAttempted=false; generation++; controller?.abort();renderRows(undefined,false);
-    clearTimeout(validationTimer); status='Проверка взаимодействия…';refreshControls();
+    clearTimeout(validationTimer); status=translate("Проверка взаимодействия…");refreshControls();
     if (immediate) validate();
     else validationTimer = setTimeout(validate, 180);
   }
@@ -227,7 +228,7 @@ export function createInteractionEditor({ model, element, request, current, cata
         (response.demoNodeId ?? null) !== (demoNodeId ?? null) || response.demoValue !== demoValue ||
         !Array.isArray(response.events) || !Array.isArray(response.actions) || !Array.isArray(response.potentialActions) ||
         !Array.isArray(response.demoTargetIds) || !Object.hasOwn(response, 'navigationScreenId') || !Object.hasOwn(response, 'demoScreenId'))
-      throw new TypeError('Некорректный ответ о возможностях');
+      throw new TypeError(translate("Некорректный ответ о возможностях"));
     const decoded=capability(response);
     if (!signal.aborted && active(d)) {
       const oldest=d.capabilityCache.keys().next().value;
@@ -240,8 +241,8 @@ export function createInteractionEditor({ model, element, request, current, cata
   function choices(action:ActionDraft, ctx:Capability, objects:Catalog):Choice[] {
     switch (action.type) {
       case 'navigate': case 'openOverlay': return objects.screens.map(s => ({ ...s, group: s.pageName }));
-      case 'showVariant': return [{ id: noValue, label: 'Базовое состояние' }, ...objects.variants.filter(v => !ctx.navigationScreenId || v.screenId === ctx.navigationScreenId)];
-      case 'selectDataset': return [{ id: noValue, label: 'Без датасета' }, ...objects.datasets];
+      case 'showVariant': return [{ id: noValue, label: translate("Базовое состояние") }, ...objects.variants.filter(v => !ctx.navigationScreenId || v.screenId === ctx.navigationScreenId)];
+      case 'selectDataset': return [{ id: noValue, label: translate("Без датасета") }, ...objects.datasets];
       case 'resetControlValue': return objects.nodes.filter(n => (!ctx.demoScreenId || n.screenId === ctx.demoScreenId) && ctx.resetTargetIds.includes(n.id));
       case 'setDemoValue': return objects.nodes.filter(n => (!ctx.demoScreenId || n.screenId === ctx.demoScreenId) && ctx.demoTargetIds.includes(n.id));
       default: return [];
@@ -264,7 +265,7 @@ export function createInteractionEditor({ model, element, request, current, cata
     controller?.abort(); controller = new AbortController();
     const version = ++generation;
     const live = () => active(d) && version === generation;
-    d.valid=false;status='Проверка взаимодействия…';recheckHidden=true;refreshControls();
+    d.valid=false;status=translate("Проверка взаимодействия…");recheckHidden=true;refreshControls();
     try {
       let ctx = await capabilities(d, []);
       if (!live()) return;
@@ -276,7 +277,7 @@ export function createInteractionEditor({ model, element, request, current, cata
       }
       points=ctx.interactionPoints;
       renderRows(undefined,false);
-      events=[...ctx.events.map(v=>({id:String(v),label:eventLabels[v]??'Неизвестное событие'})),...points.map(p=>({id:'point:'+p.id,label:p.name+' · '+(eventLabels[p.event]??'')}))];refreshControls();
+      events=[...ctx.events.map(v=>({id:String(v),label:eventLabels[v]??translate("Неизвестное событие")})),...points.map(p=>({id:'point:'+p.id,label:p.name+' · '+(eventLabels[p.event]??'')}))];refreshControls();
       const eventValid = d.scenario.event!==null && (d.scenario.interactionPointId?points.some(p=>p.id===d.scenario.interactionPointId&&p.event===d.scenario.event):ctx.events.includes(d.scenario.event));
       let valid=eventValid && d.scenario.actions.length>0;
       let prefixValid = true;
@@ -292,23 +293,23 @@ export function createInteractionEditor({ model, element, request, current, cata
         controls.error='';controls.informational=false;
         renderRows(undefined,false);
         let error = '';
-        if (!prefixValid) error = 'Сначала исправьте предыдущее действие.';
-        else if (!ctx.potentialActions.includes(action.type)) error = action.type ? 'Действие не поддерживается профилем.' : 'Выберите действие.';
-        else if (!actionComplete(action)) error = 'Заполните параметры действия.';
-        else if (action.type==='openOverlay' && action.configuration?.useEventPoint && d.scenario.event!==6) error='Координаты события доступны только для ContextMenu.';
-        else if (action.type==='openOverlay' && action.configuration?.backdropTokenId && !objects.colorTokens?.some(t=>t.id===action.configuration?.backdropTokenId)) error='Цветовой токен недоступен.';
-        else if (pickerLabel(action.type) && !options.some(o => o.id === parameter(action))) error = 'Цель недоступна в текущем контексте.';
+        if (!prefixValid) error = translate("Сначала исправьте предыдущее действие.");
+        else if (!ctx.potentialActions.includes(action.type)) error = action.type ? translate("Действие не поддерживается профилем.") : translate("Выберите действие.");
+        else if (!actionComplete(action)) error = translate("Заполните параметры действия.");
+        else if (action.type==='openOverlay' && action.configuration?.useEventPoint && d.scenario.event!==6) error=translate("Координаты события доступны только для ContextMenu.");
+        else if (action.type==='openOverlay' && action.configuration?.backdropTokenId && !objects.colorTokens?.some(t=>t.id===action.configuration?.backdropTokenId)) error=translate("Цветовой токен недоступен.");
+        else if (pickerLabel(action.type) && !options.some(o => o.id === parameter(action))) error = translate("Цель недоступна в текущем контексте.");
         else if(['setVariable','resetVariable','if','collectionAction'].includes(action.type)||action.type==='setDemoValue'&&!!action.expression) {
-          if(action.variableId&&!objects.variables?.some(v=>v.id===action.variableId))error='Variable unavailable.';
+          if(action.variableId&&!objects.variables?.some(v=>v.id===action.variableId))error=translate("Variable unavailable.");
           // The server validates nested expressions and branches at command commit.
         }
         else {
           const checked = await capabilities(d, d.scenario.actions.slice(0, i), exact(action, ctx, objects, d));
           if (!live()) return;
-          if (!checked.actions.includes(action.type)) error = 'Параметры не поддерживаются профилем.';
+          if (!checked.actions.includes(action.type)) error = translate("Параметры не поддерживаются профилем.");
         }
-        if (!error && !ctx.navigationScreenId && action.type === 'showVariant') {controls.error = 'Экран определяется состоянием Preview.';controls.informational=true;}
-        else if (!error && !ctx.demoScreenId && action.type === 'setDemoValue') {controls.error = 'Активный экран определяется состоянием Preview.';controls.informational=true;}
+        if (!error && !ctx.navigationScreenId && action.type === 'showVariant') {controls.error = translate("Экран определяется состоянием Preview.");controls.informational=true;}
+        else if (!error && !ctx.demoScreenId && action.type === 'setDemoValue') {controls.error = translate("Активный экран определяется состоянием Preview.");controls.informational=true;}
         else controls.error = error;
         renderRows(undefined,false);
         if (error) { valid = false; prefixValid = false; }
@@ -326,17 +327,17 @@ export function createInteractionEditor({ model, element, request, current, cata
             throw new TypeError('Invalid scenario validation response');
           if(!checked.valid){
             const errors=array(checked.diagnostics,item=>{const row=requiredRecord(item);return text(row.code)+': '+text(row.message);});
-            behaviorError=errors[0]??'Invalid behavior scenario.';
+            behaviorError=errors[0]??translate("Invalid behavior scenario.");
           }
           d.behaviorValidation={key,error:behaviorError};
         }
         if(behaviorError)valid=false;
       }
       d.valid = valid && d.scenario.actions.length <= 32;
-      status=d.valid?'':behaviorError||(!eventValid?'Выберите событие.':d.scenario.actions.length===0?'Добавьте хотя бы одно действие.':'Исправьте отмеченные действия.');
+      status=d.valid?'':behaviorError||(!eventValid?translate("Выберите событие."):d.scenario.actions.length===0?translate("Добавьте хотя бы одно действие."):translate("Исправьте отмеченные действия."));
     } catch (error) {
       if (!live()) return;
-      status='Не удалось проверить взаимодействие.';recheckHidden=false;
+      status=translate("Не удалось проверить взаимодействие.");recheckHidden=false;
     } finally { if (live()) refreshControls(); }
   }
 

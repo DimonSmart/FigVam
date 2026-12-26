@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { ApiClient } from './api-client';
 import { parseDocumentList } from './document-list';
 import { array, requiredRecord, text } from './decode';
@@ -14,17 +15,17 @@ const alwaysCurrent = () => true;
 
 function integer(value: unknown): number {
   if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0)
-    throw new TypeError('Некорректный ответ сервера.');
+    throw new TypeError(translate("Некорректный ответ сервера."));
   return value;
 }
 function dimension(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
-    throw new TypeError('Некорректный размер экрана.');
+    throw new TypeError(translate("Некорректный размер экрана."));
   return value;
 }
 function item(value: unknown, kind: string) {
   const obj = requiredRecord(value);
-  if (obj.type !== kind) throw new TypeError('Некорректный тип объекта.');
+  if (obj.type !== kind) throw new TypeError(translate("Некорректный тип объекта."));
   return { obj, id: text(obj.id), type: kind };
 }
 function decodePage(value: unknown): PageItem {
@@ -38,7 +39,7 @@ function decodeScreen(value: unknown): ScreenItem {
     dimensions: { width: dimension(dimensions.width), height: dimension(dimensions.height) },
     ...(obj.guides === undefined ? {} : {guides: array(obj.guides, value => {
       const g = requiredRecord(value), axis = g.axis;
-      if(axis !== 'x' && axis !== 'y') throw new TypeError('Некорректная ориентация направляющей.');
+      if(axis !== 'x' && axis !== 'y') throw new TypeError(translate("Некорректная ориентация направляющей."));
       return {id:text(g.id), axis, position:dimension(g.position)};
     })}) };
 }
@@ -62,12 +63,12 @@ export function createDocumentQueries(request: ApiClient) {
       if (signal.aborted || !valid()) return null;
       const result = decodeStructure(response, decode);
       if (revision !== null && result.revision !== revision)
-        throw new Error('Ревизия документа изменилась во время загрузки дерева.');
+        throw new Error(translate("Ревизия документа изменилась во время загрузки дерева."));
       revision = result.revision;
       total = result.total;
-      if (!result.items.length && items.length < total) throw new Error('Не удалось загрузить полный список.');
+      if (!result.items.length && items.length < total) throw new Error(translate("Не удалось загрузить полный список."));
       items.push(...result.items);
-      if (items.length > total) throw new TypeError('Некорректный размер списка.');
+      if (items.length > total) throw new TypeError(translate("Некорректный размер списка."));
     } while (items.length < total);
     return { items, total, revision };
   }
@@ -92,9 +93,9 @@ export function createDocumentQueries(request: ApiClient) {
       const { obj } = item(value, 'document');
       return text(obj.name);
     });
-    if (revision !== null && result.revision !== revision) throw new Error('Ревизия документа изменилась.');
+    if (revision !== null && result.revision !== revision) throw new Error(translate("Ревизия документа изменилась."));
     const name = result.items[0];
-    if (name === undefined) throw new TypeError('Имя документа отсутствует.');
+    if (name === undefined) throw new TypeError(translate("Имя документа отсутствует."));
     return name;
   }
 

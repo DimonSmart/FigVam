@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { array, page, requiredRecord, text } from '../../api/decode';
 import type { components } from '../../api/schema.generated';
 
@@ -11,14 +12,14 @@ export interface UsageSummary {directTotal:number;indirectTotal:number;affectedS
 export type UsageMode = 'direct'|'impact'|`parameter:${string}`|`variant:${string}`|`slot:${string}`|`role:${string}`;
 export function readUsageSummary(value:unknown):UsageSummary {
   const obj=requiredRecord(value);
-  function count(v:unknown){if(typeof v!=='number'||!Number.isSafeInteger(v)||v<0)throw new TypeError('Некорректное число использований.');return v;}
+  function count(v:unknown){if(typeof v!=='number'||!Number.isSafeInteger(v)||v<0)throw new TypeError(translate("Некорректное число использований."));return v;}
   return {directTotal:count(obj.directTotal),indirectTotal:count(obj.indirectTotal),affectedScreenCount:count(obj.affectedScreenCount)};
 }
 export const usageLabels:Readonly<Record<string,string>>={
-  Instance:'Экземпляр',NestedInstance:'Вложенный экземпляр',CollectionItem:'Элемент коллекции',
-  CollectionGroupHeader:'Заголовок группы коллекции',CollectionEmptyView:'Пустая коллекция',
-  TabHeaderTemplate:'Шаблон заголовков вкладок',TabItemTemplate:'Шаблон вкладки',
-  ControlFullTemplate:'Полный шаблон контрола',ControlPartTemplate:'Часть контрола'
+  Instance:translate("Экземпляр"),NestedInstance:translate("Вложенный экземпляр"),CollectionItem:translate("Элемент коллекции"),
+  CollectionGroupHeader:translate("Заголовок группы коллекции"),CollectionEmptyView:translate("Пустая коллекция"),
+  TabHeaderTemplate:translate("Шаблон заголовков вкладок"),TabItemTemplate:translate("Шаблон вкладки"),
+  ControlFullTemplate:translate("Полный шаблон контрола"),ControlPartTemplate:translate("Часть контрола")
 };
 export interface Group { name: string; path: string; groups: Group[]; items: Summary[] }
 export const parameterTypes = ['Text', 'Asset', 'Bool', 'Number', 'TokenReference', 'Enum', 'StyleReference'];
@@ -82,13 +83,13 @@ export function groupCatalog(items: readonly Summary[], filter: Filter): Group {
   return root;
 }
 export function enumLabel(value: number, labels: readonly string[]): string {
-  return labels[value] ?? 'Неизвестный тип';
+  return labels[value] ? translate(labels[value]!) : translate("Неизвестный тип");
 }
 export type ResourceName = (kind: 'asset' | 'token' | 'style', id: string) => string | undefined;
 export function displayValue(value: Schema['ComponentValue'], resourceName: ResourceName): string {
-  if ('assetId' in value) return resourceName('asset', value.assetId) ?? 'Ресурс недоступен';
-  if ('tokenId' in value) return resourceName('token', value.tokenId) ?? 'Токен недоступен';
-  if ('styleId' in value) return resourceName('style', value.styleId) ?? 'Стиль недоступен';
-  if ('value' in value) return typeof value.value === 'boolean' ? (value.value ? 'Да' : 'Нет') : String(value.value);
-  return 'Значение недоступно';
+  if ('assetId' in value) return resourceName('asset', value.assetId) ?? translate("Ресурс недоступен");
+  if ('tokenId' in value) return resourceName('token', value.tokenId) ?? translate("Токен недоступен");
+  if ('styleId' in value) return resourceName('style', value.styleId) ?? translate("Стиль недоступен");
+  if ('value' in value) return typeof value.value === 'boolean' ? (value.value ? translate("Да") : translate("Нет")) : String(value.value);
+  return translate("Значение недоступно");
 }

@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { formatBytes } from '../../core/format-bytes';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '../../ui/Button';
@@ -38,8 +39,8 @@ function FontSample({context,face,asset}:{context:ImageLibraryContext;face:Face;
     return()=>{observer.disconnect();abort.abort();if(loaded)document.fonts.delete(loaded);setSample(null);};
   },[context.scope,context.revision,face.assetId,key,bytes]);
   const ready=!!key&&sample?.key===key;
-  return <span ref={ref} className="font-library-sample" style={ready?{fontFamily:sample.family}:undefined} aria-label="Образец начертания">
-    {ready?'Аа Бб · Aa Bb 0123':!asset||!bytes||failed===key?'Образец недоступен':'Загрузка образца…'}
+  return <span ref={ref} className="font-library-sample" style={ready?{fontFamily:sample.family}:undefined} aria-label={translate("Образец начертания")}>
+    {ready?'Аа Бб · Aa Bb 0123':!asset||!bytes||failed===key?translate("Образец недоступен"):translate("Загрузка образца…")}
   </span>;
 }
 
@@ -70,12 +71,12 @@ export function FontLibrary({context,active,canEdit}:{context:ImageLibraryContex
         synchronize:confirmation=>context.synchronize(confirmation.revision)});
       if(context.signal.aborted)return;
       if(result.kind==='confirmed'&&result.synchronization==='synced'){
-        setSelected(familyId);setQuery('');setUpload(null);setOperation(null);setStatus('Начертание загружено.');
+        setSelected(familyId);setQuery('');setUpload(null);setOperation(null);setStatus(translate("Начертание загружено."));
       }else if(result.kind==='uncertain'||result.kind==='confirmed'){
-        setError(result.kind==='confirmed'?'Шрифт сохранён. Повторите обновление списка.':'Результат загрузки неизвестен. Повторите ту же операцию.');
+        setError(result.kind==='confirmed'?translate("Шрифт сохранён. Повторите обновление списка."):translate("Результат загрузки неизвестен. Повторите ту же операцию."));
       }else if(result.kind==='rejected'||result.kind==='conflict'){
         setOperation(null);setError(errorText(result.error));
-      }else{setOperation(null);setError('Загрузка недоступна. Проверьте права на документ.');}
+      }else{setOperation(null);setError(translate("Загрузка недоступна. Проверьте права на документ."));}
     }finally{if(!context.signal.aborted)setBusy(false);}
   }
   const mutationFamily=useRef('');
@@ -84,55 +85,55 @@ export function FontLibrary({context,active,canEdit}:{context:ImageLibraryContex
     if(busy||operation||!canEdit||revision!==context.revision)return;
     const form=new FormData(event.currentTarget),file=form.get('file');
     const mime=file instanceof File?formats[file.name.split('.').at(-1)?.toLowerCase()??'']:undefined;
-    if(!(file instanceof File)||!file.size||!mime){setError('Выберите файл WOFF2, WOFF, TTF или OTF.');return;}
-    if(file.size>5*1024*1024){setError('Максимальный размер файла — 5 МиБ.');return;}
+    if(!(file instanceof File)||!file.size||!mime){setError(translate("Выберите файл WOFF2, WOFF, TTF или OTF."));return;}
+    if(file.size>5*1024*1024){setError(translate("Максимальный размер файла — 5 МиБ."));return;}
     const name=String(form.get('family')??'').trim(),faceName=String(form.get('face')??'').trim();
     const weightFrom=Number(form.get('weight')),weightTo=form.get('maxWeight')?Number(form.get('maxWeight')):weightFrom;
-    if(!name||!faceName||weightTo<weightFrom){setError('Укажите семейство, начертание и корректный диапазон веса.');return;}
+    if(!name||!faceName||weightTo<weightFrom){setError(translate("Укажите семейство, начертание и корректный диапазон веса."));return;}
     const familyId=upload==='face'&&family?family.id:crypto.randomUUID();
     const next=prepareFontUpload(context.documentId,file,mime,{familyId,familyName:name,faceId:crypto.randomUUID(),faceName,
       weightFrom,weightTo,style:form.get('style')==='italic'?'italic':'normal'});
     mutationFamily.current=familyId;setOperation(next);void run(next,familyId);
   }
   function select(id:string){if(operation||busy)return;setUpload(null);setError('');setSelected(id);}
-  return <section className="font-library" aria-label="Шрифты документа">
-    <header className="asset-toolbar"><h2>Шрифты документа</h2>
-      {canEdit&&<Button type="button" className="primary-action" disabled={busy||!!operation||revision!==context.revision} onClick={()=>openForm('new')}>Загрузить шрифт</Button>}
+  return <section className="font-library" aria-label={translate("Шрифты документа")}>
+    <header className="asset-toolbar"><h2>{translate("Шрифты документа")}</h2>
+      {canEdit&&<Button type="button" className="primary-action" disabled={busy||!!operation||revision!==context.revision} onClick={()=>openForm('new')}>{translate("Загрузить шрифт")}</Button>}
     </header>
-    {loadError&&<div className="font-library-feedback"><p role="alert">{loadError}</p><Button onClick={()=>setRetryRead(n=>n+1)}>Повторить загрузку списка</Button></div>}
+    {loadError&&<div className="font-library-feedback"><p role="alert">{loadError}</p><Button onClick={()=>setRetryRead(n=>n+1)}>{translate("Повторить загрузку списка")}</Button></div>}
     {status&&<p className="font-library-feedback" role="status">{status}</p>}
     <div className="font-library-grid">
-      <section className="font-library-families" aria-label="Семейства шрифтов">
-        <label>Найти семейство<TextInput type="search" value={query} onChange={event=>setQuery(event.currentTarget.value)}/></label>
-        {!families.length&&<p>{query?'Нет совпадений.':manifest?'Загруженных семейств нет.':!loadError?'Загрузка шрифтов…':''}</p>}
+      <section className="font-library-families" aria-label={translate("Семейства шрифтов")}>
+        <label>{translate("Найти семейство")}<TextInput type="search" value={query} onChange={event=>setQuery(event.currentTarget.value)}/></label>
+        {!families.length&&<p>{query?translate("Нет совпадений."):manifest?translate("Загруженных семейств нет."):!loadError?translate("Загрузка шрифтов…"):''}</p>}
         {families.map(item=><Button type="button" key={item.id} aria-pressed={selected===item.id} disabled={busy||!!operation} onClick={()=>select(item.id)}>
-          <strong>{item.name}</strong><small>Начертаний: {item.faces.length}</small>
+          <strong>{item.name}</strong><small>{translate("Начертаний: ")}{item.faces.length}</small>
         </Button>)}
       </section>
-      <section className="font-library-detail" aria-label="Начертания и загрузка">
+      <section className="font-library-detail" aria-label={translate("Начертания и загрузка")}>
         {upload?<form className="library-font-upload" key={upload} onSubmit={submit}>
-          <h3>{upload==='face'?'Добавить начертание':'Загрузить шрифт'}</h3>
+          <h3>{upload==='face'?translate("Добавить начертание"):translate("Загрузить шрифт")}</h3>
           <fieldset disabled={busy||!!operation||!canEdit}>
-            <label>Семейство<TextInput name="family" defaultValue={upload==='face'?family?.name:''} readOnly={upload==='face'} required maxLength={128}/></label>
-            <label>Начертание<TextInput name="face" defaultValue="Regular" required maxLength={128}/></label>
-            <label>Файл шрифта<input name="file" type="file" accept=".woff2,.woff,.ttf,.otf" required/></label>
-            <label>Наклон<select name="style"><option value="normal">Обычный</option><option value="italic">Курсив</option></select></label>
-            <label>Вес от<NumberInput name="weight" min={1} max={1000} step={1} defaultValue={400} required/></label>
-            <label>Вес до (для переменного шрифта)<NumberInput name="maxWeight" min={1} max={1000} step={1}/></label>
-            <div className="library-row"><Button type="submit">Загрузить</Button><Button type="button" onClick={()=>{setUpload(null);setError('');}}>Отмена</Button></div>
+            <label>{translate("Семейство")}<TextInput name="family" defaultValue={upload==='face'?family?.name:''} readOnly={upload==='face'} required maxLength={128}/></label>
+            <label>{translate("Начертание")}<TextInput name="face" defaultValue="Regular" required maxLength={128}/></label>
+            <label>{translate("Файл шрифта")}<input name="file" type="file" accept=".woff2,.woff,.ttf,.otf" required/></label>
+            <label>{translate("Наклон")}<select name="style"><option value="normal">{translate("Обычный")}</option><option value="italic">{translate("Курсив")}</option></select></label>
+            <label>{translate("Вес от")}<NumberInput name="weight" min={1} max={1000} step={1} defaultValue={400} required/></label>
+            <label>{translate("Вес до (для переменного шрифта)")}<NumberInput name="maxWeight" min={1} max={1000} step={1}/></label>
+            <div className="library-row"><Button type="submit">{translate("Загрузить")}</Button><Button type="button" onClick={()=>{setUpload(null);setError('');}}>{translate("Отмена")}</Button></div>
           </fieldset>
-          {busy&&<p role="status">Загрузка…</p>}{error&&<p role="alert">{error}</p>}
-          {operation&&!busy&&canEdit&&<Button type="button" onClick={()=>void run(operation,mutationFamily.current)}>Повторить ту же операцию</Button>}
+          {busy&&<p role="status">{translate("Загрузка…")}</p>}{error&&<p role="alert">{error}</p>}
+          {operation&&!busy&&canEdit&&<Button type="button" onClick={()=>void run(operation,mutationFamily.current)}>{translate("Повторить ту же операцию")}</Button>}
         </form>:family?<><div className="library-row"><h3>{family.name}</h3>
-          {canEdit&&<Button type="button" onClick={()=>openForm('face')}>Добавить начертание</Button>}</div>
+          {canEdit&&<Button type="button" onClick={()=>openForm('face')}>{translate("Добавить начертание")}</Button>}</div>
           <ul className="font-library-faces">{family.faces.map(face=>{
             const asset=manifest?.assets.find(item=>item.id===face.assetId);
             const weight=face.weightFrom===face.weightTo?String(face.weightFrom):face.weightFrom+'–'+face.weightTo;
-            return <li key={face.id}><div><strong>{face.name}</strong><p>{weight} · {Number(face.style)===1?'Курсив':'Обычный'}{asset?' · '+asset.contentType.slice(5).toUpperCase()+' · '+formatBytes(Number(asset.byteLength)):''}</p></div>
+            return <li key={face.id}><div><strong>{face.name}</strong><p>{weight} · {Number(face.style)===1?translate("Курсив"):translate("Обычный")}{asset?' · '+asset.contentType.slice(5).toUpperCase()+' · '+formatBytes(Number(asset.byteLength)):''}</p></div>
               {active&&<FontSample context={context} face={face} asset={asset}/>}</li>;
           })}</ul>
-          <p>Выберите это семейство в свойствах текста или в токене типографики.</p>
-        </>:<p>{families.length?'Выберите семейство, чтобы посмотреть начертания.':'Добавьте шрифт, чтобы использовать его в документе.'}</p>}
+          <p>{translate("Выберите это семейство в свойствах текста или в токене типографики.")}</p>
+        </>:<p>{families.length?translate("Выберите семейство, чтобы посмотреть начертания."):translate("Добавьте шрифт, чтобы использовать его в документе.")}</p>}
       </section>
     </div>
   </section>;

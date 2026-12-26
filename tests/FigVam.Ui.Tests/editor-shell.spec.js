@@ -115,7 +115,7 @@ test('editor shell gives the canvas first-screen priority and retains existing t
   await expect(page.getByRole('menuitem',{name:'Инспектор состояния',exact:true})).toBeVisible();
   await page.screenshot({path:testInfo.outputPath('preview-compact-menu.png')});
   await page.getByRole('menuitem',{name:'Инспектор состояния',exact:true}).click();
-  await expect(inspector.getByText('No bindings on this surface')).toBeVisible();
+  await expect(inspector.getByText('На этой поверхности нет привязок')).toBeVisible();
   expect(inspections.length).toBeGreaterThan(0);
   expect(await display.boundingBox()).toEqual(geometryBefore);
   const inspectorGeometry=await inspector.boundingBox();

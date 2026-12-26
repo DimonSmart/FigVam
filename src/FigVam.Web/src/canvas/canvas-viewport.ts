@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 interface Point { x: number; y: number }
 interface Screen { id: string; dimensions: { width: number; height: number }; guides?: readonly Guide[] }
 export type GuideAction = 'create' | 'move' | 'delete' | 'import';
@@ -76,7 +77,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
       line.hidden=position>limit;
       line.disabled=!canEditGuides()||!!pending;
       line.style[guide.axis==='x'?'left':'top']=position+'px';
-      line.title=(guide.axis==='x'?'Вертикальная':'Горизонтальная')+' направляющая: '+position+' (Delete — удалить)';
+      line.title=(guide.axis==='x'?translate("Вертикальная"):translate("Горизонтальная"))+translate(" направляющая: ")+position+translate(" (Delete — удалить)");
       line.setAttribute('aria-label',line.title);
     }
   }
@@ -187,11 +188,11 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
     if (!screen) {
       cancelAnimationFrame(fitFrame);
       displayedScreen = null;
-      chrome.patch({caption:'Выберите экран, чтобы показать его на холсте.'});
+      chrome.patch({caption:translate("Выберите экран, чтобы показать его на холсте.")});
       viewport = { scale: 1, x: 0, y: 0 }; paintViewport(); return;
     }
     const { width, height } = screen.dimensions;
-    chrome.patch({caption:`Экран: ${width} × ${height} uiUnit`});
+    chrome.patch({caption:translate("Экран: {0} × {1} uiUnit",width,height)});
     boundary.style.width = `${width}px`; boundary.style.height = `${height}px`;
     if (displayedScreen !== screen.id) {
       displayedScreen = screen.id;

@@ -246,8 +246,8 @@ test('inline typography preview resolves nested font-size aliases independently 
   await page.getByLabel('Имя токена', { exact: true }).fill('Font Size');
   await page.locator('#new-token-type').selectOption('Dimension');
   await page.locator('#new-token-category').selectOption('FontSize');
-  await page.getByLabel('Light', { exact: true }).fill('18');
-  await page.getByLabel('Dark', { exact: true }).fill('22');
+  await page.getByLabel('Светлая', { exact: true }).fill('18');
+  await page.getByLabel('Тёмная', { exact: true }).fill('22');
   await page.getByRole('button', { name: 'Создать токен' }).click();
   await expect(page.locator('#token-detail-title')).toHaveText('Font Size');
 
@@ -448,7 +448,7 @@ test('visual border control edits independent corners, preserves presence and wo
   await page.getByLabel('Имя токена',{exact:true}).fill('corner.large');
   await page.locator('#new-token-type').selectOption('Dimension');
   await page.locator('#new-token-category').selectOption('Radius');
-  await page.getByLabel('Light',{exact:true}).fill('24'); await page.getByLabel('Dark',{exact:true}).fill('28');
+  await page.getByLabel('Светлая',{exact:true}).fill('24'); await page.getByLabel('Тёмная',{exact:true}).fill('28');
   await page.getByRole('button',{name:'Создать токен'}).click();
   await expect(page.locator('#token-detail-title')).toHaveText('corner.large');
   const tokenId=(await read('/tokens')).items.find(t=>t.name==='corner.large').id;

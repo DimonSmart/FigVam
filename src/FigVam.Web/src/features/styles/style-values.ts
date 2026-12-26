@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { resolveTokenValue, normalizedTokenType } from '../../core/tokens/token-resolution';
 import { typographyFields, isTypographyField } from '../../core/tokens/token-model';
 import type { CSSProperties } from 'react';
@@ -6,26 +7,26 @@ export type StyleType='TextStyle'|'BorderStyle';
 export interface DesignStyle {id:string;name:string;type:number|string;fields:Record<string,NodePropertyValue>;basedOnStyleId:string|null}
 export const definitions:Record<StyleType,Record<string,[string,TokenType|null,TokenCategory|null]>> = {
   TextStyle: {
-    fontFamily: ['Шрифт', 'FontFamily', null],
-    fontSize: ['Размер шрифта', 'Dimension', 'FontSize'],
-    fontWeight: ['Толщина шрифта', 'FontWeight', null],
-    lineHeight: ['Межстрочный интервал', 'Number', 'LineHeight'],
-    letterSpacing: ['Межбуквенный интервал', 'Dimension', 'LetterSpacing'],
-    textColor: ['Цвет текста', 'Color', null],
-    fontStyle: ['Курсив', null, null],
-    underline: ['Подчёркнутый', null, null],
-    strikethrough: ['Зачёркнутый', null, null],
-    fontFallback: ['Запасной шрифт', null, null]
+    fontFamily: [translate("Шрифт"), 'FontFamily', null],
+    fontSize: [translate("Размер шрифта"), 'Dimension', 'FontSize'],
+    fontWeight: [translate("Толщина шрифта"), 'FontWeight', null],
+    lineHeight: [translate("Межстрочный интервал"), 'Number', 'LineHeight'],
+    letterSpacing: [translate("Межбуквенный интервал"), 'Dimension', 'LetterSpacing'],
+    textColor: [translate("Цвет текста"), 'Color', null],
+    fontStyle: [translate("Курсив"), null, null],
+    underline: [translate("Подчёркнутый"), null, null],
+    strikethrough: [translate("Зачёркнутый"), null, null],
+    fontFallback: [translate("Запасной шрифт"), null, null]
   },
   BorderStyle: {
-    borderColor: ['Цвет рамки', 'Color', null],
-    borderWidth: ['Толщина рамки', 'Dimension', 'BorderWidth'],
-    cornerRadius: ['Радиус углов', 'Dimension', 'Radius'],
-    radiusTopLeft: ['Верхний левый угол', 'Dimension', 'Radius'],
-    radiusTopRight: ['Верхний правый угол', 'Dimension', 'Radius'],
-    radiusBottomRight: ['Нижний правый угол', 'Dimension', 'Radius'],
-    radiusBottomLeft: ['Нижний левый угол', 'Dimension', 'Radius'],
-    borderPattern: ['Тип линии', null, null]
+    borderColor: [translate("Цвет рамки"), 'Color', null],
+    borderWidth: [translate("Толщина рамки"), 'Dimension', 'BorderWidth'],
+    cornerRadius: [translate("Радиус углов"), 'Dimension', 'Radius'],
+    radiusTopLeft: [translate("Верхний левый угол"), 'Dimension', 'Radius'],
+    radiusTopRight: [translate("Верхний правый угол"), 'Dimension', 'Radius'],
+    radiusBottomRight: [translate("Нижний правый угол"), 'Dimension', 'Radius'],
+    radiusBottomLeft: [translate("Нижний левый угол"), 'Dimension', 'Radius'],
+    borderPattern: [translate("Тип линии"), null, null]
   }
 };
 const defaults:Record<string,string> = {
@@ -65,25 +66,25 @@ export const styleType = (style:DesignStyle|null|undefined):StyleType => !style 
 
 export function literalOf(field:string, text:string):NodePropertyValue {
   if (field === 'textColor' || field === 'borderColor') {
-    if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(text)) throw new Error('Введите цвет в формате #RRGGBB или #RRGGBBAA.');
+    if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(text)) throw new Error(translate("Введите цвет в формате #RRGGBB или #RRGGBBAA."));
     const hex = text.slice(1) + (text.length === 7 ? 'FF' : '');
     const [red=0, green=0, blue=0, alpha=255] = [0, 2, 4, 6].map(i => parseInt(hex.slice(i, i + 2), 16));
     return { type: 'color', red, green, blue, alpha };
   }
   if(field==='fontFamily'){
-    if(text.length>128||text&&!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]*$/u.test(text))throw new Error('Некорректное имя шрифта.');
+    if(text.length>128||text&&!/^[\p{L}\p{N}][\p{L}\p{M}\p{N} _-]*$/u.test(text))throw new Error(translate("Некорректное имя шрифта."));
     return {type:'string',value:text};
   }
   if(field==='underline'||field==='strikethrough')return {type:'boolean',value:text==='true'};
   const options=palette[field];
   if (options) {
-    if (!options.includes(text)) throw new Error('Выберите допустимое значение.');
+    if (!options.includes(text)) throw new Error(translate("Выберите допустимое значение."));
     return { type: 'enum', value: text };
   }
-  if (!text.trim() || !Number.isFinite(Number(text))) throw new Error('Введите число.');
+  if (!text.trim() || !Number.isFinite(Number(text))) throw new Error(translate("Введите число."));
   const number = Number(text);
   const [min,max]=field==='fontSize'?[1,1024]:field==='fontWeight'?[1,1000]:field==='lineHeight'?[.1,10]:field==='letterSpacing'?[-100,100]:[0,1000000];
-  if(number<min||number>max||field==='fontWeight'&&!Number.isInteger(number))throw new Error('Значение вне допустимого диапазона.');
+  if(number<min||number>max||field==='fontWeight'&&!Number.isInteger(number))throw new Error(translate("Значение вне допустимого диапазона."));
   return { type: 'number', value: number };
 }
 
@@ -105,7 +106,7 @@ export function createStyleDraft(style:DesignStyle|null|undefined,type=styleType
       saved&&saved.type!=='token'?literalText(field,saved):type==='TextStyle'?defaultTextValue(field):field.endsWith('Color')?'#000000FF':field==='cornerRadius'?'6':'1';
     return {field,label,tokenType,category,active:saved!=null,mode:saved?.type==='token'?'alias':'literal',
       direct,alias:saved?.type==='token'?saved.tokenId:'',
-      fallback:style?.basedOnStyleId?' (наследуется при отключении)':' (значение по умолчанию)'};
+      fallback:style?.basedOnStyleId?translate(" (наследуется при отключении)"):translate(" (значение по умолчанию)")};
   });
   return {name:style?.name??'',type,parent:style?.basedOnStyleId??'',rows};
 }
@@ -141,7 +142,7 @@ export function resolveStyleField(field:string,value:NodePropertyValue,tokens:To
 export type StyleSample=Record<string,{value:ResolvableValue|null;error:string|null}>;
 export function resolveStyleSample(style:DesignStyle|null|undefined,styles:ReadonlyMap<string,DesignStyle>,tokens:TokenMap,theme:Theme,seen=new Set<string>()):StyleSample{
   if(!style)return {};
-  if(seen.has(style.id))return {error:{value:null,error:'Цикл наследования'}};
+  if(seen.has(style.id))return {error:{value:null,error:translate("Цикл наследования")}};
   seen.add(style.id);
   const result=style.basedOnStyleId?resolveStyleSample(styles.get(style.basedOnStyleId),styles,tokens,theme,seen):{};
   for(const [field,value] of Object.entries(expandStyleFields(style.fields??{})))result[field]=resolveStyleField(field,value,tokens,theme);

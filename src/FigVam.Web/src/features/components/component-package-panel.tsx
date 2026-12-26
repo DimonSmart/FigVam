@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '../../ui/Button';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
@@ -43,7 +44,7 @@ export function ComponentPackagePanel(p:Props){
         do{
           const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/components/catalog?revision='+revision+'&offset='+items.length+'&limit=100';
           const result=readCatalog(await p.request(path,{},controller.signal,active));total=result.total;
-          if(!result.items.length&&items.length<total)throw Error('Неполный каталог.');
+          if(!result.items.length&&items.length<total)throw Error(translate("Неполный каталог."));
           items.push(...result.items);
         }while(items.length<total&&active());
         if(active()){setCatalog(items);setSelected(old=>old.filter(id=>items.some(i=>i.id===id)));setLoaded(true);}
@@ -80,7 +81,7 @@ export function ComponentPackagePanel(p:Props){
       if(!alive.current)return;
       const url=URL.createObjectURL(blob),link=document.createElement('a');
       link.href=url;link.download=name.trim().replace(/[^\p{L}\p{N}_. -]/gu,'_')+'.figvamlib';link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
-      setStatus('Пакет экспортирован.');
+      setStatus(translate("Пакет экспортирован."));
     }catch(e){if(alive.current)setError(errorMessage(e));}
     finally{if(alive.current)setBusy(false);}
   }
@@ -91,38 +92,38 @@ export function ComponentPackagePanel(p:Props){
     try{
       const result=await op.execute({request:p.request,isCurrent:()=>alive.current,synchronize:ack=>p.synchronize(ack.revision)});
       if(!alive.current)return;
-      if(result.kind==='confirmed'&&result.synchronization==='synced'){setOperation(null);setAnalysis(null);setFile(null);setRoots([]);setSelected([]);setReuse({});setReuseCandidates([]);setStatus('Компоненты импортированы.');}
+      if(result.kind==='confirmed'&&result.synchronization==='synced'){setOperation(null);setAnalysis(null);setFile(null);setRoots([]);setSelected([]);setReuse({});setReuseCandidates([]);setStatus(translate("Компоненты импортированы."));}
       else if(result.kind==='rejected'||result.kind==='conflict'){setOperation(null);setAnalysis(null);setError(errorMessage(result.error));}
-      else if(result.kind==='confirmed')setError('Импорт подтверждён. Повторите синхронизацию, не создавая новый импорт.');
-      else if(result.kind==='uncertain')setError('Результат неизвестен. Повторите исходную операцию с тем же идентификатором.');
+      else if(result.kind==='confirmed')setError(translate("Импорт подтверждён. Повторите синхронизацию, не создавая новый импорт."));
+      else if(result.kind==='uncertain')setError(translate("Результат неизвестен. Повторите исходную операцию с тем же идентификатором."));
     }catch(e){if(alive.current)setError(errorMessage(e));}
     finally{if(alive.current)setBusy(false);}
   }
   const categories=analysis?[...new Set(analysis.entries.map(e=>e.category))]:[];
-  return <section className="component-lifecycle" aria-label={exporting?'Экспорт пакета':'Импорт пакета'}>
-    <h3>{exporting?'Экспорт пакета':'Импорт пакета'}</h3>
+  return <section className="component-lifecycle" aria-label={exporting?translate("Экспорт пакета"):translate("Импорт пакета")}>
+    <h3>{exporting?translate("Экспорт пакета"):translate("Импорт пакета")}</h3>
     <fieldset disabled={busy||!p.editable||!!operation}>
-      {exporting?<><label>Имя пакета <input value={name} maxLength={256} onChange={e=>{setName(e.target.value);setAnalysis(null);}}/></label><label>Описание <textarea value={description} maxLength={4096} onChange={e=>{setDescription(e.target.value);setAnalysis(null);}}/></label></>:
-        <label>Файл .figvamlib <input type="file" accept=".figvamlib,application/zip" onChange={e=>{setFile(e.target.files?.[0]??null);setRoots([]);setSelected([]);setReuse({});setReuseCandidates([]);setAnalysis(null);setStatus('');}}/></label>}
+      {exporting?<><label>{translate("Имя пакета ")}<input value={name} maxLength={256} onChange={e=>{setName(e.target.value);setAnalysis(null);}}/></label><label>{translate("Описание ")}<textarea value={description} maxLength={4096} onChange={e=>{setDescription(e.target.value);setAnalysis(null);}}/></label></>:
+        <label>{translate("Файл .figvamlib ")}<input type="file" accept=".figvamlib,application/zip" onChange={e=>{setFile(e.target.files?.[0]??null);setRoots([]);setSelected([]);setReuse({});setReuseCandidates([]);setAnalysis(null);setStatus('');}}/></label>}
       {!exporting&&analysis?.name&&<p>{analysis.name}</p>}
-      {available.length>0&&<fieldset><legend>Компоненты ({selected.length})</legend>
-        <Button type="button" onClick={()=>{setSelected(available.map(i=>i.id));setAnalysis(null);setReuse({});setReuseCandidates([]);}}>Выбрать все</Button>
-        <Button type="button" onClick={()=>{setSelected([]);setAnalysis(null);setReuse({});setReuseCandidates([]);}}>Снять выбор</Button>
+      {available.length>0&&<fieldset><legend>{translate("Компоненты (")}{selected.length})</legend>
+        <Button type="button" onClick={()=>{setSelected(available.map(i=>i.id));setAnalysis(null);setReuse({});setReuseCandidates([]);}}>{translate("Выбрать все")}</Button>
+        <Button type="button" onClick={()=>{setSelected([]);setAnalysis(null);setReuse({});setReuseCandidates([]);}}>{translate("Снять выбор")}</Button>
         <div style={{maxHeight:180,overflow:'auto'}}>{available.map(i=><label key={i.id}><input type="checkbox" checked={selected.includes(i.id)} onChange={()=>toggle(i.id)}/>{i.name}</label>)}</div>
       </fieldset>}
-      {!exporting&&reuseCandidates.length>0&&<fieldset><legend>Совпадающие ресурсы</legend>{[...new Set(reuseCandidates.map(c=>c.sourceId))].map(id=><label key={id}>Ассет {id}<select value={reuse[id]??''} onChange={e=>{const next={...reuse};if(e.target.value)next[id]=e.target.value;else delete next[id];setReuse(next);setAnalysis(null);}}><option value="">Независимая копия</option>{reuseCandidates.filter(c=>c.sourceId===id).map(c=><option key={c.targetId} value={c.targetId}>Использовать {c.targetId} ({c.contentType}, {c.byteLength} B)</option>)}</select></label>)}</fieldset>}
-      <Button type="button" disabled={!valid} onClick={()=>void analyze()}>Анализировать</Button>
+      {!exporting&&reuseCandidates.length>0&&<fieldset><legend>{translate("Совпадающие ресурсы")}</legend>{[...new Set(reuseCandidates.map(c=>c.sourceId))].map(id=><label key={id}>{translate("Ассет ")}{id}<select value={reuse[id]??''} onChange={e=>{const next={...reuse};if(e.target.value)next[id]=e.target.value;else delete next[id];setReuse(next);setAnalysis(null);}}><option value="">{translate("Независимая копия")}</option>{reuseCandidates.filter(c=>c.sourceId===id).map(c=><option key={c.targetId} value={c.targetId}>{translate("Использовать ")}{c.targetId} ({c.contentType}, {c.byteLength} B)</option>)}</select></label>)}</fieldset>}
+      <Button type="button" disabled={!valid} onClick={()=>void analyze()}>{translate("Анализировать")}</Button>
     </fieldset>
-    {analysis&&<div aria-label="Состав пакета"><p>{analysis.code==='OK'?('Объектов: '+analysis.entries.length):analysis.code}</p>
-      {exporting&&analysis.estimatedBytes>0&&<p>Примерный размер: {Math.ceil(analysis.estimatedBytes/1024)} КиБ</p>}
-      {analysis.revision!==null&&analysis.revision!==revision&&<p>Ревизия изменилась. Повторите анализ.</p>}
-      <div style={{maxHeight:220,overflow:'auto'}}>{categories.map(category=><details key={category}><summary>{category} ({analysis.entries.filter(e=>e.category===category).length})</summary><ul>{analysis.entries.filter(e=>e.category===category).map(e=><li key={e.id}>{e.name||e.id}{e.root?' · выбранный компонент':''}</li>)}</ul></details>)}</div>
-      {analysis.conflicts.length>0&&<><h4>Конфликты имён — независимые копии</h4><ul>{analysis.conflicts.map((c,i)=><li key={i}>{c}</li>)}</ul></>}
+    {analysis&&<div aria-label={translate("Состав пакета")}><p>{analysis.code==='OK'?(translate("Объектов: ")+analysis.entries.length):analysis.code}</p>
+      {exporting&&analysis.estimatedBytes>0&&<p>{translate("Примерный размер: ")}{Math.ceil(analysis.estimatedBytes/1024)}{translate(" КиБ")}</p>}
+      {analysis.revision!==null&&analysis.revision!==revision&&<p>{translate("Ревизия изменилась. Повторите анализ.")}</p>}
+      <div style={{maxHeight:220,overflow:'auto'}}>{categories.map(category=><details key={category}><summary>{category} ({analysis.entries.filter(e=>e.category===category).length})</summary><ul>{analysis.entries.filter(e=>e.category===category).map(e=><li key={e.id}>{e.name||e.id}{e.root?translate(" · выбранный компонент"):''}</li>)}</ul></details>)}</div>
+      {analysis.conflicts.length>0&&<><h4>{translate("Конфликты имён — независимые копии")}</h4><ul>{analysis.conflicts.map((c,i)=><li key={i}>{c}</li>)}</ul></>}
       {analysis.diagnostics.length>0&&<ul>{analysis.diagnostics.map((d,i)=><li key={i}>{d}</li>)}</ul>}
     </div>}
     <InlineError>{error}</InlineError><StatusMessage>{status}</StatusMessage>
-    {exporting?<Button type="button" disabled={!currentAnalysis||busy||!p.request.readZip||!p.editable} onClick={()=>void download()}>Скачать пакет</Button>:
-      <Button type="button" disabled={busy||!p.editable||(!currentAnalysis&&!operation)} onClick={()=>void submit()}>{operation?'Повторить исходную операцию':'Импортировать копии'}</Button>}
-    <Button type="button" disabled={busy||!!operation} onClick={p.close}>Закрыть</Button>
+    {exporting?<Button type="button" disabled={!currentAnalysis||busy||!p.request.readZip||!p.editable} onClick={()=>void download()}>{translate("Скачать пакет")}</Button>:
+      <Button type="button" disabled={busy||!p.editable||(!currentAnalysis&&!operation)} onClick={()=>void submit()}>{operation?translate("Повторить исходную операцию"):translate("Импортировать копии")}</Button>}
+    <Button type="button" disabled={busy||!!operation} onClick={p.close}>{translate("Закрыть")}</Button>
   </section>;
 }

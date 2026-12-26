@@ -169,7 +169,7 @@ test('creates, previews, saves and reopens a visual design after a server restar
   await page.close();
   await server.restart();
 
-  const reopened = await browser.newPage({ viewport: { width: 1700, height: 1100 } });
+  const reopened = await browser.newPage({ locale: 'ru-RU', viewport: { width: 1700, height: 1100 } });
   try {
     await reopened.goto(server.url);
     await signIn(reopened);

@@ -368,10 +368,10 @@ test('two connected inspectors reconcile one structured shadow edit', async ({ p
     await client.locator('#layers [data-id="' + nodeId + '"]').press('Enter');
     await show(client, 'design');
     await connected(client);
-    await expect(client.locator('.shadow-effects').getByRole('button', { name: 'Add drop shadow' })).toBeVisible();
+    await expect(client.locator('.shadow-effects').getByRole('button', { name: 'Добавить тень' })).toBeVisible();
   }
   const effects = page.locator('.shadow-effects');
-  await effects.getByRole('button', { name: 'Add drop shadow' }).click();
+  await effects.getByRole('button', { name: 'Добавить тень' }).click();
   await effects.getByLabel('Drop shadow Blur', { exact: true }).fill('32');
   await expect(page.locator('#visual-inspector').getByRole('status')).toHaveText('Свойства сохранены.');
   const otherEffects = other.locator('.shadow-effects');
@@ -448,7 +448,7 @@ test('shared guides migrate once, synchronize, commit a drag once and support hi
   await line(page).focus(); await page.keyboard.press('Delete');
   await expect(line(second)).toHaveCount(0);
   await expect(second.locator('.canvas-manual-guide')).toHaveCount(1);
-  const reopened = await browser.newPage({ baseURL: new URL(page.url()).origin });
+  const reopened = await browser.newPage({ locale: 'ru-RU', baseURL: new URL(page.url()).origin });
   try {
     await open(reopened, id);
     await expect(reopened.locator('.canvas-manual-guide')).toHaveCount(1);

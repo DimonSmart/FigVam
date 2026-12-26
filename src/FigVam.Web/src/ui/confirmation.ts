@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 export interface ConfirmationOptions {
   action?: string;
   cancelLabel?: string;
@@ -33,8 +34,8 @@ export function createConfirmationService() {
       if (pending) return Promise.resolve(false);
       const [title = '', ...description] = message.split('\n');
       return new Promise(resolve => {
-        pending = { request: { title, description: description.join('\n'), action: options.action ?? 'Подтвердить',
-          cancelLabel: options.cancelLabel ?? 'Отмена', destructive: options.destructive ?? true, container: options.container ?? null }, resolve };
+        pending = { request: { title, description: description.join('\n'), action: options.action ?? translate("Подтвердить"),
+          cancelLabel: options.cancelLabel ?? translate("Отмена"), destructive: options.destructive ?? true, container: options.container ?? null }, resolve };
         publish();
       });
     },

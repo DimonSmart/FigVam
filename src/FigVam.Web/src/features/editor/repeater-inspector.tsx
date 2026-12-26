@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useEffect,useState } from 'react';
 import { schemaPaths, valueAt, parseFixture, type Json } from '../datasets/dataset-values';
 import { Button } from '../../ui/Button';
@@ -11,7 +12,7 @@ export interface RepeaterInspectorProps{node:CanvasNode;nodes:ReadonlyMap<string
 const pathText=(binding?:Binding|null)=>JSON.stringify(binding?.path??[]);
 function path(value:string,type:number):Binding{
   const path=JSON.parse(value);
-  if(!Array.isArray(path)||path.length>32||path.some(p=>!p||!(p.type==='property'&&typeof p.name==='string'&&p.name.length>0||p.type==='index'&&Number.isInteger(p.index)&&p.index>=0)))throw Error('Use typed property/index path segments.');
+  if(!Array.isArray(path)||path.length>32||path.some(p=>!p||!(p.type==='property'&&typeof p.name==='string'&&p.name.length>0||p.type==='index'&&Number.isInteger(p.index)&&p.index>=0)))throw Error(translate("Use typed property/index path segments."));
   return {path,expectedType:type,operation:0};
 }
 export function RepeaterInspector(p:RepeaterInspectorProps){
@@ -39,9 +40,9 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
   const typeNames:Record<number,string>={1:'String',2:'Number',3:'Boolean',4:'Object'};
   const addBinding=()=>{
     try{
-      if(!selectedNode||!selectedProperty||outputType===undefined)throw Error('Choose a compatible target property.');
+      if(!selectedNode||!selectedProperty||outputType===undefined)throw Error(translate("Choose a compatible target property."));
       const current:unknown=JSON.parse(bindings);
-      if(!Array.isArray(current))throw Error('Bindings must be an array.');
+      if(!Array.isArray(current))throw Error(translate("Bindings must be an array."));
       const binding:S['RepeaterItemBinding']={nodeId:selectedNode.id,property:selectedProperty[0],binding:path(field,outputType)};
       const next=current.filter(b=>b?.nodeId!==binding.nodeId||b?.property!==binding.property);
       setBindings(JSON.stringify([...next,binding],null,2));setError('');
@@ -83,53 +84,53 @@ export function RepeaterInspector(p:RepeaterInspectorProps){
     try{
       const config:Repeater|null=clear?null:{...old,datasetId:dataset,templateNodeId:template,emptyViewNodeId:empty,groupHeaderTemplateNodeId:groupHeader||null,items:old&&items===pathText(old.items)?old.items:path(items,5),itemKey:key.trim()?key:null,useParentItem:parent,bindings:JSON.parse(bindings),
         view:view?{...old?.view,searchText:search===(old?.view?.searchText??'')?old?.view?.searchText??null:search,searchFields:JSON.parse(fields),sort:JSON.parse(sort),filter:JSON.parse(filter),groupBy:JSON.parse(group),pageIndex:size?Number(initialPage)-1:0,pageSize:size?Number(size):null,selection} as View:null};
-      if(config&&(!dataset||template===empty||!template||!empty||view&&!key.trim()||size&&(Number(size)<1||Number(size)>1000||!Number.isInteger(Number(size)))))throw Error('Choose a dataset, distinct template and empty view, stable item key for a view, and page size 1–1000.');
-      if(config?.view&&size&&(!Number.isInteger(Number(initialPage))||Number(initialPage)<1||Number(initialPage)>2147483648))throw Error('Choose a positive initial page number.');
+      if(config&&(!dataset||template===empty||!template||!empty||view&&!key.trim()||size&&(Number(size)<1||Number(size)>1000||!Number.isInteger(Number(size)))))throw Error(translate("Choose a dataset, distinct template and empty view, stable item key for a view, and page size 1–1000."));
+      if(config?.view&&size&&(!Number.isInteger(Number(initialPage))||Number(initialPage)<1||Number(initialPage)>2147483648))throw Error(translate("Choose a positive initial page number."));
       if(config&&groupHeader&&(!view||!config.view?.groupBy||!key.trim()||groupHeader===template||groupHeader===empty))
         throw Error('A group header requires a distinct child template, stable item key and group binding.');
-      if(config&&children.length!==(groupHeader?3:2))throw Error('The repeater must exclusively own its two or three distinct templates.');
-      if(!p.apply([{action:'set-node-repeater',nodeId:p.node.id,repeater:config}]))throw Error('Finish pending edits first.');
+      if(config&&children.length!==(groupHeader?3:2))throw Error(translate("The repeater must exclusively own its two or three distinct templates."));
+      if(!p.apply([{action:'set-node-repeater',nodeId:p.node.id,repeater:config}]))throw Error(translate("Finish pending edits first."));
       setError('');
     }catch(e){setError(errorMessage(e));}
   };
-  return <div>{old&&<div className="design-collection-actions"><Button onClick={()=>p.openTemplate?.(old.templateNodeId, sample)} disabled={!p.openTemplate}>Edit template</Button><Button onClick={()=>p.openDataset?.(old.datasetId)} disabled={!p.openDataset}>Edit data</Button><Button onClick={()=>{setOpened(true);setBindingsOpened(true);}}>Edit bindings</Button></div>}<details open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>Collection / Repeater</summary>{opened&&<>{p.openDataset&&<Button disabled={!datasets.some(d=>d.id===dataset)} onClick={()=>p.openDataset?.(dataset)}>Open dataset</Button>}<fieldset disabled={p.blocked}>
-    <label>Dataset <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Choose dataset</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
-    <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/> Read array from parent record</label>
-    <label>Array path <input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
-    {!!arrayPaths.length&&<label>Choose array <select value={items} onChange={e=>setItems(e.target.value)}><option value="">Choose path</option>{arrayPaths.map(p=><option key={JSON.stringify(p.path)} value={JSON.stringify(p.path)}>{p.label}</option>)}</select></label>}
-    <label>Stable key field <input maxLength={256} value={key} onChange={e=>setKey(e.target.value)}/></label>
-    <label>Template <select value={template} onChange={e=>setTemplate(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
-    <label>Empty view <select value={empty} onChange={e=>setEmpty(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
-    <label>Group header template <select value={groupHeader} onChange={e=>setGroupHeader(e.target.value)}><option value="">None</option>{children.map(n=><option key={n.id} value={n.id} disabled={n.id===template||n.id===empty}>{n.name??n.kind}</option>)}</select></label>
-    <details open={bindingsOpened} onToggle={e=>setBindingsOpened(e.currentTarget.open)}><summary>Item bindings</summary>
-      <label>Target node <select value={selectedNode?.id??''} onChange={e=>{setTargetId(e.target.value);setTargetProperty('');setExpected(null);}}>
+  return <div>{old&&<div className="design-collection-actions"><Button onClick={()=>p.openTemplate?.(old.templateNodeId, sample)} disabled={!p.openTemplate}>{translate("Edit template")}</Button><Button onClick={()=>p.openDataset?.(old.datasetId)} disabled={!p.openDataset}>{translate("Edit data")}</Button><Button onClick={()=>{setOpened(true);setBindingsOpened(true);}}>{translate("Edit bindings")}</Button></div>}<details open={opened} onToggle={e=>setOpened(e.currentTarget.open)}><summary>{translate("Collection / Repeater")}</summary>{opened&&<>{p.openDataset&&<Button disabled={!datasets.some(d=>d.id===dataset)} onClick={()=>p.openDataset?.(dataset)}>{translate("Open dataset")}</Button>}<fieldset disabled={p.blocked}>
+    <label>{translate("Dataset ")}<select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">{translate("Choose dataset")}</option>{datasets.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+    <label><input type="checkbox" checked={parent} onChange={e=>setParent(e.target.checked)}/>{translate(" Read array from parent record")}</label>
+    <label>{translate("Array path ")}<input value={items} onChange={e=>setItems(e.target.value)} placeholder='[{"type":"property","name":"items"}]'/></label>
+    {!!arrayPaths.length&&<label>{translate("Choose array ")}<select value={items} onChange={e=>setItems(e.target.value)}><option value="">{translate("Choose path")}</option>{arrayPaths.map(p=><option key={JSON.stringify(p.path)} value={JSON.stringify(p.path)}>{p.label}</option>)}</select></label>}
+    <label>{translate("Stable key field ")}<input maxLength={256} value={key} onChange={e=>setKey(e.target.value)}/></label>
+    <label>{translate("Template ")}<select value={template} onChange={e=>setTemplate(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
+    <label>{translate("Empty view ")}<select value={empty} onChange={e=>setEmpty(e.target.value)}>{children.map(n=><option key={n.id} value={n.id}>{n.name??n.kind}</option>)}</select></label>
+    <label>{translate("Group header template ")}<select value={groupHeader} onChange={e=>setGroupHeader(e.target.value)}><option value="">{translate("None")}</option>{children.map(n=><option key={n.id} value={n.id} disabled={n.id===template||n.id===empty}>{n.name??n.kind}</option>)}</select></label>
+    <details open={bindingsOpened} onToggle={e=>setBindingsOpened(e.currentTarget.open)}><summary>{translate("Item bindings")}</summary>
+      <label>{translate("Target node ")}<select value={selectedNode?.id??''} onChange={e=>{setTargetId(e.target.value);setTargetProperty('');setExpected(null);}}>
         {templateNodes.map(n=><option key={n.id} value={n.id}>{n.name??n.kind} · {n.kind}</option>)}
       </select></label>
-      <label>Target property <select value={selectedProperty?.[0]??''} onChange={e=>{setTargetProperty(e.target.value);setExpected(null);}}>
+      <label>{translate("Target property ")}<select value={selectedProperty?.[0]??''} onChange={e=>{setTargetProperty(e.target.value);setExpected(null);}}>
         {bindable.map(([name])=><option key={name} value={name}>{name}</option>)}
       </select></label>
-      <label>Dataset field path <input value={field} onChange={e=>setField(e.target.value)} placeholder='[{"type":"property","name":"image"}]'/></label>
-      {!!fieldPaths.length&&<label>Choose field <select value={field} onChange={e=>setField(e.target.value)}><option value="">Choose path</option>{fieldPaths.map(p=><option key={JSON.stringify(p.path)} value={JSON.stringify(p.path)}>{p.label} · {p.types.join(' | ')}</option>)}</select></label>}
-      <label>Compatible JSON type <select value={outputType??''} onChange={e=>setExpected(Number(e.target.value))}>
+      <label>{translate("Dataset field path ")}<input value={field} onChange={e=>setField(e.target.value)} placeholder='[{"type":"property","name":"image"}]'/></label>
+      {!!fieldPaths.length&&<label>{translate("Choose field ")}<select value={field} onChange={e=>setField(e.target.value)}><option value="">{translate("Choose path")}</option>{fieldPaths.map(p=><option key={JSON.stringify(p.path)} value={JSON.stringify(p.path)}>{p.label} · {p.types.join(' | ')}</option>)}</select></label>}
+      <label>{translate("Compatible JSON type ")}<select value={outputType??''} onChange={e=>setExpected(Number(e.target.value))}>
         {supported.map(type=><option key={type} value={type}>{typeNames[type]??String(type)}</option>)}
       </select></label>
-      {definition&&<small>Target: {definition.type}. {definition.enumValues?.length?'Allowed: '+definition.enumValues.join(', ')+'. ':''}
-        {definition.type==='Asset'?'Object: {assetId: UUID}. ':definition.type==='Color'?'Color: #RRGGBB[AA] or {red, green, blue, alpha?}. ':definition.type==='StyleReference'?'Object: {styleId: UUID}. ':''}
-        {definition.tokenType!=null?'Compatible token: {tokenId: UUID}. ':''}Fallback: original template value.</small>}
-      <Button type="button" disabled={!selectedProperty||outputType===undefined} onClick={addBinding}>Add / replace binding</Button>
-      <label>Typed bindings JSON <textarea rows={5} value={bindings} onChange={e=>setBindings(e.target.value)}/></label>
-      <small>Apply collection to save. A failed record binding preserves the template property.</small></details>
-    <label><input type="checkbox" checked={view} onChange={e=>setView(e.target.checked)}/> Collection view</label>
-    {view&&<><label>Search <input value={search} maxLength={256} onChange={e=>setSearch(e.target.value)}/></label>
-    <label>Search fields (typed bindings) <textarea rows={2} value={fields} onChange={e=>setFields(e.target.value)}/></label>
-    <label>Page size <input type="number" min={1} max={1000} value={size} onChange={e=>setSize(e.target.value)}/></label>
-    <label>Initial page <input type="number" min={1} max={2147483648} disabled={!size} value={size?initialPage:'1'} onChange={e=>setInitialPage(e.target.value)}/></label>
-    <label>Selection <select value={selection} onChange={e=>setSelection(Number(e.target.value))}><option value={0}>None</option><option value={1}>Single</option><option value={2}>Multiple</option></select></label>
-    <details><summary>Filter, sort and group</summary><label>Boolean expression <textarea rows={3} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
-    <label>Sort descriptors <textarea rows={3} value={sort} onChange={e=>setSort(e.target.value)}/></label><label>Group binding <textarea rows={2} value={group} onChange={e=>setGroup(e.target.value)}/></label></details></>}
-    <Button type="button" onClick={()=>save()}>Apply collection</Button>{old&&<Button type="button" onClick={()=>save(true)}>Remove collection</Button>}
-    {evaluation&&<details><summary>Design record · {Number(evaluation.total)} visible / {String(evaluation.filteredCount??evaluation.total)} filtered</summary>
-      {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>Record <input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>{old&&<Button onClick={()=>p.openTemplate?.(old.templateNodeId,sample)} disabled={!p.openTemplate}>Preview record in template</Button>}<pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[],diagnostics:evaluation.itemDiagnostics??[]},null,2)}</pre></>}
+      {definition&&<small>{translate("Target: ")}{definition.type}. {definition.enumValues?.length?translate("Allowed: ")+definition.enumValues.join(', ')+'. ':''}
+        {definition.type==='Asset'?translate("Object: {assetId: UUID}. "):definition.type==='Color'?translate("Color: #RRGGBB[AA] or {red, green, blue, alpha?}. "):definition.type==='StyleReference'?translate("Object: {styleId: UUID}. "):''}
+        {definition.tokenType!=null?translate("Compatible token: {tokenId: UUID}. "):''}{translate("Fallback: original template value.")}</small>}
+      <Button type="button" disabled={!selectedProperty||outputType===undefined} onClick={addBinding}>{translate("Add / replace binding")}</Button>
+      <label>{translate("Typed bindings JSON ")}<textarea rows={5} value={bindings} onChange={e=>setBindings(e.target.value)}/></label>
+      <small>{translate("Apply collection to save. A failed record binding preserves the template property.")}</small></details>
+    <label><input type="checkbox" checked={view} onChange={e=>setView(e.target.checked)}/>{translate(" Collection view")}</label>
+    {view&&<><label>{translate("Search ")}<input value={search} maxLength={256} onChange={e=>setSearch(e.target.value)}/></label>
+    <label>{translate("Search fields (typed bindings) ")}<textarea rows={2} value={fields} onChange={e=>setFields(e.target.value)}/></label>
+    <label>{translate("Page size ")}<input type="number" min={1} max={1000} value={size} onChange={e=>setSize(e.target.value)}/></label>
+    <label>{translate("Initial page ")}<input type="number" min={1} max={2147483648} disabled={!size} value={size?initialPage:'1'} onChange={e=>setInitialPage(e.target.value)}/></label>
+    <label>{translate("Selection ")}<select value={selection} onChange={e=>setSelection(Number(e.target.value))}><option value={0}>{translate("None")}</option><option value={1}>{translate("Single")}</option><option value={2}>{translate("Multiple")}</option></select></label>
+    <details><summary>{translate("Filter, sort and group")}</summary><label>{translate("Boolean expression ")}<textarea rows={3} value={filter} onChange={e=>setFilter(e.target.value)}/></label>
+    <label>{translate("Sort descriptors ")}<textarea rows={3} value={sort} onChange={e=>setSort(e.target.value)}/></label><label>{translate("Group binding ")}<textarea rows={2} value={group} onChange={e=>setGroup(e.target.value)}/></label></details></>}
+    <Button type="button" onClick={()=>save()}>{translate("Apply collection")}</Button>{old&&<Button type="button" onClick={()=>save(true)}>{translate("Remove collection")}</Button>}
+    {evaluation&&<details><summary>{translate("Design record · ")}{Number(evaluation.total)}{translate(" visible / ")}{String(evaluation.filteredCount??evaluation.total)}{translate(" filtered")}</summary>
+      {evaluation.diagnostic?<p role="alert">{evaluation.diagnostic.message}</p>:<><label>{translate("Record ")}<input type="number" min={1} max={Math.max(1,Number(evaluation.total))} value={sample+1} onChange={e=>setSample(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>{old&&<Button onClick={()=>p.openTemplate?.(old.templateNodeId,sample)} disabled={!p.openTemplate}>{translate("Preview record in template")}</Button>}<pre>{JSON.stringify({key:evaluation.itemKeys?.[0],bindings:evaluation.items?.[0]??[],diagnostics:evaluation.itemDiagnostics??[]},null,2)}</pre></>}
     </details>}
     {error&&<p role="alert">{error}</p>}
   </fieldset></>}</details></div>;

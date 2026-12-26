@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useLayoutEffect, useRef } from 'react';
 import { Ellipsis, Link2, Pencil, ChevronDown, Plus } from 'lucide-react';
 import type { ComponentType } from 'react';
@@ -21,7 +22,7 @@ interface TableProps {
 function TokenTable({tokenItems,displayed,group,search,selectedToken,usagesReady,usageCount,hasTypes,selectedIds,readOnly,scope,explicitPaths,selectToken,selectAlias}:TableProps){
   const index=new Map(tokenItems.map(token=>[token.id,token]));
   const nameDiagnostics=tokenNameDiagnostics(tokenItems,explicitPaths);
-  const nameOf=(id:string)=>index.get(id)?.name??'Удалённый токен';
+  const nameOf=(id:string)=>index.get(id)?.name??translate("Удалённый токен");
     const rows=displayed.map(item=>{
       const type=typeOf(item),category=categoryOf(item);
       const problems=[nameDiagnostics.get(item.id)].filter((x):x is string=>!!x);
@@ -42,16 +43,16 @@ function TokenTable({tokenItems,displayed,group,search,selectedToken,usagesReady
           }}><Link2 size={12} aria-hidden="true"/>{nameOf(expression.tokenId)}</Button><span className="token-resolved-value">{swatch}{value}</span></>:<>{swatch}{value}</>}
         </td>;
       });
-      return <tr key={item.id} data-selected={String(selectedIds.has(item.id))} draggable={!readOnly} onDragStart={event=>{const ids=selectedIds.has(item.id)?[...selectedIds]:[item.id];startResourceDrag(event,{scope,kind:'tokens',ids},ids.length===1?item.name:ids.length+' токенов');}} onDragEnd={endResourceDrag} onClick={event=>{if(!(event.target as HTMLElement).closest('button,input,select,textarea,a'))selectToken(item.id,event.shiftKey,event.ctrlKey||event.metaKey);}}>
+      return <tr key={item.id} data-selected={String(selectedIds.has(item.id))} draggable={!readOnly} onDragStart={event=>{const ids=selectedIds.has(item.id)?[...selectedIds]:[item.id];startResourceDrag(event,{scope,kind:'tokens',ids},ids.length===1?item.name:ids.length+translate(" токенов"));}} onDragEnd={endResourceDrag} onClick={event=>{if(!(event.target as HTMLElement).closest('button,input,select,textarea,a'))selectToken(item.id,event.shiftKey,event.ctrlKey||event.metaKey);}}>
         <td><Button title={item.name} aria-pressed={selectedIds.has(item.id)} onClick={event=>selectToken(item.id,event.shiftKey,event.ctrlKey||event.metaKey)}>{shortTokenName(item.name,search.trim()?[]:group)}</Button></td>
         <td>{category?type+'.'+category:type}</td>{cells}
-        <td>{sources[0]===sources[1]?(sources[0]==='alias'?'Ссылка':sources[0]==='mixed'?'Смешанный':'Значение'):'Смешанный'}</td>
+        <td>{sources[0]===sources[1]?(sources[0]==='alias'?translate("Ссылка"):sources[0]==='mixed'?translate("Смешанный"):translate("Значение")):translate("Смешанный")}</td>
         <td>{item.id===selectedToken&&usagesReady?String(usageCount):'—'}</td>
-        <td className={problems.length?'token-invalid':undefined} title={problems.join('\n')}>{problems.length?'Ошибка':'—'}</td>
+        <td className={problems.length?'token-invalid':undefined} title={problems.join('\n')}>{problems.length?translate("Ошибка"):'—'}</td>
       </tr>;
     });
 
-  return <>{rows.length?rows:<tr><td colSpan={7}>{hasTypes?'Нет токенов, соответствующих фильтрам.':'Не выбраны типы токенов'}</td></tr>}</>;
+  return <>{rows.length?rows:<tr><td colSpan={7}>{hasTypes?translate("Нет токенов, соответствующих фильтрам."):translate("Не выбраны типы токенов")}</td></tr>}</>;
 }
 interface TokenMenuProps {
   editable:boolean; selectedTypes:ReadonlySet<TokenType>;toggleAll():void;toggleType(type:TokenType,checked:boolean):void;
@@ -62,20 +63,20 @@ function TokenMenu({editable,selectedTypes,toggleAll,toggleType,importTokens,exp
   const allSelected=selectedTypes.size===types.length;
   useLayoutEffect(()=>{if(all.current)all.current.indeterminate=selectedTypes.size>0&&!allSelected;},[selectedTypes,allSelected]);
   return <>
-    <LibraryPopover id="token-type-menu" triggerId="token-type-open" label="Отображаемые типы" filtered={!allSelected}
-      trigger={<>{allSelected?'Все типы':`Типы: ${selectedTypes.size}/${types.length}`}<ChevronDown size={14}/></>}>
-      {()=> <div id="token-type-filter" className="token-type-filter" role="group" aria-label="Отображаемые типы">
-        <label><Checkbox ref={all} value="" checked={allSelected} onChange={toggleAll}/>Все типы</label>
-        {types.map(type=><label key={type}><Checkbox value={type} checked={selectedTypes.has(type)} onChange={event=>toggleType(type,event.currentTarget.checked)}/>{type}</label>)}
+    <LibraryPopover id="token-type-menu" triggerId="token-type-open" label={translate("Отображаемые типы")} filtered={!allSelected}
+      trigger={<>{allSelected?translate("Все типы"):translate("Типы: {0}/{1}",selectedTypes.size,types.length)}<ChevronDown size={14}/></>}>
+      {()=> <div id="token-type-filter" className="token-type-filter" role="group" aria-label={translate("Отображаемые типы")}>
+        <label><Checkbox ref={all} value="" checked={allSelected} onChange={toggleAll}/>{translate("Все типы")}</label>
+        {types.map(type=><label key={type}><Checkbox value={type} checked={selectedTypes.has(type)} onChange={event=>toggleType(type,event.currentTarget.checked)}/>{translate(type)}</label>)}
       </div>}
     </LibraryPopover>
     <span className="library-toolbar-spacer"/>
-    <LibraryPopover id="token-menu" triggerId="token-menu-open" label="Управление токенами" trigger={<Ellipsis size={16}/>}>
+    <LibraryPopover id="token-menu" triggerId="token-menu-open" label={translate("Управление токенами")} trigger={<Ellipsis size={16}/>}>
       {close=><>
-        <Button id="token-import-open" hidden={!editable} onClick={()=>{close();importTokens();}}>Импорт токенов…</Button>
-        <Button id="token-export" disabled={!editable} onClick={()=>{close();exportTokens();}}>Экспорт токенов…</Button>
-        <Button id="token-export-light" disabled={!editable} onClick={()=>{close();exportTokens('Light');}}>Экспорт Light</Button>
-        <Button id="token-export-dark" disabled={!editable} onClick={()=>{close();exportTokens('Dark');}}>Экспорт Dark</Button>
+        <Button id="token-import-open" hidden={!editable} onClick={()=>{close();importTokens();}}>{translate("Импорт токенов…")}</Button>
+        <Button id="token-export" disabled={!editable} onClick={()=>{close();exportTokens();}}>{translate("Экспорт токенов…")}</Button>
+        <Button id="token-export-light" disabled={!editable} onClick={()=>{close();exportTokens('Light');}}>{translate("Экспорт Light")}</Button>
+        <Button id="token-export-dark" disabled={!editable} onClick={()=>{close();exportTokens('Dark');}}>{translate("Экспорт Dark")}</Button>
       </>}
     </LibraryPopover>
   </>;
@@ -102,102 +103,102 @@ function TokenPanel(p:TokenPanelProps){
   return <>
       <p id="tokens-status" role="status" aria-live="polite">{p.status}</p>
       <p id="tokens-error" role="alert">{p.error}</p>
-      <Button hidden={!p.retryVisible} onClick={p.retry}>Повторить операцию</Button>
+      <Button hidden={!p.retryVisible} onClick={p.retry}>{translate("Повторить операцию")}</Button>
       <form id="token-import-form" className="token-import-form" hidden={!p.importOpen} inert={p.busy} onSubmit={event=>{event.preventDefault();p.submitImport();}}>
         <label>
-          {"Формат импорта"}
+          {translate("Формат импорта")}
           <select id="token-import-mode" value={p.importMode} onChange={event=>p.setImportMode(event.currentTarget.value==='pair'?'pair':'combined')}>
-            <option value="combined">{"FigVam — обе темы"}</option>
-            <option value="pair">{"Два файла DTCG"}</option>
+            <option value="combined">{translate("FigVam — обе темы")}</option>
+            <option value="pair">{translate("Два файла DTCG")}</option>
           </select>
         </label>
         <label id="token-import-combined-label" hidden={p.importMode!=='combined'}>
-          {"FigVam JSON"}
+          {translate("FigVam JSON")}
           <textarea id="token-import-combined" rows={4} required={p.importMode==='combined'} value={p.importValues.combined} onChange={event=>p.changeImport('combined',event.currentTarget.value)}/>
-          <input type="file" accept=".json,application/json" key={p.importReset} id="token-import-combined-file" onChange={event=>p.loadImportFile('combined',event.currentTarget.files?.[0]??null)} aria-label="Файл токенов FigVam"/>
+          <input type="file" accept=".json,application/json" key={p.importReset} id="token-import-combined-file" onChange={event=>p.loadImportFile('combined',event.currentTarget.files?.[0]??null)} aria-label={translate("Файл токенов FigVam")}/>
         </label>
         <label id="token-import-light-label" hidden={p.importMode==='combined'}>
-          {"DTCG JSON · Light"}
+          {translate("DTCG JSON · Light")}
           <textarea id="token-import-light" rows={4} required={p.importMode!=='combined'} value={p.importValues.light} onChange={event=>p.changeImport('light',event.currentTarget.value)}/>
-          <input type="file" accept=".json,application/json" key={p.importReset} id="token-import-light-file" onChange={event=>p.loadImportFile('light',event.currentTarget.files?.[0]??null)} aria-label="Файл токенов Light"/>
+          <input type="file" accept=".json,application/json" key={p.importReset} id="token-import-light-file" onChange={event=>p.loadImportFile('light',event.currentTarget.files?.[0]??null)} aria-label={translate("Файл токенов Light")}/>
         </label>
         <label id="token-import-dark-label" hidden={p.importMode==='combined'}>
-          {"DTCG JSON · Dark"}
+          {translate("DTCG JSON · Dark")}
           <textarea id="token-import-dark" rows={4} required={p.importMode!=='combined'} value={p.importValues.dark} onChange={event=>p.changeImport('dark',event.currentTarget.value)}/>
-          <input type="file" accept=".json,application/json" key={p.importReset} id="token-import-dark-file" onChange={event=>p.loadImportFile('dark',event.currentTarget.files?.[0]??null)} aria-label="Файл токенов Dark"/>
+          <input type="file" accept=".json,application/json" key={p.importReset} id="token-import-dark-file" onChange={event=>p.loadImportFile('dark',event.currentTarget.files?.[0]??null)} aria-label={translate("Файл токенов Dark")}/>
         </label>
         <label>
-          {"Сопоставление типов/категорий (JSON, необязательно)"}
+          {translate("Сопоставление типов/категорий (JSON, необязательно)")}
           <textarea id="token-import-mapping" rows={3} value={p.importValues.mapping} onChange={event=>p.changeImport('mapping',event.currentTarget.value)} placeholder={'{"dimensionTypes":{"space":"Spacing"}}'}/>
         </label>
-        <Button type="submit">{"Импортировать токены"}</Button>
-        <Button type="button" onClick={p.closeImport}>{"Отмена"}</Button>
+        <Button type="submit">{translate("Импортировать токены")}</Button>
+        <Button type="button" onClick={p.closeImport}>{translate("Отмена")}</Button>
       </form>
       <div className="library-toolbar token-workspace-toolbar">
-        <Button id="new-token-open" className="primary-action" hidden={!p.editable} disabled={p.busy} onClick={p.beginCreate}><Plus size={16}/>Токен</Button>
-        <TextInput id="token-search" value={p.search} onChange={event=>p.changeSearch(event.currentTarget.value)} type="search" placeholder="Поиск токенов" aria-label="Поиск токенов"/>
+        <Button id="new-token-open" className="primary-action" hidden={!p.editable} disabled={p.busy} onClick={p.beginCreate}><Plus size={16}/>{translate("Токен")}</Button>
+        <TextInput id="token-search" value={p.search} onChange={event=>p.changeSearch(event.currentTarget.value)} type="search" placeholder={translate("Поиск токенов")} aria-label={translate("Поиск токенов")}/>
         <p.Menu/>
       </div>
       <div className="token-workspace-grid">
         <div className="token-sidebar">
-          <nav id="token-groups" className="token-groups" aria-label="Папки токенов"><p.Groups/></nav>
+          <nav id="token-groups" className="token-groups" aria-label={translate("Папки токенов")}><p.Groups/></nav>
         </div>
         <div className="token-table-area">
-          <table className="token-table" aria-label="Токены документа">
+          <table className="token-table" aria-label={translate("Токены документа")}>
             <thead>
               <tr>
-                <th scope="col">{"Имя"}</th>
-                <th scope="col">{"Тип"}</th>
-                <th scope="col">{"Light"}</th>
-                <th scope="col">{"Dark"}</th>
-                <th scope="col">{"Источник"}</th>
-                <th scope="col">{"Использ."}</th>
-                <th scope="col">{"Статус"}</th>
+                <th scope="col">{translate("Имя")}</th>
+                <th scope="col">{translate("Тип")}</th>
+                <th scope="col">{translate("Light")}</th>
+                <th scope="col">{translate("Dark")}</th>
+                <th scope="col">{translate("Источник")}</th>
+                <th scope="col">{translate("Использ.")}</th>
+                <th scope="col">{translate("Статус")}</th>
               </tr>
             </thead>
             <tbody id="tokens-list"><p.Table/></tbody>
           </table>
         </div>
         <aside className="token-details-area">
-          <p id="token-placeholder" className="token-placeholder" hidden={p.creating||p.selected}>{p.selectionCount>1?`Выбрано токенов: ${p.selectionCount}`:"Выберите токен или создайте новый."}</p>
+          <p id="token-placeholder" className="token-placeholder" hidden={p.creating||p.selected}>{p.selectionCount>1?translate("Выбрано токенов: {0}",p.selectionCount):translate("Выберите токен или создайте новый.")}</p>
           <form id="token-create" hidden={!p.creating||!p.editable} inert={p.busy} onSubmit={event=>{event.preventDefault();p.create();}}>
-            <h3>{"Новый токен"}</h3>
-            <label htmlFor="new-token-name">{"Имя токена"}</label>
+            <h3>{translate("Новый токен")}</h3>
+            <label htmlFor="new-token-name">{translate("Имя токена")}</label>
             <TextInput id="new-token-name" ref={createName} required maxLength={256} placeholder={p.placeholder} value={p.newName} onChange={event=>p.changeNewName(event.currentTarget.value)}/>
-            <label htmlFor="new-token-type">{"Тип токена"}</label>
+            <label htmlFor="new-token-type">{translate("Тип токена")}</label>
             <select id="new-token-type" value={p.newType} onChange={event=>p.changeType(event.currentTarget.value)}>
-              <option value="Color">{"Color"}</option>
-              <option value="Typography">{"Typography"}</option>
-              <option value="Dimension">{"Dimension"}</option>
-              <option value="Number">{"Number"}</option>
+              <option value="Color">{translate("Color")}</option>
+              <option value="Typography">{translate("Typography")}</option>
+              <option value="Dimension">{translate("Dimension")}</option>
+              <option value="Number">{translate("Number")}</option>
               <option value="FontFamily">{"FontFamily"}</option>
               <option value="FontWeight">{"FontWeight"}</option>
-              <option value="Shadow">{"Shadow"}</option>
-              <option value="Spacing">{"Spacing (legacy)"}</option>
-              <option value="Geometry">{"Geometry (legacy)"}</option>
+              <option value="Shadow">{translate("Shadow")}</option>
+              <option value="Spacing">{translate("Spacing (legacy)")}</option>
+              <option value="Geometry">{translate("Geometry (legacy)")}</option>
             </select>
-            <label id="new-token-category-label" htmlFor="new-token-category" hidden={!p.categoryOptions.length}>{"Назначение"}</label>
+            <label id="new-token-category-label" htmlFor="new-token-category" hidden={!p.categoryOptions.length}>{translate("Назначение")}</label>
             <select id="new-token-category" hidden={!p.categoryOptions.length} value={p.newCategory} onChange={event=>p.changeCategory(event.currentTarget.value)}>{p.categoryOptions.map(option=><option key={option}>{option}</option>)}</select>
             <div id="new-token-values" className="token-theme-values"><p.CreateFields/></div>
-            <Button type="submit">{"Создать токен"}</Button>
-            <Button id="new-token-cancel" type="button" onClick={p.cancelCreate}>{"Отмена"}</Button>
+            <Button type="submit">{translate("Создать токен")}</Button>
+            <Button id="new-token-cancel" type="button" onClick={p.cancelCreate}>{translate("Отмена")}</Button>
           </form>
           <div id="token-detail" hidden={p.creating||!p.selected} inert={p.detailBusy}>
             <div className="token-name-header">
               <h3 id="token-detail-title" hidden={p.renaming}>{p.title}</h3>
-              <Button id="token-rename-open" hidden={!p.editable||p.renaming} onClick={p.beginRename} className="token-rename-action" type="button" aria-label="Переименовать токен" title="Переименовать токен"><Pencil size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
+              <Button id="token-rename-open" hidden={!p.editable||p.renaming} onClick={p.beginRename} className="token-rename-action" type="button" aria-label={translate("Переименовать токен")} title={translate("Переименовать токен")}><Pencil size={14} strokeWidth={1.8} aria-hidden="true"/></Button>
               <form id="token-rename" hidden={!p.renaming} onSubmit={event=>{event.preventDefault();p.rename();}}>
-                <TextInput id="token-name" ref={renameName} aria-label="Новое имя токена" required maxLength={256} value={p.renameName} onChange={event=>p.changeRenameName(event.currentTarget.value)} {...inlineRenameEvents(()=>p.rename(),p.cancelRename)}/>
+                <TextInput id="token-name" ref={renameName} aria-label={translate("Новое имя токена")} required maxLength={256} value={p.renameName} onChange={event=>p.changeRenameName(event.currentTarget.value)} {...inlineRenameEvents(()=>p.rename(),p.cancelRename)}/>
               </form>
             </div>
             <p id="token-detail-type">{p.type}</p>
             <p className="token-invalid" id="token-detail-diagnostic" role="status">{p.diagnostic}</p>
             <div id="token-values" className="token-theme-values"><p.DetailFields/></div>
             <div id="token-edit" hidden={!p.editable}>
-              <Button id="token-delete" type="button" disabled={!p.usagesReady||p.usageCount>0} title={p.usageCount?'У токена есть зависимости: '+p.usageCount:'Удалить токен'} onClick={p.remove}>{"Удалить неиспользуемый токен"}</Button>
+              <Button id="token-delete" type="button" disabled={!p.usagesReady||p.usageCount>0} title={p.usageCount?translate("У токена есть зависимости: ")+p.usageCount:translate("Удалить токен")} onClick={p.remove}>{translate("Удалить неиспользуемый токен")}</Button>
             </div>
-            <h4>{"Использования"+(p.usagesReady?' · '+p.usageCount:' · загрузка…')}</h4>
-            <ul id="token-usages" aria-label="Прямые и косвенные использования токена"><p.Usage/></ul>
+            <h4>{translate("Использования")+(p.usagesReady?' · '+p.usageCount:translate(" · загрузка…"))}</h4>
+            <ul id="token-usages" aria-label={translate("Прямые и косвенные использования токена")}><p.Usage/></ul>
           </div>
         </aside>
       </div>

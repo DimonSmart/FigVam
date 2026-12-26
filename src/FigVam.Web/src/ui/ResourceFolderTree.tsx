@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import {useEffect,useRef,useState,type DragEvent,type KeyboardEvent,type ReactElement} from 'react';
 import {ChevronDown,ChevronRight,Folder,FolderOpen,Plus,Ellipsis} from 'lucide-react';
 import {Button} from './Button';
@@ -33,10 +34,10 @@ export function ResourceFolderTree(p:ResourceFolderTreeProps){
   function submit(){
     if(!editing||p.readOnly)return;
     const value=editing.value.trim(),parent=editing.mode==='create'?editing.parts:editing.parts.slice(0,-1),parts=[...parent,value];
-    if(splitResourceName(value,p.kind).length!==1||!validResourceName(value,p.kind)||folderPath(parts).length>256){setError('Введите один непустой сегмент имени папки.');return;}
+    if(splitResourceName(value,p.kind).length!==1||!validResourceName(value,p.kind)||folderPath(parts).length>256){setError(translate("Введите один непустой сегмент имени папки."));return;}
     const current=findResourceFolder(p.tree,parts);
-    if(current&&!(editing.mode==='rename'&&sameFolder(parts,editing.parts))){setError('Папка с таким именем уже существует.');return;}
-    if(p.items.some(item=>sameFolder(splitResourceName(item.name,p.kind),parts))){setError('Конфликт имени ресурса и папки.');return;}
+    if(current&&!(editing.mode==='rename'&&sameFolder(parts,editing.parts))){setError(translate("Папка с таким именем уже существует."));return;}
+    if(p.items.some(item=>sameFolder(splitResourceName(item.name,p.kind),parts))){setError(translate("Конфликт имени ресурса и папки."));return;}
     if(editing.mode==='create')p.edit({action:'create',destination:folderPath(parts)});
     else if(folderPath(parts)!==folderPath(editing.parts))p.edit({action:'rename',source:folderPath(editing.parts),destination:folderPath(parts)});
     setEditing(null);setError('');
@@ -63,8 +64,8 @@ export function ResourceFolderTree(p:ResourceFolderTreeProps){
     const raw=event.dataTransfer.getData(mime);if(!raw)return;
     event.preventDefault();event.stopPropagation();
     let data:DragData;try{data=JSON.parse(raw) as DragData;}catch{return;}
-    if(!dragAllowed(data,node.segments)){setError('Нельзя переместить папку в себя или её потомка.');return;}
-    if('path'in data){const source=pathSegments(data.path);if(sameFolder(source.slice(0,-1),node.segments))return;const target=[...node.segments,source.at(-1)!];if(findResourceFolder(p.tree,target)){setError('Папка с таким именем уже существует.');return;}p.edit({action:'move-folder',source:data.path,destination:folderPath(node.segments)});}
+    if(!dragAllowed(data,node.segments)){setError(translate("Нельзя переместить папку в себя или её потомка."));return;}
+    if('path'in data){const source=pathSegments(data.path);if(sameFolder(source.slice(0,-1),node.segments))return;const target=[...node.segments,source.at(-1)!];if(findResourceFolder(p.tree,target)){setError(translate("Папка с таким именем уже существует."));return;}p.edit({action:'move-folder',source:data.path,destination:folderPath(node.segments)});}
     else if(Array.isArray(data.ids)&&data.ids.length){
       const ids=new Set(data.ids),moving=p.items.filter(i=>ids.has(i.id)),others=p.items.filter(i=>!ids.has(i.id)),names:NamedResource[]=[...others];
       for(const item of moving){const name=movedResourceName(item.name,p.kind,node.segments);const conflict=resourceNameError(name,names,p.kind,null,p.explicitPaths);if(conflict){setError(conflict);return;}names.push({id:item.id,name});}
@@ -91,7 +92,7 @@ export function ResourceFolderTree(p:ResourceFolderTreeProps){
     }
     event.preventDefault();event.stopPropagation();next?.focus();
   }
-  function editor(){return editing&&<form onSubmit={event=>{event.preventDefault();submit();}}><TextInput ref={input} aria-label="Имя папки" value={editing.value} onChange={event=>setEditing({...editing,value:event.currentTarget.value})} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setEditing(null);setError('');}}}/><Button type="submit">OK</Button><Button onClick={()=>{setEditing(null);setError('');}}>Отмена</Button></form>;}
+  function editor(){return editing&&<form onSubmit={event=>{event.preventDefault();submit();}}><TextInput ref={input} aria-label={translate("Имя папки")} value={editing.value} onChange={event=>setEditing({...editing,value:event.currentTarget.value})} onKeyDown={event=>{if(event.key==='Escape'){event.preventDefault();event.stopPropagation();setEditing(null);setError('');}}}/><Button type="submit">OK</Button><Button onClick={()=>{setEditing(null);setError('');}}>{translate("Отмена")}</Button></form>;}
   function draw(node:ResourceFolderNode):ReactElement{
     const key=folderKey(node.segments),expanded=!p.collapsed.has(key),isRoot=node.segments.length===0,selected=sameFolder(node.segments,p.group),label=node.segments.at(-1)??p.rootLabel;
     return <div key={key} role="treeitem" aria-selected={selected} aria-expanded={node.children.size?expanded:undefined} className="token-group-branch">
@@ -99,18 +100,18 @@ export function ResourceFolderTree(p:ResourceFolderTreeProps){
         style={drop===key?{outline:'2px solid currentColor',outlineOffset:-2}:undefined}
         onContextMenu={event=>{if(!p.readOnly){event.preventDefault();setMenu(menu===key?null:key);}}}
         onDragOver={event=>over(event,node)} onDragLeave={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null)){clearTimer();setDrop(null);}}} onDrop={event=>receive(event,node)}>
-        {node.children.size?<Button aria-label={(expanded?'Свернуть ':'Раскрыть ')+(isRoot?'все папки':label)} aria-expanded={expanded} onClick={()=>p.toggle(key)}>{expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</Button>:<span aria-hidden="true"/>}
+        {node.children.size?<Button aria-label={(expanded?translate("Свернуть "):translate("Раскрыть "))+(isRoot?translate("все папки"):label)} aria-expanded={expanded} onClick={()=>p.toggle(key)}>{expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>}</Button>:<span aria-hidden="true"/>}
         <Button className="token-group-select" data-folder-select={key} aria-label={label} aria-pressed={selected} title={folderPath(node.segments)||label} onClick={()=>p.select(node.segments)} onKeyDown={event=>keyboard(event,node)}
           draggable={!isRoot&&!p.readOnly} onDragStart={event=>startResourceDrag(event,{scope:p.scope,kind:p.kind,path:folderPath(node.segments)},label)} onDragEnd={()=>{endResourceDrag();clearTimer();setDrop(null);}}>
-          {expanded?<FolderOpen size={14}/>:<Folder size={14}/>}<span className="resource-folder-label">{label}</span><small aria-label={node.count+' ресурсов'}>{node.count}</small>
+          {expanded?<FolderOpen size={14}/>:<Folder size={14}/>}<span className="resource-folder-label">{label}</span><small aria-label={node.count+translate(" ресурсов")}>{node.count}</small>
         </Button>
-        {!p.readOnly&&<Button aria-label={'Действия папки '+label} onClick={()=>setMenu(menu===key?null:key)}><Ellipsis size={14}/></Button>}
+        {!p.readOnly&&<Button aria-label={translate("Действия папки ")+label} onClick={()=>setMenu(menu===key?null:key)}><Ellipsis size={14}/></Button>}
       </div>
-      {menu===key&&!p.readOnly&&<div role="group" aria-label="Действия папки"><Button onClick={()=>begin('create',node.segments)}>Новая папка</Button>{!isRoot&&<><Button onClick={()=>begin('rename',node.segments)}>Переименовать</Button><Button onClick={()=>remove(node.segments)}>Удалить</Button></>}<Button onClick={()=>setMenu(null)}>Закрыть</Button></div>}
+      {menu===key&&!p.readOnly&&<div role="group" aria-label={translate("Действия папки")}><Button onClick={()=>begin('create',node.segments)}>{translate("Новая папка")}</Button>{!isRoot&&<><Button onClick={()=>begin('rename',node.segments)}>{translate("Переименовать")}</Button><Button onClick={()=>remove(node.segments)}>{translate("Удалить")}</Button></>}<Button onClick={()=>setMenu(null)}>{translate("Закрыть")}</Button></div>}
       {editing?.mode==='rename'&&sameFolder(editing.parts,node.segments)&&editor()}
-      {deleting&&sameFolder(deleting,node.segments)&&<div role="alertdialog" aria-label="Удалить папку"><p>Переместить содержимое в родительскую папку и удалить папку?</p><Button onClick={()=>{p.edit({action:'delete',source:folderPath(deleting),promote:true});setDeleting(null);}}>Удалить папку</Button><Button onClick={()=>setDeleting(null)}>Отмена</Button></div>}
+      {deleting&&sameFolder(deleting,node.segments)&&<div role="alertdialog" aria-label={translate("Удалить папку")}><p>{translate("Переместить содержимое в родительскую папку и удалить папку?")}</p><Button onClick={()=>{p.edit({action:'delete',source:folderPath(deleting),promote:true});setDeleting(null);}}>{translate("Удалить папку")}</Button><Button onClick={()=>setDeleting(null)}>{translate("Отмена")}</Button></div>}
       {expanded&&<div role="group" className="token-group-children">{editing?.mode==='create'&&sameFolder(editing.parts,node.segments)&&editor()}{[...node.children.values()].sort((a,b)=>(a.segments.at(-1)??'').localeCompare(b.segments.at(-1)??'')).map(draw)}</div>}
     </div>;
   }
-  return <div className="resource-folder-tree"><div className="resource-folder-heading"><strong>Папки</strong>{!p.readOnly&&<Button aria-label="Создать папку" onClick={()=>begin('create',p.group)}><Plus size={16}/>Папка</Button>}</div><div ref={root} role="tree" aria-label="Папки ресурсов">{draw(p.tree)}</div>{error&&<p role="alert">{error}</p>}</div>;
+  return <div className="resource-folder-tree"><div className="resource-folder-heading"><strong>{translate("Папки")}</strong>{!p.readOnly&&<Button aria-label={translate("Создать папку")} onClick={()=>begin('create',p.group)}><Plus size={16}/>{translate("Папка")}</Button>}</div><div ref={root} role="tree" aria-label={translate("Папки ресурсов")}>{draw(p.tree)}</div>{error&&<p role="alert">{error}</p>}</div>;
 }

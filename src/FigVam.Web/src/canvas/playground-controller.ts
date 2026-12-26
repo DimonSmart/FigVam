@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { components } from '../api/schema.generated';
 import { ApiError } from '../api/api-client';
 import { aborted, errorMessage, requiredRecord, text } from '../api/decode';
@@ -36,10 +37,10 @@ export function createPlaygroundController<TContext extends {documentId:string;r
   function end(){const previous=playground;playground=null;cancelScheduled();return previous;}
   async function loadPlaygroundFixture(datasetId:string):Promise<string>{
     const p=playground;
-    if(!p||p.view.configuration.datasetId!==datasetId)throw new Error('Dataset не выбран.');
+    if(!p||p.view.configuration.datasetId!==datasetId)throw new Error(translate("Dataset не выбран."));
     const data=await options.readPath('datasets/'+encodeURIComponent(datasetId)+'/fixture',{},options.documentSignal());
     if(playground!==p||p.view.configuration.datasetId!==datasetId)throw new DOMException('Cancelled','AbortError');
-    if(data.datasetId!==datasetId)throw new Error('Получен другой Dataset.');
+    if(data.datasetId!==datasetId)throw new Error(translate("Получен другой Dataset."));
     return text(data.fixtureJson);
   }
 
@@ -65,10 +66,10 @@ export function createPlaygroundController<TContext extends {documentId:string;r
       const total=Number(data.total);
       if(!Array.isArray(data.items)||Number(data.offset)!==old.length||!Number.isSafeInteger(total)||
         total<old.length+data.items.length||!data.items.length&&old.length<total)
-        throw new Error('Сервер вернул неполный список.');
+        throw new Error(translate("Сервер вернул неполный список."));
       const rows=data.items.map(requiredRecord);
       const ids=new Set(old.map(d=>d.id));
-      for(const row of rows){const id=text(row.id);if(ids.has(id))throw new Error('Повторяющийся идентификатор.');ids.add(id);}
+      for(const row of rows){const id=text(row.id);if(ids.has(id))throw new Error(translate("Повторяющийся идентификатор."));ids.add(id);}
       if(component)patch({slotComponents:[...p.view.slotComponents??[],...rows as unknown as Schema['ComponentDefinition'][]],slotComponentsTotal:total});
       else patch({datasets:[...(p.view.datasetTotal===undefined?[]:p.view.datasets??[]),...rows.map(row=>({id:text(row.id),name:text(row.name)}))],datasetTotal:total});
     }catch(error){

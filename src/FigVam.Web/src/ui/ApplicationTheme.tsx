@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { createContext, useContext, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ThemeSwitch } from './ThemeSwitch';
 import type { Theme } from '../core/tokens/token-model';
@@ -44,5 +45,5 @@ export function ApplicationThemeProvider({ children }: { children: ReactNode }) 
 export function ApplicationThemeSwitch({ id }: { id: string }) {
   const theme = useContext(ThemeContext);
   if (!theme) throw new Error('Missing application theme provider');
-  return <ThemeSwitch id={id} label="Тема приложения" theme={theme.effective} onChange={theme.change} />;
+  return <ThemeSwitch id={id} label={translate("Тема приложения")} theme={theme.effective} onChange={theme.change} />;
 }

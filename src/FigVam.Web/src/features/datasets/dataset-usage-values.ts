@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import type { DatasetUsage } from './datasets';
 import { usageIssue, type Parsed, type BindingShape } from './dataset-values';
 
@@ -5,10 +6,10 @@ export type UsageStatus='ok'|'issue'|'unchecked';
 export type UsageEntry={usage:DatasetUsage;index:number;status:UsageStatus;message:string;kindLabel:string;target:string;source:string};
 export type UsageGroup={key:string;nodeName:string;location:string;entries:UsageEntry[]};
 const kinds:Record<string,string>={
-  DataBinding:'Привязка свойства',Collection:'Источник коллекции',ItemBinding:'Привязка записи',
-  ItemKey:'Ключ записи',SearchField:'Поиск',SortField:'Сортировка',GroupField:'Группировка',
-  ComponentParameterBinding:'Параметр компонента',PrototypeBinding:'Привязка прототипа',
-  CollectionFilter:'Фильтр коллекции',SelectDataset:'Выбор датасета',Scenario:'Сценарий'
+  DataBinding:translate("Привязка свойства"),Collection:translate("Источник коллекции"),ItemBinding:translate("Привязка записи"),
+  ItemKey:translate("Ключ записи"),SearchField:translate("Поиск"),SortField:translate("Сортировка"),GroupField:translate("Группировка"),
+  ComponentParameterBinding:translate("Параметр компонента"),PrototypeBinding:translate("Привязка прототипа"),
+  CollectionFilter:translate("Фильтр коллекции"),SelectDataset:translate("Выбор датасета"),Scenario:translate("Сценарий")
 };
 export function bindingPath(binding:BindingShape,root='$'):string{
   return root+binding.path.map(s=>{
@@ -27,15 +28,15 @@ function targetLabel(usage:DatasetUsage):string{
 }
 export function usageEntries(usages:readonly DatasetUsage[],parsed:Parsed,isDraft:boolean):UsageEntry[]{
   return usages.map((usage,index)=>{
-    let status:UsageStatus='unchecked',message='Для этой связи нет проверяемого пути.';
+    let status:UsageStatus='unchecked',message=translate("Для этой связи нет проверяемого пути.");
     if(isDraft){
-      if(!parsed.valid)message='Черновик содержит ошибки JSON; проверка невозможна.';
+      if(!parsed.valid)message=translate("Черновик содержит ошибки JSON; проверка невозможна.");
       else if(usage.binding){
         const issue=usageIssue(parsed.value,usage.binding,usage.itemSource);
-        status=issue?'issue':'ok';message=issue??'Путь совместим с черновиком.';
+        status=issue?'issue':'ok';message=issue??translate("Путь совместим с черновиком.");
       }
     }else if(usage.diagnostic){status='issue';message=usage.diagnostic.message;}
-    else if(usage.binding){status='ok';message='Путь совместим с сохранённой фикстурой.';}
+    else if(usage.binding){status='ok';message=translate("Путь совместим с сохранённой фикстурой.");}
     return {usage,index,status,message,kindLabel:Object.hasOwn(kinds,usage.kind)?kinds[usage.kind]!:usage.kind,target:targetLabel(usage),source:sourceLabel(usage)};
   });
 }
@@ -45,7 +46,7 @@ export function groupUsages(entries:readonly UsageEntry[]):UsageGroup[]{
     const u=entry.usage,key=JSON.stringify([u.pageId,u.screenId,u.ownerComponentId,u.nodeId]);
     let group=groups.get(key);
     if(!group){
-      group={key,nodeName:u.nodeName,location:[u.pageName,u.screenName,u.ownerComponentName].filter(Boolean).join(' / ')||'Вне экрана',entries:[]};
+      group={key,nodeName:u.nodeName,location:[u.pageName,u.screenName,u.ownerComponentName].filter(Boolean).join(' / ')||translate("Вне экрана"),entries:[]};
       groups.set(key,group);
     }
     group.entries.push(entry);

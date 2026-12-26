@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { createContext,useContext,useEffect,useRef,useState } from 'react';
 import { Button } from '../../ui/Button';
 import { TextInput } from '../../ui/Inputs';
@@ -25,20 +26,20 @@ export function ImagePicker(p:Props){
   const chosen=items.find(a=>a.id===p.value),name=chosen?assetName(chosen):p.choices?.find(([id])=>id===p.value)?.[1];
   function choose(id:string){if(p.disabled||context?.signal.aborted)return;setOpen(false);p.change(id);}
   if(!context)return <select id={p.id} disabled={p.disabled} value={p.value} aria-label={p.label} onChange={e=>p.change(e.target.value)}>
-    {(p.allowClear||!p.value)&&<option value="">Выберите изображение</option>}
+    {(p.allowClear||!p.value)&&<option value="">{translate("Выберите изображение")}</option>}
     {p.choices?.map(([id,name])=><option key={id} value={id}>{name}</option>)}
     {p.value&&!p.choices?.some(([id])=>id===p.value)&&<option value={p.value}>{p.value}</option>}
   </select>;
   return <span className="image-picker">
     <Button id={p.id} data-asset-id={p.value} type="button" disabled={p.disabled} aria-label={p.label} aria-invalid={p['aria-invalid']} aria-describedby={p['aria-describedby']} onClick={()=>{setFull(false);setSearch('');setGroup('');setOpen(true);}}>
       {chosen&&cache&&<Thumbnail asset={chosen} context={context} cache={cache}/>}
-      {name??(p.value?'Недоступное изображение':'Выберите изображение')}
+      {name??(p.value?translate("Недоступное изображение"):translate("Выберите изображение"))}
     </Button>
-    {p.allowClear&&p.value&&<Button type="button" disabled={p.disabled} aria-label={'Очистить '+p.label} onClick={()=>choose('')}>×</Button>}
+    {p.allowClear&&p.value&&<Button type="button" disabled={p.disabled} aria-label={translate("Очистить ")+p.label} onClick={()=>choose('')}>×</Button>}
     <dialog ref={dialog} className={'asset-picker-dialog'+(full?' asset-picker-full':'')} onCancel={e=>{e.preventDefault();setOpen(false);}}>
-      {open&&<><header className="asset-toolbar"><strong>{p.label}</strong><Button type="button" onClick={()=>setFull(v=>!v)}>{full?'Компактный выбор':'Открыть библиотеку'}</Button>{!full&&context.editable?.()&&<Button type="button" onClick={()=>setFull(true)}>Импортировать</Button>}<Button type="button" onClick={()=>setOpen(false)}>Закрыть</Button></header>
+      {open&&<><header className="asset-toolbar"><strong>{p.label}</strong><Button type="button" onClick={()=>setFull(v=>!v)}>{full?translate("Компактный выбор"):translate("Открыть библиотеку")}</Button>{!full&&context.editable?.()&&<Button type="button" onClick={()=>setFull(true)}>{translate("Импортировать")}</Button>}<Button type="button" onClick={()=>setOpen(false)}>{translate("Закрыть")}</Button></header>
       {full?<ImageLibrary context={context} active canEdit={!!context.editable?.()&&!p.disabled} pick={choose}/>:<>
-      <div className="asset-toolbar"><TextInput aria-label="Поиск изображений" value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label="Группа изображений" value={group} onChange={e=>setGroup(e.target.value)}><option value="">Все группы</option>{imageGroups(items).map(g=><option key={g.path} value={g.path}>{g.path}</option>)}</select></div>
+      <div className="asset-toolbar"><TextInput aria-label={translate("Поиск изображений")} value={search} onChange={e=>setSearch(e.target.value)}/><select aria-label={translate("Группа изображений")} value={group} onChange={e=>setGroup(e.target.value)}><option value="">{translate("Все группы")}</option>{imageGroups(items).map(g=><option key={g.path} value={g.path}>{g.path}</option>)}</select></div>
       {error&&<p role="alert">{error}</p>}
       <div className="asset-grid asset-picker-grid">{items.filter(a=>inGroup(a,group)&&assetName(a).toLowerCase().includes(search.toLowerCase())).map(a=><button type="button" key={a.id} className="asset-card" data-asset-id={a.id} aria-pressed={a.id===p.value} onClick={()=>choose(a.id)}>{cache&&<Thumbnail asset={a} context={context} cache={cache}/>}<strong>{assetName(a)}</strong></button>)}</div>
       </>}</>}

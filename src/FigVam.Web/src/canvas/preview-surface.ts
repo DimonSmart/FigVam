@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { RenderModel } from './screen-renderer';
 import { requiredRecord, text } from '../api/decode';
 
@@ -63,7 +64,7 @@ export function previewSurface(model: Pick<RenderModel, 'screen' | 'boxes' | 'th
   if(presentation?.modal){
     surface.setAttribute('role','dialog');
     surface.setAttribute('aria-modal','true');
-    surface.setAttribute('aria-label','Preview dialog');
+    surface.setAttribute('aria-label',translate("Preview dialog"));
     surface.tabIndex=-1;
   }
   surface.style.width = `${bounds.width}px`;

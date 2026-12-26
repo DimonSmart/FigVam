@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { memo, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
 import type { EditorMenu, MenuId } from '../../app/editor-menu';
@@ -30,7 +31,7 @@ interface NavigatorActions {
 
 function RenameForm({ kind, draft, name, actions }: {kind: NavigatorKind; draft: RenameDraft; name: string; actions: NavigatorActions}) {
   const input = useRef<HTMLInputElement>(null);
-  const noun = kind === 'page' ? 'страницы' : 'экрана';
+  const noun = kind === 'page' ? translate("страницы") : translate("экрана");
   useLayoutEffect(() => { input.current?.focus({ preventScroll: true }); input.current?.select(); }, []);
   const value = draft.value === draft.original ? name : draft.value;
   const discard = () => actions.discardRename(kind, draft.id);
@@ -38,7 +39,7 @@ function RenameForm({ kind, draft, name, actions }: {kind: NavigatorKind; draft:
     if (actions.isBusy() || !input.current) return;
     const newName = value.trim();
     if (!newName || /[\u0000-\u001f\u007f-\u009f]/.test(newName)) {
-      input.current.setCustomValidity('Укажите непустое имя без управляющих символов.');
+      input.current.setCustomValidity(translate("Укажите непустое имя без управляющих символов."));
       input.current.reportValidity();
       return;
     }
@@ -46,7 +47,7 @@ function RenameForm({ kind, draft, name, actions }: {kind: NavigatorKind; draft:
   };
   return <form className="navigator-rename-form" onSubmit={event => {event.preventDefault(); commit(true);}}>
     <TextInput ref={input} id={kind + '-name-input'} type="text" required maxLength={256} autoComplete="off"
-      aria-label={'Имя ' + noun} value={value} onChange={event => {
+      aria-label={translate("Имя ") + noun} value={value} onChange={event => {
         const next = event.currentTarget.value;
         event.currentTarget.setCustomValidity(''); actions.changeDraft(kind, next);
       }} {...inlineRenameEvents(commit, discard)}/>
@@ -62,7 +63,7 @@ function NavigatorRow({ kind, id, name, canEdit, selected, expanded, label, draf
   const menuId:MenuId=`${kind}:${id}`;
   const active=activeMenu===menuId;
   const menu = useRef<HTMLDetailsElement>(null), trigger = useRef<HTMLElement>(null), body = useRef<HTMLDivElement>(null);
-  const triggerLabel = kind === 'page' ? 'Действия со страницей' : 'Действия с экраном';
+  const triggerLabel = kind === 'page' ? translate("Действия со страницей") : translate("Действия с экраном");
   function position() {
     const m = menu.current, t = trigger.current, b = body.current;
     if (!m?.open || !m.isConnected || !t || !b) return;
@@ -114,16 +115,16 @@ function NavigatorRow({ kind, id, name, canEdit, selected, expanded, label, draf
 }
 
 function ScreenList({state, actions, hidden = false}: {state: NavigatorState; actions: NavigatorActions; hidden?: boolean}) {
-  return <ul id="screens" aria-label="Экраны выбранной страницы" hidden={hidden}>
+  return <ul id="screens" aria-label={translate("Экраны выбранной страницы")} hidden={hidden}>
     {state.screens.map((item, index) => {
-      const name = item.name ?? 'Экран ' + (state.screensOffset + index + 1);
+      const name = item.name ?? translate("Экран ") + (state.screensOffset + index + 1);
       return <NavigatorRow key={item.id} kind="screen" id={item.id} name={name}
         canEdit={state.canEdit} selected={item.id === state.selectedScreen} draft={state.editingScreenName} actions={actions}
         label={name + ' · ' + item.dimensions.width + ' × ' + item.dimensions.height}
         menuActions={[
-          {label:'Переименовать', accessibleLabel:'Переименовать экран', run:()=>actions.startRename('screen', item.id, name)},
-          {label:'Дублировать', accessibleLabel:'Дублировать экран «' + name + '»', run:()=>actions.duplicateScreen(item)},
-          {label:'Удалить экран', accessibleLabel:'Удалить экран', destructive:true, run:()=>actions.deleteScreen(item)}]}/>;
+          {label:translate("Переименовать"), accessibleLabel:translate("Переименовать экран"), run:()=>actions.startRename('screen', item.id, name)},
+          {label:translate("Дублировать"), accessibleLabel:translate("Дублировать экран «") + name + '»', run:()=>actions.duplicateScreen(item)},
+          {label:translate("Удалить экран"), accessibleLabel:translate("Удалить экран"), destructive:true, run:()=>actions.deleteScreen(item)}]}/>;
     })}
   </ul>;
 }
@@ -135,8 +136,8 @@ const PageRow = memo(function PageRow({item, canEdit, selected, expanded, draft,
   return <NavigatorRow kind="page" id={item.id} name={item.name} label={item.name}
     canEdit={canEdit} selected={selected} expanded={expanded} draft={draft} actions={actions}
     menuActions={[
-      {label:'Переименовать', accessibleLabel:'Переименовать страницу', run:()=>actions.startRename('page', item.id, item.name)},
-      {label:'Удалить страницу', accessibleLabel:'Удалить страницу', destructive:true, run:()=>actions.deletePage(item)}]}>
+      {label:translate("Переименовать"), accessibleLabel:translate("Переименовать страницу"), run:()=>actions.startRename('page', item.id, item.name)},
+      {label:translate("Удалить страницу"), accessibleLabel:translate("Удалить страницу"), destructive:true, run:()=>actions.deletePage(item)}]}>
     {children}
   </NavigatorRow>;
 });
@@ -148,7 +149,7 @@ function NavigatorView({state, actions}: {state: NavigatorState; actions: Naviga
   useLayoutEffect(()=>{openedAt.current=pages.current?.scrollTop??0;},[menu]);
   const nested = state.pageExpanded && state.pages.some(item => item.id === state.selectedPage);
   return <>
-    <ul ref={pages} id="pages" aria-label="Страницы и экраны" onScroll={event=>{
+    <ul ref={pages} id="pages" aria-label={translate("Страницы и экраны")} onScroll={event=>{
       if(event.currentTarget.scrollTop!==openedAt.current)actions.menu.closeRows();
     }}>
       {state.pages.map(item => {

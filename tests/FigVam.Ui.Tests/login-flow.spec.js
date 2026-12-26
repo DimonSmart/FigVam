@@ -74,11 +74,11 @@ async function saveProperties(page, values = {}, toggles = {}, enums = {}, shado
     }else await inspector.getByRole('combobox', { name: label }).selectOption(value);
   }
   if (shadow) {
-    await inspector.getByRole('button', { name: 'Add drop shadow', exact: true }).click();
+    await inspector.getByRole('button', { name: 'Добавить тень', exact: true }).click();
     const effects = inspector.locator('.shadow-effects');
     for (const [label, value] of Object.entries(shadow.geometry))
       await effects.getByLabel('Drop shadow ' + label, { exact: true }).fill(String(value));
-    await effects.getByLabel('Drop shadow', { exact: true }).fill(shadow.color);
+    await effects.getByLabel('Тень', { exact: true }).fill(shadow.color);
     await effects.getByRole('button', { name: 'Изменить Alpha' }).click();
     await effects.getByLabel('Drop shadow — альфа', { exact: true }).fill(String(shadow.alpha));
   }
@@ -151,8 +151,8 @@ test('designs two linked login screens and previews invalid password through UI'
   await page.locator('#new-token-open').click();
   await page.getByLabel('Имя токена', { exact: true }).fill('spacing.dialog');
   await page.getByLabel('Тип токена').selectOption('Spacing');
-  await page.getByLabel('Light', { exact: true }).fill('32');
-  await page.getByLabel('Dark', { exact: true }).fill('32');
+  await page.getByLabel('Светлая', { exact: true }).fill('32');
+  await page.getByLabel('Тёмная', { exact: true }).fill('32');
   await page.getByRole('button', { name: 'Создать токен' }).click();
   await expect(page.locator('#token-light')).toHaveValue('32'); await expect(page.locator('#token-dark')).toHaveValue('32');
   await show(page, 'layers');
@@ -328,7 +328,7 @@ test('designs two linked login screens and previews invalid password through UI'
   const snapshot = await read();
   await page.close();
   await server.restart();
-  const reopened = await browser.newPage({ viewport: process.env.FIGVAM_DEMO === '1' ? null : { width: 1700, height: 1100 } });
+  const reopened = await browser.newPage({ locale: 'ru-RU', viewport: process.env.FIGVAM_DEMO === '1' ? null : { width: 1700, height: 1100 } });
   try {
     await reopened.goto(server.url);
     await signIn(reopened);

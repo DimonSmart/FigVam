@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { Bold, Italic, Underline, Strikethrough, AlignVerticalSpaceAround, ArrowLeftRight } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Button } from './Button';
@@ -25,17 +26,17 @@ export function TypographyToggle({field,label,on,inherited=false,disabled=false,
 export function TypographyEditor({supported,renderField,renderFormatting,heading,advanced,inspector=false}:{supported:readonly TypographyProperty[];renderField(field:TypographyProperty,unit?:string,Icon?:typeof ArrowLeftRight):ReactNode;renderFormatting(field:FormattingProperty):ReactNode;heading?:ReactNode;advanced?:ReactNode;inspector?:boolean}){
   const has=(field:TypographyProperty)=>supported.includes(field);
   const field=(name:TypographyProperty,unit?:string,Icon?:typeof ArrowLeftRight)=>has(name)?renderField(name,unit,Icon):null;
-  return <div className={'typography-editor'+(inspector?' typography-editor--inspector':'')} aria-label="Типографика">
+  return <div className={'typography-editor'+(inspector?' typography-editor--inspector':'')} aria-label={translate("Типографика")}>
     {heading}
     <div className="typography-ribbon">
       {field('fontFamily')}{field('fontSize','px')}
-      {formatting.some(({field})=>has(field))&&<div className="typography-formatting" role="group" aria-label="Начертание">
+      {formatting.some(({field})=>has(field))&&<div className="typography-formatting" role="group" aria-label={translate("Начертание")}>
         {formatting.filter(({field})=>has(field)).map(({field})=>renderFormatting(field))}
       </div>}
       {field('lineHeight','×',AlignVerticalSpaceAround)}{field('letterSpacing','px',ArrowLeftRight)}
       {field('textColor')}
     </div>
-    {(has('fontFallback')||advanced)&&<details className="typography-advanced"><summary>Дополнительно</summary>
+    {(has('fontFallback')||advanced)&&<details className="typography-advanced"><summary>{translate("Дополнительно")}</summary>
       {field('fontFallback')}{advanced}
     </details>}
   </div>;

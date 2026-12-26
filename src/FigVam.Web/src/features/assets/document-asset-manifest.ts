@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import type { components } from '../../api/schema.generated';
 import type { ImageLibraryContext } from './image-library';
 import type { Asset } from './catalog';
@@ -16,7 +17,7 @@ export function readDocumentAssetManifest(context:ImageLibraryContext):Promise<D
   const request=context.request(assetManifestUrl(context)+'?revision='+context.revision,{},context.signal).then(raw=>{
     const manifest=raw as DocumentAssetManifest;
     if(manifest.documentId!==context.documentId||Number(manifest.revision)!==context.revision||
-      !Array.isArray(manifest.assets)||(manifest.fonts!=null&&!Array.isArray(manifest.fonts))||(manifest.coverAssetId!=null&&typeof manifest.coverAssetId!=="string"))throw Error('Некорректный каталог ресурсов.');
+      !Array.isArray(manifest.assets)||(manifest.fonts!=null&&!Array.isArray(manifest.fonts))||(manifest.coverAssetId!=null&&typeof manifest.coverAssetId!=="string"))throw Error(translate("Некорректный каталог ресурсов."));
     return manifest;
   });
   manifests.set(context.signal,{revision:context.revision,request});

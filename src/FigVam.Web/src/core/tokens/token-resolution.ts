@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 // The browser mirrors the portable token contract; the server remains authoritative.
 import { tokenTypes, tokenCategories } from './token-model';
 import type {
@@ -78,18 +79,18 @@ export function resolveTokenValue(reference: ResolvableValue | null | undefined,
   let id = reference.tokenId;
   let contract: { type: TokenType; category: TokenCategory | null } | null = null;
   while (true) {
-    if (!id || seen.has(id)) return { value: null, error: 'Цикл ссылок дизайн-токенов.' };
+    if (!id || seen.has(id)) return { value: null, error: translate("Цикл ссылок дизайн-токенов.") };
     seen.add(id);
     const token = tokens.get(id);
-    if (!token) return { value: null, error: 'Ссылка на токен отсутствует.' };
+    if (!token) return { value: null, error: translate("Ссылка на токен отсутствует.") };
     const type = normalizedTokenType(token.type), category = normalizedTokenCategory(token.category);
     if (!type || !categoryIsValid(type, category) ||
         (expected && (type !== expected || category !== categoryExpected)) ||
         (contract && (type !== contract.type || category !== contract.category)))
-      return { value: null, error: 'Несовместимый тип или категория токена.', token };
+      return { value: null, error: translate("Несовместимый тип или категория токена."), token };
     contract = { type, category };
     const expression = token.values?.[theme];
-    if (!expression) return { value: null, error: 'Нет значения токена для темы ' + theme + '.', token };
+    if (!expression) return { value: null, error: translate("Нет значения токена для темы ") + theme + '.', token };
     if (expression.expression === 'alias') { id = expression.tokenId; continue; }
     if (type === 'Typography' && expression.expression === 'literal' && expression.value?.type === 'typographyFields')
       return { ...resolveInlineTypography(expression.value, tokens, theme), token };
@@ -98,14 +99,14 @@ export function resolveTokenValue(reference: ResolvableValue | null | undefined,
       const result=color?.expression==='alias'
         ? resolveTokenValue({type:'token',tokenId:color.tokenId},tokens,theme,'Color')
         : color?.expression==='literal'&&isValidValue(color.value,'Color',null)
-          ? {value:color.value,error:null} : {value:null,error:'Некорректный цвет.'};
-      if(result.error||result.value?.type!=='color')return {value:null,error:'color: '+(result.error??'Некорректный цвет.'),token};
+          ? {value:color.value,error:null} : {value:null,error:translate("Некорректный цвет.")};
+      if(result.error||result.value?.type!=='color')return {value:null,error:'color: '+(result.error??translate("Некорректный цвет.")),token};
       const {type:_,...channels}=result.value;
       const flat={...geometry,type:'shadow' as const,color:channels};
-      return isValidValue(flat,'Shadow',null)?{value:flat,error:null,token}:{value:null,error:'Некорректная геометрия тени.',token};
+      return isValidValue(flat,'Shadow',null)?{value:flat,error:null,token}:{value:null,error:translate("Некорректная геометрия тени."),token};
     }
     if (expression.expression !== 'literal' || !isValidValue(expression.value, type, category))
-      return { value: null, error: 'Некорректное значение дизайн-токена.', token };
+      return { value: null, error: translate("Некорректное значение дизайн-токена."), token };
     return { value: expression.value, error: null, token };
   }
 }
@@ -125,8 +126,8 @@ function scalar(value: ResolvableValue | null): unknown {
 export function resolveInlineTypography(value: TokenValue | null | undefined, tokens: TokenMap, theme: Theme = 'Light'): Resolution<TypographyValue> {
   if (value?.type === 'typography')
     return isValidValue(value, 'Typography', null)
-      ? { value, error: null } : { value: null, error: 'Некорректное значение типографики.' };
-  if (value?.type !== 'typographyFields') return { value: null, error: 'Не задана типографика.' };
+      ? { value, error: null } : { value: null, error: translate("Некорректное значение типографики.") };
+  if (value?.type !== 'typographyFields') return { value: null, error: translate("Не задана типографика.") };
   const values: Partial<Record<TypographyField, unknown>> = {};
   for (const [field, expectedType, expectedCategory] of typographySpec) {
     const part = value[field] ?? (field === 'letterSpacing'
@@ -134,10 +135,10 @@ export function resolveInlineTypography(value: TokenValue | null | undefined, to
     let resolved: Resolution;
     if (part?.expression === 'literal') {
       resolved = isValidValue(part.value, expectedType, expectedCategory)
-        ? { value: part.value, error: null } : { value: null, error: 'Недопустимое прямое значение.' };
+        ? { value: part.value, error: null } : { value: null, error: translate("Недопустимое прямое значение.") };
     } else if (part?.expression === 'alias') {
       resolved = resolveTokenValue({ type: 'token', tokenId: part.tokenId }, tokens, theme, expectedType, expectedCategory);
-    } else resolved = { value: null, error: 'Не задано поле типографики.' };
+    } else resolved = { value: null, error: translate("Не задано поле типографики.") };
     if (resolved.error) return { value: null, error: field + ': ' + resolved.error };
     values[field] = scalar(resolved.value);
   }
@@ -148,7 +149,7 @@ export function resolveInlineTypography(value: TokenValue | null | undefined, to
     return { value: { type: 'typography', fontFamily: flattened.fontFamily, fontSize: flattened.fontSize,
       fontWeight: flattened.fontWeight, lineHeight: flattened.lineHeight, letterSpacing: flattened.letterSpacing }, error: null };
   }
-  return { value: null, error: 'Некорректные значения полей типографики.' };
+  return { value: null, error: translate("Некорректные значения полей типографики.") };
 }
 
 // A property may also accept a legacy Spacing/Geometry token alongside its v4 contract.
@@ -156,20 +157,20 @@ export function resolvePropertyToken(reference: ResolvableValue | null | undefin
   definition: PropertyDefinition): Resolution {
   if (reference?.type !== 'token') return { value: reference ?? null, error: null };
   const token = tokens.get(reference.tokenId);
-  if (!token) return { value: null, error: 'Ссылка на токен отсутствует.' };
-  if (!compatibleToken(token, definition)) return { value: null, error: 'Токен несовместим со свойством.' };
+  if (!token) return { value: null, error: translate("Ссылка на токен отсутствует.") };
+  if (!compatibleToken(token, definition)) return { value: null, error: translate("Токен несовместим со свойством.") };
   const result = resolveTokenValue(reference, tokens, theme, token.type, token.category);
   if (result.error) return result;
   const value = scalar(result.value);
   if (definition.type === 'Number' && (!finite(value) ||
       (definition.minimum != null && value < definition.minimum) ||
       (definition.maximum != null && value > definition.maximum)))
-    return { ...result, error: 'Значение токена выходит за пределы свойства.' };
+    return { ...result, error: translate("Значение токена выходит за пределы свойства.") };
   if (definition.numericFontWeight && (!integer(value) || value < 1 || value > 1000))
-    return { ...result, error: 'Недопустимая толщина шрифта.' };
+    return { ...result, error: translate("Недопустимая толщина шрифта.") };
   if (definition.type === 'String' && (typeof value !== 'string' ||
       (definition.maxLength != null && value.length > definition.maxLength)))
-    return { ...result, error: 'Недопустимое значение строки.' };
+    return { ...result, error: translate("Недопустимое значение строки.") };
   return result;
 }
 

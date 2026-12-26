@@ -749,8 +749,8 @@ test('Effects is optional, edits one typed shadow, resets variants and removes w
   await expect(effects).toHaveCount(0);
   await select(frameId);
   await expect(effects).toBeVisible();
-  const add = effects.getByRole('button', { name: 'Add drop shadow', exact: true });
-  const remove = effects.getByRole('button', { name: 'Remove drop shadow', exact: true });
+  const add = effects.getByRole('button', { name: 'Добавить тень', exact: true });
+  const remove = effects.getByRole('button', { name: 'Удалить тень', exact: true });
   const field = label => effects.getByLabel('Drop shadow ' + label, { exact: true });
   const saved = () => expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
   const properties = async () => (await readNodes(request, base, screenId)).find(node => node.id === frameId).properties;
@@ -759,7 +759,7 @@ test('Effects is optional, edits one typed shadow, resets variants and removes w
   await add.click();
   for (const [label, value] of [['X', '0'], ['Y', '4'], ['Blur', '8'], ['Spread', '0']])
     await expect(field(label)).toHaveValue(value);
-  await expect(effects.getByLabel('Drop shadow', { exact: true })).toHaveValue('#000000');
+  await expect(effects.getByLabel('Тень', { exact: true })).toHaveValue('#000000');
   await effects.getByRole('button', { name: 'Изменить Alpha' }).click();
   await expect(effects.getByLabel('Drop shadow — альфа', { exact: true })).toHaveValue('38');
   await saved();
@@ -768,7 +768,7 @@ test('Effects is optional, edits one typed shadow, resets variants and removes w
   await expect(field('Blur')).toHaveAttribute('aria-invalid', 'true');
   for (const [label, value] of [['X', -4], ['Y', 12], ['Blur', 24], ['Spread', -3]])
     await field(label).fill(String(value));
-  await effects.getByLabel('Drop shadow', { exact: true }).fill('#112233');
+  await effects.getByLabel('Тень', { exact: true }).fill('#112233');
   await effects.getByLabel('Drop shadow — альфа', { exact: true }).fill('100');
   await saved();
   expect((await properties()).shadow).toEqual(typedShadow);
@@ -782,14 +782,14 @@ test('Effects is optional, edits one typed shadow, resets variants and removes w
   await expect(field('Blur')).toHaveValue('24');
   await field('Blur').fill('48');
   await saved();
-  await expect(effects.getByRole('button', { name: 'Reset Override' })).toBeVisible();
+  await expect(effects.getByRole('button', { name: 'Сбросить переопределение' })).toBeVisible();
   expect((await properties()).shadow).toEqual(typedShadow);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await expect(page.locator('#preview-viewport [data-visual-node="' + frameId + '"]'))
     .toHaveCSS('box-shadow', /-4px 12px 48px -3px/);
   await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
   await show(page, 'design');
-  await effects.getByRole('button', { name: 'Reset Override' }).click();
+  await effects.getByRole('button', { name: 'Сбросить переопределение' }).click();
   await expect(field('Blur')).toHaveValue('24');
   await show(page, 'variants');
   await page.locator('#screen-variants-list [data-variant-id=""]').click();
@@ -823,7 +823,7 @@ test('Viewer can inspect saved shadow but cannot add, edit or remove it', async 
   const effects = page.locator('#visual-inspector .shadow-effects');
   await expect(effects.getByLabel('Drop shadow Blur', { exact: true })).toHaveValue('8');
   await expect(effects.getByLabel('Drop shadow Blur', { exact: true })).toBeDisabled();
-  await expect(effects.getByRole('button', { name: 'Remove drop shadow' })).toBeHidden();
+  await expect(effects.getByRole('button', { name: 'Удалить тень' })).toBeHidden();
 });
 
 
@@ -923,7 +923,7 @@ test('padding editor retains individual controls, tokens, drafts, history and va
   await saved();
   await expect(slot('bottom').locator('.node-property')).toHaveAttribute('data-variant-override', 'true');
   expect((await properties()).paddingBottom).toEqual(number(16));
-  await slot('bottom').getByRole('button', { name: 'Reset Override' }).click();
+  await slot('bottom').getByRole('button', { name: 'Сбросить переопределение' }).click();
   await expect(input('Bottom')).toHaveValue('16');
   await show(page, 'variants');
   await page.locator('#screen-variants-list [data-variant-id=""]').click();
@@ -1195,8 +1195,8 @@ test('shadow token can be created, edited, bound, resolved by theme, persisted a
   await field('#new-token-values', 'Dark').fill('32');
   await page.getByRole('button', { name: 'Создать токен' }).click();
   await expect(page.locator('#token-detail-title')).toHaveText('Elevation');
-  await expect(field('#token-values', 'Light')).toHaveValue('16');
-  await expect(field('#token-values', 'Dark')).toHaveValue('32');
+  await expect(field('#token-values', 'Светлая')).toHaveValue('16');
+  await expect(field('#token-values', 'Тёмная')).toHaveValue('32');
   await field('#token-values', 'Light').fill('20');
   await field('#token-values', 'Light').press('Tab');
   await expect(page.locator('#tokens-list')).toContainText('20 px');
@@ -1205,7 +1205,7 @@ test('shadow token can be created, edited, bound, resolved by theme, persisted a
   await page.locator('#screens button.screen-select').first().click();
   await page.locator('[role=treeitem][data-id="' + frameId + '"]').press('Enter');
   const effects = page.locator('#visual-inspector .shadow-effects');
-  await effects.getByRole('button', { name: 'Add drop shadow' }).click();
+  await effects.getByRole('button', { name: 'Добавить тень' }).click();
   await expect(page.locator('#visual-inspector').getByRole('status')).toHaveText('Свойства сохранены.');
   await expect(effects.getByRole('button', { name: 'Привязать токен' })).toBeVisible();
   await effects.getByRole('button', { name: 'Привязать токен' }).click();

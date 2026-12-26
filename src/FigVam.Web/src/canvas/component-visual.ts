@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { VisualWorkQueue } from './component-visual-queue';
 import type { ApiClient } from '../api/api-client';
 import { array, page, requiredRecord, text } from '../api/decode';
@@ -48,7 +49,7 @@ export function createComponentVisualLoader(request:ApiClient) {
       const items:unknown[]=[];let total=0;
       do{
         const result=page(await request(base+'/tokens'+query+'&limit=100&offset='+items.length,{},signal),requiredRecord);
-        if(!result.items.length&&items.length<result.total)throw new Error('Неполный каталог токенов');
+        if(!result.items.length&&items.length<result.total)throw new Error(translate("Неполный каталог токенов"));
         items.push(...result.items);total=result.total;
       }while(items.length<total);
       return items;
@@ -62,7 +63,7 @@ export function createComponentVisualLoader(request:ApiClient) {
         const fontFamilies=await loadPreviewFonts(fonts,ctx.documentId,manifest.fonts,assets,async(face,fontSignal)=>{
           if(!request.readFont)throw new Error('Font loader unavailable');
           return request.readFont(base+'/assets/'+encodeURIComponent(face.assetId)+query,face.contentType,fontSignal);
-        },(name)=>diagnostics.push('Не удалось загрузить шрифт: '+name));
+        },(name)=>diagnostics.push(translate("Не удалось загрузить шрифт: ")+name));
         signal.throwIfAborted();
         return {diagnostics,kinds:array(profile.kinds,requiredRecord),assets,tokens,fontFamilies,contracts:array(profile.controlTemplates??[],requiredRecord) as unknown as Schema['ControlTemplateContract'][]};
       }).catch(error=>{if(shared===pending)shared=undefined;throw error;});
@@ -112,13 +113,13 @@ export function createComponentVisualLoader(request:ApiClient) {
         ]);
         combined.throwIfAborted();
         const data=requiredRecord(raw),layout=requiredRecord(data.layout);
-        if((!cachedProjection&&layout.revision!==ctx.revision)||layout.documentId!==ctx.documentId)throw new Error('Устаревшее представление компонента');
+        if((!cachedProjection&&layout.revision!==ctx.revision)||layout.documentId!==ctx.documentId)throw new Error(translate("Устаревшее представление компонента"));
         if(projectionKey){projections.delete(projectionKey);projections.set(projectionKey,data);while(projections.size>64){const oldest=projections.keys().next().value;if(oldest===undefined)break;projections.delete(oldest);}}
         const model=readRenderModel({screen:layout.screenId,theme:ctx.theme,nodes:layout.renderNodes,boxes:layout.boxes,
           overrides:layout.overrides,...sharedData});
         const result:ComponentVisualData={model:{...model,fontFamilies:sharedData.fontFamilies},
           parameters:requiredRecord(data.parameters) as Schema['ComponentVisualResponse']['parameters'],contracts:sharedData.contracts,
-          diagnostics:[...sharedData.diagnostics,...array(layout.diagnostics??[],requiredRecord).map(d=>typeof d.message==='string'?d.message:String(d.code??'Ошибка layout'))],
+          diagnostics:[...sharedData.diagnostics,...array(layout.diagnostics??[],requiredRecord).map(d=>typeof d.message==='string'?d.message:String(d.code??translate("Ошибка layout")))],
           slotNames:Object.fromEntries(Object.entries(requiredRecord(data.slotNames)).map(([k,v])=>[k,text(v)])),
           slotVisualNodes:Object.fromEntries(Object.entries(requiredRecord(data.slotVisualNodes??{})).map(([k,v])=>[k,array(v,text)])),
           assetBlob:(assetId,consumer)=>assetBlob(ctx,assetId,sharedData.assets,consumer)};
@@ -138,7 +139,7 @@ export function createComponentVisualLoader(request:ApiClient) {
     async function readAll(path:string){
       const items:Record<string,unknown>[]=[];let total=0;
       do{const result=page(await request(base+path+query+'&offset='+items.length+'&limit=100',{},signal),requiredRecord);
-        if(!result.items.length&&items.length<result.total)throw new Error('Неполный каталог ресурсов');
+        if(!result.items.length&&items.length<result.total)throw new Error(translate("Неполный каталог ресурсов"));
         items.push(...result.items);total=result.total;
       }while(items.length<total);
       return items;
@@ -177,7 +178,7 @@ export async function mountComponentVisual(host:HTMLElement,data:ComponentVisual
       }else{url=URL.createObjectURL(blob);image.surface.src=url;}
       await image.surface.decode();
     }
-    catch(error){if(signal.aborted)throw error;image.surface.removeAttribute('src');image.report('asset','Не удалось загрузить изображение.');}
+    catch(error){if(signal.aborted)throw error;image.surface.removeAttribute('src');image.report('asset',translate("Не удалось загрузить изображение."));}
     finally{if(url)URL.revokeObjectURL(url);}
   }));
   signal.throwIfAborted();

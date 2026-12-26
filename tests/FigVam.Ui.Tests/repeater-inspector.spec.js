@@ -67,15 +67,15 @@ test('Repeater inspector restores saved configuration and applies edits without 
     await expect(layer(id)).toHaveAttribute('aria-selected','true');
   };
   const inspector = page.locator('#visual-inspector');
-  const summary = inspector.getByText('Collection / Repeater',{exact:true});
+  const summary = inspector.getByText('Коллекция / Repeater',{exact:true});
   const section = summary.locator('..');
   const label = name => inspector.getByRole(
-    ['Dataset','Template','Empty view','Group header template','Selection'].includes(name) ? 'combobox' :
-    ['Collection view','Read array from parent record'].includes(name) ? 'checkbox' :
-    ['Initial page','Page size'].includes(name) ? 'spinbutton' : 'textbox',
+    ['Датасет','Шаблон','Пустое представление','Шаблон заголовка группы','Выделение'].includes(name) ? 'combobox' :
+    ['Представление коллекции','Читать массив из родительской записи'].includes(name) ? 'checkbox' :
+    ['Начальная страница','Размер страницы'].includes(name) ? 'spinbutton' : 'textbox',
     {name,exact:true});
-  const apply = inspector.getByRole('button',{name:'Apply collection',exact:true});
-  const openDataset = inspector.getByRole('button',{name:'Open dataset',exact:true});
+  const apply = inspector.getByRole('button',{name:'Применить коллекцию',exact:true});
+  const openDataset = inspector.getByRole('button',{name:'Открыть датасет',exact:true});
   const open = async () => {
     await expect(summary).toBeVisible();
     if(await section.getAttribute('open')===null) await summary.click();
@@ -83,26 +83,26 @@ test('Repeater inspector restores saved configuration and applies edits without 
   };
   const checkSaved = async (search='') => {
     await open();
-    await expect(label('Dataset')).toHaveValue(datasetId);
-    await expect(label('Array path')).toHaveValue(JSON.stringify(path('rows')));
-    await expect(label('Template')).toHaveValue(template);
-    await expect(label('Empty view')).toHaveValue(empty);
-    await expect(label('Group header template')).toHaveValue('');
-    await expect(label('Stable key field')).toHaveValue('id');
-    await expect(label('Read array from parent record')).not.toBeChecked();
-    await expect(label('Collection view')).toBeChecked();
-    await expect(label('Page size')).toHaveValue('3');
-    await expect(label('Initial page')).toHaveValue('2');
-    await expect(label('Search')).toHaveValue(search);
-    await expect(label('Selection')).toHaveValue('1');
-    expect(JSON.parse(await label('Search fields (typed bindings)').inputValue())).toMatchObject([{path:path('title')}]);
-    const viewOptions = inspector.getByText('Filter, sort and group',{exact:true});
+    await expect(label('Датасет')).toHaveValue(datasetId);
+    await expect(label('Путь к массиву')).toHaveValue(JSON.stringify(path('rows')));
+    await expect(label('Шаблон')).toHaveValue(template);
+    await expect(label('Пустое представление')).toHaveValue(empty);
+    await expect(label('Шаблон заголовка группы')).toHaveValue('');
+    await expect(label('Поле стабильного ключа')).toHaveValue('id');
+    await expect(label('Читать массив из родительской записи')).not.toBeChecked();
+    await expect(label('Представление коллекции')).toBeChecked();
+    await expect(label('Размер страницы')).toHaveValue('3');
+    await expect(label('Начальная страница')).toHaveValue('2');
+    await expect(label('Поиск')).toHaveValue(search);
+    await expect(label('Выделение')).toHaveValue('1');
+    expect(JSON.parse(await label('Поля поиска (типизированные привязки)').inputValue())).toMatchObject([{path:path('title')}]);
+    const viewOptions = inspector.getByText('Фильтрация, сортировка и группировка',{exact:true});
     if(await viewOptions.locator('..').getAttribute('open')===null) await viewOptions.click();
-    expect(JSON.parse(await label('Sort descriptors').inputValue())).toMatchObject([{binding:{path:path('title')},descending:false}]);
-    await expect(label('Boolean expression')).toHaveValue('null');
-    await expect(label('Group binding')).toHaveValue('null');
+    expect(JSON.parse(await label('Параметры сортировки').inputValue())).toMatchObject([{binding:{path:path('title')},descending:false}]);
+    await expect(label('Логическое выражение')).toHaveValue('null');
+    await expect(label('Привязка группы')).toHaveValue('null');
     await expect(openDataset).toBeEnabled();
-    const itemBindings = inspector.getByText('Item bindings',{exact:true});
+    const itemBindings = inspector.getByText('Привязки элемента',{exact:true});
     if(await itemBindings.locator('..').getAttribute('open')===null) await itemBindings.click();
     expect(JSON.parse(await label('Typed bindings JSON').inputValue())).toMatchObject([
       {nodeId:template,property:'text',binding:{path:path('title')}}
@@ -138,26 +138,26 @@ test('Repeater inspector restores saved configuration and applies edits without 
 
   await select(blank);
   await open();
-  await expect(label('Dataset')).toHaveValue('');
-  await expect(label('Array path')).toHaveValue('[]');
-  await expect(label('Read array from parent record')).not.toBeChecked();
+  await expect(label('Датасет')).toHaveValue('');
+  await expect(label('Путь к массиву')).toHaveValue('[]');
+  await expect(label('Читать массив из родительской записи')).not.toBeChecked();
   await expect(openDataset).toBeDisabled();
-  await expect(label('Template')).toHaveValue(blankTemplate);
-  await expect(label('Empty view')).toHaveValue(blankEmpty);
-  await label('Dataset').selectOption(datasetId);
-  await label('Array path').fill(JSON.stringify(path('rows')));
+  await expect(label('Шаблон')).toHaveValue(blankTemplate);
+  await expect(label('Пустое представление')).toHaveValue(blankEmpty);
+  await label('Датасет').selectOption(datasetId);
+  await label('Путь к массиву').fill(JSON.stringify(path('rows')));
   await submit();
   expect((await persisted(blank)).repeater).toMatchObject({datasetId,items:field('rows','Array'),templateNodeId:blankTemplate,emptyViewNodeId:blankEmpty});
   await open();
-  await expect(label('Dataset')).toHaveValue(datasetId);
-  await expect(label('Array path')).toHaveValue(JSON.stringify(path('rows')));
+  await expect(label('Датасет')).toHaveValue(datasetId);
+  await expect(label('Путь к массиву')).toHaveValue(JSON.stringify(path('rows')));
 
   await select(owner);
   await checkSaved();
   await submit();
   expect((await persisted(owner)).repeater).toEqual(original.repeater);
   await checkSaved();
-  await label('Search').fill('Row');
+  await label('Поиск').fill('Row');
   await submit();
   const edited = await persisted(owner);
   expect(edited.repeater).toEqual({...original.repeater,view:{...original.repeater.view,searchText:'Row'}});
@@ -170,12 +170,12 @@ test('Repeater inspector restores saved configuration and applies edits without 
   }
   await select(nested);
   await open();
-  await expect(label('Dataset')).toHaveValue(datasetId);
-  await expect(label('Array path')).toHaveValue(JSON.stringify(path('children')));
-  await expect(label('Read array from parent record')).toBeChecked();
-  await expect(label('Template')).toHaveValue(nestedTemplate);
-  await expect(label('Empty view')).toHaveValue(nestedEmpty);
-  await expect(label('Collection view')).not.toBeChecked();
+  await expect(label('Датасет')).toHaveValue(datasetId);
+  await expect(label('Путь к массиву')).toHaveValue(JSON.stringify(path('children')));
+  await expect(label('Читать массив из родительской записи')).toBeChecked();
+  await expect(label('Шаблон')).toHaveValue(nestedTemplate);
+  await expect(label('Пустое представление')).toHaveValue(nestedEmpty);
+  await expect(label('Представление коллекции')).not.toBeChecked();
   expect((await persisted(nested)).repeater.useParentItem).toBe(true);
 
   await page.reload();
@@ -185,6 +185,6 @@ test('Repeater inspector restores saved configuration and applies edits without 
   expect(await persisted(owner)).toEqual(edited);
   await select(blank);
   await open();
-  await expect(label('Dataset')).toHaveValue(datasetId);
-  await expect(label('Array path')).toHaveValue(JSON.stringify(path('rows')));
+  await expect(label('Датасет')).toHaveValue(datasetId);
+  await expect(label('Путь к массиву')).toHaveValue(JSON.stringify(path('rows')));
 });

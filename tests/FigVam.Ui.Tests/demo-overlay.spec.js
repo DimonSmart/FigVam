@@ -72,7 +72,7 @@ test('demo panel stays visible in the real FigVam editor after navigating into a
 });
 
 test('demo can use a browser-sized viewport instead of forcing a tall viewport', async ({ browser }) => {
-  const page = await browser.newPage({ viewport: null });
+  const page = await browser.newPage({ locale: 'ru-RU', viewport: null });
   try {
     await page.goto('about:blank');
     const demo = createDemo(page, 1, { enabled: true, stepDelayMs: 0 });

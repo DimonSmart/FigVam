@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { requestConfirmation } from '../../ui/confirmation';
 import { createLayersModel, type LayerItem, type MetadataKind } from './layer-views';
 export { createLayersModel } from './layer-views';
@@ -57,8 +58,8 @@ export function createLayers({
     layerSelection = null; selectedIds.clear(); interactiveNodes = new Set(); layerRoots = []; layerExpanded = new Set(); layerChildren = new Map();
     onSelectionCleared();
     renderLayers();
-    setLayerStatus('Выберите экран.');
-    setCaption('Выберите слой.');
+    setLayerStatus(translate("Выберите экран."));
+    setCaption(translate("Выберите слой."));
     nodeReadGeneration++; nodeMetadata = null; renderNodeMetadata();
   }
 
@@ -77,8 +78,8 @@ export function createLayers({
       nodeMetadata.name = item.name??'';
       renderNodeMetadata();
     }
-    const caption = `Слой: ${item.name?.trim() || 'Без имени'} · ${item.kind}`;
-    setCaption(selectedIds.size>1?'Выбрано слоёв: '+selectedIds.size:caption);
+    const caption = translate("Слой: {0} · {1}",item.name?.trim() || 'Без имени',item.kind);
+    setCaption(selectedIds.size>1?translate("Выбрано слоёв: ")+selectedIds.size:caption);
     renderNodeOrder();
     renderLayers();
   }
@@ -91,7 +92,7 @@ export function createLayers({
     model.deletion.publish({hidden:!layerSelection||!editable,
       disabled:[...selectedIds].some(id=>locked(id)||id===authoringRoot) || !!op && op.state !== 'rejected' || !!(layerSelection && nodeOperations.get(nodeOperationKey(workspace.documentId, layerSelection.id))),
       retryHidden:!editable || !retryable(op),
-      status:op?.state === 'pending' ? 'Удаление слоя…' : op?.state === 'sync' ? 'Удаление подтверждено. Повторите обновление.' : op?.state === 'uncertain' ? `Результат удаления слоя «${op.name}» неизвестен. Повторите ту же команду.` : op?.error || '',
+      status:op?.state === 'pending' ? translate("Удаление слоя…") : op?.state === 'sync' ? translate("Удаление подтверждено. Повторите обновление.") : op?.state === 'uncertain' ? translate("Результат удаления слоя «{0}» неизвестен. Повторите ту же команду.",op.name) : op?.error || '',
       remove:deleteNode,retry:retryNodeDeletion});
   }
   function renderNodeMetadata() {
@@ -104,8 +105,8 @@ export function createLayers({
     const name = (editable ? drafts?.get('name') : undefined) ?? (ready ? (editable && op?.kind === 'name' ? op.body.name : nodeMetadata?.name) : '') ?? '';
     const keyValue = (editable ? drafts?.get('key') : undefined) ?? (ready ? (editable && op?.kind === 'key' ? op.body.semanticKey : nodeMetadata?.semanticKey) : '') ?? '';
     model.metadata.publish({visible,readOnly:!editable||!ready||!!op||locked(selected?.id),name,keyValue,
-      status:op?.state === 'pending' ? 'Ожидание подтверждения…' : (!ready && !nodeMetadata?.error ? 'Загрузка слоя…' : ''),
-      error:op?.state === 'sync' ? 'Изменение подтверждено. Повторите обновление.' : op?.state === 'uncertain' ? 'Результат неизвестен. Повторите ту же команду.' : (nodeMetadata?.error ?? ''),
+      status:op?.state === 'pending' ? translate("Ожидание подтверждения…") : (!ready && !nodeMetadata?.error ? translate("Загрузка слоя…") : ''),
+      error:op?.state === 'sync' ? translate("Изменение подтверждено. Повторите обновление.") : op?.state === 'uncertain' ? translate("Результат неизвестен. Повторите ту же команду.") : (nodeMetadata?.error ?? ''),
       retryHidden:!editable||!retryable(op),change:changeNodeMetadata,submit:submitNodeMetadata,cancel:cancelNodeMetadata,retry:retryNodeMetadata});
   }
   async function loadNodeMetadata() {
@@ -117,13 +118,13 @@ export function createLayers({
       const result=requiredRecord(await request(`/api/v1/documents/${encodeURIComponent(doc)}/nodes/${encodeURIComponent(node)}?fields=name,semanticKey&revision=${atRevision}`,{},undefined,active));
       if (!active()) return;
       const item=array(result.items,requiredRecord)[0];
-      if (result.revision !== atRevision || item?.id !== node || typeof item.name !== 'string') throw new TypeError('Некорректный ответ');
+      if (result.revision !== atRevision || item?.id !== node || typeof item.name !== 'string') throw new TypeError(translate("Некорректный ответ"));
       nodeMetadata = { id: node, name: item.name, semanticKey:item.semanticKey==null?null:text(item.semanticKey) };
       renderNodeMetadata();
     } catch (error) {
       if (!active()) return;
       if (error instanceof ApiError && error.status === 403) { closeInaccessibleDocument(error.status); return; }
-      nodeMetadata = { error: errorMessage(error) || 'Не удалось загрузить слой.' }; renderNodeMetadata();
+      nodeMetadata = { error: errorMessage(error) || translate("Не удалось загрузить слой.") }; renderNodeMetadata();
     }
   }
   function submitNodeMetadata(kind:MetadataKind) {
@@ -139,8 +140,8 @@ export function createLayers({
     }
     if (value.length > 256 || /[\u0000-\u001f\u007f-\u009f]/.test(value) || (kind === 'key' && value !== '' && !value.trim())) {
       nodeMetadata.error = kind === 'key'
-        ? 'Метка: не более 256 символов, без управляющих символов. Метка не может состоять из одних пробелов.'
-        : 'Имя: не более 256 символов, без управляющих символов.'; renderNodeMetadata(); return;
+        ? translate("Метка: не более 256 символов, без управляющих символов. Метка не может состоять из одних пробелов.")
+        : translate("Имя: не более 256 символов, без управляющих символов."); renderNodeMetadata(); return;
     }
     const body={commandId:crypto.randomUUID(),nodeId:node};
     const op:MetadataOperation=kind==='name'?{kind,body:{...body,name:value},state:'pending'}:{kind,body:{...body,semanticKey:value===''?null:value},state:'pending'};
@@ -198,7 +199,7 @@ export function createLayers({
         if (error.code === 'NODE_NOT_FOUND') {
           const currentContext = () => workspace.documentId === doc && workspace.selectedScreen === screen && layerSelection?.id === node && layerSelectionEpoch === selectionEpoch && workspace.navigationEpoch === epoch && workspace.token === requestToken && workspace.isEditorVisible();
           await runPageRefresh(signal => readCurrentPages(signal, currentContext));
-          if (workspace.documentId === doc && workspace.selectedScreen === screen && workspace.navigationEpoch === epoch && workspace.token === requestToken && workspace.isEditorVisible() && !layerSelection) setLayerStatus('Слой больше не существует.');
+          if (workspace.documentId === doc && workspace.selectedScreen === screen && workspace.navigationEpoch === epoch && workspace.token === requestToken && workspace.isEditorVisible() && !layerSelection) setLayerStatus(translate("Слой больше не существует."));
           return;
         }
         if (nodeMetadata?.id === node && layerSelection?.id === node) { nodeMetadata.error = error.message; renderNodeMetadata(); }
@@ -215,11 +216,11 @@ export function createLayers({
     if(!['Owner','Editor'].includes(workspace.documentRole??'')||[...selectedIds].some(id=>locked(id)||id===authoringRoot))return;
     const ids = [...selectedIds], epoch = workspace.navigationEpoch, screenEpoch = screenContextEpoch, token = workspace.token;
     const current = () => epoch === workspace.navigationEpoch && screenEpoch === screenContextEpoch && token === workspace.token && workspace.isEditorVisible() && ['Owner','Editor'].includes(workspace.documentRole??'') && ids.length === selectedIds.size && ids.every(id=>selectedIds.has(id)&&!locked(id)&&id!==authoringRoot);
-    if(ids.length>1){if(await requestConfirmation('Удалить выбранные слои и их поддеревья?',{action:'Удалить'})&&current())deleteMultiple(ids);return;}
+    if(ids.length>1){if(await requestConfirmation(translate("Удалить выбранные слои и их поддеревья?"),{action:translate("Удалить")})&&current())deleteMultiple(ids);return;}
     const node = layerSelection, doc = workspace.documentId, screen = workspace.selectedScreen, key = `${doc}:${screen}`;
     if (!doc || !screen || !node || !['Owner', 'Editor'].includes(workspace.documentRole??'') || (nodeDeletions.has(key) && nodeDeletions.get(key)?.state !== 'rejected') || nodeOperations.has(nodeOperationKey(doc, node.id))) return;
-    const name = node.name?.trim() || 'Без имени';
-    if (!(await requestConfirmation(`Удалить слой «${name}»?\nБудет удалено всё его поддерево.`,{action:'Удалить'}))) return;
+    const name = node.name?.trim() || translate("Без имени");
+    if (!(await requestConfirmation(translate("Удалить слой «{0}»?\nБудет удалено всё его поддерево.",name),{action:translate("Удалить")}))) return;
     if (!current() || layerSelection?.id !== node.id || workspace.documentId !== doc || workspace.selectedScreen !== screen || (nodeDeletions.has(key) && nodeDeletions.get(key)?.state !== 'rejected') || nodeOperations.has(nodeOperationKey(doc,node.id))) return;
     const op:DeleteOperation = { doc, screen, name, body: { commandId: crypto.randomUUID(), nodeId: node.id }, state: 'ready' };
     nodeDeletions.set(key, op); sendNodeDeletion(op);
@@ -252,8 +253,8 @@ export function createLayers({
       if (error.code === 'NODE_NOT_FOUND') {
         await runPageRefresh(signal => readCurrentPages(signal, active));
         if (!active()) { op.state = 'rejected'; return; }
-        op.error = 'Слой уже удалён другим участником.';
-      } else op.error = ({ SCENARIO_IN_USE: 'Слой или его поддерево используется в сценариях. Сначала удалите ссылки сценариев.', SCREEN_VARIANT_IN_USE: 'Слой или его поддерево используется в вариантах. Сначала удалите ссылки вариантов.', INVALID_REPEATER: 'Слой используется повторителем. Сначала удалите зависимость.', INVALID_COMPONENT: 'Слой используется компонентом. Сначала удалите зависимость.' } as Record<string,string>)[error.code??''] || error.message;
+        op.error = translate("Слой уже удалён другим участником.");
+      } else op.error = ({ SCENARIO_IN_USE: translate("Слой или его поддерево используется в сценариях. Сначала удалите ссылки сценариев."), SCREEN_VARIANT_IN_USE: translate("Слой или его поддерево используется в вариантах. Сначала удалите ссылки вариантов."), INVALID_REPEATER: translate("Слой используется повторителем. Сначала удалите зависимость."), INVALID_COMPONENT: translate("Слой используется компонентом. Сначала удалите зависимость.") } as Record<string,string>)[error.code??''] || error.message;
       op.state = 'rejected';
     } finally { if (nodeDeletions.get(key) === op && workspace.documentId === op.doc && workspace.selectedScreen === op.screen && workspace.token === requestToken && workspace.isEditorVisible()) renderNodeDeletion(); }
   }
@@ -273,7 +274,7 @@ export function createLayers({
     setMoveEnabled(canMove());
     const context=siblingContext(layerSelection?.id),free=!!context&&(context.parent===workspace.selectedScreen||(findLayer(context.parent)?.properties?.layout?.value??'Free')==='Free');
     const enabled=canMove()&&free&&selectedIds.size===1&&layerSelection?.id!==authoringRoot&&!locked(layerSelection?.id);
-    model.order.publish({up:!!(enabled&&context&&context.index>0),down:!!(enabled&&context&&context.index<context.count-1),move:(delta,extreme)=>{if(enabled)beginNodeMove(delta,extreme);},retryHidden:!editable||!retryable(op),retry:retryNodeOrder,status:!editable ? '' : op?.state === 'pending' ? 'Перемещение слоя…' : op?.state === 'sync' ? 'Перемещение подтверждено. Повторите обновление.' : op?.state === 'uncertain' ? `Результат перемещения неизвестен. Повторите ту же команду для слоя «${op.name}».` : nodeMoveNotices.get(moveKey()) || ''});
+    model.order.publish({up:!!(enabled&&context&&context.index>0),down:!!(enabled&&context&&context.index<context.count-1),move:(delta,extreme)=>{if(enabled)beginNodeMove(delta,extreme);},retryHidden:!editable||!retryable(op),retry:retryNodeOrder,status:!editable ? '' : op?.state === 'pending' ? translate("Перемещение слоя…") : op?.state === 'sync' ? translate("Перемещение подтверждено. Повторите обновление.") : op?.state === 'uncertain' ? translate("Результат перемещения неизвестен. Повторите ту же команду для слоя «{0}».",op.name) : nodeMoveNotices.get(moveKey()) || ''});
   }
 
   const drag = createLayerDrag({
@@ -356,7 +357,7 @@ export function createLayers({
       const synced=result.synchronization==='synced';
       if (context() && synced) {
         nodeMoves.delete(key);
-        nodeMoveNotices.set(key, (op.body.expectedParentId !== op.body.targetParentId ? 'Слой перемещён к новому родителю.' : 'Порядок слоёв изменён.') + ` Позиция: ${op.body.position + 1}.`);
+        nodeMoveNotices.set(key, (op.body.expectedParentId !== op.body.targetParentId ? translate("Слой перемещён к новому родителю.") : translate("Порядок слоёв изменён.")) + translate(" Позиция: {0}.",op.body.position + 1));
         if (layerSelection?.id === op.body.nodeId && restoreFocus &&
             (element('layers').contains(document.activeElement) || document.activeElement === document.body || document.activeElement === element('node-order-retry'))) {
           renderLayers(op.body.nodeId);
@@ -368,23 +369,23 @@ export function createLayers({
       if (error.status === 403 || error.code === 'DOCUMENT_NOT_FOUND') { const stillActive=context();nodeMoves.delete(key);if(stillActive)closeInaccessibleDocument(error.status);return; }
       if(!context()){nodeMoves.delete(key);return;}
       const explanations:Record<string,string> = {
-        NODE_NOT_FOUND: 'Слой уже удалён другим участником.',
-        PARENT_NOT_FOUND: 'Новый родитель уже удалён другим участником.',
-        INVALID_LAYOUT_CONTEXT: 'Родитель слоя изменился.',
-        INVALID_POSITION: 'Эта позиция больше недоступна.',
-        REVISION_CONFLICT: 'Структура документа изменилась. Повторите жест.',
-        CHILDREN_NOT_ALLOWED: 'Новый родитель не может содержать дочерние слои.',
-        CYCLE_NOT_ALLOWED: 'Нельзя переместить слой внутрь его собственного поддерева.',
-        INVALID_COMPONENT: 'Перемещение нарушит структуру компонента.',
-        INVALID_REPEATER: 'Перемещение нарушит структуру повторителя.',
-        SCENARIO_IN_USE: 'Перемещение нарушит ссылки сценария.',
-        SCREEN_VARIANT_IN_USE: 'Перемещение нарушит ссылки варианта экрана.'
+        NODE_NOT_FOUND: translate("Слой уже удалён другим участником."),
+        PARENT_NOT_FOUND: translate("Новый родитель уже удалён другим участником."),
+        INVALID_LAYOUT_CONTEXT: translate("Родитель слоя изменился."),
+        INVALID_POSITION: translate("Эта позиция больше недоступна."),
+        REVISION_CONFLICT: translate("Структура документа изменилась. Повторите жест."),
+        CHILDREN_NOT_ALLOWED: translate("Новый родитель не может содержать дочерние слои."),
+        CYCLE_NOT_ALLOWED: translate("Нельзя переместить слой внутрь его собственного поддерева."),
+        INVALID_COMPONENT: translate("Перемещение нарушит структуру компонента."),
+        INVALID_REPEATER: translate("Перемещение нарушит структуру повторителя."),
+        SCENARIO_IN_USE: translate("Перемещение нарушит ссылки сценария."),
+        SCREEN_VARIANT_IN_USE: translate("Перемещение нарушит ссылки варианта экрана.")
       };
       const notice = explanations[error.code??''] ?? error.message;
       const refresh = ['NODE_NOT_FOUND', 'PARENT_NOT_FOUND', 'INVALID_LAYOUT_CONTEXT', 'INVALID_POSITION', 'CYCLE_NOT_ALLOWED', 'REVISION_CONFLICT'].includes(error.code??'');
       const synced = refresh && await refreshNodeMoveTree(context);
       if (context())
-        nodeMoveNotices.set(key, notice + (synced ? ' Дерево обновлено.' : ''));
+        nodeMoveNotices.set(key, notice + (synced ? translate(" Дерево обновлено.") : ''));
       if (nodeMoves.get(key) === op) nodeMoves.delete(key);
     } finally {
       if (workspace.documentId === op.doc && workspace.selectedScreen === op.screen && workspace.token === requestToken && (workspace.navigationEpoch === epoch || nodeMoves.get(key) === op) && workspace.isEditorVisible())
@@ -423,15 +424,15 @@ export function createLayers({
     if(!selectedIds.has(item.id)){selectLayer(item,true);return;}
     selectedIds.delete(item.id);
     const next=findLayer([...selectedIds].at(-1));
-    if(next){selectLayer(next,true);onLayerSelected();setCaption(selectedIds.size>1?'Выбрано слоёв: '+selectedIds.size:`Слой: ${next.name?.trim()||'Без имени'} · ${next.kind}`);}
-    else {layerSelection=null;nodeReadGeneration++;nodeMetadata=null;renderNodeMetadata();setCaption('Выберите слой.');onSelectionCleared();renderLayers();}
+    if(next){selectLayer(next,true);onLayerSelected();setCaption(selectedIds.size>1?translate("Выбрано слоёв: ")+selectedIds.size:translate("Слой: {0} · {1}",next.name?.trim()||'Без имени',next.kind));}
+    else {layerSelection=null;nodeReadGeneration++;nodeMetadata=null;renderNodeMetadata();setCaption(translate("Выберите слой."));onSelectionCleared();renderLayers();}
   }
 
   function layerFailure(error:unknown,current:number) {
     if (aborted(error) || current !== layerGeneration) return;
     if (error instanceof ApiError && error.status === 403) { closeInaccessibleDocument(403); return; }
     reset();
-    setLayerStatus(error instanceof TypeError ? 'Не удалось загрузить слои. Проверьте соединение и обновите страницы.' : `${errorMessage(error)} Обновите страницы.`);
+    setLayerStatus(error instanceof TypeError ? translate("Не удалось загрузить слои. Проверьте соединение и обновите страницы.") : translate("{0} Обновите страницы.",errorMessage(error)));
   }
 
   function findLayer(id:string|undefined):LayerItem|undefined {
@@ -533,11 +534,11 @@ export function createLayers({
       nodeReadGeneration++;
       nodeMetadata = null;
       renderNodeMetadata();
-      setCaption('Выберите слой.');
+      setCaption(translate("Выберите слой."));
       onSelectionCleared();
     }
     renderLayers();
-    setLayerStatus(screen ? (layerRoots.length ? 'Стрелки перемещают выбор, Enter выбирает слой.' : 'На экране нет слоёв.') : 'Выберите экран.');
+    setLayerStatus(screen ? (layerRoots.length ? translate("Стрелки перемещают выбор, Enter выбирает слой.") : translate("На экране нет слоёв.")) : translate("Выберите экран."));
   }
 
   function selectFromCanvas(id:string,mode:'replace'|'toggle'|'preserve'='replace',confirmed=false) {
@@ -557,7 +558,7 @@ export function createLayers({
     onSelectionIntent();
     const selected = new Set(ids);
     const items = snapshot?.nodes.filter(item => selected.has(item.id)&&layersById.has(item.id)) ?? [];
-    if(!items.length){if(!add&&layerSelection){layerSelection=null;selectedIds.clear();nodeMetadata=null;nodeReadGeneration++;renderNodeMetadata();setCaption('Выберите слой.');onSelectionCleared();renderLayers();}return;}
+    if(!items.length){if(!add&&layerSelection){layerSelection=null;selectedIds.clear();nodeMetadata=null;nodeReadGeneration++;renderNodeMetadata();setCaption(translate("Выберите слой."));onSelectionCleared();renderLayers();}return;}
     if(!add)selectedIds.clear();
     for(const item of items){selectedIds.add(item.id);for(const parent of ancestorsOf(item))layerExpanded.add(parent);}
     const item=items.at(-1);if(item){selectLayer(item,true);onLayerSelected();}
@@ -597,7 +598,7 @@ export function createLayers({
       if (!layerSelection) return;
       layerSelection = null; selectedIds.clear(); layerSelectionEpoch++; nodeReadGeneration++; nodeMetadata = null;
       drag.cancel(); renderNodeMetadata(); renderNodeOrder(); renderLayers();
-      setCaption('Выберите слой.');
+      setCaption(translate("Выберите слой."));
       onSelectionCleared();
     },
     onScreenContextChanged: () => { drag.cancel(); screenContextEpoch++; },

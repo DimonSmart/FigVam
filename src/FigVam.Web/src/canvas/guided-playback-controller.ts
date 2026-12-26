@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { guidedExpectationError, guidedClickKind, readGuidedPause, validGuidedSpeed, guidedNeedsScreen, guidedPresentationOnly, guidedStepDelay, matchesGuidedAction, type GuidedPresentation, type GuidedMode, type GuidedScenario, type GuidedStep } from './guided-preview';
 import type { CanvasNode } from './canvas-model';
 import type { PreviewChromeSink } from './chrome-contracts';
@@ -74,11 +75,11 @@ export function createGuidedPlayback(options:Options) {
     const loaded=renderedCurrentSession();
     let visual:HTMLElement|null=null;
     if(step&&loaded&&!run.blocked&&!run.busy){
-      if(guidedNeedsScreen(step)&&currentScreen!==step.screenId)run.blocked='Для этого шага нужен другой экран. Проверьте переход в прототипе.';
+      if(guidedNeedsScreen(step)&&currentScreen!==step.screenId)run.blocked=translate("Для этого шага нужен другой экран. Проверьте переход в прототипе.");
       else{
         const target=step.nodeId?targetForStep(step):null;
         const marked=step.highlight?guidedVisual(step.highlight.nodeId):((run.mode==='try'||(run.scenario.implicitHighlights??!run.scenario.markdown)&&step.text)?target:null);
-        if(step.nodeId&&!target||step.highlight&&!marked)run.blocked='Элемент не найден, скрыт или недоступен на этом экране.';
+        if(step.nodeId&&!target||step.highlight&&!marked)run.blocked=translate("Элемент не найден, скрыт или недоступен на этом экране.");
         else if(run.settings.highlights)visual=marked?.visual??null;
       }
     }
@@ -113,7 +114,7 @@ export function createGuidedPlayback(options:Options) {
     if(guidedPresentationOnly(step.action)||step.action==='require'){settleGuided(run,step,result);return;}
     if(run.mode==='try')return;
     const target=targetForStep(step);
-    if(!step.nodeId||!target){run.blocked='Элемент больше недоступен.';syncGuided();return;}
+    if(!step.nodeId||!target){run.blocked=translate("Элемент больше недоступен.");syncGuided();return;}
     const interaction:ControlInteraction=step.action==='click'
       ?{nodeId:step.nodeId,event:'Click',role:target.clickRole,targetSurfaceId:options.baseSurface,hasValue:false}
       :{nodeId:step.nodeId,event:'Change',targetSurfaceId:options.baseSurface,hasValue:true,value:step.value};
@@ -121,7 +122,7 @@ export function createGuidedPlayback(options:Options) {
     void options.execute(interaction).finally(()=>{
       if(guided!==run||!run.busy)return;
       run.busy=false;
-      if(run.scenario.steps[run.index]===step&&!run.blocked)run.blocked='Preview не подтвердил действие.';
+      if(run.scenario.steps[run.index]===step&&!run.blocked)run.blocked=translate("Preview не подтвердил действие.");
       syncGuided();
     });
   }
@@ -149,10 +150,10 @@ export function createGuidedPlayback(options:Options) {
     const observes=!!(run&&step&&interaction&&renderedGuidedScreen===step.screenId&&matchesGuidedAction(step,interaction));
     return result=>{
       if(observes&&run&&step)settleGuided(run,step,result,result.simulation?.simulationStatus==='Rejected'
-        ?result.simulation.diagnostics[0]?.message??'Действие отклонено в Preview.'
-        :!result.simulation||Number(result.simulation.completedEventCount)<1?'Preview не подтвердил действие.':undefined);
+        ?result.simulation.diagnostics[0]?.message??translate("Действие отклонено в Preview.")
+        :!result.simulation||Number(result.simulation.completedEventCount)<1?translate("Preview не подтвердил действие."):undefined);
       else if(step&&guidedNeedsScreen(step)&&run===guided&&interaction&&options.screenId()!==step.screenId&&guided)
-        fail('Открыт другой экран. Начните сценарий заново или продолжите без подсказок.');
+        fail(translate("Открыт другой экран. Начните сценарий заново или продолжите без подсказок."));
     };
   }
   return {get active(){return guided!==null;},begin,rendered,fail,capture,sync:syncGuided,advance:advanceGuided,stop:stopGuided};

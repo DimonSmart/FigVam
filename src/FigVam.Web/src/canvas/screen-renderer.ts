@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import { nodeTransform } from './node-transform';
 import { renderLine, renderIcon } from './graphics';
 import { bindNumericPart, numericPartInteraction, validNumeric, type NumericInteraction } from './numeric-interaction';
@@ -230,7 +231,7 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
     if (!value) continue;
     const resolved = color(value, tokens, theme);
     if (resolved) style[key] = resolved;
-    else report(name, 'Не удалось разрешить цветовой токен.');
+    else report(name, translate("Не удалось разрешить цветовой токен."));
   }
   for (const [name, key] of sizeStyles) {
     const propertyValue = resolved(name);
@@ -251,7 +252,7 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
     });
     if (stops.length >= 2 && stops.every(Boolean))
       style.backgroundImage = `linear-gradient(${gradient.angle % 360}deg, ${stops.join(', ')})`;
-    else report('linearGradient', 'Не удалось разрешить цветовые точки градиента.');
+    else report('linearGradient', translate("Не удалось разрешить цветовые точки градиента."));
   }
   for (const name of ['fontStyle', 'textAlignment'] as const) {
     const value = enumStyles[name][string(scalar(property(name)))];
@@ -283,7 +284,7 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
     if (!raw) continue;
     const rgba = color(raw, tokens, theme);
     if (rgba) style.setProperty(variable, rgba);
-    else report(name, 'Не удалось разрешить цветовой токен.');
+    else report(name, translate("Не удалось разрешить цветовой токен."));
   }
   if (isInput(surface)) {
     for (const name of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const) {
@@ -295,7 +296,7 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
       if (!value) continue;
       const rgba = color(value, tokens, theme);
       if (rgba) style.setProperty(variable, rgba);
-      else report(name, 'Не удалось разрешить цветовой токен.');
+      else report(name, translate("Не удалось разрешить цветовой токен."));
     }
     if (property('focusBorderColor') || property('focusBorderWidth')) surface.dataset.customFocus = 'true';
   }
@@ -395,7 +396,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     const kind = kinds.get(node.kind);
     const box = boxes.get(id);
     const parent = elements.get(node.parentId);
-    if (!kind || !box || !parent) throw new Error('Структура компонентов не соответствует рассчитанной геометрии.');
+    if (!kind || !box || !parent) throw new Error(translate("Структура компонентов не соответствует рассчитанной геометрии."));
     const nodeOverrides = overrides.get(id);
     const property: Property = name => {
       const definition = kind.properties[name];
@@ -427,7 +428,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     if(node.disclosureVisualPart){wrapper.dataset.controlOwner=node.disclosureVisualPart.controlId;wrapper.dataset.controlRole=node.disclosureVisualPart.role;}
     // Native clipping in Design follows live bounds during a local gesture.
     const parentBox = boxes.get(node.parentId);
-    if (!parentBox) throw new Error('Отсутствует геометрия родительского слоя.');
+    if (!parentBox) throw new Error(translate("Отсутствует геометрия родительского слоя."));
     // A node's own clip is for descendants; only the inherited clip may clip its effect.
     const rotation = value('rotation'), scale = value('transformScale');
     wrapper.style.transformOrigin = `${box.originX ?? 0}px ${box.originY ?? 0}px`;
@@ -745,7 +746,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         surface.setAttribute('aria-label', node.name || label || 'Button');
       } else {
         surface.textContent = label;
-        if (!surface.textContent) surface.setAttribute('aria-label', node.name || 'Кнопка');
+        if (!surface.textContent) surface.setAttribute('aria-label', node.name || translate("Кнопка"));
       }
     } else if (role === 'TextInput') {
       const input = value('multiline') ? document.createElement('textarea') : document.createElement('input');
@@ -757,7 +758,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       input.value = options.getEditorDemo?.(owner,fallback,node.textInputPart?.isPassword??false)??demoString(demo(options, owner, fallback));
       const maxLength = kind.properties.value?.maxLength;
       if (finite(maxLength) && Number.isInteger(maxLength)) input.maxLength = maxLength;
-      input.setAttribute('aria-label', node.name || input.placeholder || 'Поле ввода');
+      input.setAttribute('aria-label', node.name || input.placeholder || translate("Поле ввода"));
       if (!options.preview) input.readOnly = true;
     } else if (role === 'Image') {
       const asset = property('asset');
@@ -773,8 +774,8 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         image.dataset.assetId = assetId;
         images.push({ assetId, surface: image, report });
       } else if (assetId) {
-        surface.textContent = alt || 'Изображение недоступно';
-        report('asset', 'Ассет отсутствует в документе.');
+        surface.textContent = alt || translate("Изображение недоступно");
+        report('asset', translate("Ассет отсутствует в документе."));
       }
     } else {
       surface = document.createElement('div');
@@ -833,7 +834,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       if (role === 'Icon') {
         const icon = renderIcon(string(value('iconName')), stroke ?? 'currentColor', thickness);
         if (icon) surface.append(icon);
-        else report('iconName', 'Иконка отсутствует в каталоге Lucide.');
+        else report('iconName', translate("Иконка отсутствует в каталоге Lucide."));
       } else surface.append(renderLine(box.bounds, string(value('lineDirection')), stroke ?? 'currentColor', thickness,
         string(value('borderPattern')), string(value('startArrow')), string(value('endArrow'))));
     }
@@ -1067,7 +1068,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         width:px(rect.width),height:px(rect.height),pointerEvents:'none'});
       const raw = property('splitterColor'), rgba = raw && color(raw, tokens, theme);
       if (rgba) paint.style.backgroundColor = rgba;
-      else report('splitterColor','Не удалось разрешить цвет разделителя.');
+      else report('splitterColor',translate("Не удалось разрешить цвет разделителя."));
       handle.append(paint);
       handle.setAttribute('role','separator');
       handle.setAttribute('aria-label',node.name ? node.name+' splitter' : 'Splitter');

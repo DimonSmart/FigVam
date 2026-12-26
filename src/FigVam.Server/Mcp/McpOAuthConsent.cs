@@ -20,20 +20,21 @@ internal static class McpOAuthConsent
         "Читать разрешённые документы", "Редактировать разрешённые документы", "Создавать новые документы",
         "Вы можете в любой момент отозвать доступ в настройках аккаунта FigVam.", "Отмена", "Разрешить доступ",
         "Доступ MCP выключен", "Включите доступ MCP в настройках аккаунта FigVam и повторите подключение.", "Вернуться в FigVam");
-    private static readonly Copy Spanish = new("es", "¿Conectar {0} a FigVam?", "Sesión iniciada como", "{0} podrá:",
-        "Leer documentos autorizados", "Editar documentos autorizados", "Crear documentos nuevos",
-        "Puedes revocar el acceso en cualquier momento en los ajustes de tu cuenta de FigVam.", "Cancelar", "Permitir acceso",
-        "El acceso MCP está desactivado", "Activa el acceso MCP en los ajustes de tu cuenta de FigVam y vuelve a conectar el cliente.", "Volver a FigVam");
-
     private static Copy Localize(HttpContext context)
     {
+        // Match the explicit language chosen in the browser application.
+        // The cookie is only a display preference, never authentication state.
+        switch (context.Request.Cookies["figvam-language"])
+        {
+            case "ru": return Russian;
+            case "en": return English;
+        }
         foreach (var language in context.Request.GetTypedHeaders().AcceptLanguage
                      .Where(value => value.Quality.GetValueOrDefault(1) > 0)
                      .OrderByDescending(value => value.Quality.GetValueOrDefault(1)))
             switch (language.Value.ToString().Split('-')[0].ToLowerInvariant())
             {
                 case "ru": return Russian;
-                case "es": return Spanish;
                 case "en": return English;
             }
         return English;
@@ -71,7 +72,7 @@ internal static class McpOAuthConsent
     private static IResult Page(HttpContext context, Copy copy, string title, string body, string? callbackOrigin)
     {
         context.Response.Headers.ContentLanguage = copy.Language;
-        context.Response.Headers.Vary = "Accept-Language";
+        context.Response.Headers.Vary = "Accept-Language, Cookie";
         context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'" +
             (callbackOrigin is null ? "" : " " + callbackOrigin) + "; base-uri 'none'; frame-ancestors 'none'";
         return Results.Content($"""

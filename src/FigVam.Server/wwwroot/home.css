@@ -199,7 +199,7 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
   body:has(#documents-view:not([hidden])) .feedback, body:has(#documents-view:not([hidden]) #home-users:not([hidden])) .feedback { margin: -24px 0 0; padding-inline: 20px; }
 }
 @media (max-width: 560px) {
-  body:has(#documents-view:not([hidden])) > #figvam-app > .brand { height: 56px; gap: 8px; padding-inline: 12px; }
+  body:has(#documents-view:not([hidden])) > #figvam-app > .brand { min-height: 56px; height: auto; gap: 8px; padding: 8px 12px; flex-wrap: wrap; }
   .brand .brand-section { display: none; }
   #documents-view .home-heading { align-items: flex-start; margin-bottom: 22px; }
   #documents-view #document-list { grid-template-columns: repeat(auto-fill, minmax(min(195px, 100%), 1fr)); }

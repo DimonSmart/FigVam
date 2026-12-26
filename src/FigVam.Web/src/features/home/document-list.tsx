@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { formatBytes } from '../../core/format-bytes';
 import { requestConfirmation } from '../../ui/confirmation';
 import { useEffect, useRef, useState } from 'react';
@@ -17,11 +18,11 @@ type LoadCover = (path:string, signal:AbortSignal)=>Promise<Blob>;
 type DeleteDocument = (item: DocumentListItem, command: DeleteCatalogCommand) => Promise<void>;
 
 const roleLabels: Readonly<Partial<Record<string, string>>> = {
-  Owner: 'Владелец', Editor: 'Редактор', Viewer: 'Просмотр',
+  Owner: translate("Владелец"), Editor: translate("Редактор"), Viewer: translate("Просмотр"),
 };
 const compatibilityLabels: Readonly<Partial<Record<string, string>>> = {
-  PROFILE_UNAVAILABLE: 'Профиль не установлен', INVALID_PROFILE: 'Некорректный профиль',
-  UNSUPPORTED_STORAGE_SCHEMA: 'Несовместимый формат хранения', METADATA_UNAVAILABLE: 'Метаданные недоступны',
+  PROFILE_UNAVAILABLE: translate("Профиль не установлен"), INVALID_PROFILE: translate("Некорректный профиль"),
+  UNSUPPORTED_STORAGE_SCHEMA: translate("Несовместимый формат хранения"), METADATA_UNAVAILABLE: translate("Метаданные недоступны"),
 };
 
 function DocumentCover({item,loadCover}:{item:DocumentListItem;loadCover:LoadCover}){
@@ -64,7 +65,7 @@ function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; on
   const role = roleLabels[item.role] ?? item.role;
   async function remove() {
     if (!isOwner || busy) return;
-    if (!command.current && !(await requestConfirmation(`Удалить документ «${item.name}»?\nЭто действие нельзя отменить.`,{action:'Удалить'}))) return;
+    if (!command.current && !(await requestConfirmation(translate("Удалить документ «{0}»?\nЭто действие нельзя отменить.",item.name),{action:translate("Удалить")}))) return;
     command.current ??= { commandId: crypto.randomUUID(), expectedRevision };
     setBusy(true);
     try { await onDelete(item, command.current); }
@@ -78,26 +79,25 @@ function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; on
         : <a href={`/documents/${encodeURIComponent(item.documentId)}`} data-navigation="">{item.name}</a>}
       <span className="document-role">
         {!isOwner && <>{role} · </>}
-        <span className="document-size" title="Размер базы документа, включая историю">{item.storageBytes === null ? 'Размер недоступен' : formatBytes(item.storageBytes)}</span>
+        <span className="document-size" title={translate("Размер базы документа, включая историю")}>{item.storageBytes === null ? translate("Размер недоступен") : formatBytes(item.storageBytes)}</span>
       </span>
       {item.compatibilityIssue && <span className="document-compatibility">
         {item.compatibilityIssue === 'UNSUPPORTED_PROFILE_VERSION'
-          ? `Несовместимый профиль: v${item.profileVersion} (текущий v${item.currentProfileVersion})`
-          : compatibilityLabels[item.compatibilityIssue] ?? 'Документ недоступен'}
+          ? translate("Несовместимый профиль: v{0} (текущий v{1})",item.profileVersion,item.currentProfileVersion)
+          : compatibilityLabels[item.compatibilityIssue] ?? translate("Документ недоступен")}
       </span>}
     </div>
     <Menu.Root modal={false}>
-      <Menu.Trigger ref={menuTrigger} className="document-card-menu-trigger" aria-label={`Действия с документом «${item.name}»`}
-        title="Действия с документом" disabled={busy}><Ellipsis size={20} aria-hidden="true"/></Menu.Trigger>
+      <Menu.Trigger ref={menuTrigger} className="document-card-menu-trigger" aria-label={translate("Действия с документом «{0}»",item.name)}
+        title={translate("Действия с документом")} disabled={busy}><Ellipsis size={20} aria-hidden="true"/></Menu.Trigger>
       <Menu.Portal>
         <Menu.Positioner className="document-card-menu-positioner" align="end" sideOffset={4}>
           <Menu.Popup className="document-card-menu">
-            <Menu.Item className="document-card-menu-item" onClick={()=>setDetailsOpen(true)}><Info size={16} aria-hidden="true"/>Сведения о документе</Menu.Item>
+            <Menu.Item className="document-card-menu-item" onClick={()=>setDetailsOpen(true)}><Info size={16} aria-hidden="true"/>{translate("Сведения о документе")}</Menu.Item>
             {isOwner && <Menu.Item className="document-card-menu-delete" disabled={busy}
               onClick={() => void remove()}>
-              <Trash2 size={16} aria-hidden="true"/>Удалить документ
-            </Menu.Item>}
-            {isOwner && expectedRevision === null && <div className="document-card-menu-note">Удаление недоступного документа без проверки ревизии</div>}
+              <Trash2 size={16} aria-hidden="true"/>{translate("Удалить документ")}</Menu.Item>}
+            {isOwner && expectedRevision === null && <div className="document-card-menu-note">{translate("Удаление недоступного документа без проверки ревизии")}</div>}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
@@ -108,13 +108,13 @@ function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; on
         <Dialog.Popup className="home-dialog" finalFocus={menuTrigger}>
           <Dialog.Title className="home-dialog-title">{item.name}</Dialog.Title>
           <dl className="document-card-details">
-            <dt>Роль</dt><dd>{role}</dd>
-            {item.profileVersion!==null&&item.profileVersion>0&&<><dt>Профиль</dt><dd title={item.profileId??undefined}>v{item.profileVersion}</dd></>}
-            {item.storageSchemaVersion!==null&&<><dt>Хранилище</dt><dd>v{item.storageSchemaVersion}</dd></>}
-            <dt>Размер на диске</dt><dd>{item.storageBytes === null ? 'Недоступен' : formatBytes(item.storageBytes)}</dd>
-            <dt>Ревизия</dt><dd>{revision??'Недоступна'}</dd>
+            <dt>{translate("Роль")}</dt><dd>{role}</dd>
+            {item.profileVersion!==null&&item.profileVersion>0&&<><dt>{translate("Профиль")}</dt><dd title={item.profileId??undefined}>v{item.profileVersion}</dd></>}
+            {item.storageSchemaVersion!==null&&<><dt>{translate("Хранилище")}</dt><dd>v{item.storageSchemaVersion}</dd></>}
+            <dt>{translate("Размер на диске")}</dt><dd>{item.storageBytes === null ? translate("Недоступен") : formatBytes(item.storageBytes)}</dd>
+            <dt>{translate("Ревизия")}</dt><dd>{revision??translate("Недоступна")}</dd>
           </dl>
-          <div className="home-dialog-actions"><Dialog.Close render={<Button/>}>Закрыть</Dialog.Close></div>
+          <div className="home-dialog-actions"><Dialog.Close render={<Button/>}>{translate("Закрыть")}</Dialog.Close></div>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

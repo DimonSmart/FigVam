@@ -164,10 +164,11 @@ public sealed class McpOAuthProtocolTests
         {
             await using var context=await chromium.NewContextAsync(new()
             {
-                IgnoreHTTPSErrors=true, Locale=allow?"en-US":"ru-RU", ColorScheme=allow?ColorScheme.Light:ColorScheme.Dark,
+                IgnoreHTTPSErrors=true, Locale="ru-RU", ColorScheme=allow?ColorScheme.Light:ColorScheme.Dark,
                 ViewportSize=allow?new() { Width=1280,Height=720 }:new() { Width=320,Height=640 }
             });
             await context.AddCookiesAsync(consentCookies);
+            if (allow) await context.AddCookiesAsync([new Microsoft.Playwright.Cookie { Name="figvam-language", Value="en", Domain=probe.BaseAddress!.Host, Path="/" }]);
             var page=await context.NewPageAsync();
             var errors=new List<string>();
             page.Console+=(_,message)=>{if(message.Type=="error"&&message.Text.Contains("Content Security Policy",StringComparison.OrdinalIgnoreCase))errors.Add(message.Text);};

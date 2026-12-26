@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { createDocumentCommand } from '../../api/document-commands';
 import { createCommandRetrySlot } from '../../app/command-retry-slot';
 import type { ApiClient } from '../../api/api-client';
@@ -33,7 +34,7 @@ export function createComponentCreation(options:Options){
       const outcome=await entry.operation.execute({request:options.request,signal,isCurrent:valid,synchronize:ack=>options.synchronize(signal,ack.revision,valid)});
       componentCreation.settle(entry,outcome);
       if(outcome.kind==='rejected'||outcome.kind==='conflict'||outcome.kind==='uncertain')throw outcome.error;
-      if(outcome.kind!=='confirmed'||outcome.synchronization!=='synced')throw new Error('Создание не подтверждено. Повторите исходную операцию.');
+      if(outcome.kind!=='confirmed'||outcome.synchronization!=='synced')throw new Error(translate("Создание не подтверждено. Повторите исходную операцию."));
       confirmed=valid();root=entry.value;
     });
     if(confirmed&&root)await options.openSource(root);

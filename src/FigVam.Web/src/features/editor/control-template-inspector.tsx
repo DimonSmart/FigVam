@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useEffect,useState } from 'react';
 import { Button } from '../../ui/Button';
 import { page,requiredRecord,errorMessage } from '../../api/decode';
@@ -45,7 +46,7 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
   const compatible=definitions.filter(d=>d.controlTemplate?.controlKind===p.kind);
   const fulls=compatible.filter(d=>contract.parts.every(part=>{const count=Object.values(d.controlTemplate?.roles??{}).filter(r=>r===part.name).length;return count>=Number(part.minimumCount)&&count<=Number(part.maximumCount);}));
   const full=p.config&&definitions.find(d=>d.id===p.config?.full.assignment.definitionId);
-  const save=(config:Config|null)=>{if(!p.apply([{action:'set-control-template',nodeId:p.nodeId,controlTemplate:config}]))setError('Сначала завершите сохранение текущих изменений.');};
+  const save=(config:Config|null)=>{if(!p.apply([{action:'set-control-template',nodeId:p.nodeId,controlTemplate:config}]))setError(translate("Сначала завершите сохранение текущих изменений."));};
   const states=stateOptions.filter(([,state])=>(state&~contract.states)===0);
   const edit=(use:Use,change:(use:Use)=>void,defs:Definition[])=>{
     const choices:TemplateDefinition[]=defs;
@@ -55,23 +56,23 @@ export function ControlTemplateInspector(p:ControlTemplateInspectorProps){
   const open=(role:string,use:Use)=>p.openPlayground?.(use.assignment.definitionId,use.assignment.stateVariants.find(v=>v.state===0)?.variantId??null,p.kind,undefined,
     {nodeId:p.nodeId,role,assignment:use.assignment,overrides:use.parameterOverrides});
   return <>{p.config&&p.openPlayground&&<div className="node-property">
-    <Button type="button" onClick={()=>open('Full',p.config!.full)}>Открыть Playground: полный шаблон</Button>
-    {Object.entries(p.config.partTemplates).map(([role,use])=><Button key={role} type="button" onClick={()=>open(role,use)}>Открыть Playground: {role}</Button>)}
-  </div>}<fieldset disabled={p.blocked}><legend>Control Template</legend>
-    <label>Template <select aria-label="Control Template" value={p.config?.full.assignment.definitionId??''} onChange={e=>{
+    <Button type="button" onClick={()=>open('Full',p.config!.full)}>{translate("Открыть Playground: полный шаблон")}</Button>
+    {Object.entries(p.config.partTemplates).map(([role,use])=><Button key={role} type="button" onClick={()=>open(role,use)}>{translate("Открыть Playground: ")}{role}</Button>)}
+  </div>}<fieldset disabled={p.blocked}><legend>{translate("Control Template")}</legend>
+    <label>{translate("Template ")}<select aria-label={translate("Control Template")} value={p.config?.full.assignment.definitionId??''} onChange={e=>{
       const d=fulls.find(d=>d.id===e.target.value);save(d?{full:createTemplateUse(d,contract),partTemplates:{}}:null);
-    }}><option value="">Standard template</option>{fulls.map(d=>{const missing=(p.contentSlots??[]).filter(name=>!d.slots.some(s=>s.name===name));return <option key={d.id} value={d.id} disabled={p.kind==='Button'&&missing.length>0}>{d.name}{missing.length>0?' — missing '+missing.join(', '):''}</option>;})}</select></label>
-    <Button type="button" onClick={()=>p.apply([{action:'create-default-control-template',nodeId:p.nodeId,nodeIds:[crypto.randomUUID()]}])}>Create editable standard template</Button>
-    {p.config&&<><Button type="button" onClick={()=>save(null)}>Restore default template</Button>
-      <details open={p.showFull||undefined}><summary>Template parameters and states</summary>{edit(p.config.full,use=>save({...p.config!,full:use}),fulls)}</details>
-      {p.kind==='TextInput'&&<p>Preview passwords are temporary demonstration values. Do not enter real passwords.</p>}
-      {p.kind!=='Button'&&<strong>Control Parts</strong>}
+    }}><option value="">{translate("Standard template")}</option>{fulls.map(d=>{const missing=(p.contentSlots??[]).filter(name=>!d.slots.some(s=>s.name===name));return <option key={d.id} value={d.id} disabled={p.kind==='Button'&&missing.length>0}>{d.name}{missing.length>0?translate(" — missing ")+missing.join(', '):''}</option>;})}</select></label>
+    <Button type="button" onClick={()=>p.apply([{action:'create-default-control-template',nodeId:p.nodeId,nodeIds:[crypto.randomUUID()]}])}>{translate("Create editable standard template")}</Button>
+    {p.config&&<><Button type="button" onClick={()=>save(null)}>{translate("Restore default template")}</Button>
+      <details open={p.showFull||undefined}><summary>{translate("Template parameters and states")}</summary>{edit(p.config.full,use=>save({...p.config!,full:use}),fulls)}</details>
+      {p.kind==='TextInput'&&<p>{translate("Preview passwords are temporary demonstration values. Do not enter real passwords.")}</p>}
+      {p.kind!=='Button'&&<strong>{translate("Control Parts")}</strong>}
       {contract.parts.filter(part=>p.kind!=='Button'&&part.supportsPartTemplate!==false&&Object.values(full?.controlTemplate?.roles??{}).includes(part.name)).map(part=>{
         const parts=compatible.filter(d=>{const roles=Object.values(d.controlTemplate?.roles??{});return roles.length===1&&roles[0]===part.name;});
         const current=p.config?.partTemplates[part.name];
-        return <details key={part.name} open={p.targetRole===part.name||undefined}><summary>{part.name}</summary><label>Part Template <select aria-label={part.name+' template'} value={current?.assignment.definitionId??''} onChange={e=>{
+        return <details key={part.name} open={p.targetRole===part.name||undefined}><summary>{part.name}</summary><label>{translate("Part Template ")}<select aria-label={part.name+translate(" template")} value={current?.assignment.definitionId??''} onChange={e=>{
           const next={...p.config!.partTemplates};const d=parts.find(d=>d.id===e.target.value);if(d)next[part.name]=createTemplateUse(d,contract);else delete next[part.name];save({...p.config!,partTemplates:next});
-        }}><option value="">From full template</option>{parts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
+        }}><option value="">{translate("From full template")}</option>{parts.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></label>
         {current&&edit(current,use=>save({...p.config!,partTemplates:{...p.config!.partTemplates,[part.name]:use}}),parts)}
         </details>;
       })}

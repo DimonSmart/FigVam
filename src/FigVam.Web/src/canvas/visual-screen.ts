@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { GuidedPresentation, GuidedMode, GuidedScenario } from './guided-preview';
 import { createGuidedPlayback } from './guided-playback-controller';
 import { createPlaygroundController, type PlaygroundExperiment, type ComponentSettings } from './playground-controller';
@@ -523,7 +524,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     return request(`${base}/${path}?${query}`, {}, signal).then(value => {
       const result=requiredRecord(value);
       if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-      if (result.revision !== revision) throw new Error('Получен ответ для другой ревизии документа.');
+      if (result.revision !== revision) throw new Error(translate("Получен ответ для другой ревизии документа."));
       return result;
     });
   }
@@ -537,7 +538,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const values = page.items;
       if (!Array.isArray(values) || !Number.isSafeInteger(total) || total < items.length + values.length ||
         page.offset !== items.length || !values.length && items.length < total)
-        throw new Error('Сервер вернул неполный список сценариев.');
+        throw new Error(translate("Сервер вернул неполный список сценариев."));
       items.push(...values.map(scenario));
     } while (items.length < total);
     return items;
@@ -761,7 +762,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         ? playback.surfaces.some(s=>s.instanceId===(presentations[index]?.instanceId??null) && s.screenId===screens[index] && s.interactive)
         : index===screens.length-1 && screens[index]===(playback?.overlays.at(-1) ?? playback?.selection.screenId ?? context?.screen.id))
       : context === drawingContext);
-    view.feedback.patch({ ...(!view.host.hasChildNodes() ? {status:'Загрузка экрана…'} : {}),canRetry:false });
+    view.feedback.patch({ ...(!view.host.hasChildNodes() ? {status:translate("Загрузка экрана…")} : {}),canRetry:false });
     try {
       const reads = new Map<string,Promise<DrawingModel>>();
       const models = await Promise.all(screens.map((screen, index) => {
@@ -947,7 +948,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       } else view.host.replaceChildren(content);
       initializeScrollContainers(view.host);
       if(previewMode&&guidedSource){guide.rendered(shown?screens[0]??null:null);}
-      view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : 'Геометрию экрана не удалось рассчитать.'});
+      view.feedback.patch({diagnostics:[...diagnostics],status:shown ? '' : translate("Геометрию экрана не удалось рассчитать.")});
       if (previewMode) {
         onDesignChange();
       }
@@ -983,7 +984,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         if(!assetId)continue;
         if (surface.dataset.loadedAsset === assetId) continue;
         const report = () => {
-          if (current()) view.feedback.addDiagnostic(`${surface.alt || assetId} · asset: Не удалось загрузить изображение.`);
+          if (current()) view.feedback.addDiagnostic(translate("{0} · asset: Не удалось загрузить изображение.",surface.alt || assetId));
         };
         surface.onerror = report;
         readAsset(assetId).then(url => {
@@ -997,10 +998,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       }
     } catch (error) {
       if (!current() || aborted(error)) return;
-      if(previewMode)guide.fail('Не удалось показать нужный экран. '+errorMessage(error));
+      if(previewMode)guide.fail(translate("Не удалось показать нужный экран. ")+errorMessage(error));
       if (error instanceof ApiError && error.status === 403) { closeInaccessibleDocument(403); return; }
       view.key = null;
-      view.feedback.patch({ ...(!view.host.hasChildNodes() ? {diagnostics:[]} : {}),status:`Не удалось показать экран. ${errorMessage(error)}`,canRetry:true });
+      view.feedback.patch({ ...(!view.host.hasChildNodes() ? {diagnostics:[]} : {}),status:translate("Не удалось показать экран. {0}",errorMessage(error)),canRetry:true });
       if (previewMode) onDesignChange();
     } finally {
       if(previewLayoutRequest===signal){previewLayoutRequest=null;scheduleSplitPreview();}
@@ -1139,10 +1140,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
 
   function previewError(error:unknown) {
     if(!isPreview||aborted(error))return;
-    guide.fail('Не удалось запустить или продолжить Preview. '+errorMessage(error));
+    guide.fail(translate("Не удалось запустить или продолжить Preview. ")+errorMessage(error));
     if(error instanceof ApiError&&error.status===403){closeInaccessibleDocument(403);return;}
     chrome.patch({behaviorError:errorMessage(error)});
-    preview.feedback.patch({status:`Не удалось выполнить взаимодействие Preview. ${errorMessage(error)}`});
+    preview.feedback.patch({status:translate("Не удалось выполнить взаимодействие Preview. {0}",errorMessage(error))});
   }
 
   function advancePreviewRevision(revision: number) {
@@ -1182,7 +1183,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     void sessionController.open(context.documentId,context.revision,selection).then(result=>{
       if(lifetime!==previewLifetime)return;
       applyPlayback(result);
-      if(resetNotice&&sessionController.isCurrent(result))preview.feedback.patch({status:'Preview сброшен: изменилась конфигурация исходного экрана.'});
+      if(resetNotice&&sessionController.isCurrent(result))preview.feedback.patch({status:translate("Preview сброшен: изменилась конфигурация исходного экрана.")});
     }).catch(error=>{if(lifetime===previewLifetime)previewError(error);});
     guide.sync();renderActive();
   }
@@ -1206,7 +1207,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const diagnostic=result.simulation.diagnostics[0];
         // The confirmed snapshot (including any completed prefix) has already
         // been applied. Report the simulation outcome, not a render/HTTP failure.
-        chrome.patch({behaviorError:diagnostic?.message??diagnostic?.code??'Действие Preview отклонено.'});
+        chrome.patch({behaviorError:diagnostic?.message??diagnostic?.code??translate("Действие Preview отклонено.")});
       }
     } catch(error) {
       if(lifetime!==previewLifetime||aborted(error))return;
@@ -1273,9 +1274,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const latest=getContext();
       if(attempt!==playgroundOpening||isPreview||latest.documentId!==doc||latest.revision!==revision||latest.navigationEpoch!==source.navigationEpoch)return;
       const definition=requiredRecord(result.component) as unknown as Schema['ComponentDefinition'];
-      if(definition.id!==id||result.revision!==revision)throw new Error('Некорректный ответ компонента.');
+      if(definition.id!==id||result.revision!==revision)throw new Error(translate("Некорректный ответ компонента."));
       const sourceInstance=sourceInstanceId?requiredRecord(result.instance) as unknown as Schema['ComponentInstance']:undefined;
-      if(sourceInstance&&(sourceInstance.nodeId!==sourceInstanceId||sourceInstance.definitionId!==id))throw new Error('Некорректный экземпляр.');
+      if(sourceInstance&&(sourceInstance.nodeId!==sourceInstanceId||sourceInstance.definitionId!==id))throw new Error(translate("Некорректный экземпляр."));
       const initial:ComponentSettings={definitionId:id,variantId:sourceInstance?sourceInstance.variantId:variantId,theme:activeTheme==='Dark'?1:0,viewport:{width:640,height:480},overrides:{},ignoreSourceOverrides:false,
         ...(sourceInstance?{sourceInstanceId,useSourceVariant:false}:{}),
         ...(sourceTemplate?{sourceControlId:sourceTemplate.nodeId,sourceTabId:sourceTemplate.tabId??null,templateRole:sourceTemplate.role,useSourceVariant:false}:{})};
@@ -1296,7 +1297,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       void readResources().then(resources=>publishPlayground(current,{resources:{...resources,theme:activeTheme}}),
         error=>publishPlayground(current,{error:errorMessage(error)}));
       document.getElementById('close-preview')?.focus();
-    }catch(error){if(attempt===playgroundOpening&&!aborted(error))design.feedback.patch({status:'Не удалось открыть Playground. '+errorMessage(error),canRetry:false});}
+    }catch(error){if(attempt===playgroundOpening&&!aborted(error))design.feedback.patch({status:translate("Не удалось открыть Playground. ")+errorMessage(error),canRetry:false});}
   }
 
   async function refreshPlaygroundSource() {
@@ -1310,30 +1311,30 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const id=p.initial.definitionId,instance=p.initial.sourceInstanceId??undefined;
       const result=requiredRecord(await request(`/api/v1/documents/${doc}/components/${instance?'instances/'+instance:id}?revision=${revision}`,{}));
       const definition=requiredRecord(result.component) as unknown as Schema['ComponentDefinition'];
-      if(result.revision!==revision||definition.id!==id)throw new Error('Исходное определение больше не соответствует эксперименту.');
+      if(result.revision!==revision||definition.id!==id)throw new Error(translate("Исходное определение больше не соответствует эксперименту."));
       let variant=p.initial.variantId,sourceTemplate=p.view.sourceTemplate;
       if(instance){
         const source=requiredRecord(result.instance) as unknown as Schema['ComponentInstance'];
-        if(source.nodeId!==instance||source.definitionId!==id)throw new Error('Исходный экземпляр больше недоступен.');
+        if(source.nodeId!==instance||source.definitionId!==id)throw new Error(translate("Исходный экземпляр больше недоступен."));
         variant=source.variantId;
       }else if(sourceTemplate){
         const data=requiredRecord(await request(`/api/v1/documents/${doc}/nodes/${sourceTemplate.nodeId}?revision=${revision}&fields=kind,controlTemplate,tabControl`,{}));
         const node=(data.items as Schema['StructureItem'][]|undefined)?.[0];
-        if(data.revision!==revision||node?.id!==sourceTemplate.nodeId)throw new Error('Исходный контрол больше недоступен.');
+        if(data.revision!==revision||node?.id!==sourceTemplate.nodeId)throw new Error(translate("Исходный контрол больше недоступен."));
         const item=node.tabControl?.tabs.find(t=>t.contentNodeId===sourceTemplate?.tabId);
         const use=sourceTemplate.role==='Full'?node.controlTemplate?.full:node.controlTemplate?.partTemplates[sourceTemplate.role];
         const assignment=sourceTemplate.role==='Header'?node.tabControl?.headerTemplate:sourceTemplate.role==='IndividualHeader'?item?.headerTemplate:use?.assignment;
-        if(!assignment||assignment.definitionId!==id)throw new Error('Исходное назначение шаблона изменилось или удалено.');
+        if(!assignment||assignment.definitionId!==id)throw new Error(translate("Исходное назначение шаблона изменилось или удалено."));
         sourceTemplate={...sourceTemplate,assignment,overrides:sourceTemplate.role==='Header'?undefined:sourceTemplate.role==='IndividualHeader'?item?.headerParameters??undefined:use?.parameterOverrides};
         variant=assignment.stateVariants.find(v=>v.state===0)?.variantId??null;
       }
-      if(variant&&!definition.variants.some(v=>v.id===variant))throw new Error('Исходный вариант удалён. Откройте доступный вариант из библиотеки.');
+      if(variant&&!definition.variants.some(v=>v.id===variant))throw new Error(translate("Исходный вариант удалён. Откройте доступный вариант из библиотеки."));
       if(!current())return;
       // The confirmed refresh replaces both experiments, not just the active side.
       closePreview();
       await openComponentPlayground(id,variant,definition.controlTemplate?.controlKind??p.view.templateKind,instance,sourceTemplate);
     }catch(error){
-      if(current()&&!aborted(error))publishPlayground(p,{error:'Не удалось обновить источник. '+errorMessage(error)});
+      if(current()&&!aborted(error))publishPlayground(p,{error:translate("Не удалось обновить источник. ")+errorMessage(error)});
     }finally{
       if(playgrounds.active===p)publishPlayground(p,{busy:false});
     }
@@ -1484,7 +1485,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const target=p.view.runtimeTargets?.find(t=>t.id===id);
     const result=sessionController.confirmed;
     if(!target||!result||!context){
-      publishPlayground(p,{runtimeSelected:undefined,runtimeInspection:undefined,runtimeInspectionError:id?'Вхождение больше недоступно.':undefined,runtimeInspectionLoading:false});return;
+      publishPlayground(p,{runtimeSelected:undefined,runtimeInspection:undefined,runtimeInspectionError:id?translate("Вхождение больше недоступно."):undefined,runtimeInspectionLoading:false});return;
     }
     for(const el of preview.host.querySelectorAll<HTMLElement>('[data-visual-node="'+CSS.escape(target.visualNodeId)+'"]')){
       const surface=el.closest<HTMLElement>('.preview-screen')?.dataset.previewInstance||baseSurface;
@@ -1582,7 +1583,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   }
   function openPreview() {
     if(!context||isPreview)return;
-    if(design.feedback.getSnapshot().status==='Загрузка экрана…')cancelView(design);
+    if(design.feedback.getSnapshot().status===translate("Загрузка экрана…"))cancelView(design);
     chrome.patch({canGoBack:false});
     showMode(true);
     startPreview();

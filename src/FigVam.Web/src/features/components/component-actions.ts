@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import type { CanvasNode } from '../../canvas/canvas-model';
 import type { components } from '../../api/schema.generated';
 import type { NodeEdit } from '../editor/node-command';
@@ -19,19 +20,19 @@ export function templateTargets(definition:Detail,selected:CanvasNode|null,contr
   });
   const result:TemplateTarget[]=[];
   if(selected.kind==='TabControl'){
-    if((full||!metadata)&&selected.tabControl)result.push({id:'header',label:'Заголовки вкладок',edit:{action:'set-tab-control',nodeId:selected.id,
+    if((full||!metadata)&&selected.tabControl)result.push({id:'header',label:translate("Заголовки вкладок"),edit:{action:'set-tab-control',nodeId:selected.id,
       tabControl:{...selected.tabControl,headerTemplate:use.assignment}}});
     return result;
   }
   if(!metadata)return [];
   const old=selected.controlTemplate;
   if(full&&(!old||Object.keys(old.partTemplates).every(role=>roles.includes(role))))
-    result.push({id:'full',label:'Полный шаблон',edit:{action:'set-control-template',nodeId:selected.id,
+    result.push({id:'full',label:translate("Полный шаблон"),edit:{action:'set-control-template',nodeId:selected.id,
       controlTemplate:{full:use,partTemplates:old?.partTemplates??{}}}});
   if(old&&roles.length===1){
     const role=roles[0];
     const part=contract.parts.find(p=>p.name===role&&p.supportsPartTemplate!==false);
-    if(part&&role)result.push({id:'part:'+role,label:'Часть: '+role,edit:{action:'set-control-template',nodeId:selected.id,
+    if(part&&role)result.push({id:'part:'+role,label:translate("Часть: ")+role,edit:{action:'set-control-template',nodeId:selected.id,
       controlTemplate:{...old,partTemplates:{...old.partTemplates,[role]:use}}}});
   }
   return result;

@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { InlineError, StatusMessage } from '../../ui/Feedback';
 import { TextInput } from '../../ui/Inputs';
@@ -17,32 +18,32 @@ interface Options {model:ReturnType<typeof createScreenVariantsModel>;request:Ap
 interface Operation {body:VariantCommand;mutation:DocumentCommandOperation;selectionEpoch:number;state:'ready'|'pending'|'uncertain'|'sync'}
 interface State {items:Variant[];status:string;error:string;retry:boolean;offset:number;total:number;formKey:number;hasBase:boolean}
 export const ScreenVariantManagementContext=createContext(true);
-const initial=():State=>({items:[],status:'Выберите экран.',error:'',retry:false,offset:0,total:0,formKey:0,hasBase:false});
+const initial=():State=>({items:[],status:translate("Выберите экран."),error:'',retry:false,offset:0,total:0,formKey:0,hasBase:false});
 function View({state,selected,selectedName,editable,enabled,op,pageSize,select,create,retry,retryCommand,move}:{state:State;selected:string|null;selectedName:string;editable:boolean;enabled:boolean;op:Operation|undefined;pageSize:number;select(id:string|null):void;create(name:string):void;retry():void;retryCommand():void;move(delta:number):void}){
   const [open,setOpen]=useState(false);
   const management=useContext(ScreenVariantManagementContext);
   const manage=management&&editable;
-  const displayed=selected?selectedName||'Сохранённый':'Базовый';
+  const displayed=selected?selectedName||translate("Сохранённый"):translate("Базовый");
   const choose=(id:string|null)=>{select(id);setOpen(false);};
   return <div className={'screen-variant-bar'+(management?'':' compact-variant')}>
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger id="screen-variants-trigger" type="button" aria-label={'Вариант экрана: '+displayed} data-variant-active={!!selected}>
-        {management?'Вариант: ':''}{displayed} <ChevronDown size={management?14:11} aria-hidden="true"/>
+      <Popover.Trigger id="screen-variants-trigger" type="button" aria-label={translate("Вариант экрана: ")+displayed} data-variant-active={!!selected}>
+        {management?translate("Вариант: "):''}{displayed} <ChevronDown size={management?14:11} aria-hidden="true"/>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner align={management?'start':'end'} side={management?'bottom':'top'} sideOffset={6} className="screen-variants-positioner">
           <Popover.Popup className="screen-variants-popup" aria-labelledby="screen-variants-title">
-    <h2 id="screen-variants-title">Варианты экрана</h2>
+    <h2 id="screen-variants-title">{translate("Варианты экрана")}</h2>
     <StatusMessage id="screen-variants-status">{state.status}</StatusMessage><InlineError id="screen-variants-error">{state.error}</InlineError>
-    <Button id="screen-variants-retry" hidden={!state.retry} onClick={retry}>Повторить загрузку вариантов</Button>
-    <ul id="screen-variants-list" aria-label="Варианты экрана">
-      {state.hasBase&&<li><Button data-variant-id="" aria-pressed={selected===null} onClick={()=>choose(null)}>Базовое состояние (Base)</Button></li>}
+    <Button id="screen-variants-retry" hidden={!state.retry} onClick={retry}>{translate("Повторить загрузку вариантов")}</Button>
+    <ul id="screen-variants-list" aria-label={translate("Варианты экрана")}>
+      {state.hasBase&&<li><Button data-variant-id="" aria-pressed={selected===null} onClick={()=>choose(null)}>{translate("Базовое состояние (Base)")}</Button></li>}
       {state.items.map(item=><li key={item.id}><Button data-variant-id={item.id} aria-pressed={selected===item.id} onClick={()=>choose(item.id)}>{item.name}</Button></li>)}
     </ul>
-    <Pagination prefix="screen-variants" label="Навигация по вариантам экрана" previousLabel="Предыдущие варианты" nextLabel="Следующие варианты" offset={enabled?state.offset:0} total={enabled?state.total:0} pageSize={pageSize} previous={()=>move(-1)} next={()=>move(1)}/>
+    <Pagination prefix="screen-variants" label={translate("Навигация по вариантам экрана")} previousLabel={translate("Предыдущие варианты")} nextLabel={translate("Следующие варианты")} offset={enabled?state.offset:0} total={enabled?state.total:0} pageSize={pageSize} previous={()=>move(-1)} next={()=>move(1)}/>
     <form id="screen-variant-create" hidden={!manage} key={state.formKey} onSubmit={e=>{e.preventDefault();const field=e.currentTarget.elements.namedItem('name');if(field instanceof HTMLInputElement)create(field.value);}}>
-      <label htmlFor="screen-variant-name">Имя нового варианта</label><TextInput id="screen-variant-name" name="name" maxLength={256} required readOnly={!!op}/><Button type="submit" disabled={!!op}>Создать пустой вариант</Button>
-    </form><Button id="screen-variant-command-retry" hidden={!manage||!(op?.state==='uncertain'||op?.state==='sync')} onClick={retryCommand}>Повторить создание варианта</Button>
+      <label htmlFor="screen-variant-name">{translate("Имя нового варианта")}</label><TextInput id="screen-variant-name" name="name" maxLength={256} required readOnly={!!op}/><Button type="submit" disabled={!!op}>{translate("Создать пустой вариант")}</Button>
+    </form><Button id="screen-variant-command-retry" hidden={!manage||!(op?.state==='uncertain'||op?.state==='sync')} onClick={retryCommand}>{translate("Повторить создание варианта")}</Button>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>
@@ -61,7 +62,7 @@ export function createScreenVariants({model,request,refreshPages,onSelectionChan
   const canEdit=()=>!!workspace.selectedScreen&&['Owner','Editor'].includes(workspace.documentRole??'');
   function render(patch:Partial<State>={}){
     state={...state,...patch};
-    const op=operations.get(currentKey()),error=op?.state==='uncertain'?'Результат создания неизвестен. Повторите ту же команду.':op?.state==='sync'?'Создание подтверждено. Повторите обновление.':commandError?.key===currentKey()?commandError.message:state.error;
+    const op=operations.get(currentKey()),error=op?.state==='uncertain'?translate("Результат создания неизвестен. Повторите ту же команду."):op?.state==='sync'?translate("Создание подтверждено. Повторите обновление."):commandError?.key===currentKey()?commandError.message:state.error;
     if(selected)selectedName=state.items.find(item=>item.id===selected)?.name??selectedName;
     model.publish({state:{...state,error},selected,selectedName,editable:canEdit(),enabled:!!workspace.selectedScreen,op,pageSize,
       select:selectVariant,create:name=>void create(name),retry:()=>void load(),retryCommand:()=>{const doc=workspace.documentId,screen=workspace.selectedScreen;if(doc&&screen&&(op?.state==='uncertain'||op?.state==='sync'))void send(doc,screen,op);},
@@ -76,18 +77,18 @@ export function createScreenVariants({model,request,refreshPages,onSelectionChan
     checkedRevision=null;structureSafe=false;
     render({items:[],hasBase:false,error:'',retry:false});
     onStructureAvailabilityChanged?.();
-    if(!screen||!doc||revision===null||!Number.isSafeInteger(revision)){render({status:'Выберите экран.'});return;}
+    if(!screen||!doc||revision===null||!Number.isSafeInteger(revision)){render({status:translate("Выберите экран.")});return;}
     const valid=()=>!controller.signal.aborted&&current===generation&&doc===workspace.documentId&&screen===workspace.selectedScreen&&catalogRevision===workspace.catalogRevision;
-    render({status:'Загрузка вариантов…'});
+    render({status:translate("Загрузка вариантов…")});
     try{
       const response=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(doc)+'/screens/'+encodeURIComponent(screen)+'/variants?revision='+revision+'&offset='+state.offset+'&limit='+pageSize,{},controller.signal,valid));
       if(!valid())return;
-      if(response.revision!==revision||text(response.screenId).toLowerCase()!==screen.toLowerCase()||text(response.documentId).toLowerCase()!==doc.toLowerCase())throw new TypeError('Некорректный ответ');
+      if(response.revision!==revision||text(response.screenId).toLowerCase()!==screen.toLowerCase()||text(response.documentId).toLowerCase()!==doc.toLowerCase())throw new TypeError(translate("Некорректный ответ"));
       const result=page(response,v=>{const item=requiredRecord(v);return{id:text(item.id),name:text(item.name),empty:Array.isArray(item.overrides)&&item.overrides.length===0};});
       if(state.offset&&!result.items.length){state.offset=Math.max(0,state.offset-pageSize);return load();}
       checkedRevision=revision;
       structureSafe=result.total===0||(state.offset===0&&result.items.length===result.total&&result.items.every(item=>item.empty));
-      render({items:result.items,total:result.total,hasBase:true,status:'Сохранённых вариантов: '+result.total+' · ревизия '+revision});
+      render({items:result.items,total:result.total,hasBase:true,status:translate("Сохранённых вариантов: ")+result.total+translate(" · ревизия ")+revision});
       onStructureAvailabilityChanged?.();
     }catch(error){if(valid()&&!aborted(error))render({status:'',error:errorMessage(error),retry:true});}
   }

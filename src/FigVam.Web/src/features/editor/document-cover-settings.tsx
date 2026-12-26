@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useEffect, useRef, useState } from 'react';
 import { ImagePicker } from '../assets/image-picker';
 import { Thumbnail, sharedThumbnailCache, type ImageLibraryContext } from '../assets/image-library';
@@ -30,9 +31,9 @@ export function DocumentCoverSettings({context,canEdit}:{context:ImageLibraryCon
       if(context.signal.aborted)return;
       if(result.kind==='confirmed'&&result.synchronization==='synced')return;
       if(result.kind==='uncertain'||(result.kind==='confirmed'&&result.synchronization==='failed')){
-        setRetry(operation);setError('Не удалось подтвердить или обновить обложку. Повторите операцию.');
+        setRetry(operation);setError(translate("Не удалось подтвердить или обновить обложку. Повторите операцию."));
       }else if(result.kind==='conflict'){
-        setError('Документ изменился. Обновите данные и выберите изображение снова.');
+        setError(translate("Документ изменился. Обновите данные и выберите изображение снова."));
         setRefresh(n=>n+1);
       }else if(result.kind==='rejected')setError(String(result.error));
     }finally{running.current=false;setBusy(false);}
@@ -42,13 +43,13 @@ export function DocumentCoverSettings({context,canEdit}:{context:ImageLibraryCon
     void execute(createDocumentCommand(context.documentId,'set-document-cover',{expectedRevision:context.revision,assetId:id||null}));
   }
   return <section className="settings-block" aria-labelledby="document-cover-title">
-    <h2 id="document-cover-title">Обложка документа</h2>
-    <p>Изображение из библиотеки, которое отображается в списке документов.</p>
+    <h2 id="document-cover-title">{translate("Обложка документа")}</h2>
+    <p>{translate("Изображение из библиотеки, которое отображается в списке документов.")}</p>
     {asset&&<div className="settings-cover-preview"><Thumbnail asset={asset} context={context} cache={sharedThumbnailCache(context)}/></div>}
-    <ImagePicker label="Обложка документа" value={cover} allowClear disabled={!current||!canEdit||busy||!!retry} change={change}/>
-    {!current&&!error&&<p role="status">Загрузка обложки…</p>}
+    <ImagePicker label={translate("Обложка документа")} value={cover} allowClear disabled={!current||!canEdit||busy||!!retry} change={change}/>
+    {!current&&!error&&<p role="status">{translate("Загрузка обложки…")}</p>}
     {error&&<p role="alert">{error}</p>}
-    {retry&&<Button disabled={busy||!canEdit} onClick={()=>void execute(retry)}>Повторить</Button>}
-    {!current&&error&&!retry&&<Button onClick={()=>{setError('');setRefresh(n=>n+1);}}>Обновить</Button>}
+    {retry&&<Button disabled={busy||!canEdit} onClick={()=>void execute(retry)}>{translate("Повторить")}</Button>}
+    {!current&&error&&!retry&&<Button onClick={()=>{setError('');setRefresh(n=>n+1);}}>{translate("Обновить")}</Button>}
   </section>;
 }

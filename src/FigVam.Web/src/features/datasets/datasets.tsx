@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { requestConfirmation } from '../../ui/confirmation';
 import { prepareDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { DatasetWorkspace } from './dataset-workspace';
@@ -70,7 +71,7 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
     if(!doc||revision===null||!Number.isSafeInteger(revision))return;
     const valid=()=>!controller.signal.aborted&&current===generation&&doc===getContext().documentId&&revision===getContext().revision;
     const base='/api/v1/documents/'+encodeURIComponent(doc)+'/datasets';
-    render({status:'Загрузка датасетов…',error:'',retry:false});
+    render({status:translate("Загрузка датасетов…"),error:'',retry:false});
     try{
       if(catalogRevision!==revision){
         const items:Summary[]=[];let total=0;
@@ -79,9 +80,9 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
           if(!valid())return;
           const result=page(response,item=>{const i=requiredRecord(item);return{id:text(i.id),name:text(i.name),fixtureBytes:typeof i.fixtureBytes==='number'?i.fixtureBytes:0,connectorId:typeof i.connectorId==='string'?i.connectorId:null,rootKind:typeof i.rootKind==='string'?i.rootKind:null,itemCount:typeof i.itemCount==='number'?i.itemCount:null};});
           total=result.total;
-          if(!result.items.length&&items.length<total)throw Error('Неполный каталог датасетов.');
+          if(!result.items.length&&items.length<total)throw Error(translate("Неполный каталог датасетов."));
           items.push(...result.items);
-          if(items.length>1000||items.length>total)throw Error('Некорректный каталог датасетов.');
+          if(items.length>1000||items.length>total)throw Error(translate("Некорректный каталог датасетов."));
         }while(items.length<total);
         catalogRevision=revision;
         const selected=state.selection;
@@ -93,7 +94,7 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
         const id=state.selection,item=state.items.find(i=>i.id===id);
         if(!item){
           const draft=getDraft(id);
-          if(draft){setDraft(id,{...draft,conflict:true});render({detail:null,usages:[],usagesLoaded:false,error:'Датасет удалён. Скопируйте локальный черновик.',status:''});}else render({selection:null,detail:null,status:''});
+          if(draft){setDraft(id,{...draft,conflict:true});render({detail:null,usages:[],usagesLoaded:false,error:translate("Датасет удалён. Скопируйте локальный черновик."),status:''});}else render({selection:null,detail:null,status:''});
           return;
         }
         const fixture=await request(base+'/'+encodeURIComponent(id)+'/fixture?revision='+revision,{},controller.signal,valid);
@@ -113,22 +114,22 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
             if(!valid()||state.selection!==id)return;
             const result=page(response,item=>requiredRecord(item) as unknown as DatasetUsage);
             total=result.total;
-            if(!result.items.length&&usages.length<total)throw Error('Неполный список связей.');
+            if(!result.items.length&&usages.length<total)throw Error(translate("Неполный список связей."));
             usages.push(...result.items);
           }while(usages.length<total);
           render({usages,usagesLoaded:true});
         }catch(error){if(valid()&&!aborted(error))render({usageError:errorMessage(error),usagesLoaded:false});}
       }
       const pending=operations.get(doc);
-      render({status:state.total?'Датасетов: '+state.total:'Датасетов пока нет.'});
-      if(pending&&!pending.busy)render({error:'Результат операции неизвестен или обновление не завершено. Повторите операцию.'});
+      render({status:state.total?translate("Датасетов: ")+state.total:translate("Датасетов пока нет.")});
+      if(pending&&!pending.busy)render({error:translate("Результат операции неизвестен или обновление не завершено. Повторите операцию.")});
     }catch(error){if(valid()&&!aborted(error))render({status:'',error:errorMessage(error),retry:true});}
   }
   async function command(op:Operation){
     const ctx=getContext(),doc=ctx.documentId;
     if(!doc||!editable()||op.busy||operations.get(doc)!==op)return;
     const active=()=>{const now=getContext();return operations.get(doc)===op&&now.documentId===doc&&now.token===ctx.token&&now.navigationEpoch===ctx.navigationEpoch&&editable();};
-    op.busy=true;render({error:'',status:'Сохранение датасета…'});
+    op.busy=true;render({error:'',status:translate("Сохранение датасета…")});
     
     try{
       const result=await op.mutation.execute({request,isCurrent:active,synchronize:async confirmation=>{
@@ -142,17 +143,17 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
       }});
       if(operations.get(doc)!==op)return;
       if(result.kind==='confirmed'&&result.synchronization==='synced'){
-        operations.delete(doc);if(op.clearDraft){drafts.get(doc)?.delete(op.clearDraft);if(!drafts.get(doc)?.size)drafts.delete(doc);}if(active()||getContext().documentId===doc&&getContext().navigationEpoch===ctx.navigationEpoch){render({status:'Изменение сохранено.'});void load();}
+        operations.delete(doc);if(op.clearDraft){drafts.get(doc)?.delete(op.clearDraft);if(!drafts.get(doc)?.size)drafts.delete(doc);}if(active()||getContext().documentId===doc&&getContext().navigationEpoch===ctx.navigationEpoch){render({status:translate("Изменение сохранено.")});void load();}
       }else if(result.kind==='rejected'||result.kind==='conflict'){
         const visible=active(),error=result.error;operations.delete(doc);
         if(visible){
           const code=error instanceof ApiError?error.code:undefined;
-          if(code==='REVISION_CONFLICT'){const draft=getDraft(op.clearDraft??null);if(draft&&op.clearDraft)setDraft(op.clearDraft,{...draft,conflict:true});render({status:'',error:'Документ изменился. Обновите датасеты перед повтором.',retry:true});}
-          else if(code==='DATASET_IN_USE'||code==='SCENARIO_IN_USE')render({status:'',error:'Датасет используется. Удалите ссылки перед удалением.'});
+          if(code==='REVISION_CONFLICT'){const draft=getDraft(op.clearDraft??null);if(draft&&op.clearDraft)setDraft(op.clearDraft,{...draft,conflict:true});render({status:'',error:translate("Документ изменился. Обновите датасеты перед повтором."),retry:true});}
+          else if(code==='DATASET_IN_USE'||code==='SCENARIO_IN_USE')render({status:'',error:translate("Датасет используется. Удалите ссылки перед удалением.")});
           else render({status:'',error:errorMessage(error)});
         }
       }else if(active()&&(result.kind==='confirmed'||result.kind==='uncertain')){
-        render({status:'',error:result.kind==='confirmed'?'Изменение подтверждено. Повторите обновление.':'Результат операции неизвестен. Повторите операцию с тем же идентификатором.'});
+        render({status:'',error:result.kind==='confirmed'?translate("Изменение подтверждено. Повторите обновление."):translate("Результат операции неизвестен. Повторите операцию с тем же идентификатором.")});
       }
     }finally{
       op.busy=false;
@@ -203,7 +204,7 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
   }
   function rename(id:string){
     const target=rowTarget(id,true);if(!target)return;
-    const name=prompt('Имя датасета',target.item.name)?.trim();
+    const name=prompt(translate("Имя датасета"),target.item.name)?.trim();
     if(target.valid()&&name&&name!==target.item.name)
       submit({command:'rename-dataset',body:{commandId:crypto.randomUUID(),datasetId:id,expectedRevision:target.revision,name}},state.selection);
   }
@@ -219,13 +220,13 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
     }
     if(!target.valid())return;
     if(used){showUsages();return;}
-    if(!(await requestConfirmation('Удалить датасет «'+target.item.name+'»?',{action:'Удалить'}))||!target.valid())return;
+    if(!(await requestConfirmation(translate("Удалить датасет «")+target.item.name+'»?',{action:translate("Удалить")}))||!target.valid())return;
     submit({command:'delete-dataset',body:{commandId:crypto.randomUUID(),datasetId:id,expectedRevision:target.revision}},state.selection===id?null:state.selection,id);
   }
   function duplicate(id:string){
     const target=rowTarget(id,true);if(!target)return;
     const copy=(fixture:string)=>{
-      const name=prompt('Имя копии датасета',target.item.name+' — копия');
+      const name=prompt(translate("Имя копии датасета"),target.item.name+translate(" — копия"));
       if(target.valid()&&name?.trim())create(name.trim(),false,fixture,state.selection===id);
     };
     if(state.selection===id&&state.detail?.revision===target.revision)copy(state.detail.fixture);
@@ -236,7 +237,7 @@ export function createDatasets({model,request,getContext,isActive,openUsage,star
     const exportJson=(fixture:string)=>{
       const draft=getDraft(id)?.text??fixture;
       if(parseFixture(draft).valid)deliver(target.item.name,draft);
-      else render({error:'Исправьте ошибки JSON перед экспортом.'});
+      else render({error:translate("Исправьте ошибки JSON перед экспортом.")});
     };
     const draft=getDraft(id);
     if(draft)exportJson(draft.text);

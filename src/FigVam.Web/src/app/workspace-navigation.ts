@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { ApiClient } from '../api/api-client';
 import type { createDocumentQueries } from '../api/document-queries';
 import type { DocumentListItem } from '../api/document-list';
@@ -36,7 +37,7 @@ export function createWorkspaceNavigation(o:Options){
       const result=await o.catalog.read(o.request,index,cursor,o.pageSize,signal,current);
       if(!result)return;
       o.publishCatalog(result.items,index,o.catalog.canGoBack,o.catalog.canGoForward,result.ownedStorageBytes,result.userQuotaBytes);
-      o.message(result.items.length ? `Документов на странице: ${result.items.length}` : 'Доступных документов нет. Создайте документ или запросите права у владельца.');
+      o.message(result.items.length ? translate("Документов на странице: {0}",result.items.length) : translate("Доступных документов нет. Создайте документ или запросите права у владельца."));
     });
   }
   async function openDocument(id:string):Promise<void>{

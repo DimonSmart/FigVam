@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { useEffect,useRef,useState,useCallback,useSyncExternalStore,type ComponentType } from 'react';
 import { inspectorSections } from '../../ui/inspector-schema';
 import { InspectorInstanceContext } from '../../ui/inspector-context';
@@ -21,27 +22,27 @@ interface Feedback {status:string;error:string;retryHidden:boolean;retry():void}
 interface PaletteViewProps extends Feedback {hidden:boolean;formHidden:boolean;blocked:boolean;addDisabled:boolean;kind:string;kinds:string[];parent:string;parents:{value:string;text:string}[];optionalHidden:boolean;optionalOpen:boolean;loadRetryHidden:boolean;Required:ComponentType;Optional:ComponentType;changeKind(kind:string):void;changeParent(parent:string):void;toggleOptional(open:boolean):void;submit():void;loadRetry():void}
 interface InspectorViewProps extends Feedback {retrySync:boolean;repeaterInspector?:RepeaterInspectorProps;tabInspector?:TabInspectorProps;controlTemplateInspector?:ControlTemplateInspectorProps;componentSource?:ComponentInspectorProps;hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
 function PaletteView(p:PaletteViewProps){return (              <section id="visual-palette" aria-labelledby="visual-palette-title" hidden={p.hidden}>
-                <h2 id="visual-palette-title">{"Добавить элемент"}</h2>
+                <h2 id="visual-palette-title">{translate("Добавить элемент")}</h2>
                 <form id="visual-palette-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>
                   <label>
-                    {"Вид элемента "}
+                    {translate("Вид элемента ")}
                     <select id="visual-kind" disabled={p.blocked} value={p.kind} onChange={event=>p.changeKind(event.currentTarget.value)}>{p.kinds.map(kind=><option key={kind}>{kind}</option>)}</select>
                   </label>
                   <label>
-                    {"Куда добавить "}
+                    {translate("Куда добавить ")}
                     <select id="visual-parent" disabled={p.blocked} value={p.parent} onChange={event=>p.changeParent(event.currentTarget.value)}>{p.parents.map(parent=><option key={parent.value} value={parent.value}>{parent.text}</option>)}</select>
                   </label>
                   <div id="visual-required-properties"><p.Required/></div>
                   <details id="visual-optional-details" hidden={p.optionalHidden} open={p.optionalOpen} onToggle={event=>p.toggleOptional(event.currentTarget.open)}>
-                    <summary>{"Токены и оформление"}</summary>
+                    <summary>{translate("Токены и оформление")}</summary>
                     <div id="visual-optional-properties"><p.Optional/></div>
                   </details>
-                  <Button id="visual-add" type="submit" disabled={p.addDisabled}>{"Добавить элемент"}</Button>
+                  <Button id="visual-add" type="submit" disabled={p.addDisabled}>{translate("Добавить элемент")}</Button>
                 </form>
                 <p id="visual-palette-status" role="status">{p.status}</p>
                 <p id="visual-palette-error" role="alert">{p.error}</p>
-                <Button id="visual-palette-retry" type="button" hidden={p.loadRetryHidden} onClick={p.loadRetry}>{"Повторить загрузку палитры"}</Button>
-                <Button id="visual-add-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить добавление"}</Button>
+                <Button id="visual-palette-retry" type="button" hidden={p.loadRetryHidden} onClick={p.loadRetry}>{translate("Повторить загрузку палитры")}</Button>
+                <Button id="visual-add-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{translate("Повторить добавление")}</Button>
               </section>);}
 function InspectorView(p:InspectorViewProps){
   const [inspection,setInspection]=useState<{key:string;instance:boolean}|null>(null);
@@ -49,7 +50,7 @@ function InspectorView(p:InspectorViewProps){
   const componentKey=p.componentSource?JSON.stringify([p.componentSource.documentId,p.componentSource.node.id]):null;
   const restricted=!!componentKey&&(inspection?.key!==componentKey||inspection.instance);
   return (              <section id="visual-inspector" aria-labelledby="visual-inspector-title" hidden={p.hidden}>
-                <h3 id="visual-inspector-title" className="visually-hidden">Свойства элемента</h3>
+                <h3 id="visual-inspector-title" className="visually-hidden">{translate("Свойства элемента")}</h3>
                 {p.componentSource&&<ComponentInspector {...p.componentSource} onInstanceState={onInstanceState} key={'component:'+(p.componentSource.authoringRoot??p.componentSource.node.id)}/>}
                 <form id="visual-properties-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>
                   <div id="visual-properties"><InspectorInstanceContext.Provider value={restricted}><p.Fields/></InspectorInstanceContext.Provider></div>
@@ -57,18 +58,18 @@ function InspectorView(p:InspectorViewProps){
                   {!restricted&&p.tabInspector&&<TabInspector {...p.tabInspector} key={'tabs:'+p.tabInspector.nodeId}/>}
                   {!restricted&&p.controlTemplateInspector&&<ControlTemplateInspector {...p.controlTemplateInspector} key={'control:'+p.controlTemplateInspector.nodeId}/>}
                 </form>
-                <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>Сбросить изменения свойств</Button>
+                <Button id="visual-properties-reset" type="button" hidden={p.resetHidden} disabled={p.blocked} onClick={p.reset}>{translate("Сбросить изменения свойств")}</Button>
                 <p id="visual-inspector-status" role="status">{p.status}</p>
                 <p id="visual-inspector-error" role="alert">{p.error}</p>
-                <Button id="visual-save-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{p.retrySync?'Повторить обновление свойств':'Повторить сохранение свойств'}</Button>
-                <Button id="visual-data-retry" type="button" hidden={p.loadRetryHidden} onClick={p.loadRetry}>Повторить загрузку свойств</Button>
+                <Button id="visual-save-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{p.retrySync?translate("Повторить обновление свойств"):translate("Повторить сохранение свойств")}</Button>
+                <Button id="visual-data-retry" type="button" hidden={p.loadRetryHidden} onClick={p.loadRetry}>{translate("Повторить загрузку свойств")}</Button>
               </section>);
 }
 function CanvasFeedback(p:Feedback){return <>          <p id="canvas-edit-status" role="status">{p.status}</p>
           <p id="canvas-edit-error" role="alert">{p.error}</p>
-          <Button id="canvas-edit-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{"Повторить неподтверждённую команду"}</Button>
+          <Button id="canvas-edit-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{translate("Повторить неподтверждённую команду")}</Button>
 </>;}
-const actionLabels:Record<VisualAction,string>={left:'По левому краю',right:'По правому краю',top:'По верхнему краю',bottom:'По нижнему краю',centerX:'По центру горизонтали',centerY:'По центру вертикали',distributeX:'Распределить горизонтально',distributeY:'Распределить вертикально',group:'Сгруппировать',ungroup:'Разгруппировать',copy:'Копировать оформление',paste:'Вставить оформление','duplicate-group':'Дублировать группу','convert-group':'Преобразовать в группу','copy-group':'Копировать группу','paste-group':'Вставить группу'};
+const actionLabels:Record<VisualAction,string>={left:translate("По левому краю"),right:translate("По правому краю"),top:translate("По верхнему краю"),bottom:translate("По нижнему краю"),centerX:translate("По центру горизонтали"),centerY:translate("По центру вертикали"),distributeX:translate("Распределить горизонтально"),distributeY:translate("Распределить вертикально"),group:translate("Сгруппировать"),ungroup:translate("Разгруппировать"),copy:translate("Копировать оформление"),paste:translate("Вставить оформление"),'duplicate-group':translate("Дублировать группу"),'convert-group':translate("Преобразовать в группу"),'copy-group':translate("Копировать группу"),'paste-group':translate("Вставить группу")};
 const alignmentActions:readonly {action:VisualAction;icon:LucideIcon}[]=[
   {action:'left',icon:AlignHorizontalJustifyStart},{action:'centerX',icon:AlignHorizontalJustifyCenter},{action:'right',icon:AlignHorizontalJustifyEnd},
   {action:'top',icon:AlignVerticalJustifyStart},{action:'centerY',icon:AlignVerticalJustifyCenter},{action:'bottom',icon:AlignVerticalJustifyEnd},
@@ -98,11 +99,11 @@ function createSelectionActionsModel(){
   function Toolbar(){
     const p=useView(),menu=usePosition();
     if(!p?.visible)return null;
-    return <section className="visual-actions" aria-label="Визуальное редактирование">
-      <div className="alignment-toolbar" role="group" aria-label="Выравнивание и распределение">
+    return <section className="visual-actions" aria-label={translate("Визуальное редактирование")}>
+      <div className="alignment-toolbar" role="group" aria-label={translate("Выравнивание и распределение")}>
         {alignmentActions.map(({action,icon})=><IconButton key={action} icon={icon} label={actionLabels[action]} disabled={!p.available.includes(action)} onClick={()=>p.run(action)}/>)}
       </div>
-      <IconButton className="selection-actions-trigger" icon={Ellipsis} label="Действия с выделением" aria-haspopup="menu" aria-expanded={Boolean(menu)}
+      <IconButton className="selection-actions-trigger" icon={Ellipsis} label={translate("Действия с выделением")} aria-haspopup="menu" aria-expanded={Boolean(menu)}
         disabled={!hasMenu(p)} onClick={event=>{if(menu){close();return;}const rect=event.currentTarget.getBoundingClientRect();place(rect.right-232,rect.bottom+4,event.currentTarget);}}/>
     </section>;
   }
@@ -147,13 +148,13 @@ function createSelectionActionsModel(){
     useEffect(()=>{if(menu)requestAnimationFrame(()=>menuElement.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus());},[menu]);
     if(!p?.visible||!menu||!hasMenu(p))return null;
     const selectionId=p.selectedIds.length===1?p.selectedIds[0]:undefined;
-    return <div ref={menuElement} role="menu" aria-label="Действия с выделением" className="selection-context-menu" style={{left:menu.x,top:menu.y}}>
+    return <div ref={menuElement} role="menu" aria-label={translate("Действия с выделением")} className="selection-context-menu" style={{left:menu.x,top:menu.y}}>
       {contextActions.filter(action=>p.available.includes(action)).map(action=><Button key={action} role="menuitem" aria-label={actionLabels[action]} onClick={()=>{close(true);p.run(action);}}><span>{actionLabels[action]}</span>{actionShortcuts[action]&&<kbd aria-hidden="true">{actionShortcuts[action]}</kbd>}</Button>)}
-      {p.canCreateComponent&&<Button role="menuitem" onClick={()=>{close();p.createComponent?.();}}>Создать компонент из выделения</Button>}
-      {selectionId&&<><div className="selection-menu-id" role="group" aria-label="Идентификатор"><span>ID</span><code title={selectionId}>{selectionId}</code></div>
-        <Button role="menuitem" onClick={()=>{close(true);void navigator.clipboard?.writeText(selectionId).catch(()=>{});}}>Копировать ID</Button></>}
-      {p.variantVisibility&&<Button role="menuitem" onClick={()=>{close(true);p.variantVisibility?.toggle();}}>{p.variantVisibility.visible?'Скрыть в этом варианте':'Показать в этом варианте'}</Button>}
-      {p.canDelete&&<Button role="menuitem" className="selection-menu-danger" onClick={()=>{close(true);p.remove();}}>Удалить</Button>}
+      {p.canCreateComponent&&<Button role="menuitem" onClick={()=>{close();p.createComponent?.();}}>{translate("Создать компонент из выделения")}</Button>}
+      {selectionId&&<><div className="selection-menu-id" role="group" aria-label={translate("Идентификатор")}><span>ID</span><code title={selectionId}>{selectionId}</code></div>
+        <Button role="menuitem" onClick={()=>{close(true);void navigator.clipboard?.writeText(selectionId).catch(()=>{});}}>{translate("Копировать ID")}</Button></>}
+      {p.variantVisibility&&<Button role="menuitem" onClick={()=>{close(true);p.variantVisibility?.toggle();}}>{p.variantVisibility.visible?translate("Скрыть в этом варианте"):translate("Показать в этом варианте")}</Button>}
+      {p.canDelete&&<Button role="menuitem" className="selection-menu-danger" onClick={()=>{close(true);p.remove();}}>{translate("Удалить")}</Button>}
     </div>;
   }
   return {Component:Toolbar,MenuComponent:Menu,publish(next:VisualActionsProps){
@@ -173,12 +174,12 @@ function CommonProperty({entry,blocked}:{entry:CommonField;blocked:boolean}){
     if(event.key==='Enter'&&event.target.matches('input:not([type=search])')){event.preventDefault();entry.finish();}
     if(event.key==='Escape'){entry.cancel();setOpen(false);}
   }}>
-    {entry.mixed&&!open?<div><span className="mixed-value">{entry.field.spec.label}: Разные</span>
-      <Button disabled={blocked} onClick={()=>setOpen(true)}>Изменить</Button></div>:
+    {entry.mixed&&!open?<div><span className="mixed-value">{entry.field.spec.label}{translate(": Разные")}</span>
+      <Button disabled={blocked} onClick={()=>setOpen(true)}>{translate("Изменить")}</Button></div>:
       <><FieldValue field={entry.field}/><p role="alert" className="node-property-error">{state.validation.error??''}</p></>}
   </div>;
 }
-function CommonProperties(p:{keyValue:string;fields:CommonField[];visible:boolean;blocked:boolean}){return <section id="common-properties" hidden={!p.visible}><h3>Общие свойства</h3>{inspectorSections.map(section=>{
+function CommonProperties(p:{keyValue:string;fields:CommonField[];visible:boolean;blocked:boolean}){return <section id="common-properties" hidden={!p.visible}><h3>{translate("Общие свойства")}</h3>{inspectorSections.map(section=>{
   const names=new Set(section.groups.flatMap(g=>g.fields)),fields=p.fields.filter(entry=>names.has(entry.name));
   return fields.length?<section className="inspector-section" key={section.id} data-inspector-section={section.id}><h4>{section.title}</h4>{fields.map(entry=><CommonProperty key={p.keyValue+':'+entry.name} entry={entry} blocked={p.blocked}/>)}</section>:null;
 })}</section>;}

@@ -1,3 +1,4 @@
+import { t as translate } from "../../i18n/language";
 import { formatBytes } from '../../core/format-bytes';
 import { assetManifestIsCurrent,readDocumentAssetManifest } from './document-asset-manifest';
 import { confirmation, requestConfirmation } from '../../ui/confirmation';
@@ -81,9 +82,9 @@ async function snapshotSvg(blob:Blob,asset:Asset,signal:AbortSignal):Promise<Blo
     canvas.width=Math.max(1,Math.round(Number(asset.width)*scale));
     canvas.height=Math.max(1,Math.round(Number(asset.height)*scale));
     const ctx=canvas.getContext('2d');
-    if(!ctx)throw Error('Миниатюра недоступна');
+    if(!ctx)throw Error(translate("Миниатюра недоступна"));
     ctx.drawImage(img,0,0,canvas.width,canvas.height);
-    return await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error('Миниатюра недоступна')),'image/png'));
+    return await new Promise<Blob>((resolve,reject)=>canvas.toBlob(value=>value?resolve(value):reject(Error(translate("Миниатюра недоступна"))),'image/png'));
   }finally{URL.revokeObjectURL(url);}
 }
 export function Thumbnail({asset,context,cache}:{asset:Asset;context:ImageLibraryContext;cache:ThumbnailCache}){
@@ -99,7 +100,7 @@ export function Thumbnail({asset,context,cache}:{asset:Asset;context:ImageLibrar
     },{rootMargin:'100px'});
     observer.observe(target);return()=>{active=false;observer.disconnect();};
   },[asset.contentType,asset.sha256,context.scope,cache,retry]);
-  return <span ref={element} className="asset-thumbnail">{url?<img alt="" src={url}/>:error?<span title="Не удалось загрузить миниатюру" onClick={e=>{e.stopPropagation();setRetry(v=>v+1);}}>Повторить</span>:<small>…</small>}</span>;
+  return <span ref={element} className="asset-thumbnail">{url?<img alt="" src={url}/>:error?<span title={translate("Не удалось загрузить миниатюру")} onClick={e=>{e.stopPropagation();setRetry(v=>v+1);}}>{translate("Повторить")}</span>:<small>…</small>}</span>;
 }
 function ImagePreview({asset,context,close}:{asset:Asset;context:ImageLibraryContext;close():void}){
   const [url,setUrl]=useState<string>(),[error,setError]=useState(''),[zoom,setZoom]=useState<number|'fit'>('fit');
@@ -113,8 +114,8 @@ function ImagePreview({asset,context,close}:{asset:Asset;context:ImageLibraryCon
     return()=>{controller.abort();if(objectUrl)URL.revokeObjectURL(objectUrl);};
   },[asset.sha256,context.scope]);
   return <dialog ref={dialog} className="asset-preview-dialog" onCancel={e=>{e.preventDefault();close();}}>
-    <header className="asset-toolbar"><strong>{assetName(asset)}</strong><Button onClick={()=>setZoom('fit')}>Fit</Button><Button onClick={()=>setZoom(100)}>100%</Button><input aria-label="Масштаб изображения" type="range" min="10" max="300" value={zoom==='fit'?100:zoom} onChange={e=>setZoom(Number(e.currentTarget.value))}/><Button onClick={close}>Закрыть</Button></header>
-    <div className="asset-preview-body">{error?<p role="alert">{error}</p>:url?<img alt={assetName(asset)} src={url} style={zoom==='fit'?{maxWidth:'100%',maxHeight:'100%',objectFit:'contain'}:{width:Number(asset.width)*zoom/100,height:Number(asset.height)*zoom/100,maxWidth:'none'}}/>:<p>Загрузка…</p>}</div>
+    <header className="asset-toolbar"><strong>{assetName(asset)}</strong><Button onClick={()=>setZoom('fit')}>{translate("Fit")}</Button><Button onClick={()=>setZoom(100)}>100%</Button><input aria-label={translate("Масштаб изображения")} type="range" min="10" max="300" value={zoom==='fit'?100:zoom} onChange={e=>setZoom(Number(e.currentTarget.value))}/><Button onClick={close}>{translate("Закрыть")}</Button></header>
+    <div className="asset-preview-body">{error?<p role="alert">{error}</p>:url?<img alt={assetName(asset)} src={url} style={zoom==='fit'?{maxWidth:'100%',maxHeight:'100%',objectFit:'contain'}:{width:Number(asset.width)*zoom/100,height:Number(asset.height)*zoom/100,maxWidth:'none'}}/>:<p>{translate("Загрузка…")}</p>}</div>
   </dialog>;
 }
 export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInsert=false}:{context:ImageLibraryContext;active:boolean;canEdit:boolean;pick?:(id:string)=>void;allowed?:ReadonlySet<string>;insert?:(id:string)=>boolean;canInsert?:boolean}){
@@ -177,8 +178,8 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
     try{
       const result=await op.execute({request:context.request,signal:context.signal,isCurrent:()=>!context.signal.aborted&&scope.current.scope===context.scope,synchronize:ack=>context.synchronize(ack.revision)});
       if(result.kind==='confirmed'&&result.synchronization==='synced'){setEditRetry(undefined);setRetry(v=>v+1);}
-      else if(result.kind==='confirmed'||result.kind==='uncertain'){setEditRetry(op);setEditError('Повторите подтверждение операции.');}
-      else {setEditRetry(undefined);setEditError('error' in result?errorText(result.error):'Операция отклонена');}
+      else if(result.kind==='confirmed'||result.kind==='uncertain'){setEditRetry(op);setEditError(translate("Повторите подтверждение операции."));}
+      else {setEditRetry(undefined);setEditError('error' in result?errorText(result.error):translate("Операция отклонена"));}
     }catch(e){setEditError(errorText(e));setEditRetry(op);}finally{setEditBusy(false);}
   }
   function rename(names:Record<string,string>){
@@ -191,7 +192,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
   }
   function dragAsset(event:DragEvent,a:Asset){
     const dragged=selection.has(a.id)?[...selection]:[a.id];
-    startResourceDrag(event,{scope:context.scope,kind:'images',ids:dragged},dragged.length===1?assetName(a):dragged.length+' изображений');
+    startResourceDrag(event,{scope:context.scope,kind:'images',ids:dragged},dragged.length===1?assetName(a):dragged.length+translate(" изображений"));
   }
   async function removeSelected(){
     if(!canEdit||editBusy||busy||editRetry||preparing.current||!selected.length)return;
@@ -202,8 +203,8 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
       for(const a of selected){if(context.signal.aborted||scope.current.revision!==original)return;data[a.id]=await readUsage(a.id);}
       if(context.signal.aborted||scope.current.revision!==original)return;
       setReports(old=>({...old,...data}));allowed=selected.filter(a=>data[a.id]?.complete===true&&!data[a.id]?.usages.length).map(a=>a.id);
-      if(!allowed.length){setShowUsages(true);setEditError('Нет изображений с подтверждённым отсутствием зависимостей.');return;}
-      if(!(await requestConfirmation('Удалить '+allowed.length+' из '+selected.length+' выбранных изображений?\nБудут удалены только ресурсы без подтверждённых зависимостей.',{action:'Удалить'})))return;
+      if(!allowed.length){setShowUsages(true);setEditError(translate("Нет изображений с подтверждённым отсутствием зависимостей."));return;}
+      if(!(await requestConfirmation(translate("Удалить ")+allowed.length+translate(" из ")+selected.length+translate(" выбранных изображений?\nБудут удалены только ресурсы без подтверждённых зависимостей."),{action:translate("Удалить")})))return;
     }catch(e){setEditError(errorText(e));return;}finally{setEditBusy(false);}
     if(allowed.length&&!context.signal.aborted&&scope.current.revision===original)void mutate(prepareAssetDeletion(context.documentId,original,allowed));
   }
@@ -211,7 +212,7 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
     try{
       const original=context.revision,report=await readUsage(a.id);
       if(context.signal.aborted||scope.current.revision!==original)return;
-      if(await requestConfirmation('Заменить содержимое?\nИзменение затронет '+report.usages.length+' известных ссылок'+(report.complete?'':'; внешние использования могут быть не учтены')+'.',{action:'Заменить'})&&!context.signal.aborted&&scope.current.revision===original)
+      if(await requestConfirmation(translate("Заменить содержимое?\nИзменение затронет ")+report.usages.length+translate(" известных ссылок")+(report.complete?'':translate("; внешние использования могут быть не учтены"))+'.',{action:translate("Заменить")})&&!context.signal.aborted&&scope.current.revision===original)
         void mutate(prepareAssetReplacement(context.documentId,original,a.id,file));
     }catch(e){setEditError(errorText(e));}
   }
@@ -232,10 +233,10 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
         if(!current())return;if(item.state!=='ready'&&item.state!=='retry')continue;
         item.state='pending';setJobs([...next]);
         try{
-          const result=await item.operation.execute({request:context.request,signal,isCurrent:current,validate:ack=>{if(!ack.affectedIds.includes(item.assetId))throw Error('Некорректное подтверждение загрузки');},synchronize:ack=>context.synchronize(ack.revision)});
+          const result=await item.operation.execute({request:context.request,signal,isCurrent:current,validate:ack=>{if(!ack.affectedIds.includes(item.assetId))throw Error(translate("Некорректное подтверждение загрузки"));},synchronize:ack=>context.synchronize(ack.revision)});
           if(result.kind==='confirmed'&&result.synchronization==='synced'){item.state='done';item.message=undefined;}
-          else if(result.kind==='confirmed'||result.kind==='uncertain'){item.state='retry';item.message='Повторите подтверждение операции.';}
-          else {item.state='error';item.message='error' in result?errorText(result.error):'Импорт отклонён';}
+          else if(result.kind==='confirmed'||result.kind==='uncertain'){item.state='retry';item.message=translate("Повторите подтверждение операции.");}
+          else {item.state='error';item.message='error' in result?errorText(result.error):translate("Импорт отклонён");}
         }catch(e){item.state='retry';item.message=errorText(e);}
         if(visible())setJobs([...next]);
       }
@@ -255,8 +256,8 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
         if(existing){
           const dialog=importDialog.current;
           if(!dialog||context.signal.aborted)return;
-          const copy=await requestConfirmation('Такое изображение уже есть. Импортировать отдельную копию?',{
-            container:dialog,action:'Создать копию',cancelLabel:'Использовать существующее',destructive:false
+          const copy=await requestConfirmation(translate("Такое изображение уже есть. Импортировать отдельную копию?"),{
+            container:dialog,action:translate("Создать копию"),cancelLabel:translate("Использовать существующее"),destructive:false
           });
           if(!dialog.open||context.signal.aborted||scope.current.editable?.()===false)return;
           if(!copy){setSelection(new Set([existing]));continue;}
@@ -282,67 +283,67 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
       link.href=url;link.download=leafName(a)+'.'+(a.contentType==='image/jpeg'?'jpg':imageFormat(a).toLowerCase());link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch(e){if(!context.signal.aborted)setError(errorText(e));}
   }
-  const info=(a:Asset)=><><strong title={assetName(a)}>{relativeResourceName(assetName(a),'images',pathSegments(group))}</strong>{nameDiagnostics.has(a.id)&&<small role="status" title={nameDiagnostics.get(a.id)}>Конфликт пути</small>}<small>{imageFormat(a)} · {a.width} × {a.height}{a.isAnimated?' · Animation':''}</small></>;
-  return <section id={pick?undefined:"image-workspace"} className="token-workspace image-workspace" aria-label="Изображения" hidden={!active} onKeyDown={keys}
+  const info=(a:Asset)=><><strong title={assetName(a)}>{relativeResourceName(assetName(a),'images',pathSegments(group))}</strong>{nameDiagnostics.has(a.id)&&<small role="status" title={nameDiagnostics.get(a.id)}>{translate("Конфликт пути")}</small>}<small>{imageFormat(a)} · {a.width} × {a.height}{a.isAnimated?translate(" · Animation"):''}</small></>;
+  return <section id={pick?undefined:"image-workspace"} className="token-workspace image-workspace" aria-label={translate("Изображения")} hidden={!active} onKeyDown={keys}
     onPaste={e=>{if(!(e.target as HTMLElement).closest('input,textarea,[contenteditable=true]')&&canEdit&&!busy&&e.clipboardData.files.length){e.preventDefault();void files(e.clipboardData.files,group);}}}>
-    <h2 className="visually-hidden">Изображения</h2>
+    <h2 className="visually-hidden">{translate("Изображения")}</h2>
     <header className="asset-toolbar library-toolbar">
-      <Button className="primary-action" disabled={!canEdit||busy} onClick={()=>{setTargetGroup(group);setImportOpen(true);}}><Upload size={15}/>Импортировать</Button>
-      <TextInput aria-label="Поиск изображений" placeholder="Поиск изображений" value={search} onChange={e=>setSearch(e.currentTarget.value)}/>
-      <select aria-label="Использование" value={usageFilter} disabled={usageBusy} onChange={e=>{const value=e.currentTarget.value;if(value==='all')setUsageFilter('all');else if(value==='used'||value==='unused')void filterUsages(value);}}>
-        <option value="all">Использование: все</option><option value="used">Используемые</option><option value="unused">Неиспользуемые</option>
+      <Button className="primary-action" disabled={!canEdit||busy} onClick={()=>{setTargetGroup(group);setImportOpen(true);}}><Upload size={15}/>{translate("Импортировать")}</Button>
+      <TextInput aria-label={translate("Поиск изображений")} placeholder={translate("Поиск изображений")} value={search} onChange={e=>setSearch(e.currentTarget.value)}/>
+      <select aria-label={translate("Использование")} value={usageFilter} disabled={usageBusy} onChange={e=>{const value=e.currentTarget.value;if(value==='all')setUsageFilter('all');else if(value==='used'||value==='unused')void filterUsages(value);}}>
+        <option value="all">{translate("Использование: все")}</option><option value="used">{translate("Используемые")}</option><option value="unused">{translate("Неиспользуемые")}</option>
       </select>
-      <select aria-label="Формат" value={format} onChange={e=>setFormat(e.currentTarget.value)}><option value="">Все форматы</option>{[...new Set(images.map(a=>a.contentType))].sort().map(f=><option key={f} value={f}>{imageFormat(images.find(a=>a.contentType===f)!)}</option>)}</select>
-      <select aria-label="Сортировка" value={sort+':'+descending} onChange={e=>{const [key,reverse]=e.currentTarget.value.split(':');setSort(key as SortKey);setDescending(reverse==='true');}}>
-        {([['added','Сначала старые','Сначала новые'],['name','Имя: А → Я','Имя: Я → А'],['size','Размер файла ↑','Размер файла ↓'],['format','Формат ↑','Формат ↓'],['width','Ширина ↑','Ширина ↓'],['height','Высота ↑','Высота ↓']] as const).flatMap(([key,asc,desc])=>[<option key={key+':false'} value={key+':false'}>{asc}</option>,<option key={key+':true'} value={key+':true'}>{desc}</option>])}
+      <select aria-label={translate("Формат")} value={format} onChange={e=>setFormat(e.currentTarget.value)}><option value="">{translate("Все форматы")}</option>{[...new Set(images.map(a=>a.contentType))].sort().map(f=><option key={f} value={f}>{imageFormat(images.find(a=>a.contentType===f)!)}</option>)}</select>
+      <select aria-label={translate("Сортировка")} value={sort+':'+descending} onChange={e=>{const [key,reverse]=e.currentTarget.value.split(':');setSort(key as SortKey);setDescending(reverse==='true');}}>
+        {([['added',translate("Сначала старые"),translate("Сначала новые")],['name',translate("Имя: А → Я"),translate("Имя: Я → А")],['size',translate("Размер файла ↑"),translate("Размер файла ↓")],['format',translate("Формат ↑"),translate("Формат ↓")],['width',translate("Ширина ↑"),translate("Ширина ↓")],['height',translate("Высота ↑"),translate("Высота ↓")]] as const).flatMap(([key,asc,desc])=>[<option key={key+':false'} value={key+':false'}>{asc}</option>,<option key={key+':true'} value={key+':true'}>{desc}</option>])}
       </select>
-      <label className="asset-thumbnail-size">Размер миниатюр <input type="range" aria-label="Размер миниатюр" min="100" max="260" value={size} onChange={e=>setSize(Number(e.currentTarget.value))}/></label>
-      <select aria-label="Вид" value={list?'list':'grid'} onChange={e=>setList(e.currentTarget.value==='list')}><option value="grid">Сетка</option><option value="list">Список</option></select>
+      <label className="asset-thumbnail-size">{translate("Размер миниатюр ")}<input type="range" aria-label={translate("Размер миниатюр")} min="100" max="260" value={size} onChange={e=>setSize(Number(e.currentTarget.value))}/></label>
+      <select aria-label={translate("Вид")} value={list?'list':'grid'} onChange={e=>setList(e.currentTarget.value==='list')}><option value="grid">{translate("Сетка")}</option><option value="list">{translate("Список")}</option></select>
       <span className="library-toolbar-spacer"/>
-      <LibraryPopover label="Управление изображениями" trigger={<Ellipsis size={16}/>}>
-        {close=><><Button onClick={()=>{close();resetFilters();}}>Сбросить фильтры</Button><hr/>
-          <div className="asset-quota"><strong>Хранилище документа</strong><small>{images.length} изображений · {items.length}/{maxAssets} ресурсов</small><small>{formatBytes(bytes)} / 64 МиБ</small><meter aria-label="Квота ресурсов" max={maxDocumentBytes} value={bytes}/></div>
+      <LibraryPopover label={translate("Управление изображениями")} trigger={<Ellipsis size={16}/>}>
+        {close=><><Button onClick={()=>{close();resetFilters();}}>{translate("Сбросить фильтры")}</Button><hr/>
+          <div className="asset-quota"><strong>{translate("Хранилище документа")}</strong><small>{images.length}{translate(" изображений · ")}{items.length}/{maxAssets}{translate(" ресурсов")}</small><small>{formatBytes(bytes)}{translate(" / 64 МиБ")}</small><meter aria-label={translate("Квота ресурсов")} max={maxDocumentBytes} value={bytes}/></div>
         </>}
       </LibraryPopover>
     </header>
-    {(bytes>=maxDocumentBytes*.9||items.length>=maxAssets*.9)&&<small className="asset-quota-warning" role="status">Хранилище почти заполнено: {items.length}/{maxAssets} ресурсов · {formatBytes(bytes)} / 64 МиБ</small>}
-    {editError&&<p role="alert">{editError} {editRetry&&<Button disabled={editBusy||!canEdit} onClick={()=>void mutate(editRetry)}>Повторить</Button>}</p>}{error&&<p role="alert">{error} <Button onClick={()=>setRetry(v=>v+1)}>Повторить</Button></p>}{loading&&<small role="status">Обновление каталога…</small>}
+    {(bytes>=maxDocumentBytes*.9||items.length>=maxAssets*.9)&&<small className="asset-quota-warning" role="status">{translate("Хранилище почти заполнено: ")}{items.length}/{maxAssets}{translate(" ресурсов · ")}{formatBytes(bytes)}{translate(" / 64 МиБ")}</small>}
+    {editError&&<p role="alert">{editError} {editRetry&&<Button disabled={editBusy||!canEdit} onClick={()=>void mutate(editRetry)}>{translate("Повторить")}</Button>}</p>}{error&&<p role="alert">{error} <Button onClick={()=>setRetry(v=>v+1)}>{translate("Повторить")}</Button></p>}{loading&&<small role="status">{translate("Обновление каталога…")}</small>}
     <div className="token-workspace-grid">
       <aside className="asset-side">
       <ResourceFolderTree tree={tree} group={pathSegments(group)} collapsed={collapsed}
         toggle={key=>setCollapsed(old=>{const next=new Set(old);if(next.has(key))next.delete(key);else next.add(key);return next;})}
         select={parts=>{setGroup(folderPath(parts));setSelection(new Set());anchor.current=null;}}
-        rootLabel="Все изображения" kind="images" scope={context.scope} readOnly={!canEdit||busy||editBusy||!!editRetry}
+        rootLabel={translate("Все изображения")} kind="images" scope={context.scope} readOnly={!canEdit||busy||editBusy||!!editRetry}
         items={namedImages} explicitPaths={folderPaths} edit={editFolder}
         importFiles={(incoming,parts)=>void files(incoming,folderPath(parts))}/></aside>
-      <div className="asset-gallery" tabIndex={0} aria-label="Галерея изображений" onDragOver={e=>{if(canEdit&&!busy&&e.dataTransfer.types.includes('Files'))e.preventDefault();}} onDrop={e=>{if(canEdit&&!busy&&e.dataTransfer.files.length){e.preventDefault();files(e.dataTransfer.files,group);}}}>
-        {!visible.length&&!loading?<div className="asset-empty"><strong>{images.length?'Изображения не найдены':'В документе ещё нет изображений'}</strong>{canEdit&&!images.length&&<Button onClick={()=>{setTargetGroup(group);setImportOpen(true);}}>Импортировать или перетащить файлы сюда</Button>}</div>:
-        list?<table className="asset-list" style={{'--asset-list-thumbnail-width':size/2+'px'} as CSSProperties}><thead><tr>{['Миниатюра','Имя','Папка','Формат','Размеры','Размер файла'].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{visible.map(a=><tr key={a.id} draggable={canEdit&&!editBusy&&!busy&&!editRetry} onDragStart={e=>dragAsset(e,a)} onDragEnd={endResourceDrag} aria-selected={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><td><Thumbnail asset={a} context={context} cache={thumbnails}/></td><td><button type="button" title={assetName(a)} onClick={e=>{e.stopPropagation();choose(e,a.id);}}>{relativeResourceName(assetName(a),'images',pathSegments(group))}</button></td><td>{groupOf(a)||'—'}</td><td>{imageFormat(a)}</td><td>{a.width} × {a.height}</td><td>{formatBytes(Number(a.byteLength))}</td></tr>)}</tbody></table>:
+      <div className="asset-gallery" tabIndex={0} aria-label={translate("Галерея изображений")} onDragOver={e=>{if(canEdit&&!busy&&e.dataTransfer.types.includes('Files'))e.preventDefault();}} onDrop={e=>{if(canEdit&&!busy&&e.dataTransfer.files.length){e.preventDefault();files(e.dataTransfer.files,group);}}}>
+        {!visible.length&&!loading?<div className="asset-empty"><strong>{images.length?translate("Изображения не найдены"):translate("В документе ещё нет изображений")}</strong>{canEdit&&!images.length&&<Button onClick={()=>{setTargetGroup(group);setImportOpen(true);}}>{translate("Импортировать или перетащить файлы сюда")}</Button>}</div>:
+        list?<table className="asset-list" style={{'--asset-list-thumbnail-width':size/2+'px'} as CSSProperties}><thead><tr>{[translate("Миниатюра"),translate("Имя"),translate("Папка"),translate("Формат"),translate("Размеры"),translate("Размер файла")].map(h=><th key={h}>{h}</th>)}</tr></thead><tbody>{visible.map(a=><tr key={a.id} draggable={canEdit&&!editBusy&&!busy&&!editRetry} onDragStart={e=>dragAsset(e,a)} onDragEnd={endResourceDrag} aria-selected={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><td><Thumbnail asset={a} context={context} cache={thumbnails}/></td><td><button type="button" title={assetName(a)} onClick={e=>{e.stopPropagation();choose(e,a.id);}}>{relativeResourceName(assetName(a),'images',pathSegments(group))}</button></td><td>{groupOf(a)||'—'}</td><td>{imageFormat(a)}</td><td>{a.width} × {a.height}</td><td>{formatBytes(Number(a.byteLength))}</td></tr>)}</tbody></table>:
         <div className="asset-grid" style={{gridTemplateColumns:'repeat(auto-fill,minmax('+size+'px,1fr))'}}>{visible.map(a=><button type="button" key={a.id} className="asset-card" data-asset-id={a.id} draggable={canEdit&&!editBusy&&!busy&&!editRetry} onDragStart={e=>dragAsset(e,a)} onDragEnd={endResourceDrag} aria-pressed={selection.has(a.id)} onClick={e=>choose(e,a.id)} onDoubleClick={()=>setPreview(a.id)}><Thumbnail asset={a} context={context} cache={thumbnails}/>{info(a)}</button>)}</div>}
       </div>
-      <aside className="asset-side asset-properties" aria-label="Свойства изображения">
-        <div className="asset-properties-heading"><strong>Свойства</strong>{selected.length>0&&<LibraryPopover label="Действия с выбранными изображениями" trigger={<Ellipsis size={16}/>}>
+      <aside className="asset-side asset-properties" aria-label={translate("Свойства изображения")}>
+        <div className="asset-properties-heading"><strong>{translate("Свойства")}</strong>{selected.length>0&&<LibraryPopover label={translate("Действия с выбранными изображениями")} trigger={<Ellipsis size={16}/>}>
           {close=><>
-            {single&&<><Button onClick={()=>{close();void download(single);}}>Скачать оригинал</Button>
-              {canEdit&&<Button disabled={editBusy||busy||!!editRetry} onClick={()=>{close();replacementFile.current?.click();}}>Заменить содержимое</Button>}
-              <Button onClick={()=>{close();void navigator.clipboard.writeText(single.id);}}>Копировать Asset ID</Button>
+            {single&&<><Button onClick={()=>{close();void download(single);}}>{translate("Скачать оригинал")}</Button>
+              {canEdit&&<Button disabled={editBusy||busy||!!editRetry} onClick={()=>{close();replacementFile.current?.click();}}>{translate("Заменить содержимое")}</Button>}
+              <Button onClick={()=>{close();void navigator.clipboard.writeText(single.id);}}>{translate("Копировать Asset ID")}</Button>
             </>}
-            {canEdit&&<Button disabled={editBusy||busy||!!editRetry} onClick={()=>{close();void removeSelected();}}>Удалить</Button>}
+            {canEdit&&<Button disabled={editBusy||busy||!!editRetry} onClick={()=>{close();void removeSelected();}}>{translate("Удалить")}</Button>}
           </>}
         </LibraryPopover>}</div>
-        {single?<><div className="asset-name"><label>Имя{canEdit?<TextInput key={single.id+assetName(single)} defaultValue={assetName(single)} disabled={editBusy||!!editRetry} onBlur={e=>{const next=e.currentTarget.value.trim();if(next&&next!==assetName(single))rename({[single.id]:next});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=assetName(single);e.currentTarget.blur();}}}/>:<strong>{assetName(single)}</strong>}</label></div>
-          <dl><dt>Папка</dt><dd>{groupOf(single)||'Все изображения'}</dd>
-            {nameDiagnostics.has(single.id)&&<><dt>Диагностика</dt><dd role="alert">{nameDiagnostics.get(single.id)}</dd></>}
-            <dt>Формат</dt><dd>{imageFormat(single)}</dd><dt>Размеры</dt><dd>{single.width} × {single.height} px</dd>
-            <dt>Размер файла</dt><dd>{formatBytes(Number(single.byteLength))}</dd><dt>Анимация</dt><dd>{single.isAnimated?'Да':single.isAnimated===false?'Нет':'Не определена'}</dd>
+        {single?<><div className="asset-name"><label>{translate("Имя")}{canEdit?<TextInput key={single.id+assetName(single)} defaultValue={assetName(single)} disabled={editBusy||!!editRetry} onBlur={e=>{const next=e.currentTarget.value.trim();if(next&&next!==assetName(single))rename({[single.id]:next});}} onKeyDown={e=>{if(e.key==='Enter')e.currentTarget.blur();if(e.key==='Escape'){e.currentTarget.value=assetName(single);e.currentTarget.blur();}}}/>:<strong>{assetName(single)}</strong>}</label></div>
+          <dl><dt>{translate("Папка")}</dt><dd>{groupOf(single)||translate("Все изображения")}</dd>
+            {nameDiagnostics.has(single.id)&&<><dt>{translate("Диагностика")}</dt><dd role="alert">{nameDiagnostics.get(single.id)}</dd></>}
+            <dt>{translate("Формат")}</dt><dd>{imageFormat(single)}</dd><dt>{translate("Размеры")}</dt><dd>{single.width} × {single.height} px</dd>
+            <dt>{translate("Размер файла")}</dt><dd>{formatBytes(Number(single.byteLength))}</dd><dt>{translate("Анимация")}</dt><dd>{single.isAnimated?translate("Да"):single.isAnimated===false?translate("Нет"):translate("Не определена")}</dd>
           </dl>
-          {pick&&<Button className="primary-action" disabled={!!allowed&&!allowed.has(single.id)} onClick={()=>pick(single.id)}>Выбрать изображение</Button>}
-          {!pick&&insert&&canEdit&&<Button className="primary-action" disabled={!canInsert||busy||editBusy||!!editRetry} onClick={()=>{if(!insert(single.id))setEditError('Выберите редактируемый экран для вставки изображения.');}}>Вставить на холст</Button>}
-          <Button onClick={()=>setPreview(single.id)}>Открыть изображение</Button>
-          <Button aria-label="Найти использования" aria-expanded={showUsages} onClick={()=>setShowUsages(v=>!v)}>Использования · {singleReport?singleReport.usages.length+(singleReport.complete?'':'+'):'…'}</Button>
-          {showUsages&&singleReport&&<><small>{singleReport.complete?'Сохранённые ссылки':'Неполный список: возможны динамические ссылки'}</small><ul>{singleReport.usages.map((u,i)=><li key={i}>{u.label} · {u.kind} {u.property} {singleReport.targets?.[i]&&(singleReport.targets[i]?.nodeId||singleReport.targets[i]?.datasetId)&&!pick&&<Button onClick={()=>context.navigateUsage?.(singleReport.targets[i]!)}>Перейти</Button>}</li>)}</ul></>}
-          {canEdit&&<input hidden ref={replacementFile} aria-label="Заменить содержимое" disabled={editBusy||busy||!!editRetry} type="file" accept="image/*,.apng,.svg" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void replace(single,file);e.currentTarget.value='';}}/>}
-        </>:selected.length?<p>{selected.length} изображений · {formatBytes(selected.reduce((sum,a)=>sum+Number(a.byteLength),0))}</p>:<p>Выберите изображение</p>}
+          {pick&&<Button className="primary-action" disabled={!!allowed&&!allowed.has(single.id)} onClick={()=>pick(single.id)}>{translate("Выбрать изображение")}</Button>}
+          {!pick&&insert&&canEdit&&<Button className="primary-action" disabled={!canInsert||busy||editBusy||!!editRetry} onClick={()=>{if(!insert(single.id))setEditError(translate("Выберите редактируемый экран для вставки изображения."));}}>{translate("Вставить на холст")}</Button>}
+          <Button onClick={()=>setPreview(single.id)}>{translate("Открыть изображение")}</Button>
+          <Button aria-label={translate("Найти использования")} aria-expanded={showUsages} onClick={()=>setShowUsages(v=>!v)}>{translate("Использования · ")}{singleReport?singleReport.usages.length+(singleReport.complete?'':'+'):'…'}</Button>
+          {showUsages&&singleReport&&<><small>{singleReport.complete?translate("Сохранённые ссылки"):translate("Неполный список: возможны динамические ссылки")}</small><ul>{singleReport.usages.map((u,i)=><li key={i}>{u.label} · {u.kind} {u.property} {singleReport.targets?.[i]&&(singleReport.targets[i]?.nodeId||singleReport.targets[i]?.datasetId)&&!pick&&<Button onClick={()=>context.navigateUsage?.(singleReport.targets[i]!)}>{translate("Перейти")}</Button>}</li>)}</ul></>}
+          {canEdit&&<input hidden ref={replacementFile} aria-label={translate("Заменить содержимое")} disabled={editBusy||busy||!!editRetry} type="file" accept="image/*,.apng,.svg" onChange={e=>{const file=e.currentTarget.files?.[0];if(file)void replace(single,file);e.currentTarget.value='';}}/>}
+        </>:selected.length?<p>{selected.length}{translate(" изображений · ")}{formatBytes(selected.reduce((sum,a)=>sum+Number(a.byteLength),0))}</p>:<p>{translate("Выберите изображение")}</p>}
       </aside>
     </div>
     <dialog ref={importDialog} className="asset-import-dialog" onCancel={e=>{
@@ -350,12 +351,12 @@ export function ImageLibrary({context,active,canEdit,pick,allowed,insert,canInse
       if(e.target!==e.currentTarget)return;
       e.preventDefault();setImportOpen(false);
     }}>
-      <header className="asset-toolbar"><h2>Импорт изображений</h2><Button onClick={()=>setImportOpen(false)}>Закрыть</Button>{busy&&<Button onClick={()=>importController.current?.abort()}>Отменить загрузку</Button>}</header>
-      <label>Целевая папка <TextInput value={targetGroup} disabled={busy} onChange={e=>setTargetGroup(e.currentTarget.value)}/></label>
-      <div className="asset-toolbar">{(['Files','URL','SVG source'] as const).map(m=><Button key={m} disabled={busy} aria-pressed={mode===m} onClick={()=>{setMode(m);setSource('');}}>{m}</Button>)}</div>
-      {mode==='Files'?<div className="asset-empty" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();files(e.dataTransfer.files);}}><label>Выбрать или перетащить файлы<input type="file" multiple accept="image/png,image/apng,image/jpeg,image/gif,image/webp,image/svg+xml,.apng" disabled={busy||!canEdit} onChange={e=>{if(e.currentTarget.files)files(e.currentTarget.files);e.currentTarget.value='';}}/></label></div>:<><textarea aria-label={mode} rows={mode==='URL'?2:8} value={source} disabled={busy} onChange={e=>setSource(e.currentTarget.value)}/><Button disabled={!canEdit||busy||!source.trim()} onClick={importSource}>Импортировать</Button></>}
-      <ul aria-label="Результаты импорта">{jobs.map(job=><li data-upload-status={job.state} key={job.operation.commandId}>{job.name}: {({ready:'Ожидание',pending:'Загрузка',done:'Импортировано',retry:'Требуется повтор',error:'Ошибка'})[job.state]} {job.message}</li>)}</ul>
-      {jobs.some(j=>j.state==='retry'||j.state==='ready')&&<Button disabled={busy||!canEdit} onClick={()=>void runJobs(jobs)}>Повторить неподтверждённые операции</Button>}
+      <header className="asset-toolbar"><h2>{translate("Импорт изображений")}</h2><Button onClick={()=>setImportOpen(false)}>{translate("Закрыть")}</Button>{busy&&<Button onClick={()=>importController.current?.abort()}>{translate("Отменить загрузку")}</Button>}</header>
+      <label>{translate("Целевая папка ")}<TextInput value={targetGroup} disabled={busy} onChange={e=>setTargetGroup(e.currentTarget.value)}/></label>
+      <div className="asset-toolbar">{(['Files','URL','SVG source'] as const).map(m=><Button key={m} disabled={busy} aria-pressed={mode===m} onClick={()=>{setMode(m);setSource('');}}>{translate(m)}</Button>)}</div>
+      {mode==='Files'?<div className="asset-empty" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();files(e.dataTransfer.files);}}><label>{translate("Выбрать или перетащить файлы")}<input type="file" multiple accept="image/png,image/apng,image/jpeg,image/gif,image/webp,image/svg+xml,.apng" disabled={busy||!canEdit} onChange={e=>{if(e.currentTarget.files)files(e.currentTarget.files);e.currentTarget.value='';}}/></label></div>:<><textarea aria-label={translate(mode)} rows={mode==='URL'?2:8} value={source} disabled={busy} onChange={e=>setSource(e.currentTarget.value)}/><Button disabled={!canEdit||busy||!source.trim()} onClick={importSource}>{translate("Импортировать")}</Button></>}
+      <ul aria-label={translate("Результаты импорта")}>{jobs.map(job=><li data-upload-status={job.state} key={job.operation.commandId}>{job.name}: {({ready:translate("Ожидание"),pending:translate("Загрузка"),done:translate("Импортировано"),retry:translate("Требуется повтор"),error:translate("Ошибка")})[job.state]} {job.message}</li>)}</ul>
+      {jobs.some(j=>j.state==='retry'||j.state==='ready')&&<Button disabled={busy||!canEdit} onClick={()=>void runJobs(jobs)}>{translate("Повторить неподтверждённые операции")}</Button>}
     </dialog>
     {active&&previewAsset&&<ImagePreview key={previewAsset.sha256} asset={previewAsset} context={context} close={()=>setPreview(null)}/>}
   </section>;

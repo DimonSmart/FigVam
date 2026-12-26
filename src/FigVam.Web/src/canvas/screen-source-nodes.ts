@@ -1,3 +1,4 @@
+import { t as translate } from "../i18n/language";
 import type { ApiClient } from '../api/api-client';
 import { array, requiredRecord, text } from '../api/decode';
 import type { CanvasNode } from './canvas-model';
@@ -28,7 +29,7 @@ export async function readScreenSourceNodes(request: ApiClient, documentId: stri
     if (text(page.documentId).toLowerCase() !== documentId.toLowerCase() || page.revision !== revision ||
       page.offset !== nodes.length || typeof page.total !== 'number' || !Number.isSafeInteger(page.total) ||
       page.total < 0 || (total !== undefined && total !== page.total)) {
-      throw new TypeError('Некорректный список слоёв.');
+      throw new TypeError(translate("Некорректный список слоёв."));
     }
     total = page.total;
     const batch = array(page.items, value => {
@@ -36,7 +37,7 @@ export async function readScreenSourceNodes(request: ApiClient, documentId: stri
       const count = item.childCount;
       if (requiredRecord(value).type !== 'node' || count === undefined || !Number.isSafeInteger(count) || count < 0 ||
         item.id === screenId || byId.has(item.id) || (item.parentId !== screenId && !byId.has(item.parentId))) {
-        throw new TypeError('Некорректная структура слоёв.');
+        throw new TypeError(translate("Некорректная структура слоёв."));
       }
       const rawTag=includeTags?requiredRecord(value).semanticKey:undefined;
       const source = { ...item, childCount: count, ...(typeof rawTag==='string'?{tag:rawTag}:{}) };
@@ -45,10 +46,10 @@ export async function readScreenSourceNodes(request: ApiClient, documentId: stri
       return source;
     });
     if (batch.length > 100 || nodes.length + batch.length > total || (!batch.length && nodes.length < total))
-      throw new TypeError('Не удалось загрузить полный список слоёв.');
+      throw new TypeError(translate("Не удалось загрузить полный список слоёв."));
     nodes.push(...batch);
   } while (nodes.length < total);
   if (nodes.some(item => item.childCount !== (childCounts.get(item.id) ?? 0)))
-    throw new TypeError('Некорректная структура слоёв.');
+    throw new TypeError(translate("Некорректная структура слоёв."));
   return nodes;
 }
