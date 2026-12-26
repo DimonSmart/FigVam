@@ -142,6 +142,75 @@ public sealed class DocumentPreviewTests
             n.DisclosureVisualPart?.Role == role || n.DisclosurePart?.Role == role).Id);
 
     [Theory]
+    [InlineData(false, TokenTheme.Light)]
+    [InlineData(false, TokenTheme.Dark)]
+    [InlineData(true, TokenTheme.Light)]
+    [InlineData(true, TokenTheme.Dark)]
+    public async Task RequiredSelectHidesClearRoleAndReclaimsItsSpace(bool editableTemplate, TokenTheme theme)
+    {
+        var screen = Guid.NewGuid(); var owner = Guid.NewGuid(); var page = Guid.NewGuid();
+        var profile = new VisualNodeProfile();
+        var document = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])],
+            [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, owner, "Select");
+        document = document with { Nodes = document.Nodes.Select(n => n.Id != owner ? n : n with
+        {
+            Properties = n.Properties.SetItem("width", new NodeNumberValue(220))
+                .SetItem("options", new NodeStringValue("a=Alpha\nb=Beta"))
+                .SetItem("value", new NodeStringValue("a"))
+        }).ToArray() };
+        if (editableTemplate)
+            document = DefaultDisclosureTemplate.CreateEditableCopy(document, owner, Guid.NewGuid(), profile);
+
+        foreach (var allowEmpty in new[] { false, true })
+        {
+            var authored = document with { Nodes = document.Nodes.Select(n => n.Id != owner ? n : n with
+            { Properties = n.Properties.SetItem("allowEmpty", new NodeBooleanValue(allowEmpty)) }).ToArray() };
+            var original = JsonSerializer.Serialize(authored);
+            Assert.Empty(DocumentStructureValidator.Validate(authored, profile));
+            var diagnostics = new List<LayoutDiagnostic>();
+            var design = PreviewTreeProjection.Expand(authored, screen, profile, null, theme, diagnostics,
+                new PreviewProjectionOptions { ExpandComponents = false, ExpandDesignComponents = true });
+            Assert.Empty(diagnostics);
+            var designTrigger = Assert.Single(design.Nodes, n => n.DisclosurePart is { Role: "Trigger" });
+            var designClear = Assert.Single(design.Nodes, n => n.DisclosurePart is { Role: "ClearButton" });
+            Assert.Equal(allowEmpty, designClear.DisclosurePart!.Enabled);
+            Assert.Equal(allowEmpty, designClear.Properties.GetValueOrDefault("visible") is not NodeBooleanValue { Value: false });
+            var designLayout = DocumentScreenLayout.Calculate(design, screen, profile, theme: theme, projectControls: false);
+            Assert.Empty(designLayout.Diagnostics);
+            Assert.Equal(allowEmpty ? 188d : 220d, designLayout.Boxes.Single(b => b.ObjectId == designTrigger.Id).Bounds.Width, 6);
+
+            var created = await new DocumentPreviewFactory(new Authorization(), new Reader(authored), profile, new NoRemoteReader())
+                .CreateAsync(authored.Id, 7, new(screen, null, null, theme, new(800, 600)), new("viewer"));
+            Assert.Equal("OK", created.Code);
+            var preview = created.Preview!;
+            var layout = preview.Data.ReadSessionLayout(preview.Session, 7, screen, null, 0, 100);
+            Assert.Equal("OK", layout.Code);
+            Assert.Empty(layout.Response!.Diagnostics);
+            var trigger = Assert.Single(layout.Response.RenderNodes!, n => n.DisclosurePart is { Role: "Trigger" });
+            var clearParts = layout.Response.RenderNodes!.Where(n => n.DisclosurePart is { Role: "ClearButton" });
+            Assert.Equal(allowEmpty ? 1 : 0, clearParts.Count());
+            Assert.Equal(allowEmpty ? 188d : 220d, layout.Response.Boxes.Single(b => b.ObjectId == trigger.Id).Bounds.Width, 6);
+
+            preview = Interact(preview, new(owner, "Click", Role: "Trigger"));
+            preview = Interact(preview, new(owner, "Click", Role: "OptionItem", PartKey: "b"));
+            Assert.Equal("b", preview.Session.Values[owner]);
+            if (allowEmpty)
+            {
+                preview = Interact(preview, new(owner, "Click", Role: "ClearButton"));
+                Assert.Equal("", preview.Session.Values[owner]);
+            }
+            else
+            {
+                var error = Assert.Throws<PreviewInteractionException>(() => Interact(preview, new(owner, "Click", Role: "ClearButton")));
+                Assert.Equal("CONTROL_ROLE_NOT_FOUND", error.Code);
+                Assert.Equal("b", preview.Session.Values[owner]);
+            }
+            Assert.Equal(original, JsonSerializer.Serialize(authored));
+        }
+    }
+
+    [Theory]
     [InlineData(1, false)]
     [InlineData(3, false)]
     [InlineData(100, false)]
