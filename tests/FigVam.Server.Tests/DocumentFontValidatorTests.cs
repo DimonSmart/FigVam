@@ -37,8 +37,36 @@ public sealed class DocumentFontValidatorTests
         Assert.False(DocumentFontValidator.IsValid([family], []));
         Assert.False(DocumentFontValidator.IsValid([family with { Faces = [] }], []));
         Assert.False(DocumentFontValidator.IsValid([family with { Id = face.Id }], []));
-        var png = new DocumentAsset(face.AssetId, "image/png", new string('a', 64), 100, 1, 1);
+        var png = new DocumentAsset(face.AssetId!.Value, "image/png", new string('a', 64), 100, 1, 1);
         Assert.False(DocumentFontValidator.IsValid([family], [png]));
         Assert.True(DocumentFontValidator.IsValid([], [png]));
+    }
+    [Theory]
+    [InlineData("https://fonts.gstatic.com/s/oswald/v57/TK3_WkUHHAIjg75cFRf3bXL8LICs1_FvsUZiZQ.woff2", true)]
+    [InlineData("http://fonts.gstatic.com/s/a/v1/b.woff2", false)]
+    [InlineData("https://fonts.gstatic.com.evil.example/s/a/v1/b.woff2", false)]
+    [InlineData("https://fonts.gstatic.com@127.0.0.1/s/a/v1/b.woff2", false)]
+    [InlineData("https://fonts.gstatic.com:443/s/a/v1/b.woff2", false)]
+    [InlineData("https://fonts.gstatic.com/s/a/v1/b.woff2?secret=x", false)]
+    [InlineData("https://fonts.gstatic.com/s/a/v1/../b.woff2", false)]
+    [InlineData("https://fonts.gstatic.com/s/a/v1/b.woff2#x", false)]
+    [InlineData("https://fonts.gstatic.com/s/a/v1/b.woff2\\n", false)]
+    [InlineData("https://fonts.googleapis.com/css2?family=Oswald", false)]
+    public void ExternalSourcesAreStrictlyAllowlisted(string url, bool accepted) =>
+        Assert.Equal(accepted, ExternalFontSource.IsAllowed(url));
+
+    [Fact]
+    public void ExternalFacesRequireNoAssetAndShareExistingWeightAndFaceLimits()
+    {
+        const string url = "https://fonts.gstatic.com/s/oswald/v57/TK3_WkUHHAIjg75cFRf3bXL8LICs1_FvsUZiZQ.woff2";
+        var face = new DocumentFontFace(Guid.NewGuid(), null, "Regular", 400, 400, DocumentFontStyle.Normal, url);
+        var family = new DocumentFontFamily(Guid.NewGuid(), "Oswald", [face]);
+        Assert.True(DocumentFontValidator.IsValid([family], []));
+        Assert.False(DocumentFontValidator.IsValid([family with { Faces = [face with { AssetId = Guid.NewGuid() }] }], []));
+        Assert.False(DocumentFontValidator.IsValid([family with { Faces = [face with { ExternalUrl = null }] }], []));
+        Assert.False(DocumentFontValidator.IsValid([family with { Faces = [face, face with { Id = Guid.NewGuid() }] }], []));
+        var tooMany = Enumerable.Range(1, DocumentFontValidator.MaxExternalFaces + 1).Select(i =>
+            new DocumentFontFamily(Guid.NewGuid(), "Family " + i, [face with { Id = Guid.NewGuid() }])).ToArray();
+        Assert.False(DocumentFontValidator.IsValid(tooMany, []));
     }
 }

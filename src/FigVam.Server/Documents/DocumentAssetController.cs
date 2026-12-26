@@ -9,6 +9,7 @@ namespace FigVam.Server.Documents;
 
 public sealed record ImportImageRequest(Guid CommandId, string Url, string? ContentType = null, string? Name = null);
 public sealed record UpdateImageAssetMetadataRequest(Guid CommandId, long ExpectedRevision, IReadOnlyDictionary<Guid, string> Names);
+public sealed record SetExternalFontFaceRequest(Guid CommandId, long ExpectedRevision, FontUploadMetadata Font, [property: System.Text.Json.Serialization.JsonRequired] string? ExternalUrl);
 public sealed record DeleteImageAssetsRequest(Guid CommandId, long ExpectedRevision, IReadOnlyList<Guid> AssetIds);
 
 [ApiController, Authorize, Route("api/v1/documents/{documentId}/assets")]
@@ -74,6 +75,17 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         var result = await handler.HandleAsync(new UploadDocumentAssetCommand(
             documentId, commandId, assetId, contentType.MediaType.ToString().ToLowerInvariant(), body.ToArray(), Font: font), actor, ct);
         return CommandResultResponse(result, documentId, commandId);
+    }
+
+    [HttpPost("external-font"), RequestSizeLimit(16384)]
+    [ProducesResponseType<CommandResponse>(200)]
+    [EndpointSummary("Register, replace or remove an external font face without storing font bytes")]
+    [EndpointDescription("Only direct versioned HTTPS fonts.gstatic.com WOFF2 URLs are supported. Explicit null removes an existing external face. Editor or Owner required; expectedRevision is required.")]
+    public async Task<IActionResult> SetExternalFont(Guid documentId, SetExternalFontFaceRequest request, CancellationToken ct)
+    {
+        var result = await handler.HandleAsync(new SetExternalFontFaceCommand(documentId, request.CommandId,
+            request.ExpectedRevision, request.Font, request.ExternalUrl), User.GetDocumentActor(), ct);
+        return CommandResultResponse(result, documentId, request.CommandId);
     }
 
     [HttpPost("{assetId}/import"), RequestSizeLimit(16384)]
@@ -152,7 +164,7 @@ public sealed class DocumentAssetController(IDocumentCommandHandler handler, IDo
         var status = code switch
         {
             "FORBIDDEN" => 403,
-            "DOCUMENT_NOT_FOUND" or "ASSET_NOT_FOUND" or "VERSION_NOT_FOUND" or "REVISION_UNAVAILABLE" => 404,
+            "DOCUMENT_NOT_FOUND" or "ASSET_NOT_FOUND" or "FONT_FACE_NOT_FOUND" or "VERSION_NOT_FOUND" or "REVISION_UNAVAILABLE" => 404,
             "STORAGE_QUOTA_EXCEEDED" or "RESOURCE_FOLDER_CONFLICT" or "DUPLICATE_ID" or "ASSET_LIMIT_EXCEEDED" or "COMMAND_ID_IN_USE" or "REVISION_CONFLICT" or "DUPLICATE_ASSET_NAME" or "ASSET_IN_USE" => 409,
             "ASSET_TOO_LARGE" => 413,
             "ASSET_CONTENT_UNAVAILABLE" => 500,

@@ -81,6 +81,37 @@ public sealed class ExternalImageDownloaderTests
     }
 
     [Fact]
+    public async Task ExternalFontDownloadNeverFollowsRedirectOrWrongCors()
+    {
+        const string url = "https://fonts.gstatic.com/s/oswald/v57/TK3_WkUHHAIjg75cFRf3bXL8LICs1_FvsUZiZQ.woff2";
+        int calls = 0;
+        using var downloader = new ExternalImageDownloader(new Handler((request, _) =>
+        {
+            calls++;
+            Assert.Equal(url, request.RequestUri!.AbsoluteUri);
+            Assert.Null(request.Headers.Authorization);
+            Assert.False(request.Headers.Contains("Cookie"));
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Redirect)
+            { Headers = { Location = new Uri("https://fonts.gstatic.com/s/a/v1/b.woff2") } });
+        }));
+        Assert.NotEqual("OK", (await downloader.DownloadFontAsync(url, default)).Code);
+        Assert.Equal("INVALID_EXTERNAL_FONT_URL", (await downloader.DownloadFontAsync("https://127.0.0.1/x.woff2", default)).Code);
+        Assert.Equal(1, calls);
+        using var noCors = new ExternalImageDownloader(new Handler((_, _) =>
+            Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("font/woff2") } } })));
+        Assert.NotEqual("OK", (await noCors.DownloadFontAsync(url, default)).Code);
+        using var valid = new ExternalImageDownloader(new Handler((_, _) =>
+        {
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new ByteArrayContent([1, 2, 3]) { Headers = { ContentType = new("font/woff2") } } };
+            response.Headers.Add("Access-Control-Allow-Origin", "*");
+            return Task.FromResult(response);
+        }));
+        Assert.Equal(new byte[] { 1, 2, 3 }, (await valid.DownloadFontAsync(url, default)).Content);
+    }
+
+    [Fact]
     public async Task OriginalBytesSurviveDownloadRegardlessOfMediaType()
     {
         var original = DocumentAssetTests.Png();

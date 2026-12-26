@@ -1,23 +1,33 @@
+import { readExternalFont, validExternalFontUrl } from './external-font';
+
 export type DocumentFontStyle = 'normal' | 'italic';
 export type FontContentType = 'font/woff2' | 'font/woff' | 'font/ttf' | 'font/otf';
 
-export interface DocumentFontFace {
+interface FontFaceDescriptor {
   id: string;
-  assetId: string;
-  sha256: string;
-  contentType: FontContentType;
-  byteLength: number;
   weightFrom: number;
   weightTo: number;
   style: DocumentFontStyle;
 }
+export interface UploadedFontFace extends FontFaceDescriptor {
+  assetId: string;
+  sha256: string;
+  contentType: FontContentType;
+  byteLength: number;
+  externalUrl?: never;
+}
+export interface ExternalFontFace extends FontFaceDescriptor {
+  externalUrl: string;
+  assetId?: never;
+}
+export type DocumentFontFace = UploadedFontFace | ExternalFontFace;
 
 export interface DocumentFontFamily {
   id: string;
   faces: readonly DocumentFontFace[];
 }
 
-export type FontAssetLoader = (face: DocumentFontFace, signal: AbortSignal) => Promise<ArrayBuffer>;
+export type FontAssetLoader = (face: UploadedFontFace, signal: AbortSignal) => Promise<ArrayBuffer>;
 type FaceFactory = (family: string, bytes: ArrayBuffer, descriptors: FontFaceDescriptors) => FontFace;
 type FontSet = Pick<FontFaceSet, 'add' | 'delete'>;
 
@@ -45,10 +55,16 @@ function id(value: string): string {
 }
 
 function validate(face: DocumentFontFace): void {
-  id(face.id); id(face.assetId);
-  if (!hash.test(face.sha256) || !formats.has(face.contentType) ||
-      !Number.isInteger(face.byteLength) || face.byteLength < 1 || face.byteLength > 5 * 1024 * 1024 ||
-      !Number.isInteger(face.weightFrom) || !Number.isInteger(face.weightTo) ||
+  id(face.id);
+  if (face.externalUrl !== undefined) {
+    if (face.assetId !== undefined || !validExternalFontUrl(face.externalUrl)) throw new TypeError('Invalid external font face');
+  } else {
+    id(face.assetId);
+    if (!hash.test(face.sha256) || !formats.has(face.contentType) ||
+      !Number.isInteger(face.byteLength) || face.byteLength < 1 || face.byteLength > 5 * 1024 * 1024)
+      throw new TypeError('Invalid uploaded font face');
+  }
+  if (!Number.isInteger(face.weightFrom) || !Number.isInteger(face.weightTo) ||
       face.weightFrom < 1 || face.weightTo > 1000 || face.weightFrom > face.weightTo ||
       (face.style !== 'normal' && face.style !== 'italic')) throw new TypeError('Invalid font face');
 }
@@ -63,7 +79,10 @@ function identity(documentId: string, family: DocumentFontFamily): { key: string
   const faces = [...family.faces].sort((a, b) => a.id.localeCompare(b.id));
   const composition = faces.map(face => {
     validate(face);
-    return [id(face.id), id(face.assetId), face.sha256, face.contentType.slice(5), face.byteLength, face.weightFrom, face.weightTo, face.style].join('-');
+    const source = face.externalUrl !== undefined
+      ? ['external', Array.from(face.externalUrl, c => c.charCodeAt(0).toString(16)).join('')]
+      : [id(face.assetId), face.sha256, face.contentType.slice(5), face.byteLength];
+    return [id(face.id), ...source, face.weightFrom, face.weightTo, face.style].join('-');
   }).join('--');
   const key = id(documentId) + '-' + id(family.id) + '--' + composition;
   return { key, cssName: 'figvam-font-' + key };
@@ -86,7 +105,7 @@ export class DocumentFontRegistry {
   replace(documentId: string, families: readonly DocumentFontFamily[], loader = this.loader): void {
     id(documentId);
     if (families.length > 64) throw new TypeError('Too many font families');
-    let count = 0, bytes = 0;
+    let count = 0, bytes = 0, externalCount = 0;
     const seen = new Set<string>();
     const hashes = new Set<string>();
     const next = new Map<string, Entry>();
@@ -97,11 +116,16 @@ export class DocumentFontRegistry {
       const snapshot = { id: familyId, faces: family.faces.map(face => ({ ...face })) };
       const { key, cssName } = identity(documentId, snapshot);
       for (const face of snapshot.faces) {
-        bytes += face.byteLength;
-        if (++count > 128 || bytes > 32 * 1024 * 1024 || seen.has(id(face.id)) || seen.has(id(face.assetId)) ||
-            id(face.id) === id(face.assetId) || hashes.has(face.sha256))
-          throw new TypeError('Invalid font manifest');
-        seen.add(id(face.id)); seen.add(id(face.assetId)); hashes.add(face.sha256);
+        if (++count > 128 || seen.has(id(face.id))) throw new TypeError('Invalid font manifest');
+        seen.add(id(face.id));
+        if (face.externalUrl !== undefined) {
+          if (++externalCount > 8) throw new TypeError('Too many external font faces');
+        } else {
+          bytes += face.byteLength;
+          if (bytes > 32 * 1024 * 1024 || seen.has(id(face.assetId)) || hashes.has(face.sha256))
+            throw new TypeError('Invalid font manifest');
+          seen.add(id(face.assetId)); hashes.add(face.sha256);
+        }
       }
       const previous = this.entries.get(familyId);
       next.set(familyId, previous?.key === key ? previous :
@@ -138,9 +162,9 @@ export class DocumentFontRegistry {
       // registration operations running after a single face fails.
       for (const descriptor of entry.family.faces) {
         if (signal.aborted) throw cancelled();
-        const bytes = await loader(descriptor, signal);
+        const bytes = descriptor.externalUrl !== undefined ? await readExternalFont(descriptor.externalUrl, signal) : await loader(descriptor, signal);
         if (signal.aborted) throw cancelled();
-        if (bytes.byteLength !== descriptor.byteLength) throw new Error('Font content length mismatch');
+        if (descriptor.externalUrl === undefined && bytes.byteLength !== descriptor.byteLength) throw new Error('Font content length mismatch');
         const face = this.createFace(entry.cssName, bytes, { weight: weight(descriptor), style: descriptor.style });
         await face.load();
         if (signal.aborted) throw cancelled();

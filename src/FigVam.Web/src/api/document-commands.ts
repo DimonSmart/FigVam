@@ -123,6 +123,15 @@ export function prepareFontUpload(documentId:string, file:File, contentType:Font
   const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/assets/'+crypto.randomUUID()+'/font?'+query;
   return preparedOperation(documentId,'upload-asset',commandId,path,()=>({method:'PUT',headers:{'Content-Type':contentType},body:file}));
 }
+export function prepareExternalFont(documentId:string, expectedRevision:number, externalUrl:string|null, font:{
+  familyId:string;familyName:string;faceId:string;faceName:string;weightFrom:number;weightTo:number;style:'normal'|'italic';
+},commandId=crypto.randomUUID()){
+  type Body=paths['/api/v1/documents/{documentId}/assets/external-font']['post']['requestBody']['content']['application/json'];
+  const body:Body={commandId,expectedRevision,externalUrl,font:{...font,style:font.style==='italic'?1:0}};
+  const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/assets/external-font';
+  const payload=JSON.stringify(body);
+  return preparedOperation(documentId,'upload-asset',commandId,path,()=>({method:'POST',body:payload}));
+}
 export function prepareAssetImport(documentId: string, assetId: string, url: string, commandId: string = crypto.randomUUID(), name?:string) {
   type ImportBody = paths['/api/v1/documents/{documentId}/assets/{assetId}/import']['post']['requestBody']['content']['application/json'];
   const body: ImportBody = {commandId, url,...(name?{name}:{})};

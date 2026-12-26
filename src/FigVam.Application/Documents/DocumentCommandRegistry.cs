@@ -47,6 +47,8 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<ReplaceImageAssetCommand>("ReplaceImageAsset", DocumentCommandChannel.Single,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<SetExternalFontFaceCommand>("SetExternalFontFace", DocumentCommandChannel.Single,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<UploadDocumentAssetCommand>("UploadDocumentAsset", DocumentCommandChannel.Single,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<CreateVariableCommand>("CreateVariable", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,

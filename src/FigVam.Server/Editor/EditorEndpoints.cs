@@ -1,3 +1,5 @@
+using FigVam.Domain.Documents;
+
 namespace FigVam.Server.Editor;
 
 public static class EditorEndpoints
@@ -12,7 +14,8 @@ public static class EditorEndpoints
                 context.Response.Headers.XContentTypeOptions = "nosniff";
                 context.Response.Headers["Referrer-Policy"] = "no-referrer";
                 // react-colorful 5.9.0 injects one static stylesheet. Permit only that exact stylesheet.
-                context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-I2px+fnpbN4E5+Djrj7aoTIyq9yyREkuVl19f4Sye9A='; connect-src 'self'; img-src 'self' blob: data:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+                var fonts = route == "/documents/{documentId:guid}" ? " " + ExternalFontSource.Origin : "";
+                context.Response.Headers.ContentSecurityPolicy = "default-src 'none'; script-src 'self'; style-src 'self' 'sha256-I2px+fnpbN4E5+Djrj7aoTIyq9yyREkuVl19f4Sye9A='; connect-src 'self'" + fonts + "; img-src 'self' blob: data:; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
                 return Results.File(Path.Combine(AppContext.BaseDirectory, "wwwroot", name), contentType);
             }).AllowAnonymous().DisableRateLimiting().ExcludeFromDescription();
         }

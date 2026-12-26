@@ -34,7 +34,7 @@ function readScopedValues(p:Record<string,unknown>):Record<string,string|null>{
 interface Playback {scopedValues:Record<string,string|null>;surfaces:SurfacePresentation[];overlayInstances:{id:string;triggerNodeId:string;anchorNodeId:string|null;parentId:string|null;configuration:Record<string,unknown>|null}[];redactedValueIds:string[];selection:{screenId:string;datasetId:string|null;variantId:string|null};overlays:string[];values:Record<string,string|null>;splitRatios:Record<string,number>;canGoBack:boolean}
 interface Asset {id:string;width:number;height:number;contentType?:string}
 interface Style {id:string;name:string;type:number|string;fields:Record<string,NodePropertyValue>;basedOnStyleId:string|null}
-interface Resources {fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
+interface Resources {fontDiagnostics?: string[];fontFamilies?: ReadonlyMap<string,string>;kinds:Map<string,CanvasKind & {kind:string}>;assets:Map<string,Asset>;tokens:Map<string,DesignToken>;styles:Map<string,Style>}
 interface DrawingModel extends Omit<RenderModel,'theme'|'assets'|'kinds'|'tokens'>, Resources {
   screen:string;revision:number;theme:Theme;scenarios:Scenario[];diagnostics:LayoutDiagnostic[];orderedNodes:CanvasNode[];sourceNodes:ScreenSourceNode[];slotVisualNodes?:Readonly<Record<string,readonly string[]>>;
 }
@@ -552,12 +552,13 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const loading = Promise.all([readPath('profile', {}, signal), readPath('assets', {}, signal)])
       .then(async ([profile, manifest]) => {
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
+        const fontDiagnostics:string[]=[];
         const fontFamilies = await loadPreviewFonts(fonts, ctx.documentId, manifest.fonts, manifest.assets, async (face, fontSignal) => {
           if (!request.readFont) throw new Error('Font asset loading unavailable');
           return request.readFont(`/api/v1/documents/${ctx.documentId}/assets/${face.assetId}?revision=${ctx.revision}`, face.contentType, fontSignal);
-        });
+        }, (name,error,external) => {if(!external)throw error;fontDiagnostics.push(translate("Не удалось загрузить шрифт: ")+name);});
         if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
-        return { fontFamilies, kinds: new Map(array(profile.kinds,kind).map(k=>[k.kind,k])),
+        return { fontFamilies, fontDiagnostics, kinds: new Map(array(profile.kinds,kind).map(k=>[k.kind,k])),
           assets: new Map(array(manifest.assets,asset).map(a=>[a.id,a])), tokens, styles };
       }).catch(error => {
         if (resources === loading) resources = null;
@@ -817,6 +818,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
         const surface=stateSurface(presentation?.instanceId);
         const scope=(id:string)=>scopedKey(id,surface);
         const { screen, boxes } = model;
+        for (const message of model.fontDiagnostics ?? []) diagnostics.add(message);
         for (const item of model.diagnostics) {
           const name = model.nodes.get(item.objectId)?.name || item.objectId;
           diagnostics.add(`${name} · ${item.property}: ${item.message} (${item.code})`);

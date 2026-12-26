@@ -19,8 +19,10 @@ try {
   const images: Promise<void>[] = [];
   phase = 'FONTS';
   const fonts = new DocumentFontRegistry(async () => { throw new Error('No font asset loader'); });
+  const fontDiagnostics:string[]=[];
   const fontFamilies = await loadPreviewFonts(fonts, text(snapshot.documentId), snapshot.fonts, snapshot.assets, async face =>
-    Uint8Array.from(atob(text(data[face.assetId])), c => c.charCodeAt(0)).buffer);
+    Uint8Array.from(atob(text(data[face.assetId])), c => c.charCodeAt(0)).buffer, (name,error,external) => {if(!external)throw error;fontDiagnostics.push(name);});
+  status.fontDiagnostics=JSON.stringify(fontDiagnostics);
   phase = 'DOM';
   for (const [index, surface] of surfaces.entries()) {
     const model = readRenderModel({ ...surface, assets: snapshot.assets, tokens: snapshot.tokens, kinds: snapshot.kinds });

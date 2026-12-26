@@ -83,12 +83,21 @@ public sealed class ExternalImageDownloader : IDisposable
         return null;
     }
 
-    public async Task<(string Code, byte[]? Content)> DownloadAsync(string? url, CancellationToken ct)
+    public Task<(string Code, byte[]? Content)> DownloadAsync(string? url, CancellationToken ct)
+        => DownloadAsync(url, ct, false);
+
+    // Reuse the same pinned public-address connection and bounded body reader.
+    // Font URLs must never follow redirects, even to another public destination.
+    internal Task<(string Code, byte[]? Content)> DownloadFontAsync(string? url, CancellationToken ct)
+        => DownloadAsync(url, ct, true);
+
+    private async Task<(string Code, byte[]? Content)> DownloadAsync(string? url, CancellationToken ct, bool font)
     {
+        if (font && !ExternalFontSource.IsAllowed(url)) return ("INVALID_EXTERNAL_FONT_URL", null);
         if (url is null || url.Length > 8192 || !Uri.TryCreate(url, UriKind.Absolute, out var uri))
             return ("INVALID_ASSET_URL", null);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        timeout.CancelAfter(TimeSpan.FromSeconds(font ? 4 : 15));
         try
         {
             for (var redirects = 0; ; redirects++)
@@ -99,12 +108,16 @@ public sealed class ExternalImageDownloader : IDisposable
                 using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                 if ((int)response.StatusCode is 301 or 302 or 303 or 307 or 308)
                 {
-                    if (redirects == 5 || response.Headers.Location is not { } location)
+                    if (font || redirects == 5 || response.Headers.Location is not { } location)
                         return ("ASSET_DOWNLOAD_FAILED", null);
                     uri = new Uri(uri, location);
                     continue;
                 }
                 if (!response.IsSuccessStatusCode) return ("ASSET_DOWNLOAD_FAILED", null);
+                if (font && (response.Content.Headers.ContentType?.MediaType != "font/woff2" ||
+                    !response.Headers.TryGetValues("Access-Control-Allow-Origin", out var origins) ||
+                    !origins.Contains("*", StringComparer.Ordinal)))
+                    return ("FONT_DOWNLOAD_FAILED", null);
                 if (response.Content.Headers.ContentLength > DocumentAssetValidator.MaxAssetBytes)
                     return ("ASSET_TOO_LARGE", null);
                 // No negotiated compression. Decode an explicitly compressed response, with the same bound on decoded bytes.

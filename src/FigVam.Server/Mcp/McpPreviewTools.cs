@@ -253,6 +253,9 @@ public sealed class McpPreviewTools(IHttpContextAccessor accessor, IDocumentStru
                     }
                     if (image is { Png: null })
                         inspectionDiagnostics.Add(new { code = image.Code, message = RenderMessage(image.Code) });
+                    else if (image is not null)
+                        foreach (var family in image.FontDiagnostics)
+                            inspectionDiagnostics.Add(new { code = "EXTERNAL_FONT_UNAVAILABLE", message = "External font unavailable; fallback used.", family });
                 }
             }
 

@@ -1,5 +1,13 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Удалить ссылку": "Remove link",
+  "Только разрешённый CDN Google Fonts. Файл не хранится в документе.": "Only the approved Google Fonts CDN. The file is not stored in the document.",
+  "URL шрифта (WOFF2)": "Font URL (WOFF2)",
+  "Внешний (CDN)": "External (CDN)",
+  "Загруженный файл": "Uploaded file",
+  "Источник шрифта": "Font source",
+  "Укажите прямой WOFF2 URL Google Fonts (fonts.gstatic.com).": "Enter a direct Google Fonts WOFF2 URL (fonts.gstatic.com).",
+  "Изменения шрифта сохранены.": "Font changes saved.",
   "Светлая": "Light",
   "Тёмная": "Dark",
   "Системная": "System",
