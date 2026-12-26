@@ -257,6 +257,17 @@ public sealed class RegistrationInvitationTests
             Assert.Equal("Local name",row.GetProperty("name").GetString());
             Assert.Equal("Bio",row.GetProperty("about").GetString());
             Assert.Equal(1,row.GetProperty("documentCount").GetInt32());
+            var document=Assert.Single(row.GetProperty("documents").EnumerateArray());
+            Assert.Equal("Owned",document.GetProperty("name").GetString());
+            Assert.False(document.GetProperty("isDeleted").GetBoolean());
+            Assert.Equal(row.GetProperty("ownedStorageBytes").GetInt64(),document.GetProperty("storageBytes").GetInt64());
+            Assert.Equal(3,document.EnumerateObject().Count());
+            using(var denied=await member.Get("/api/users")) Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+            using(var lookup=await member.Get("/api/users/lookup"))
+            {
+                lookup.EnsureSuccessStatusCode();
+                Assert.All((await lookup.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("users").EnumerateArray(),u=>Assert.False(u.TryGetProperty("documents",out _)));
+            }
             Assert.True(row.GetProperty("createdUtc").GetDateTime()<=row.GetProperty("lastLoginUtc").GetDateTime());
             using var usage=await member.Get("/api/v1/documents/storage-usage");
             usage.EnsureSuccessStatusCode();
@@ -266,6 +277,7 @@ public sealed class RegistrationInvitationTests
             var adminRow=Assert.Single(rows,x=>x.GetProperty("isAdmin").GetBoolean());
             Assert.Equal(0,adminRow.GetProperty("documentCount").GetInt32());
             Assert.Equal(0L,adminRow.GetProperty("ownedStorageBytes").GetInt64());
+            Assert.Empty(adminRow.GetProperty("documents").EnumerateArray());
         }
         finally { if(Directory.Exists(storage))Directory.Delete(storage,true); }
     }

@@ -360,7 +360,7 @@ test('profile is editable without a document and admin usage shows charged stora
     }
     return route.fulfill({json:profile});
   });
-  await page.route('**/api/users',route=>route.fulfill({json:{users:[{id:'a',...profile,enabled:true,isAdmin:true,hasPassword:false,documentCount:3,ownedStorageBytes:900,userQuotaBytes:1000,createdUtc:'2026-12-01T10:00:00Z',lastLoginUtc:'2026-12-25T10:00:00Z'},{id:'b',email:'other@example.test',name:null,enabled:true,isAdmin:false,hasPassword:false,documentCount:0,ownedStorageBytes:0,userQuotaBytes:1000} ]}}));
+  await page.route('**/api/users',route=>route.fulfill({json:{users:[{id:'a',...profile,enabled:true,isAdmin:true,hasPassword:false,documentCount:3,ownedStorageBytes:900,userQuotaBytes:1000,documents:[{name:"Big project",storageBytes:500,isDeleted:false},{name:"Small project",storageBytes:250,isDeleted:false},{name:"Third project",storageBytes:100,isDeleted:false},{name:null,storageBytes:50,isDeleted:true}],createdUtc:'2026-12-01T10:00:00Z',lastLoginUtc:'2026-12-25T10:00:00Z'},{id:'b',email:'other@example.test',name:null,enabled:true,isAdmin:false,hasPassword:false,documentCount:0,ownedStorageBytes:0,userQuotaBytes:1000,documents:[]} ]}}));
   await page.goto('/');
   await page.locator('#home-profile').click();
   await expect(page.getByLabel('Отображаемое имя')).toHaveValue('Initial Name');
@@ -376,6 +376,18 @@ test('profile is editable without a document and admin usage shows charged stora
   await expect(row).toContainText('Последний вход:');
   await expect(row.locator('.user-row-usage')).toHaveAttribute('data-severity','near');
   await expect(page.getByText('other@example.test')).toBeVisible();
+  const toggle=row.getByRole('button',{name:'Документы по размеру'});
+  await expect(toggle).toHaveAttribute('aria-expanded','false');
+  await expect(row.getByText('Big project')).toBeHidden();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute('aria-expanded','true');
+  await expect(row.locator('.user-row-project')).toHaveText(['Big project500 Б','Small project250 Б','Third project100 Б','Удалённый документ (сохранённые данные)50 Б']);
+  const emptyRow=page.locator('#user-admin-list li').filter({hasText:'other@example.test'});
+  await emptyRow.getByRole('button',{name:'Документы по размеру'}).click();
+  await expect(emptyRow.getByText('Нет документов')).toBeVisible();
+  await toggle.click();
+  await expect(row.getByText('Big project')).toBeHidden();
+  await toggle.click();
   await page.setViewportSize({width:390,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1)).toBe(false);
   await page.locator('#home-profile').click();

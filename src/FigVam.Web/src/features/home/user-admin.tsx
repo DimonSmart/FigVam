@@ -1,5 +1,6 @@
 import { applicationLanguage, t as translate } from "../../i18n/language";
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import { InvitationsPanel, parseInvitationList, parseCreatedInvitation, type InvitationList, type CreatedInvitation } from './invitations-panel';
 import { createViewModel } from '../../app/view-model';
 import type { AuthPolicy } from '../../api/auth-client';
@@ -8,9 +9,15 @@ import { Checkbox } from '../../ui/Inputs';
 import { formatBytes } from '../../core/format-bytes';
 import { quotaState } from './storage-usage';
 
+interface OwnedDocument { name: string | null; storageBytes: number | null; isDeleted: boolean | null }
 interface User {
   id: string; email: string; name?: string | null; hasPassword: boolean; enabled: boolean; isAdmin: boolean;
-  about?:string|null; createdUtc?:string|null; lastLoginUtc?:string|null; documentCount?:number|null; ownedStorageBytes?:number|null; userQuotaBytes?:number|null;
+  about?:string|null; createdUtc?:string|null; lastLoginUtc?:string|null; documentCount?:number|null; ownedStorageBytes?:number|null; userQuotaBytes?:number|null; documents?: OwnedDocument[] | null;
+}
+function isOwnedDocument(value: unknown): value is OwnedDocument {
+  return !!value && typeof value === 'object' && 'name' in value && (value.name === null || typeof value.name === 'string')
+    && 'storageBytes' in value && (value.storageBytes === null || (typeof value.storageBytes === 'number' && Number.isSafeInteger(value.storageBytes) && value.storageBytes >= 0))
+    && 'isDeleted' in value && (value.isDeleted === null || typeof value.isDeleted === 'boolean');
 }
 function isUser(value: unknown): value is User {
   if (!value || typeof value !== 'object') return false;
@@ -20,6 +27,7 @@ function isUser(value: unknown): value is User {
     && 'enabled' in value && typeof value.enabled === 'boolean'
     && 'isAdmin' in value && typeof value.isAdmin === 'boolean'
     && ['about','createdUtc','lastLoginUtc'].every(key=>{const v=Reflect.get(value,key);return v==null||typeof v==='string';})
+    && (!('documents' in value) || value.documents == null || (Array.isArray(value.documents) && value.documents.every(isOwnedDocument)))
     && ['documentCount','ownedStorageBytes','userQuotaBytes'].every(key=>{const v=Reflect.get(value,key);return v==null||(Number.isSafeInteger(v)&&v>=0&&(key!=='userQuotaBytes'||v>0));});
 }
 async function call(auth: AuthPolicy, path: string, signal: AbortSignal, options: RequestInit = {}): Promise<unknown> {
@@ -65,6 +73,8 @@ function UserUsage({user}:{user:User}){
 }
 function UserRow({ user, save }: { user: User; save: Props['save'] }) {
   const [pending, setPending] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const detailsId = useId();
   const [draft, setDraft] = useState<{enabled: boolean; admin: boolean} | null>(null);
   async function change(enabled: boolean, admin: boolean) {
     if (pending) return;
@@ -80,11 +90,21 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
       {user.about&&<span className="user-row-details">{user.about}</span>}
     </div>
     <UserUsage user={user}/>
+    <Button aria-expanded={expanded} aria-controls={detailsId} onClick={()=>setExpanded(!expanded)}>
+      {expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>} {translate("Документы по размеру")}
+    </Button>
     <div className="user-row-dates"><span>{translate("Регистрация: ")}{localDate(user.createdUtc)}</span><span>{translate("Последний вход: ")}{localDate(user.lastLoginUtc)}</span></div>
     <label>{translate("Доступ")}<Checkbox checked={draft?.enabled ?? user.enabled} disabled={pending}
       onChange={event => void change(event.target.checked, user.isAdmin)} /></label>
     <label>{translate("Администратор")}<Checkbox checked={draft?.admin ?? user.isAdmin} disabled={pending}
       onChange={event => void change(user.enabled, event.target.checked)} /></label>
+    <div id={detailsId} className="user-row-projects" hidden={!expanded}>
+      {user.documents == null ? <p>{translate("Разбивка недоступна")}</p> : user.documents.length === 0 ? <p>{translate("Нет документов")}</p> :
+        <dl>{user.documents.map((document,index)=><div className="user-row-project" key={index}>
+          <dt>{document.isDeleted === true ? translate("Удалённый документ (сохранённые данные)") : document.name ?? translate("Имя документа недоступно")}</dt>
+          <dd>{document.storageBytes === null ? translate("Размер недоступен") : formatBytes(document.storageBytes)}</dd>
+        </div>)}</dl>}
+    </div>
   </li>;
 }
 function UserAdmin({ users, feedback, invitations, created, invitationFeedback, invite, revoke, refreshInvitations, refreshUsers, save }: Props) {
