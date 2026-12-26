@@ -18,6 +18,7 @@ interface Options {
   editPending():boolean;
   open(scenario:GuidedScenario,mode:GuidedMode,screen:GuideScreen,settings:GuidedPresentation):boolean;
   next():void;
+  togglePause():void;
 }
 
 /** Revision-pinned scenario reads and recoverable writes, independent of the editor shell. */
@@ -88,5 +89,5 @@ export function createGuidedDocumentController(options:Options):GuidedActions&{d
     if(!options.open(scenario,mode,screen,settings))throw new Error(translate("Не удалось начать сценарий из текущего состояния редактора."));
   }
   return {screens:readGuideScreens,nodes:readGuideNodes,geometry:readGuideGeometry,read:readDocumentGuides,
-    compile:compileDocumentGuide,write:writeDocumentGuides,start:startGuide,next:options.next,discard:guideWrite.discard};
+    compile:compileDocumentGuide,write:writeDocumentGuides,start:startGuide,next:options.next,togglePause:options.togglePause,discard:guideWrite.discard};
 }

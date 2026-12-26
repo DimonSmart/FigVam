@@ -610,3 +610,84 @@ test('retries component creation without duplicating a committed component',asyn
   expect(after.revision).toBe(before.revision+1);
   expect(after.document.componentDefinitions.filter(c=>c.name==='Retry component')).toHaveLength(1);
 });
+
+test('automatic show pauses, resumes, and keeps header controls fixed as captions change',async({page,request},testInfo)=>{
+  const f=await seed(request);
+  const long='Длинное описание шага. '.repeat(18).trim();
+  const scenario={id:randomUUID(),name:'Проверка паузы',startScreenId:f.form,steps:[
+    {...f.scenario.steps[1],text:''},
+    {action:'banner',screenId:f.form,text:'Короткая подсказка',durationMs:3000},
+    {action:'banner',screenId:f.form,text:long,durationMs:3000},
+    {...f.scenario.steps[1],value:'После паузы',text:'Готово'},
+  ]};
+  await saveFixture(request,f,scenario);
+  await editAtOtherScreen(page,f);
+  await showSettings(page).getByRole('combobox',{name:'Пауза по умолчанию'}).selectOption('3000');
+  await launchGuide(page,scenario.name);
+  const guide=page.getByRole('complementary',{name:'Ход сценария'}), input=page.locator('#preview-viewport').getByRole('textbox',{name:'Имя'});
+  const pause=guide.getByRole('button',{name:'Пауза',exact:true});
+  const resume=guide.getByRole('button',{name:'Продолжить показ',exact:true});
+  const next=guide.getByRole('button',{name:'Дальше',exact:true});
+  await expect(next).toBeEnabled();
+  await pause.click();
+  await expect(resume).toHaveAttribute('title','Продолжить показ');
+  const bounds=await next.boundingBox(), pauseBounds=await resume.boundingBox();
+  await page.waitForTimeout(3300);
+  await expect(input).toHaveValue('');
+  await expect(guide).toContainText('Шаг 1 из 4');
+  await next.click();
+  await expect(guide).toContainText('Короткая подсказка');
+  await expect(resume).toBeVisible();
+  expect(await next.boundingBox()).toEqual(bounds);
+  expect(await resume.boundingBox()).toEqual(pauseBounds);
+  await next.click();
+  await expect(guide).toContainText(long);
+  expect(await next.boundingBox()).toEqual(bounds);
+  expect(await resume.boundingBox()).toEqual(pauseBounds);
+  await page.screenshot({path:testInfo.outputPath('paused-desktop.png')});
+  await page.setViewportSize({width:390,height:600});
+  await expect(next).toBeInViewport();
+  await expect(resume).toBeInViewport();
+  const narrowBounds=await next.boundingBox();
+  await next.click();
+  await expect(guide).toContainText('Шаг 4 из 4');
+  expect(await next.boundingBox()).toEqual(narrowBounds);
+  await expect(input).toHaveValue('Тестовый заказ');
+  await page.screenshot({path:testInfo.outputPath('paused-narrow.png')});
+  await resume.click();
+  await expect(input).toHaveValue('После паузы');
+  await expect(guide).toContainText('Сценарий завершён');
+  await expect(next).toBeDisabled();
+});
+
+test('pausing a submitted interaction allows confirmation but prevents the next automatic action',async({page,request})=>{
+  const f=await seed(request);
+  await saveFixture(request,f,f.scenario);
+  await editAtOtherScreen(page,f);
+  const guide=page.getByRole('complementary',{name:'Ход сценария'}), preview=page.locator('#preview-viewport');
+  let release,seen;
+  const released=new Promise(resolve=>{release=resolve;});
+  const requested=new Promise(resolve=>{seen=resolve;});
+  await page.route('**/preview/sessions/*/interact',async route=>{
+    if(route.request().postDataJSON()?.interactions?.some(i=>i.event==='Click'&&i.nodeId===f.add)){
+      seen();
+      await released;
+    }
+    await route.continue();
+  });
+  await launchGuide(page,f.scenario.name,{speed:5});
+  try{
+    await requested;
+    await expect(guide.getByRole('button',{name:'Дальше'})).toBeDisabled();
+    await guide.getByRole('button',{name:'Пауза',exact:true}).click();
+  }finally{release();}
+  const input=preview.getByRole('textbox',{name:'Имя'});
+  await expect(input).toBeVisible();
+  await expect(guide).toContainText('Шаг 2 из 4');
+  await page.waitForTimeout(1000);
+  await expect(input).toHaveValue('');
+  await expect(guide).toContainText('Шаг 2 из 4');
+  await guide.getByRole('button',{name:'Продолжить показ'}).click();
+  await expect(guide).toContainText('Сценарий завершён');
+  await expect(preview).toContainText('Заказ оформлен');
+});

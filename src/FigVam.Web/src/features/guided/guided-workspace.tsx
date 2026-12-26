@@ -23,6 +23,7 @@ export interface GuidedActions {
   geometry(screenId:string,signal:AbortSignal):Promise<(LayoutBox & {objectId:string})[]>;
   start(scenario:GuidedScenario,mode:GuidedMode,screen:GuideScreen,settings:GuidedPresentation):void;
   next():void;
+  togglePause():void;
 }
 const explain=(error:unknown)=>error instanceof Error?error.message:translate("Не удалось выполнить действие.");
 type PlaybackSettings=GuidedPresentation & {manual:boolean};

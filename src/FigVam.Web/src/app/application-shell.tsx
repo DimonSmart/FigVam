@@ -360,7 +360,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
         </div>
       </aside>:ordinaryPreview&&inspectorOpen&&<PreviewStateInspector shell={shell} preview={preview} close={closeInspector}/>}
     </div>
-    {guided&&<GuidedBanner view={guided} next={shell.guided.next} close={shell.closePreview}/>}
+    {guided&&<GuidedBanner view={guided} next={shell.guided.next} togglePause={shell.guided.togglePause} close={shell.closePreview}/>}
   </section>;
 }
 

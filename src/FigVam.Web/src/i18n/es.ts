@@ -915,6 +915,8 @@ export const messages: Readonly<Record<string,string>> = {
   "Да / нет": "Sí / No",
   "Да/нет": "Sí/no",
   "Дальше": "Siguiente",
+  "Пауза": "Pausa",
+  "Продолжить показ": "Reanudar reproducción",
   "Данные": "Datos",
   "Данные валидны": "Los datos son válidos",
   "Данные имеют некорректный формат или превышают ограничения.": "Los datos se formatean incorrectamente o exceden las restricciones.",
