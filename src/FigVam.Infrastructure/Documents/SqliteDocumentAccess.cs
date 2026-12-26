@@ -159,6 +159,37 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
         return command.ExecuteScalar() is string role ? Enum.Parse<DocumentRole>(role) : null;
     }
 
+    // Read the ACL and verify Owner access in the same read-only SQLite snapshot.
+    public Task<IReadOnlyList<DocumentMemberGrant>?> ReadMembersAsync(Guid documentId, DocumentActor actor, CancellationToken cancellationToken = default)
+        => Task.Run<IReadOnlyList<DocumentMemberGrant>?>(() =>
+        {
+            if (documentId == Guid.Empty || string.IsNullOrWhiteSpace(actor.Id) || !File.Exists(DatabasePath(documentId))) return null;
+            using var connection = OpenRead(documentId, validateSchema: false);
+            using var transaction = connection.BeginTransaction(deferred: true);
+            if (IsDeleted(connection, transaction) || ReadRole(connection, transaction, actor.Id) != DocumentRole.Owner) return null;
+            var storageOwner = ReadStorageOwner(connection, transaction);
+            using var command = connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "SELECT actor_id,role FROM members ORDER BY CASE role WHEN 'Owner' THEN 0 WHEN 'Editor' THEN 1 ELSE 2 END,actor_id";
+            using var reader = command.ExecuteReader();
+            var members = new List<DocumentMemberGrant>();
+            while (reader.Read())
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var memberId = reader.GetString(0);
+                members.Add(new(memberId, Enum.Parse<DocumentRole>(reader.GetString(1)), memberId == storageOwner));
+            }
+            return members;
+        }, cancellationToken);
+
+    public Task<DocumentAccessResult> AddMemberAsync(Guid documentId, string memberId, DocumentRole role,
+        DocumentActor actor, CancellationToken cancellationToken = default)
+        => ChangeMemberAsync(documentId, memberId, role, actor, cancellationToken, MemberWriteMode.Add);
+
+    public Task<DocumentAccessResult> UpdateMemberRoleAsync(Guid documentId, string memberId, DocumentRole role,
+        DocumentActor actor, CancellationToken cancellationToken = default)
+        => ChangeMemberAsync(documentId, memberId, role, actor, cancellationToken, MemberWriteMode.Update);
+
     public Task<DocumentAccessResult> SetMemberAsync(Guid documentId, string memberId, DocumentRole role,
         DocumentActor actor, CancellationToken cancellationToken = default)
         => ChangeMemberAsync(documentId, memberId, role, actor, cancellationToken);
@@ -167,8 +198,10 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
         DocumentActor actor, CancellationToken cancellationToken = default)
         => ChangeMemberAsync(documentId, memberId, null, actor, cancellationToken);
 
+    private enum MemberWriteMode { Upsert, Add, Update }
+
     private Task<DocumentAccessResult> ChangeMemberAsync(Guid documentId, string memberId, DocumentRole? role,
-        DocumentActor actor, CancellationToken cancellationToken)
+        DocumentActor actor, CancellationToken cancellationToken, MemberWriteMode mode = MemberWriteMode.Upsert)
     {
         ArgumentNullException.ThrowIfNull(actor);
         return Task.Run(() =>
@@ -193,9 +226,12 @@ public sealed partial class SqliteDocumentJournal : IDocumentAuthorization, IDoc
             if (string.IsNullOrWhiteSpace(memberId)) return Result("INVALID_MEMBER");
             EnsureStorageOwner(connection, transaction, lease.Owner);
             if (role is { } value && !Enum.IsDefined(value)) return Result("INVALID_ROLE");
+            var existingRole = ReadRole(connection, transaction, memberId);
+            if (mode == MemberWriteMode.Add && existingRole is not null) return Result("MEMBER_EXISTS");
+            if (mode == MemberWriteMode.Update && existingRole is null) return Result("MEMBER_NOT_FOUND");
             using var command = connection.CreateCommand();
             command.Transaction = transaction;
-            if (role != DocumentRole.Owner && ReadRole(connection, transaction, memberId) == DocumentRole.Owner)
+            if (role != DocumentRole.Owner && existingRole == DocumentRole.Owner)
             {
                 command.CommandText = "SELECT COUNT(*) FROM members WHERE role='Owner'";
                 if ((long)command.ExecuteScalar()! == 1) return Result("LAST_OWNER");

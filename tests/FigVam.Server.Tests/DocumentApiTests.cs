@@ -46,6 +46,41 @@ public sealed class DocumentApiTests
     }
 
     [Fact]
+    public async Task PersistentAccessListIsOwnerOnlyAndAddingDoesNotOverwriteExistingRole()
+    {
+        using var key = RSA.Create(2048);
+        await using var server = new ServerProcess(Production(key));
+        await server.WaitUntilReadyAsync();
+        using var client = server.CreateClient();
+        var id = Guid.NewGuid();
+        var path = $"/api/v1/documents/{id}/members";
+        await Error(await client.GetAsync(path), 401, "UNAUTHENTICATED");
+        Authorize(client, key, "owner");
+        await Success(client.PostAsJsonAsync("/api/v1/documents", new { documentId = id }), 201);
+        var original = Assert.Single((await client.GetFromJsonAsync<DocumentMembersResponse>(path))!.Items);
+        Assert.Equal(new DocumentMemberItem("owner", "Owner", null, null, true, true, false), original);
+        await Success(client.PostAsJsonAsync(path, new { memberId = "offline", role = "Viewer" }));
+        await Error(await client.PostAsJsonAsync(path, new { memberId = "offline", role = "Owner" }), 409, "MEMBER_EXISTS");
+        await Error(await client.PostAsJsonAsync(path, new { memberId = "owner", role = "Viewer" }), 409, "MEMBER_EXISTS");
+        var listed = (await client.GetFromJsonAsync<DocumentMembersResponse>(path))!.Items;
+        Assert.Equal("Viewer", Assert.Single(listed, member => member.MemberId == "offline").Role);
+        Assert.Equal(2, listed.Count);
+        await Success(client.PatchAsJsonAsync(path, new { memberId = "offline", role = "Editor" }));
+        foreach (var actor in new[] { "offline", "outsider" })
+        {
+            Authorize(client, key, actor);
+            await Error(await client.GetAsync(path), 403, "FORBIDDEN");
+            await Error(await client.PostAsJsonAsync(path, new { memberId = "another", role = "Owner" }), 403, "FORBIDDEN");
+        }
+        Authorize(client, key, "owner");
+        Assert.Equal("Editor", Assert.Single((await client.GetFromJsonAsync<DocumentMembersResponse>(path))!.Items, member=>member.MemberId=="offline").Role);
+        await Success(client.DeleteAsync(path + "/offline"));
+        await Error(await client.PatchAsJsonAsync(path, new { memberId = "offline", role = "Viewer" }), 409, "MEMBER_NOT_FOUND");
+        Assert.Single((await client.GetFromJsonAsync<DocumentMembersResponse>(path))!.Items);
+        await Error(await client.GetAsync($"/api/v1/documents/{Guid.NewGuid()}/members"), 403, "FORBIDDEN");
+    }
+
+    [Fact]
     public async Task AuthenticatedOwnersManageMembershipWithIsolationAndDurability()
     {
         using var key = RSA.Create(2048);
@@ -144,6 +179,9 @@ public sealed class DocumentApiTests
         Authorize(client, key, "owner");
         var api = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
         foreach (var (path, verb, status) in new[] { ("/api/v1/documents", "post", "201"),
+            ("/api/v1/documents/{documentId}/members", "get", "200"),
+            ("/api/v1/documents/{documentId}/members", "post", "200"),
+            ("/api/v1/documents/{documentId}/members", "patch", "200"),
             ("/api/v1/documents/{documentId}/members", "put", "200"),
             ("/api/v1/documents/{documentId}/members/{memberId}", "delete", "200") })
         {
@@ -153,7 +191,7 @@ public sealed class DocumentApiTests
             foreach (var error in new[] { "400", "401", "403", "409", "413", "415", "429", "500" })
                 Assert.Contains("ApiError", operation["responses"]![error]!.ToJsonString());
         }
-        foreach (var type in new[] { typeof(CreateDocumentRequest), typeof(SetDocumentMemberRequest), typeof(DocumentAccessResponse), typeof(ApiError) })
+        foreach (var type in new[] { typeof(CreateDocumentRequest), typeof(SetDocumentMemberRequest), typeof(DocumentAccessResponse), typeof(DocumentMembersResponse), typeof(DocumentMemberItem), typeof(ApiError) })
         {
             var schema = JsonNode.Parse(await client.GetStringAsync($"/api/v1/schemas/{type.Name}.json"))!;
             var openApiSchema = api["components"]!["schemas"]![type.Name]!;

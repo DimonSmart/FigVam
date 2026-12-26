@@ -249,7 +249,31 @@ public sealed class RegistrationInvitationTests
             var session=await member.Session();
             Assert.Equal("Local name",session.GetProperty("name").GetString());
             Assert.False(session.GetProperty("admin").GetBoolean());
-            using(var created=await member.Post("/api/v1/documents",new {documentId=Guid.NewGuid(),name="Owned"})) created.EnsureSuccessStatusCode();
+            var ownedId=Guid.NewGuid();
+            using(var created=await member.Post("/api/v1/documents",new {documentId=ownedId,name="Owned"})) created.EnsureSuccessStatusCode();
+            var memberPath=$"/api/v1/documents/{ownedId}/members";
+            async Task<FigVam.Server.Documents.DocumentMemberItem[]> ReadGrants()
+            {
+                using var result=await member.Get(memberPath);result.EnsureSuccessStatusCode();
+                Assert.True(result.Headers.CacheControl?.NoStore);
+                return (await result.Content.ReadFromJsonAsync<FigVam.Server.Documents.DocumentMembersResponse>())!.Items.ToArray();
+            }
+            var ownerGrant=Assert.Single(await ReadGrants());
+            Assert.Equal("Local name",ownerGrant.Name);Assert.Equal("member@example.invalid",ownerGrant.Email);
+            Assert.True(ownerGrant.IsStorageOwner);Assert.True(ownerGrant.IsCurrentUser);
+            using(var denied=await admin.Get(memberPath)) Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+            using(var denied=await admin.Post(memberPath,new {memberId="nonexistent@example.invalid",role="Viewer"})) Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+            using(var granted=await member.Post(memberPath,new {memberId="BOOTSTRAP@example.invalid",role="Viewer"})) granted.EnsureSuccessStatusCode();
+            using(var duplicate=await member.Post(memberPath,new {memberId="bootstrap@example.invalid",role="Owner"})) Assert.Equal(HttpStatusCode.Conflict,duplicate.StatusCode);
+            var adminGrant=Assert.Single(await ReadGrants(),grant=>grant.Email=="bootstrap@example.invalid");
+            Assert.Equal("Google Admin",adminGrant.Name);Assert.Equal("Viewer",adminGrant.Role);
+            Assert.False(adminGrant.IsCurrentUser);Assert.False(adminGrant.IsStorageOwner);
+            using(var denied=await admin.Get(memberPath)) Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+            using(var updated=await member.Send(HttpMethod.Patch,memberPath,new {memberId=adminGrant.MemberId,role="Editor"},await member.Csrf())) updated.EnsureSuccessStatusCode();
+            Assert.Equal("Editor",Assert.Single(await ReadGrants(),grant=>grant.MemberId==adminGrant.MemberId).Role);
+            using(var denied=await admin.Get(memberPath)) Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+            using(var removed=await member.Send(HttpMethod.Delete,memberPath+"/"+Uri.EscapeDataString(adminGrant.MemberId),csrf:await member.Csrf())) removed.EnsureSuccessStatusCode();
+            Assert.Single(await ReadGrants());
             using var list=await admin.Get("/api/users");
             list.EnsureSuccessStatusCode();
             var rows=(await list.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("users").EnumerateArray().ToArray();

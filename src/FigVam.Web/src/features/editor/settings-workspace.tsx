@@ -43,9 +43,9 @@ export function SettingsWorkspace({active,selected,select,views,accountIdentity,
     </section>
     <section id="settings-panel-collaboration" className="settings-panel" aria-labelledby="settings-section-collaboration" hidden={selected!=='collaboration'}>
       <div className="settings-panel-inner">
-        <views.members.Component/>
+        {active&&selected==='collaboration'&&<views.members.Component/>}
         <section className="settings-block" aria-labelledby="presence-title">
-          <h2 id="presence-title">{translate("Участники в документе")}</h2>
+          <h2 id="presence-title">{translate("Участники онлайн")}</h2>
           <ul id="presence-list" aria-label={translate("Присутствующие участники")} className="presence-members"><views.presence.list.Component/></ul>
         </section>
         <section className="settings-block" aria-labelledby="presence-preferences-title">

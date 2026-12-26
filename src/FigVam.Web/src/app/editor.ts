@@ -315,7 +315,7 @@ function setDocumentRole(role: string) {
     if(!aborted(error)&&workspace.documentId===id&&sessionState.navigationEpoch===epoch&&documentShell.getSnapshot().role===role)message('',errorMessage(error));
   });
   documentHistory.prepare(); void documentHistory.load();
-  members.prepare(getDocumentRole());
+  members.prepare(documentShell.getSnapshot().role);
   datasets.refreshAccess(); tokens.refreshAccess(); layers.refreshMoveAvailability();
   renderPages(); canvasViewport.render(); screenResize.render(); visualNodeEditor.refresh(); documentExport.render();
 }
@@ -323,7 +323,7 @@ function applyQuotaReadOnly(value:boolean){
   if(documentShell.getSnapshot().quotaReadOnly===value)return;
   documentShell.patch({quotaReadOnly:value});
   documentHistory.prepare();void documentHistory.load();
-  members.prepare(getDocumentRole());
+  members.prepare(documentShell.getSnapshot().role);
   datasets.refreshAccess();tokens.refreshAccess();layers.refreshMoveAvailability();
   renderPages();canvasViewport.render();screenResize.render();visualNodeEditor.refresh();documentExport.render();
 }
@@ -420,11 +420,12 @@ function clearSession() {
 }
 
 const members: ReturnType<typeof createMembers> = createMembers({ model: views.members,
-  element, request, findRole, openDocument, loadList, message,
+  request, findRole, openDocument, loadList, message,
   workspace: {
     isEditorVisible,
     get documentId() { return workspace.documentId; },
-    get documentRole() { return getDocumentRole(); },
+    get documentRole() { return documentShell.getSnapshot().role; },
+    get canWrite() { return getDocumentRole()==='Owner'; },
     get navigationEpoch() { return sessionState.navigationEpoch; },
     get token() { return sessionState.token; }
   }
