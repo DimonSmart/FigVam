@@ -58,6 +58,22 @@ public static class ControlTemplateResolver
             .ThenByDescending(v => (int)v.State).FirstOrDefault()?.VariantId;
     }
 
+    // A standard/default variant still uses the portable native state chrome.
+    // Once a state variant explicitly owns appearance, the renderer must not
+    // paint an additional native state over those resolved properties.
+    internal static bool HasAuthoredStateAppearance(ComponentDefinition definition,
+        ControlTemplateAssignment assignment, ResolvedControlTemplate resolved, Guid nodeId, ControlVisualState state)
+    {
+        if (resolved.VariantId is not Guid variantId ||
+            !assignment.StateVariants.Any(v => v.VariantId == variantId &&
+                v.State != ControlVisualState.Default && (state & v.State) == v.State))
+            return false;
+        return definition.Bindings.Any(binding => binding.NodeId == nodeId &&
+            (binding.Property is "backgroundColor" or "textColor" or "borderColor" or "borderWidth" or
+                "opacity" or "shadow" or "linearGradient") &&
+            resolved.ParameterSources.GetValueOrDefault(binding.ParameterId)?.Source == "variant");
+    }
+
     // Resolves ordinary component nodes, not persistent copies or new instances.
     // Occurrence identity and expansion of nested components belong to the
     // consumer's transient tree projection.

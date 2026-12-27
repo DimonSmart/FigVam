@@ -784,6 +784,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     if (options.preview && !node.templateVisual && !customInteractiveKinds.has(node.kind) && (isInput(surface) || surface instanceof HTMLButtonElement))
       bindInteraction(surface, { id, events: kind.previewEvents, options, templateButton: node.kind === 'Button' && node.buttonState !== undefined });
     surface.className = 'visual-surface';
+    // The projected variant already owns these state visuals; native
+    // semantics (disabled, interaction routing, ARIA) remain unchanged.
+    if (node.buttonUsesNativeState === false || node.disclosurePart?.native === false)
+      surface.dataset.resolvedStateStyle = 'true';
     if (statefulKinds.has(node.kind)) {
       wrapper.dataset.control = node.kind;
       const buttonState = node.buttonState;

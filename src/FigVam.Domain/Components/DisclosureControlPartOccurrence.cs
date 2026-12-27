@@ -4,6 +4,7 @@ namespace FigVam.Domain.Components;
 
 public sealed record DisclosureOption(string Id, string Label);
 
+// Native marks state chrome supplied by the portable renderer, rather than a resolved authored state appearance.
 public sealed record DisclosurePartOccurrence(Guid ControlId, string Kind, string Role, string? Key,
     string Value, string Label, bool Enabled, bool Selected, bool Active, bool Invalid,
     string State, Guid StateKey, bool Native = false);

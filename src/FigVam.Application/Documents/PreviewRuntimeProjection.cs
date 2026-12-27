@@ -386,102 +386,6 @@ public sealed class PreviewRuntimeProjection
                 all.TryAdd(templateId, templateNode);
                 foreach (var child in templateNode.ChildIds) pendingTemplate.Push(child);
             }
-            void ExpandRole(string roleName, IReadOnlyList<PreviewDynamicPart> items)
-            {
-                var template = all.Values.FirstOrDefault(node =>
-                    node.DisclosurePart is { } part && part.ControlId == popup.OwnerNodeId && part.Role == roleName ||
-                    node.DisclosureVisualPart is { } visual && visual.ControlId == popup.OwnerNodeId && visual.Role == roleName);
-                if (template is null) return;
-                var functionalRole = template.DisclosurePart;
-                var visualRole = template.DisclosureVisualPart;
-                var subtree = new Dictionary<Guid, NodeStructure>();
-                void Collect(Guid nodeId)
-                {
-                    if (subtree.ContainsKey(nodeId) || !all.TryGetValue(nodeId, out var node)) return;
-                    subtree.Add(nodeId, node);
-                    foreach (var child in node.ChildIds) Collect(child);
-                }
-                Collect(template.Id);
-                if ((long)subtree.Count * items.Count + all.Count > DataBindingEvaluator.MaxRepeaterWork)
-                    throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "Dynamic popup template exceeds the preview expansion budget.");
-
-                Guid CloneId(Guid rootId, Guid sourceId) => sourceId == template.Id
-                    ? rootId : DisclosureControlPartOccurrence.StablePartId(rootId, "descendant", sourceId.ToString("N"));
-                var dynamicIds = new List<Guid>();
-                for (var index = 0; index < items.Count; index++)
-                {
-                    var item = items[index];
-                    var properties = template.Properties;
-                    if (profile.GetProperty(template.Kind, "text") is not null)
-                        properties = properties.SetItem("text", new NodeStringValue(item.Label));
-                    if (profile.GetProperty(template.Kind, "value") is not null)
-                        properties = properties.SetItem("value", new NodeStringValue(item.Value));
-                    if (roleName == "CalendarDay")
-                        properties = properties.SetItem("gridRow", new NodeNumberValue(index / 7 + 1))
-                            .SetItem("gridColumn", new NodeNumberValue(index % 7 + 1));
-                    // Presets use the Grid's ordinary auto-placement (including implicit rows).
-                    var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
-                        ? parsed : ControlVisualState.Default;
-                    if (item.Enabled)
-                        state |= partStates?.LastOrDefault(s => s.NodeId == popup.OwnerNodeId && s.Role == roleName && s.PartKey == item.Key &&
-                            s.SurfaceId.GetValueOrDefault() == popupInstance.ParentId.GetValueOrDefault())?.Flags ?? ControlVisualState.Default;
-                    if (functionalRole?.Invalid == true) state |= ControlVisualState.Invalid;
-                    if (item.Selected) state |= ControlVisualState.Selected;
-                    if (item.Active) state |= ControlVisualState.Active;
-                    if (!item.Enabled) state |= ControlVisualState.Disabled;
-                    var dynamicNode = template with
-                    {
-                        Id = item.Id, Name = item.Label, Properties = properties,
-                        ChildIds = template.ChildIds.Select(child => CloneId(item.Id, child)).ToArray()
-                    };
-                    if (functionalRole is not null)
-                    {
-                        dynamicNode = dynamicNode with
-                        {
-                            DisclosurePart = functionalRole with
-                            {
-                                Key = item.Key, Value = item.Value, Label = item.Label, Enabled = item.Enabled,
-                                Selected = item.Selected, Active = item.Active, State = state.ToString(),
-                                StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, roleName, item.Key)
-                            }
-                        };
-                    }
-                    else if (visualRole is not null)
-                    {
-                        dynamicNode = dynamicNode with
-                        {
-                            DisclosureVisualPart = visualRole with
-                            {
-                                StateKey = DisclosureControlPartOccurrence.StablePartId(popup.OwnerNodeId, roleName, item.Key)
-                            }
-                        };
-                    }
-                    if (!all.TryAdd(dynamicNode.Id, dynamicNode))
-                        throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "Dynamic popup node identity collision.");
-                    dynamicIds.Add(dynamicNode.Id);
-                    foreach (var descendant in subtree.Values.Where(node => node.Id != template.Id))
-                    {
-                        var clone = descendant with
-                        {
-                            Id = CloneId(item.Id, descendant.Id),
-                            ChildIds = descendant.ChildIds.Select(child => CloneId(item.Id, child)).ToArray()
-                        };
-                        if (!all.TryAdd(clone.Id, clone))
-                            throw new PreviewInteractionException("PREVIEW_EXPANSION_LIMIT", "Dynamic popup descendant identity collision.");
-                    }
-                }
-                var parent = all.Values.FirstOrDefault(node => node.ChildIds.Contains(template.Id));
-                if (parent is not null)
-                    all[parent.Id] = parent with
-                    {
-                        ChildIds = parent.ChildIds.SelectMany(child => child == template.Id ? (IEnumerable<Guid>)dynamicIds : new[] { child }).ToArray()
-                    };
-                foreach (var sourceId in subtree.Keys) all.Remove(sourceId);
-            }
-
-            ExpandRole(popup.DynamicRole, popup.DynamicParts);
-            if (popup.SecondaryDynamicRole is { } secondaryRole)
-                ExpandRole(secondaryRole, popup.SecondaryDynamicParts);
         }
         return new(all, session, null, templates) { surfacesByNode = owners };
     }
@@ -542,6 +446,9 @@ public sealed class PreviewRuntimeProjection
             TextValues = session.TextInputValues(),
             DisclosureStates = session.DisclosureStates,
             DisclosureValues = session.Values,
+            DisclosurePopups = session.OverlayInstances
+                .Where(o => o.ControlPopup is not null && (o.ParentId ?? Guid.Empty) == (session.RuntimeSurfaceId ?? Guid.Empty))
+                .Select(o => o.ControlPopup!).ToDictionary(p => p.OwnerNodeId),
             PreviewToday = session.PreviewToday,
             ApplyBehavior = session.HasBehaviorBindings ? (node, id, origin) => session.ApplyBehaviorProperties(node, id, profile, origin) : null,
             CollectionView = (id, view) => session.ResolveCollectionView(session.RuntimeSurfaceId ?? Guid.Empty, id, view),

@@ -49,6 +49,7 @@ $catalog = [ordered]@{
   '32' = 'layer-labels.spec.js'
   '33' = 'workspace-navigation.spec.js'
   '34' = 'component-lifecycle.spec.js'
+  '35' = 'control-state-style.spec.js'
 }
 
 if ($List -or (-not $Test -and -not $Setup)) {
