@@ -10,7 +10,10 @@ public sealed record ControlTemplateComposition(ControlTemplateSource Full,
 // The placement node belongs to the full definition. A replacement has its own
 // source IDs; the projection consumer derives occurrence identities from the owner.
 public sealed record ResolvedControlPart(string Role, Guid PlacementNodeId, Guid RoleNodeId,
-    ControlVisualState State, ResolvedControlTemplate? Replacement);
+    ControlVisualState State, ResolvedControlTemplate? Replacement)
+{
+    public bool UsesNativeState { get; init; } = true;
+}
 public sealed record ResolvedControlComposition(ResolvedControlTemplate Full,
     IReadOnlyList<ResolvedControlPart> Parts);
 
@@ -74,7 +77,12 @@ public static class ControlTemplateCompositionResolver
                     throw new InvalidOperationException($"Part template for '{role}' must not introduce slots.");
                 var part = Resolve(replacement, state);
                 RequireValid(ControlTemplateContracts.ValidateRoles(contract, replacementDefinition, part.Nodes, replacement.Roles, role));
-                parts.Add(new(role, nodeId, replacement.Roles.Single().Key, state, part));
+                var roleNode = replacement.Roles.Single().Key;
+                parts.Add(new(role, nodeId, roleNode, state, part)
+                {
+                    UsesNativeState = !ControlTemplateResolver.HasAuthoredStateAppearance(
+                        replacementDefinition, replacement.Assignment, part, roleNode, state)
+                });
                 continue;
             }
 
@@ -88,7 +96,11 @@ public static class ControlTemplateCompositionResolver
             foreach (var id in members)
                 if (!nestedRoles.Any(nested => membersByRole[nested].Contains(id)))
                     effectiveNodes[id] = variantNodes[id];
-            parts.Add(new(role, nodeId, nodeId, state, null));
+            parts.Add(new(role, nodeId, nodeId, state, null)
+            {
+                UsesNativeState = !ControlTemplateResolver.HasAuthoredStateAppearance(
+                    definition, full.Assignment, variant, nodeId, state)
+            });
         }
         var result = resolved with { Nodes = resolved.Nodes.Select(n => effectiveNodes[n.Id]).ToArray() };
         RequireValid(ControlTemplateContracts.ValidateRoles(contract, definition, result.Nodes, full.Roles));
