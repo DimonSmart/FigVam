@@ -75,9 +75,15 @@ for(const viewport of [{width:320,height:640},{width:390,height:844},{width:768,
       const box=await scroll.boundingBox();
       const x=box.x+box.width*.8,y=Math.min(viewport.height-25,box.y+55);
       const cdp=await context.newCDPSession(page);
-      // A real touch scroll, but without an inertial fling that can consume the next tap.
-      await cdp.send('Input.synthesizeScrollGesture',{x,y,xDistance:-Math.round(box.width*.52),
-        yDistance:0,speed:600,gestureSourceType:'touch',preventFling:true});
+      // Pace the finger movement like a drag (not a fling), then rest before releasing.
+      // This prevents a second tap being consumed by platform-specific kinetic scrolling.
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+      for(let i=1;i<=8;i++){
+        await new Promise(resolve=>setTimeout(resolve,40));
+        await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-i*box.width*.065,y}]});
+      }
+      await new Promise(resolve=>setTimeout(resolve,300));
+      await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       await expect.poll(()=>scroll.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0);
       await cdp.detach();
     }else expect(viewport.width).toBe(768);
