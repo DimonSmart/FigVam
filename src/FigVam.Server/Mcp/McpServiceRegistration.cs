@@ -291,7 +291,7 @@ public static class McpServiceRegistration
     }
 
     internal static System.Text.Json.Nodes.JsonNode TargetDocumentSchema() =>
-        System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","format":"uuid","description":"Document ID from list_documents; required with multiple allowed."}""")!;
+        System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","format":"uuid","description":"list_documents ID; required if multiple allowed."}""")!;
     private static System.Text.Json.Nodes.JsonNode FunctionalRolesSchema() => JsonSerializer.SerializeToNode(
         ControlTemplateContracts.All.SelectMany(contract => contract.Parts).Where(part => part.IsFunctional)
             .Select(part => part.Name).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray())!;
