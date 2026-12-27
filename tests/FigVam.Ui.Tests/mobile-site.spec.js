@@ -75,13 +75,23 @@ for(const viewport of [{width:320,height:640},{width:390,height:844},{width:768,
       const box=await scroll.boundingBox();
       const x=box.x+box.width*.8,y=Math.min(viewport.height-25,box.y+55);
       const cdp=await context.newCDPSession(page);
+      // Chromium may consume the next tap to stop an ongoing inertial swipe.
+      // Synchronize with the real scroll gesture completion, not just its first movement.
+      await scroll.evaluate(el=>{
+        el.addEventListener('scrollend',()=>el.setAttribute('data-test-scroll-ended','true'),{once:true});
+      });
       await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
       for(let i=1;i<=8;i++)await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:x-i*box.width*.065,y}]});
       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       await expect.poll(()=>scroll.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0);
+      await expect(scroll).toHaveAttribute('data-test-scroll-ended','true',{timeout:10000});
+      await cdp.detach();
     }else expect(viewport.width).toBe(768);
     await page.screenshot({path:testInfo.outputPath('editor-shell-mobile-dataset-scrolled.png')});
-    await page.getByRole('button',{name:'name 1',exact:true}).tap();
+    const firstCell=page.getByRole('button',{name:'name 1',exact:true});
+    await firstCell.scrollIntoViewIfNeeded();
+    await expect(firstCell).toBeInViewport();
+    await firstCell.tap();
     const dialog=page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     await page.screenshot({path:testInfo.outputPath('editor-shell-mobile-cell.png')});
