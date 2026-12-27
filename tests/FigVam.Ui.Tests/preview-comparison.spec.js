@@ -16,11 +16,6 @@ test('Preview compares a stored screenshot and a transient screenshot in either 
     x:{type:'number',value:35},y:{type:'number',value:50},width:{type:'number',value:340},height:{type:'number',value:50},
     text:{type:'string',value:'Workspace overview'}
   }});
-  await page.goto('/documents/'+documentId);
-  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
-  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
-  await show(page,'layers');
-  await page.locator('#screens button.screen-select').first().click();
   // Generate a static external screenshot; no dependency on browser screenshot scaling.
   const data=await page.evaluate(()=>{
     const canvas=document.createElement('canvas');canvas.width=420;canvas.height=260;
@@ -31,9 +26,10 @@ test('Preview compares a stored screenshot and a transient screenshot in either 
   const image=Buffer.from(data,'base64');
   const uploaded=await request.put(base+'/assets/'+assetId+'?commandId='+randomUUID(),{headers:{...headers,'Content-Type':'image/png'},data:image});
   expect(uploaded.ok(),await uploaded.text()).toBeTruthy();
-  // Reopen after asset import to use the current document revision.
-  await page.reload();
-  await expect(page.locator('#screens button.screen-select').first()).toBeVisible();
+  await page.goto('/documents/'+documentId);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'layers');
   await page.locator('#screens button.screen-select').first().click();
   await page.locator('#open-preview').click();
   await expect(page.locator('#preview-viewport')).toHaveAttribute('data-preview-session-id',/.+/);
