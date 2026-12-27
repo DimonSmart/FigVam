@@ -34,15 +34,17 @@ public sealed class RgbScreen
 }
 
 public sealed record MotionOptions(int Radius = 32, int Block = 24, int Stride = 12,
-    int Tolerance = 8, int MaxRegions = 12);
+    int Tolerance = 8, int MaxRegions = 12, bool IncludeBlockVectors = false);
 public sealed record MotionRegion(Rect Bounds, int Dx, int Dy, int SupportingBlocks,
     int MatchedPixels, double Confidence);
 public sealed record DifferenceRegion(Rect Bounds, int Pixels);
 public sealed record ComparisonSummary(int Width, int Height, int ExactChangedPixels, int ChangedPixels,
     int MotionExplainedPixels, int ResidualPixels, int TotalMotionRegions, int TotalResidualRegions,
     IReadOnlyList<MotionRegion> Motions, IReadOnlyList<DifferenceRegion> Residuals);
+// Block vectors are optional diagnostic evidence, not the compact agent payload.
+public sealed record BlockVector(Rect Bounds, int Dx, int Dy);
 // Mask: 0 unchanged within tolerance, 1 unexplained, 2 motion-supported.
-public sealed record ComparisonResult(ComparisonSummary Summary, byte[] Mask);
+public sealed record ComparisonResult(ComparisonSummary Summary, byte[] Mask, IReadOnlyList<BlockVector> BlockVectors);
 
 public static class ScreenComparison
 {
@@ -154,7 +156,7 @@ public static class ScreenComparison
             if (distance > 0) exactChanged++;
             if (distance > options.Tolerance) { mask[y * w + x] = 1; changed++; }
         }
-        if (changed == 0) return new(new(w, h, exactChanged, 0, 0, 0, 0, 0, [], []), mask);
+        if (changed == 0) return new(new(w, h, exactChanged, 0, 0, 0, 0, 0, [], []), mask, []);
 
         var referenceIndex = new PatchIndex(reference);
         var actualIndex = new PatchIndex(actual);
@@ -172,6 +174,7 @@ public static class ScreenComparison
         }
 
         var motions = new List<MotionRegion>();
+        var blockVectors = new List<BlockVector>();
         // Flood-fill spatially connected blocks with the same integer offset.
         // Never merge distant occurrences solely because their vector agrees.
         var byShift = matches.GroupBy(m => m.Shift);
@@ -212,6 +215,8 @@ public static class ScreenComparison
                     }
                 if (bounds is null || explained.Count < 16) continue;
                 foreach (int p in explained) mask[p] = 2;
+                if (options.IncludeBlockVectors)
+                    blockVectors.AddRange(cluster.Select(m => new BlockVector(m.Block, s.X, s.Y)));
                 motions.Add(new(bounds.Value, s.X, s.Y, cluster.Count, explained.Count,
                     Math.Round(cluster.Average(m => m.Confidence), 3)));
             }
@@ -222,7 +227,7 @@ public static class ScreenComparison
         var residuals = ResidualRegions(mask, w, h, options.Stride);
         return new(new(w, h, exactChanged, changed, explainedCount, changed - explainedCount, motions.Count, residuals.Count,
             motions.OrderByDescending(m => m.MatchedPixels).Take(options.MaxRegions).ToArray(),
-            residuals.OrderByDescending(r => r.Pixels).Take(options.MaxRegions).ToArray()), mask);
+            residuals.OrderByDescending(r => r.Pixels).Take(options.MaxRegions).ToArray()), mask, blockVectors);
     }
 
     private static List<DifferenceRegion> ResidualRegions(byte[] mask, int w, int h, int size)

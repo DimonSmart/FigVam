@@ -167,4 +167,8 @@ for dx in (1,2,4,8,16,24,32,33,48,90):
                   'changedPixels':s['changedPixels'],'motionSupported':s['motionExplainedPixels']})
     a.unlink();b.unlink();p.with_suffix('.mask').unlink()
 (OUT/'radius-sweep.json').write_text(json.dumps(sweep,indent=2))
-for row in sweep:print(row)
+for row in sweep:
+    expected=[(-row['plantedDx'],0)] if row['plantedDx']<=32 else []
+    assert row['detected']==expected, row
+    print(row)
+print('10/10 radius sweep checks passed')

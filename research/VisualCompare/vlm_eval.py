@@ -11,6 +11,7 @@ cases=['01-identical','03-title-7px','04-button-24px','05-badge-90px','07-font',
 with (root/os.environ.get('VLM_OUTPUT','vlm-results.jsonl')).open('w') as f:
     for case in cases:
         for mode in ('pixels','motion','structured'):
+            if os.environ.get('VLM_ONLY') and case+':'+mode not in os.environ['VLM_ONLY'].split(','): continue
             content=[{'type':'text','text':prompt}]
             if mode=='structured':
                 s=json.loads((root/(case+'.json')).read_text())

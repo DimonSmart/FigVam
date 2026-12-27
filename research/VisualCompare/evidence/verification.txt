@@ -1,0 +1,40 @@
+01-identical: 49 ms, changed 0, motion 0, residual 0, regions 0
+02-title-1px: 273 ms, changed 1148, motion 922, residual 226, regions 1
+03-title-7px: 336 ms, changed 2955, motion 2179, residual 776, regions 1
+04-button-24px: 393 ms, changed 2535, motion 1138, residual 1397, regions 1
+05-badge-90px: 306 ms, changed 6488, motion 0, residual 6488, regions 0
+06-width: 226 ms, changed 1400, motion 0, residual 1400, regions 0
+07-font: 151 ms, changed 1757, motion 0, residual 1757, regions 0
+08-color: 257 ms, changed 5008, motion 0, residual 5008, regions 0
+09-mixed: 388 ms, changed 7247, motion 3317, residual 3930, regions 2
+10-diagonal: 293 ms, changed 3565, motion 2009, residual 1556, regions 1
+sweep: 234 ms, changed 1370, motion 1348, residual 22, regions 1
+sweep: 210 ms, changed 1913, motion 1492, residual 421, regions 1
+sweep: 213 ms, changed 2676, motion 2552, residual 124, regions 1
+sweep: 366 ms, changed 2449, motion 2248, residual 201, regions 1
+sweep: 335 ms, changed 2468, motion 2218, residual 250, regions 1
+sweep: 177 ms, changed 2666, motion 2384, residual 282, regions 1
+sweep: 147 ms, changed 2703, motion 2380, residual 323, regions 1
+sweep: 138 ms, changed 2726, motion 0, residual 2726, regions 0
+sweep: 143 ms, changed 2886, motion 0, residual 2886, regions 0
+sweep: 129 ms, changed 3231, motion 0, residual 3231, regions 0
+10/10 controlled comparison checks passed
+{'plantedDx': 1, 'detected': [(-1, 0)], 'changedPixels': 1370, 'motionSupported': 1348}
+{'plantedDx': 2, 'detected': [(-2, 0)], 'changedPixels': 1913, 'motionSupported': 1492}
+{'plantedDx': 4, 'detected': [(-4, 0)], 'changedPixels': 2676, 'motionSupported': 2552}
+{'plantedDx': 8, 'detected': [(-8, 0)], 'changedPixels': 2449, 'motionSupported': 2248}
+{'plantedDx': 16, 'detected': [(-16, 0)], 'changedPixels': 2468, 'motionSupported': 2218}
+{'plantedDx': 24, 'detected': [(-24, 0)], 'changedPixels': 2666, 'motionSupported': 2384}
+{'plantedDx': 32, 'detected': [(-32, 0)], 'changedPixels': 2703, 'motionSupported': 2380}
+{'plantedDx': 33, 'detected': [], 'changedPixels': 2726, 'motionSupported': 0}
+{'plantedDx': 48, 'detected': [], 'changedPixels': 2886, 'motionSupported': 0}
+{'plantedDx': 90, 'detected': [], 'changedPixels': 3231, 'motionSupported': 0}
+10/10 radius sweep checks passed
+repeated: 183 ms, changed 488, motion 382, residual 106, regions 1
+tiny: 72 ms, changed 56, motion 0, residual 56, regions 0
+resize-and-shift: 127 ms, changed 3481, motion 954, residual 2527, regions 1
+repeated [(-9, 0)]
+tiny []
+resize-and-shift [(-12, 0)]
+09-mixed: 217 ms, changed 7247, motion 3317, residual 3930, regions 2
+106 accepted block vectors
