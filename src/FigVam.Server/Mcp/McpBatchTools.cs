@@ -1054,7 +1054,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
 
     private static string Category(string name, bool readOnly) => Bindings.TryGetValue(name, out var binding) ? binding.Category :
         McpServiceRegistration.IsStaticDiscoveryTool(name) ? "Discovery" :
-        name is "simulate_preview" or "manage_preview_session" or "start_component_playground" or "render_screen" or "run_guided_scenario" ? "Preview" :
+        name is "simulate_preview" or "manage_preview_session" or "start_component_playground" or "render_screen" or "compare_screen" or "run_guided_scenario" ? "Preview" :
         DocumentMutation(name) ? "Document" : readOnly ? "Read" : "Transfer";
 
     private static int SearchRank(string name, string? search)

@@ -22,6 +22,7 @@ import { EditorShell, type EditorShellController } from '../features/editor/edit
 import { DatasetNavigationContext } from '../features/datasets/dataset-navigation';
 import { PlaygroundConfigurationPanel, PlaygroundQuickControls } from '../features/components/playground-configuration';
 import { VariableEditor } from '../features/components/playground-data';
+import { PreviewComparison } from '../features/editor/preview-comparison';
 
 function ResponsiveWidthSelect({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}) {
   const width=preview.responsiveWidth??'auto';
@@ -292,6 +293,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
         </div>
       </div>
       <div className="preview-header-end">
+        <PreviewComparison shell={shell} active={ordinaryPreview}/>
         <div className="preview-theme-control"><span id="preview-theme-label">{translate("Тема документа")}</span>
           <ThemeSwitch id="preview-theme" label={translate("Тема документа")} theme={preview.theme} onChange={shell.changePreviewTheme}/>
         </div>

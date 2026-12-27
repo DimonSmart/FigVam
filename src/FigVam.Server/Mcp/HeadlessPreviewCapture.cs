@@ -143,6 +143,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
             } while (tokenItems.Count < total);
 
             var surfaces = new List<object>();
+            var captureNodes = new List<ScreenCaptureNode>();
             var referenced = new HashSet<Guid>();
             foreach (var (id, index) in (overlaySurfaces?.Select(s => s.ScreenId) ?? (session is null ? new[] { screen } : session.Overlays.Prepend(screen))).Select((id, index) => (id, index)))
             {
@@ -193,6 +194,23 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                     if (!response.Boxes.Any() && boxes.Count < total) return new("CAPTURE_FAILED");
                 } while (boxes.Count < total);
                 if (renderNodes is not null) nodes = renderNodes;
+                var names = nodes.GroupBy(n => n.Id).ToDictionary(g => g.Key, g => g.First().Name);
+                foreach (var box in boxes)
+                {
+                    if (!names.TryGetValue(box.ObjectId, out var name)) continue;
+                    var bounds = box.ViewportBounds ?? box.Bounds;
+                    if ((box.ViewportClip ?? box.Clip) is { } clip)
+                    {
+                        var left = Math.Max(bounds.X, clip.X);
+                        var top = Math.Max(bounds.Y, clip.Y);
+                        bounds = new(left, top, Math.Min(bounds.X + bounds.Width, clip.X + clip.Width) - left,
+                            Math.Min(bounds.Y + bounds.Height, clip.Y + clip.Height) - top);
+                    }
+                    if (bounds.Width <= 0 || bounds.Height <= 0) continue;
+                    if (surfaceLayout is not null)
+                        bounds = bounds with { X = bounds.X + surfaceLayout.Bounds.X, Y = bounds.Y + surfaceLayout.Bounds.Y };
+                    captureNodes.Add(new(box.ObjectId, name, surfaceId, bounds));
+                }
                 referenced.UnionWith(nodes.SelectMany(n => n.Properties?.Values ?? Enumerable.Empty<NodePropertyValue>())
                     .Concat(overrides.SelectMany(o => o.Properties.Values)).OfType<NodeAssetValue>().Select(v => v.AssetId));
                 surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides, surfaceLayout, values = scoped is null ? values : scoped.PublicValues });
@@ -212,7 +230,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
             var urls = manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.ExternalUrl).OfType<string>().ToArray();
             var (png, fontDiagnostics) = await browser.ScreenshotWithFontsAsync(snapshot, width, height, urls, token);
             token.ThrowIfCancellationRequested();
-            var result = ScreenCaptureResult.FromPng(png) with { Theme = theme.ToString(), FontDiagnostics = fontDiagnostics };
+            var result = ScreenCaptureResult.FromPng(png) with { Theme = theme.ToString(), FontDiagnostics = fontDiagnostics, LayoutNodes = captureNodes };
             if (result.Png is null) return result;
             return result.Width == width && result.Height == height ? result : new("CAPTURE_FAILED");
         }

@@ -15371,6 +15371,95 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/preview/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Compare confirmed Preview state with a saved or transient external screenshot */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ScreenComparisonRequest"];
+                    "application/json": components["schemas"]["ScreenComparisonRequest"];
+                    "text/json": components["schemas"]["ScreenComparisonRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PreviewComparisonResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/preview/sessions": {
         parameters: {
             query?: never;
@@ -18621,6 +18710,33 @@ export interface components {
             source?: string;
             type: string;
         };
+        ComparisonMotion: {
+            bounds: components["schemas"]["Rect"];
+            /** Format: double */
+            confidence: number | string;
+            /** Format: int32 */
+            dx: number | string;
+            /** Format: int32 */
+            dy: number | string;
+            /** Format: int32 */
+            matchedPixels: number | string;
+            previewNodes: components["schemas"]["ComparisonNode"][];
+            /** Format: int32 */
+            supportingBlocks: number | string;
+        };
+        ComparisonNode: {
+            bounds: components["schemas"]["LayoutRect"];
+            name: null | string;
+            /** Format: uuid */
+            nodeId: string;
+            /** Format: uuid */
+            surfaceId: string;
+        };
+        ComparisonResidual: {
+            bounds: components["schemas"]["Rect"];
+            /** Format: int32 */
+            pixels: number | string;
+        };
         CompileGuidedScenarioRequest: {
             bindings?: null | {
                 [key: string]: components["schemas"]["GuidedTargetBinding"];
@@ -21241,6 +21357,12 @@ export interface components {
             /** Format: int32 */
             visibleCount: number | string;
         };
+        PreviewComparisonResponse: {
+            comparison: components["schemas"]["ScreenComparisonReceipt"];
+            externalPngBase64: string;
+            motionPngBase64: string;
+            previewPngBase64: string;
+        };
         PreviewControlPopupContent: {
             /** Format: uuid */
             contentRootNodeId: string;
@@ -21540,6 +21662,16 @@ export interface components {
             revision: number | string;
             snapshot: null | components["schemas"]["DocumentState"];
         };
+        Rect: {
+            /** Format: int32 */
+            height?: number | string;
+            /** Format: int32 */
+            width?: number | string;
+            /** Format: int32 */
+            x?: number | string;
+            /** Format: int32 */
+            y?: number | string;
+        };
         RemoveComponentParameterOverrideRequest: {
             /** Format: uuid */
             commandId: string;
@@ -21811,6 +21943,59 @@ export interface components {
             revision: number | string;
             /** Format: int32 */
             total: number | string;
+        };
+        ScreenComparisonReceipt: {
+            /** Format: int32 */
+            changedPixels: number | string;
+            /** Format: int32 */
+            exactChangedPixels: number | string;
+            /** Format: uuid */
+            externalAssetId: null | string;
+            externalSha256: string;
+            fontDiagnostics: string[];
+            /** Format: int32 */
+            height: number | string;
+            motionAnalysisLimited: boolean;
+            /** Format: int32 */
+            motionExplainedPixels: number | string;
+            motions: components["schemas"]["ComparisonMotion"][];
+            /** Format: uuid */
+            previewSessionId: null | string;
+            /** Format: int64 */
+            previewSessionVersion: null | number | string;
+            referenceSide: string;
+            /** Format: int32 */
+            residualPixels: number | string;
+            residuals: components["schemas"]["ComparisonResidual"][];
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: uuid */
+            screenId: string;
+            theme: string;
+            /** Format: int32 */
+            totalMotionRegions: number | string;
+            /** Format: int32 */
+            totalResidualRegions: number | string;
+            /** Format: int32 */
+            width: number | string;
+        };
+        ScreenComparisonRequest: {
+            contentType?: null | string;
+            expectedExternalSha256?: null | string;
+            /** Format: uuid */
+            externalAssetId?: null | string;
+            externalImageBase64?: null | string;
+            /** Format: uuid */
+            previewSessionId?: null | string;
+            /** Format: int64 */
+            previewSessionVersion?: null | number | string;
+            /** @default External */
+            referenceSide: string;
+            /** Format: int64 */
+            revision?: null | number | string;
+            /** Format: uuid */
+            screenId?: null | string;
+            theme?: null | string;
         };
         ScreenDimensions: {
             /** Format: double */

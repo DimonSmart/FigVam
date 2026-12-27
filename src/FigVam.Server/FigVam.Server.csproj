@@ -5,6 +5,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FigVam.Application\FigVam.Application.csproj" />
+    <ProjectReference Include="..\FigVam.VisualCompare\FigVam.VisualCompare.csproj" />
     <ProjectReference Include="..\FigVam.Infrastructure\FigVam.Infrastructure.csproj" />
     <ProjectReference Include="..\FigVam.ServiceDefaults\FigVam.ServiceDefaults.csproj" />
   </ItemGroup>
