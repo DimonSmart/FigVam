@@ -587,7 +587,7 @@ jobs:
           [[ "$VERIFIED_TREE" =~ ^[0-9a-f]{40}$ ]]
           echo "All mandatory checks passed for $GITHUB_SHA (tree $VERIFIED_TREE)"
 
-  deploy-dev:
+  publish-image:
     needs: [release-verification, full-verification]
     if: >-
       !cancelled() && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
@@ -595,16 +595,60 @@ jobs:
       (needs.full-verification.result == 'success' ||
       (needs.release-verification.outputs.reuse == 'true' && needs.full-verification.result == 'skipped'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    concurrency:
-      group: figvam-dev-deploy
-      cancel-in-progress: false
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      image: ${{ steps.publish.outputs.image }}
+      commit: ${{ steps.build.outputs.commit }}
+      timestamp: ${{ steps.build.outputs.timestamp }}
     steps:
       - name: Validate release version
         shell: bash
         run: |
           set -euo pipefail
           [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Expected vMAJOR.MINOR.PATCH'; exit 1; }
+      - uses: actions/checkout@v4
+      - name: Build and verify versioned image
+        id: build
+        shell: bash
+        run: |
+          set -euo pipefail
+          export FIGVAM_EXPECTED_COMMIT="$(git rev-parse HEAD)"
+          export FIGVAM_EXPECTED_BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}-server:$GITHUB_REF_NAME"
+          docker build -f src/FigVam.Server/Dockerfile -t "$image" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$FIGVAM_EXPECTED_COMMIT" \
+            --build-arg "FIGVAM_GIT_COMMIT=$FIGVAM_EXPECTED_COMMIT" \
+            --build-arg "FIGVAM_BUILD_TIMESTAMP=$FIGVAM_EXPECTED_BUILD_TIMESTAMP" .
+          python3 deploy/verify-render.py "$image" deploy/playwright-seccomp.json
+          printf 'tag=%s\ncommit=%s\ntimestamp=%s\n' "$image" "$FIGVAM_EXPECTED_COMMIT" "$FIGVAM_EXPECTED_BUILD_TIMESTAMP" >> "$GITHUB_OUTPUT"
+      - name: Publish image to GHCR
+        id: publish
+        timeout-minutes: 15
+        shell: bash
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_TAG: ${{ steps.build.outputs.tag }}
+        run: |
+          set -euo pipefail
+          image=$(printf '%s' "$GHCR_TOKEN" | bash deploy/registry-image.sh push "$IMAGE_TAG" "$GITHUB_ACTOR")
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+
+  deploy-dev:
+    needs: publish-image
+    if: needs.publish-image.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    concurrency:
+      group: figvam-dev-deploy
+      cancel-in-progress: false
+    steps:
       - name: Validate SSH credentials and connectivity
         shell: bash
         env:
@@ -625,7 +669,7 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
           ssh-keygen -y -P '' -f ~/.ssh/id_ed25519 >/dev/null 2>&1 ||
             { echo 'DEV_SSH_PRIVATE_KEY must be a complete, unencrypted SSH private key'; exit 1; }
-          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$DEPLOY_USER@$DEPLOY_HOST" true
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$DEPLOY_USER@$DEPLOY_HOST" true
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
@@ -634,18 +678,37 @@ jobs:
         run: dotnet tool install --global Aspire.Cli --version 17.0.2
       - name: Publish Aspire topology
         run: aspire publish --apphost src/FigVam.AppHost --output-path artifacts/compose --non-interactive
-      - name: Build versioned image
+      - name: Upload deployment files
+        timeout-minutes: 3
         shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEV_SSH_HOST }}
+          DEPLOY_USER: ${{ secrets.DEV_SSH_USER }}
         run: |
           set -euo pipefail
-          export FIGVAM_EXPECTED_COMMIT="$(git rev-parse HEAD)"
-          export FIGVAM_EXPECTED_BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          docker build -f src/FigVam.Server/Dockerfile -t "figvam-server:$GITHUB_REF_NAME" \
-            --build-arg "FIGVAM_GIT_COMMIT=$FIGVAM_EXPECTED_COMMIT" \
-            --build-arg "FIGVAM_BUILD_TIMESTAMP=$FIGVAM_EXPECTED_BUILD_TIMESTAMP" .
-          python3 deploy/verify-render.py "figvam-server:$GITHUB_REF_NAME" deploy/playwright-seccomp.json
-          docker save "figvam-server:$GITHUB_REF_NAME" | gzip > "$RUNNER_TEMP/figvam-image.tar.gz"
-      - name: Deploy to dev server
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo 'Invalid SSH destination'; exit 1; }
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/figvam/releases/$GITHUB_REF_NAME"
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$target" "install -d -m 700 '$remote'"
+          scp -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 artifacts/compose/docker-compose.yaml deploy/playwright-seccomp.json deploy/verify-render.py deploy/registry-image.sh "$target:$remote/"
+      - name: Pull verified image from GHCR
+        timeout-minutes: 15
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEV_SSH_HOST }}
+          DEPLOY_USER: ${{ secrets.DEV_SSH_USER }}
+          GHCR_TOKEN: ${{ github.token }}
+          IMAGE_REF: ${{ needs.publish-image.outputs.image }}
+        run: |
+          set -euo pipefail
+          [[ "$IMAGE_REF" == "ghcr.io/${GITHUB_REPOSITORY,,}-server@"* && "${IMAGE_REF##*@}" =~ ^sha256:[0-9a-f]{64}$ ]]
+          [[ "$GITHUB_ACTOR" =~ ^[a-zA-Z0-9-]+(\[bot\])?$ ]]
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/figvam/releases/$GITHUB_REF_NAME"
+          printf '%s' "$GHCR_TOKEN" | ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$target" \
+            "timeout --kill-after=30s 13m bash '$remote/registry-image.sh' pull '$IMAGE_REF' '$GITHUB_ACTOR' 'figvam-server:$GITHUB_REF_NAME'"
+      - name: Verify image and activate release
+        timeout-minutes: 8
         shell: bash
         env:
           DEPLOY_HOST: ${{ secrets.DEV_SSH_HOST }}
@@ -654,9 +717,11 @@ jobs:
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
           GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
           BOOTSTRAP_ADMIN_EMAIL: ${{ secrets.GOOGLE_BOOTSTRAP_ADMIN_EMAIL }}
+          EXPECTED_COMMIT: ${{ needs.publish-image.outputs.commit }}
+          EXPECTED_TIMESTAMP: ${{ needs.publish-image.outputs.timestamp }}
         run: |
           set -euo pipefail
-          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ && "$DEPLOY_USER" =~ ^[a-z_][a-z0-9_-]*$ ]] || { echo 'Invalid SSH destination'; exit 1; }
+          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ && "$EXPECTED_TIMESTAMP" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]]
           [[ "$PUBLIC_ORIGIN" =~ ^https://[a-zA-Z0-9.-]+(:[0-9]+)?$ ]] || { echo 'Invalid public origin'; exit 1; }
           [[ "$GOOGLE_CLIENT_ID" =~ ^[a-zA-Z0-9._-]+$ && "$GOOGLE_CLIENT_SECRET" =~ ^[a-zA-Z0-9._-]+$ ]] || { echo 'Missing or invalid Google credentials'; exit 1; }
           [[ "$BOOTSTRAP_ADMIN_EMAIL" =~ ^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+$ ]] || { echo 'Invalid bootstrap administrator email'; exit 1; }
@@ -667,14 +732,17 @@ jobs:
           trap 'rm -f "$settings"' EXIT
           printf 'PUBLIC_ORIGIN=%s\nGOOGLE_CLIENT_ID=%s\nGOOGLE_CLIENT_SECRET=%s\nBOOTSTRAP_ADMIN_EMAIL=%s\n' \
             "$PUBLIC_ORIGIN" "$GOOGLE_CLIENT_ID" "$GOOGLE_CLIENT_SECRET" "$BOOTSTRAP_ADMIN_EMAIL" > "$settings"
-          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$target" "install -d -m 700 '$remote'"
-          scp -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 artifacts/compose/docker-compose.yaml deploy/playwright-seccomp.json deploy/verify-render.py \
-            "$RUNNER_TEMP/figvam-image.tar.gz" "$settings" "$target:$remote/"
-          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$target" bash -s -- "$GITHUB_REF_NAME" <<'REMOTE'
+          scp -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$settings" "$target:$remote/"
+          ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 "$target" bash -s -- "$GITHUB_REF_NAME" "$EXPECTED_COMMIT" "$EXPECTED_TIMESTAMP" <<'REMOTE'
           set -euo pipefail
           version="$1"
           cd /opt/figvam
           release="releases/$version"
+          trap 'rm -f "$release/figvam.env"' EXIT
+          export FIGVAM_EXPECTED_COMMIT="$2" FIGVAM_EXPECTED_BUILD_TIMESTAMP="$3"
+          export SERVER_IMAGE="figvam-server:$version"
+          # Verify the same sandbox on the actual host, using a disposable database.
+          python3 "$release/verify-render.py" "$SERVER_IMAGE" "$release/playwright-seccomp.json"
           install -m 600 "$release/figvam.env" github.env
           rm "$release/figvam.env"
           install -m 644 "$release/playwright-seccomp.json" playwright-seccomp.json
@@ -683,10 +751,6 @@ jobs:
             printf 'DASHBOARD_OTLP_KEY=%s\nDASHBOARD_BROWSER_TOKEN=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > dashboard.env
           fi
           if [ ! -e .env ]; then install -m 600 /dev/null .env; fi
-          docker load -i "$release/figvam-image.tar.gz"
-          export SERVER_IMAGE="figvam-server:$version"
-          # Verify the same sandbox on the actual host, using a disposable database.
-          python3 "$release/verify-render.py" "$SERVER_IMAGE" /opt/figvam/playwright-seccomp.json
           compose=(docker compose --env-file github.env --env-file dashboard.env --env-file .env -f "$release/docker-compose.yaml" -p figvam)
           "${compose[@]}" config -q
           "${compose[@]}" up -d --no-build

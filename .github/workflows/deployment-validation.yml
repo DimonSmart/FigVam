@@ -1,0 +1,73 @@
+name: Deployment validation
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize, ready_for_review]
+    paths:
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/deployment-validation.yml'
+      - 'deploy/registry-image.sh'
+      - 'deploy/verify-render.py'
+      - 'deploy/playwright-seccomp.json'
+      - 'src/FigVam.Server/Dockerfile'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: figvam-deployment-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  registry-round-trip:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test release image through an authenticated registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          auth="$RUNNER_TEMP/registry-auth"
+          export TMPDIR="$RUNNER_TEMP/registry-client"
+          mkdir -p "$auth" "$TMPDIR"
+          password=$(openssl rand -hex 32)
+          echo "::add-mask::$password"
+          docker run --rm --entrypoint htpasswd httpd:2.4-alpine -Bbn ci "$password" > "$auth/htpasswd"
+          docker run -d --name figvam-test-registry -p 127.0.0.1:5000:5000 \
+            -v "$auth:/auth:ro" -e REGISTRY_AUTH=htpasswd \
+            -e REGISTRY_AUTH_HTPASSWD_REALM=Registry \
+            -e REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd registry:2
+          trap 'docker rm -f figvam-test-registry >/dev/null 2>&1 || true; rm -rf "$auth" "$TMPDIR"' EXIT
+          for attempt in $(seq 1 30); do
+            if [[ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5000/v2/)" == 401 ]]; then break; fi
+            sleep 1
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:5000/v2/)" = 401
+          export FIGVAM_EXPECTED_COMMIT="$(git rev-parse HEAD)"
+          export FIGVAM_EXPECTED_BUILD_TIMESTAMP="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          image=127.0.0.1:5000/figvam-server:v0.0.0
+          docker build -f src/FigVam.Server/Dockerfile -t "$image" \
+            --build-arg "FIGVAM_GIT_COMMIT=$FIGVAM_EXPECTED_COMMIT" \
+            --build-arg "FIGVAM_BUILD_TIMESTAMP=$FIGVAM_EXPECTED_BUILD_TIMESTAMP" .
+          before=$(docker image inspect --format '{{.Id}}' "$image")
+          ref=$(printf '%s' "$password" | bash deploy/registry-image.sh push "$image" ci)
+          [[ "$ref" =~ ^127\.0\.0\.1:5000/figvam-server@sha256:[0-9a-f]{64}$ ]]
+          # The published digest, not a mutable tag, must identify the verified image.
+          docker image rm "$image"
+          if printf '%s' wrong | bash deploy/registry-image.sh pull "$ref" ci figvam-server:v0.0.0; then
+            echo 'Unauthenticated pull unexpectedly succeeded' >&2
+            exit 1
+          fi
+          test -z "$(ls -A "$TMPDIR")"
+          printf '%s' "$password" | bash deploy/registry-image.sh pull "$ref" ci figvam-server:v0.0.0
+          test "$before" = "$(docker image inspect --format '{{.Id}}' figvam-server:v0.0.0)"
+          test -z "$(ls -A "$TMPDIR")"
+          python3 deploy/verify-render.py figvam-server:v0.0.0 deploy/playwright-seccomp.json
+          # A repeated pull uses the already-present content-addressed layers.
+          printf '%s' "$password" | bash deploy/registry-image.sh pull "$ref" ci figvam-server:v0.0.0
+          test -z "$(ls -A "$TMPDIR")"
