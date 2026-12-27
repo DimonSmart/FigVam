@@ -236,6 +236,125 @@ public sealed class DocumentPreviewTests
         Assert.Equal(7, preview.Revision);
     }
 
+    [Theory]
+    [InlineData(false, TokenTheme.Light)]
+    [InlineData(false, TokenTheme.Dark)]
+    [InlineData(true, TokenTheme.Light)]
+    [InlineData(true, TokenTheme.Dark)]
+    public async Task DynamicOptionResolvesItsOwnVariantAndPreservesItemIdentity(bool replacePart, TokenTheme theme)
+    {
+        var screen = Guid.NewGuid(); var owner = Guid.NewGuid(); var page = Guid.NewGuid();
+        var profile = new VisualNodeProfile(); var fullId = Guid.NewGuid();
+        var source = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])], [new(screen, [], new(800, 600))], []);
+        source = DocumentStructureEditor.AddNode(source, screen, owner, "Select");
+        source = source with { Nodes = source.Nodes.Select(n => n.Id != owner ? n : n with
+        {
+            Properties = n.Properties.SetItem("options", new NodeStringValue("a=Alpha\nb=Beta\nc=Gamma"))
+                .SetItem("value", new NodeStringValue("a"))
+        }).ToArray() };
+        source = DefaultDisclosureTemplate.CreateEditableCopy(source, owner, fullId, profile);
+        var full = source.ComponentDefinitions.Single();
+        var optionRoot = full.ControlTemplate!.Roles.Single(role => role.Value == "OptionItem").Key;
+        var definition = full;
+        var definitionId = fullId;
+        if (replacePart)
+        {
+            optionRoot = Guid.NewGuid(); definitionId = Guid.NewGuid();
+            source = DocumentStructureEditor.AddNode(source, source.Screens.Last().Id, optionRoot, "Button");
+            definition = new ComponentDefinition(definitionId, "Custom option", "", optionRoot, [], [], [])
+            {
+                ControlTemplate = new("Select", new Dictionary<Guid, string> { [optionRoot] = "OptionItem" })
+            };
+        }
+        var normal = Guid.NewGuid(); var selected = Guid.NewGuid(); var hovered = Guid.NewGuid();
+        var parameter = Guid.NewGuid();
+        DesignToken Color(Guid tokenId, string name, ColorValue light, ColorValue dark) =>
+            new(tokenId, name, TokenType.Color, new Dictionary<TokenTheme, TokenExpression>
+            {
+                [TokenTheme.Light] = new LiteralTokenValue(light), [TokenTheme.Dark] = new LiteralTokenValue(dark)
+            });
+        var parameterDefinition = new ComponentParameter(parameter, "Fill", ComponentParameterType.TokenReference,
+            new ComponentToken(normal), TokenType.Color);
+        ComponentVariant WithColor(ComponentVariant variant, Guid tokenId) => variant with
+        {
+            ParameterChanges = variant.ParameterChanges.Append(KeyValuePair.Create<Guid, ComponentValue>(parameter, new ComponentToken(tokenId)))
+                .ToDictionary(pair => pair.Key, pair => pair.Value)
+        };
+        var selectedVariant = replacePart
+            ? new ComponentVariant(Guid.NewGuid(), "Selected", ComponentVariantKind.Selected, null, new Dictionary<Guid, ComponentValue>())
+            : definition.Variants.Single(v => v.Name == "Selected");
+        var hoverVariant = replacePart
+            ? new ComponentVariant(Guid.NewGuid(), "Hover", ComponentVariantKind.Hover, null, new Dictionary<Guid, ComponentValue>())
+            : definition.Variants.Single(v => v.Name == "Hover");
+        definition = definition with
+        {
+            Parameters = [.. definition.Parameters, parameterDefinition],
+            Bindings = [.. definition.Bindings, new(parameter, optionRoot, "backgroundColor")],
+            Variants = replacePart
+                ? [WithColor(selectedVariant, selected), WithColor(hoverVariant, hovered)]
+                : definition.Variants.Select(v => v.Id == selectedVariant.Id ? WithColor(v, selected) :
+                    v.Id == hoverVariant.Id ? WithColor(v, hovered) : v).ToArray()
+        };
+        source = source with
+        {
+            ComponentDefinitions = replacePart ? [full, definition] : [definition],
+            Tokens =
+            [
+                Color(normal, "Normal", new(240, 233, 220), new(46, 40, 35)),
+                Color(selected, "Selected", new(225, 190, 130), new(191, 170, 130)),
+                Color(hovered, "Hovered", new(90, 140, 180), new(75, 120, 164))
+            ]
+        };
+        if (replacePart)
+        {
+            var assignment = new ControlTemplateAssignment(definitionId, new Dictionary<Guid, string>(),
+                [new(ControlVisualState.Selected, selectedVariant.Id), new(ControlVisualState.Hover, hoverVariant.Id)]);
+            source = source with { Nodes = source.Nodes.Select(n => n.Id != owner ? n : n with
+            {
+                ControlTemplate = n.ControlTemplate! with
+                {
+                    PartTemplates = new Dictionary<string, ControlTemplateUse>
+                    {
+                        ["OptionItem"] = new(assignment, new Dictionary<Guid, ComponentValue>())
+                    }
+                }
+            }).ToArray() };
+        }
+        Assert.Empty(DocumentStructureValidator.Validate(source, profile));
+        var before = JsonSerializer.Serialize(source);
+        var opened = await new DocumentPreviewFactory(new Authorization(), new Reader(source), profile, new NoRemoteReader())
+            .CreateAsync(source.Id, 7, new(screen, null, null, theme, new(800, 600)), new("viewer"));
+        Assert.Equal("OK", opened.Code);
+        var preview = Interact(opened.Preview!, new(owner, "Click", Role: "Trigger"));
+        NodeStructure Item(ControlPopupLayoutProjection layout, string key) =>
+            Assert.Single(layout.Nodes, n => n.DisclosurePart is { Role: "OptionItem" } role && role.Key == key);
+        var unhovered = DisclosureLayout(preview);
+        Assert.Empty(unhovered.Layout.Diagnostics);
+        var first = Item(unhovered, "a");
+        Assert.Equal(new NodeTokenValue(selected), first.Properties["backgroundColor"]);
+        Assert.False(first.DisclosurePart!.Native);
+        Assert.Equal(new NodeTokenValue(normal), Item(unhovered, "b").Properties["backgroundColor"]);
+        Assert.True(Item(unhovered, "b").DisclosurePart!.Native);
+        var hover = Assert.IsType<ControlPopupLayoutProjection>(preview.Data.ProjectControlPopup(preview.Session,
+            DisclosureSurface(preview).InstanceId!.Value, [new(owner, "OptionItem", "Hover", PartKey: "b")]));
+        Assert.Empty(hover.Layout.Diagnostics);
+        Assert.Equal(first.Id, Item(hover, "a").Id);
+        Assert.Equal(new NodeTokenValue(selected), Item(hover, "a").Properties["backgroundColor"]);
+        Assert.Equal(Item(unhovered, "b").Id, Item(hover, "b").Id);
+        Assert.Equal(new NodeTokenValue(hovered), Item(hover, "b").Properties["backgroundColor"]);
+        Assert.False(Item(hover, "b").DisclosurePart!.Native);
+        Assert.Equal(new NodeTokenValue(normal), Item(hover, "c").Properties["backgroundColor"]);
+
+        preview = Interact(preview, new(owner, "Click", Role: "OptionItem", PartKey: "b"));
+        Assert.Equal("b", preview.Session.Values[owner]);
+        preview = Interact(preview, new(owner, "Click", Role: "Trigger"));
+        var changed = DisclosureLayout(preview);
+        Assert.Equal(Item(unhovered, "b").Id, Item(changed, "b").Id);
+        Assert.Equal(new NodeTokenValue(selected), Item(changed, "b").Properties["backgroundColor"]);
+        Assert.Equal(new NodeTokenValue(normal), Item(changed, "a").Properties["backgroundColor"]);
+        Assert.Equal(before, JsonSerializer.Serialize(source));
+    }
+
     [Fact]
     public async Task ComboBoxRemeasuresFilteringAndEmptyState()
     {
