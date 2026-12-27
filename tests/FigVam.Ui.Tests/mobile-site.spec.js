@@ -43,25 +43,33 @@ for(const viewport of [{width:320,height:640},{width:390,height:844},{width:768,
     const left=page.getByRole('button',{name:'Показать или скрыть слои'}),right=page.getByRole('button',{name:'Показать или скрыть инспектор'});
     const layers=page.locator('.layers-sidebar'),inspector=page.locator('.properties-sidebar');
     await expect(left).toBeVisible();await target(left,44);await target(right,44);
+    const canvas=await page.locator('.design-canvas').boundingBox();
+    for(const trigger of [left,right]){
+      const box=await trigger.boundingBox();
+      expect(box.y+box.height).toBeLessThanOrEqual(canvas.y+1);
+    }
     await left.tap();await expect(layers).toBeVisible();await expect(inspector).toBeHidden();
     await page.locator('#screens .screen-select[data-screen-id="'+model.screenId+'"]').tap();
     await right.tap();await expect(layers).toBeHidden();await expect(inspector).toBeVisible();
     await left.tap();await expect(layers).toBeVisible();await expect(inspector).toBeHidden();
-    await page.screenshot({path:testInfo.outputPath('mobile-layers.png')});
+    await page.screenshot({path:testInfo.outputPath('editor-shell-mobile-layers.png')});
     await left.tap();await expect(layers).toBeHidden();await expect(inspector).toBeHidden();
     await inViewport(page,viewport.width);
-    await page.screenshot({path:testInfo.outputPath('mobile-editor.png')});
+    await page.screenshot({path:testInfo.outputPath('editor-shell-mobile-editor.png')});
     await page.locator('#document-mode-datasets').tap();
     await page.locator('#datasets-list .dataset-select').filter({hasText:'Mobile sample records'}).tap();
     const explorer=page.locator('.dataset-explorer'),editor=page.locator('.dataset-editor');
     await expect(explorer).toBeHidden();await expect(editor).toBeVisible();
     await expect(page.locator('#dataset-title')).toHaveText('Mobile sample records');
+    const dataGrid=page.locator('.dataset-workspace-grid');
+    await expect.poll(()=>dataGrid.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(1);
     const scroll=page.locator('.dataset-table-scroll');
     await expect(scroll).toBeVisible();
     const geometry=await scroll.evaluate(el=>({width:el.clientWidth,height:el.clientHeight,scrollWidth:el.scrollWidth,scrollHeight:el.scrollHeight}));
     expect(geometry.width).toBeGreaterThan(viewport.width-50);
     expect(geometry.height).toBeGreaterThanOrEqual(140);
     expect(geometry.scrollHeight).toBeGreaterThan(geometry.height);
+    await page.screenshot({path:testInfo.outputPath('editor-shell-mobile-dataset.png')});
     if(geometry.scrollWidth>geometry.width){
       await scroll.scrollIntoViewIfNeeded();
       const box=await scroll.boundingBox();
@@ -72,10 +80,11 @@ for(const viewport of [{width:320,height:640},{width:390,height:844},{width:768,
       await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
       await expect.poll(()=>scroll.evaluate(el=>el.scrollLeft)).toBeGreaterThan(0);
     }else expect(viewport.width).toBe(768);
-    await page.screenshot({path:testInfo.outputPath('mobile-dataset.png')});
+    await page.screenshot({path:testInfo.outputPath('editor-shell-mobile-dataset-scrolled.png')});
     await page.getByRole('button',{name:'name 1',exact:true}).tap();
     const dialog=page.getByRole('dialog');
     await expect(dialog).toBeVisible();
+    await page.screenshot({path:testInfo.outputPath('editor-shell-mobile-cell.png')});
     await dialog.getByLabel('Тип name 1',{exact:true}).selectOption('string');
     await dialog.getByRole('textbox',{name:'name 1',exact:true}).fill('Edited by touch');
     await dialog.getByRole('button',{name:'Применить',exact:true}).tap();
@@ -105,6 +114,6 @@ for(const viewport of [{width:320,height:640},{width:390,height:844},{width:768,
     await page.locator('#preview-viewport [data-visual-node="'+model.buttonId+'"]').tap();
     await expect(page.locator('#preview-viewport')).toContainText('Second screen');
     await inViewport(page,viewport.width);
-    await page.screenshot({path:testInfo.outputPath('mobile-preview.png')});
+    await page.screenshot({path:testInfo.outputPath('editor-shell-mobile-preview.png')});
   });
 }
