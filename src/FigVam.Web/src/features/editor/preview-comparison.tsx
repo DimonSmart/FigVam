@@ -98,10 +98,10 @@ export function PreviewComparison({shell,active}:{shell:EditorShellController;ac
         <header className="preview-compare-header"><strong>{translate('Сравнение экранов')}</strong>
           <Button aria-label={translate('Закрыть')} onClick={close}><X size={16}/></Button></header>
         <div className="preview-compare-controls">
-          <label>{translate('Эталон')}<select value={reference} disabled={busy} onChange={e=>{setReference(e.target.value as ReferenceSide);resetResult();}}>
+          <label>{translate('Эталон')}<select aria-label={translate('Эталон')} value={reference} disabled={busy} onChange={e=>{setReference(e.target.value as ReferenceSide);resetResult();}}>
             <option value="External">{translate('Внешний снимок')}</option><option value="Preview">{translate('Текущий Preview')}</option>
           </select></label>
-          <label>{translate('Источник снимка')}<select disabled={busy} value={source} onChange={e=>{setSource(e.target.value as 'asset'|'file');resetResult();}}>
+          <label>{translate('Источник снимка')}<select aria-label={translate('Источник снимка')} disabled={busy} value={source} onChange={e=>{setSource(e.target.value as 'asset'|'file');resetResult();}}>
             <option value="asset">{translate('Из библиотеки')}</option><option value="file">{translate('Временный файл')}</option>
           </select></label>
           {source==='asset'?<label>{translate('Изображение')}<select aria-label={translate('Выберите снимок')} value={assetId} disabled={loading||busy} onChange={e=>{setAssetId(e.target.value);resetResult();}}>
