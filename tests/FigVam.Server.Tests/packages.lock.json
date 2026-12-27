@@ -1213,6 +1213,7 @@
           "FigVam.Application": "[1.0.0, )",
           "FigVam.Infrastructure": "[1.0.0, )",
           "FigVam.ServiceDefaults": "[1.0.0, )",
+          "FigVam.VisualCompare": "[1.0.0, )",
           "Microsoft.AspNetCore.Authentication.Google": "[10.0.16, )",
           "Microsoft.AspNetCore.Authentication.JwtBearer": "[10.0.16, )",
           "Microsoft.AspNetCore.Identity.EntityFrameworkCore": "[10.0.16, )",
@@ -1233,6 +1234,9 @@
           "OpenTelemetry.Instrumentation.AspNetCore": "[1.21.0, )",
           "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
         }
+      },
+      "figvam.visualcompare": {
+        "type": "Project"
       }
     }
   }

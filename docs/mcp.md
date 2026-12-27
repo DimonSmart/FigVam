@@ -448,3 +448,29 @@ Use `get_guided_scenario_schema` for the Markdown syntax; the guide catalog is s
 - `update_guided_scenario` replaces a saved scenario (omitted bindings retain existing stable targets); `delete_guided_scenario` removes it. Both require its `scenarioId` and `expectedRevision`. Retry writes with the same `commandId`.
 - Guided `click @alias` accepts Buttons and Checkboxes and uses the ordinary Preview interaction, including updating a Checkbox value. Disabled or hidden targets block the run.
 - `run_guided_scenario` starts a fresh, isolated revision-pinned Preview session; it does not wait for banner or highlight durations. The result is `Completed` or `Blocked` with step receipts; a blocked scenario stops at its first unsuccessful action or expectation. Use the returned `initialScreenId`, `sessionId` and `sessionVersion` with `simulate_preview` to inspect state, or `activeScreenId` with `render_screen` to render the session snapshot. Close when finished using `manage_preview_session` with operation `Close`. The saved document, active editor and original datasets remain unchanged.
+
+### Сравнение Preview с внешним снимком
+
+`compare_screen` — read-only операция. Передайте `screenId` и при необходимости
+`revision`/`theme`, или `previewSessionId` и `previewSessionVersion` из
+`simulate_preview`. Внешний снимок передаётся одним источником:
+`externalAssetId` (ресурс документа в ревизии сравнения), `file` (вложенный
+PNG/JPEG/WebP) или `contentBase64` с необязательным `contentType`. Временные
+изображения не сохраняются; `expectedExternalSha256` позволяет проверить хеш.
+
+```json
+{"screenId":"UUID","externalAssetId":"UUID","referenceSide":"External","includeImage":true}
+```
+
+`referenceSide: "External"` (по умолчанию) сообщает коррекции для Preview,
+`"Preview"` — для внешней реализации. `dx` и `dy` — коррекция из исправляемого
+изображения к эталону (отрицательные значения влево и вверх). Размеры должны
+совпадать; скрытое масштабирование не выполняется. `exactChangedPixels` и
+`changedPixels` — точное и пороговое сравнение. `motions` содержат координаты,
+смещения и кандидатов узлов Preview, полученных из той же проекции рендера.
+Кандидаты не доказывают причину различия. `residuals` — неразрешённые области.
+`includeImage:true` добавляет PNG-карту: синие области и стрелки —
+сопоставленные смещения, оранжевые — остаток; стрелки увеличены для
+читаемости. Численные смещения имеют приоритет. Если ограничение сложности
+не позволяет искать смещения, `motionAnalysisLimited` сообщает об этом;
+пиксельная разница остаётся доступной.

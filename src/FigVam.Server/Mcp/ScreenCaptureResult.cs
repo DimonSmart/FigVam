@@ -2,11 +2,13 @@ using FigVam.Application.Documents;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Preview;
+using FigVam.Domain.Layout;
 
 namespace FigVam.Server.Mcp;
 
 public sealed record ScreenCaptureResult(string Code, byte[]? Png = null, int Width = 0, int Height = 0, string? Theme = null, SemanticStateDiagnostic? StateDiagnostic = null)
 {
+    internal IReadOnlyList<ScreenCaptureNode> LayoutNodes { get; init; } = [];
     public IReadOnlyList<string> FontDiagnostics { get; init; } = [];
     public const int MaxPngBytes = DocumentAssetValidator.MaxAssetBytes;
 
@@ -17,6 +19,8 @@ public sealed record ScreenCaptureResult(string Code, byte[]? Png = null, int Wi
         return image is null ? new("CAPTURE_FAILED") : new("OK", bytes, image.Width, image.Height);
     }
 }
+
+internal sealed record ScreenCaptureNode(Guid NodeId, string? Name, Guid SurfaceId, LayoutRect Bounds);
 
 public sealed record ScreenCaptureOverrides(
     IReadOnlyDictionary<Guid, double>? NumericValues = null,

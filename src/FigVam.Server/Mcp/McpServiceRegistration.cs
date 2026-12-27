@@ -28,6 +28,7 @@ public static class McpServiceRegistration
         builder.Services.AddSingleton<PlaywrightPreviewBrowser>();
         builder.Services.AddSingleton<HeadlessPreviewCapture>();
         builder.Services.AddSingleton<McpToolCatalog>();
+        builder.Services.AddSingleton<ScreenComparisonService>();
         builder.Services.AddSingleton<IScreenCaptureService>(sp => sp.GetRequiredService<HeadlessPreviewCapture>());
         builder.Services.AddSingleton(McpTunnelCredential.Create(builder.Configuration, builder.Environment));
         builder.Services.AddHttpContextAccessor();
@@ -143,6 +144,7 @@ public static class McpServiceRegistration
             .WithTools<McpAuthoringTools>()
             .WithTools<McpToolDiscovery>()
             .WithTools<McpRenderTools>()
+            .WithTools<McpCompareTools>()
             .WithTools<McpPreviewTools>()
             .WithTools<McpGuidedScenarioTools>()
             .WithTools<McpWriteTools>()
@@ -232,11 +234,22 @@ public static class McpServiceRegistration
         {
             if (McpBatchTools.StandaloneSchema(tool.Name) is { } commandSchema)
                 tool.InputSchema = JsonSerializer.SerializeToElement(commandSchema);
-            if (tool.Name == "upload_asset")
+            if (tool.Name is "upload_asset" or "compare_screen")
             {
                 tool.Meta ??= new System.Text.Json.Nodes.JsonObject();
                 tool.Meta["openai/fileParams"] = new System.Text.Json.Nodes.JsonArray("file");
             }
+        }
+        foreach (var tool in tools.Where(t => t.Name == "compare_screen"))
+        {
+            var schema = System.Text.Json.Nodes.JsonNode.Parse(tool.InputSchema.GetRawText())!.AsObject();
+            var properties = schema["properties"]!;
+            properties["theme"] = System.Text.Json.Nodes.JsonNode.Parse("""{"anyOf":[{"type":"string","enum":["Light","Dark"]},{"type":"null"}]}""");
+            properties["referenceSide"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","enum":["External","Preview"],"default":"External"}""");
+            properties["contentBase64"]!["maxLength"] = McpAssetTools.MaxEncodedAssetLength;
+            properties["file"] = System.Text.Json.Nodes.JsonNode.Parse("""{"type":"object","description":"An attached screenshot with a temporary HTTPS download URL.","properties":{"download_url":{"type":"string","format":"uri","maxLength":8192},"file_id":{"type":"string","minLength":1,"maxLength":256},"mime_type":{"type":"string"},"file_name":{"type":"string"}},"required":["download_url","file_id"],"additionalProperties":false}""");
+            schema["additionalProperties"] = false;
+            tool.InputSchema = JsonSerializer.SerializeToElement(schema);
         }
         foreach (var tool in tools.Where(t => !IsAccountTool(t.Name)))
         {

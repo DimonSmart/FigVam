@@ -808,6 +808,9 @@
           "OpenTelemetry.Instrumentation.AspNetCore": "[1.21.0, )",
           "OpenTelemetry.Instrumentation.Runtime": "[1.21.0, )"
         }
+      },
+      "figvam.visualcompare": {
+        "type": "Project"
       }
     }
   }
