@@ -2357,4 +2357,59 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
   .preview-compare-images.side { grid-template-columns: minmax(0, 1fr); }
   .preview-compare-dialog { width:calc(100vw - 16px); max-height:calc(100dvh - 16px); }
 }
+/* Touch-sized navigation and a single inspector/layers drawer on narrow editor surfaces.
+   The desktop splitter tracks and their saved widths remain unchanged. */
+@media(max-width:768px) {
+  .app-shell .workspace { padding-top:48px; }
+  .workspace > .layers-sidebar, .workspace > .properties-sidebar { top:48px; }
+  .workspace > .workspace-divider, .workspace > .workspace-divider.is-collapsed {
+    top:0; bottom:auto; width:auto; height:48px; border:0; display:flex; align-items:center;
+  }
+  .workspace > .workspace-divider--left { left:6px; right:auto; }
+  .workspace > .workspace-divider--right { right:6px; left:auto; }
+  .app-shell button.workspace-collapse {
+    position:static; transform:none; display:inline-flex; align-items:center; gap:7px;
+    min-width:44px; width:auto; min-height:44px; height:44px; padding:0 10px;
+    border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-surface);
+  }
+  .app-shell button.workspace-collapse[aria-expanded=true] { background:var(--ui-selected); color:var(--ui-selected-text); }
+  .app-shell button.workspace-collapse::after { content:none; }
+  .app-shell button.workspace-collapse > svg { position:static; transform:none; width:20px; height:20px; }
+  .app-shell .document-mode-switch .editor-tab { min-height:44px; }
+  .app-shell .dockable-toolbar :is(.drawing-tool,.document-history-tools button,.canvas-view-toggles button,.canvas-view-trigger,#open-preview,.palette-add),
+  .app-shell .dockable-toolbar .canvas-zoom-controls #fit-screen,
+  .app-shell .workspace-command-bar button { width:40px; height:40px; min-height:40px; }
+  .app-shell .dockable-toolbar .canvas-zoom-segments button { width:38px; height:38px; min-height:38px; }
+  .app-shell .dockable-toolbar .canvas-zoom-controls #actual-size { min-height:40px; height:40px; }
+  .app-shell .dockable-toolbar[data-placement="top"] .viewport-controls,
+  .app-shell .dockable-toolbar[data-placement="bottom"] .viewport-controls { flex-wrap:wrap; }
+  .app-shell .workspace-divider .workspace-collapse { flex-shrink:0; }
+}
+.dataset-mobile-list, .dataset-touch-hint, .dataset-mobile-feedback { display:none !important; }
+@media(hover:none) {
+  .dataset-touch-hint { display:inline !important; }
+  .dataset-pointer-hint { display:none; }
+}
+@media(max-width:768px) {
+  /* List and selected detail share one width. The detail remains mounted when returning
+     to the list, preserving unsaved changes and the active data view. */
+  .dataset-workspace-grid { display:block; overflow:auto; }
+  .dataset-workspace-grid[data-mobile-view="editor"] .dataset-explorer,
+  .dataset-workspace-grid[data-mobile-view="list"] :is(.dataset-editor,.dataset-empty-area) { display:none; }
+  .dataset-explorer { box-sizing:border-box; height:100%; border-right:0; }
+  .dataset-editor { box-sizing:border-box; min-height:100%; overflow-wrap:anywhere; }
+  .app-shell .dataset-mobile-list { display:inline-flex !important; align-items:center; align-self:flex-start; gap:6px; min-height:44px; }
+  .app-shell .dataset-mobile-feedback { display:contents !important; }
+  .dataset-editor :is(header,.dataset-toolbar,.dataset-tabs,.dataset-footer) { flex-shrink:0; }
+  .dataset-editor :is(.dataset-toolbar input,.dataset-toolbar select) { box-sizing:border-box; max-width:100%; min-width:0; }
+  .app-shell .dataset-editor :is(.dataset-toolbar button,.dataset-tabs button), .app-shell .dataset-explorer header button { min-height:40px; }
+  .dataset-editor .dataset-table-scroll { width:100%; min-height:140px; max-height:60dvh; flex:1 0 auto; overflow:auto; }
+  .dataset-editor .dataset-code { min-height:240px; max-height:60dvh; flex:1 0 auto; }
+  .dataset-editor :is(.dataset-schema,.dataset-usage-scroll) { min-height:140px; max-height:60dvh; flex:1 0 auto; overflow:auto; }
+  .dataset-editor .dataset-view-panel { flex:1 0 auto; }
+  .dataset-editor .dataset-grid tbody :is(th,td) { height:44px; }
+  .dataset-editor .dataset-cell, .dataset-editor .dataset-cell :is(.dataset-cell-display,.dataset-inline-editor) { min-height:42px; height:42px; }
+  .dataset-dialog { max-height:calc(100dvh - 24px); box-sizing:border-box; overflow:auto; }
+}
+
 }

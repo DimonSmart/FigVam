@@ -295,4 +295,9 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
   #documents-view .user-row-usage,.user-row-dates{flex:1 1 120px}
   .home-settings-card,.account-session,.account-profile-form{padding:14px}
 }
+@media(max-width:768px) {
+  #documents-view .home-navigation button, #documents-view .home-toolbar button { min-height:44px; }
+  #documents-view .document-card-menu-trigger { width:40px; height:40px; }
+}
+
 }

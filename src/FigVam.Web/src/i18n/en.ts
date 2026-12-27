@@ -1,5 +1,6 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Коснитесь ячейки, чтобы открыть значение и тип.": "Tap a cell to open its value and type.",
   "Прозрачность": "Opacity",
   "Δx {0}, Δy {1} px": "Δx {0}, Δy {1} px",
   "Не удалось прочитать изображение.": "Could not read the image.",

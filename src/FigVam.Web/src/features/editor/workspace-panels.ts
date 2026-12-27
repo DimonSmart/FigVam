@@ -12,6 +12,7 @@ const sides = ['left', 'right'] as const;
 const minimum = { left: 180, right: 240 };
 const maximum = 640;
 const compactBreakpoint = 1050;
+const drawerBreakpoint = 768;
 const expandedRail = 6;
 const collapsedRail = 10;
 const defaults = (): PanelPreferences => ({
@@ -43,7 +44,10 @@ const clamp = (value: number, min: number, max: number) => Math.round(Math.max(m
 /** Local chrome only: neither resizing nor collapsing changes the document. */
 export function panelLayout(viewport: number, preferences: PanelPreferences) {
   const compact = viewport <= compactBreakpoint;
-  const collapsed = preferences[compact ? 'compact' : 'desktop'];
+  const drawer = viewport <= drawerBreakpoint;
+  const saved = preferences[compact ? 'compact' : 'desktop'];
+  // Older compact preferences may have both panels open. A narrow drawer never overlaps its sibling.
+  const collapsed = drawer && !saved.left && !saved.right ? {left:true,right:false} : saved;
   const defaultWidths = compact ? { left: 290, right: 290 }
     : viewport <= 1240 ? { left: 237, right: 283 } : { left: 260, right: 304 };
   const maxCompact = Math.max(100, Math.min(maximum, Math.floor(viewport * .82) - expandedRail));
@@ -69,7 +73,17 @@ export function panelLayout(viewport: number, preferences: PanelPreferences) {
     left: Math.max(min.left, Math.min(maximum, available - (collapsed.right ? 0 : widths.right))),
     right: Math.max(min.right, Math.min(maximum, available - (collapsed.left ? 0 : widths.left)))
   };
-  return { compact, collapsed, widths, min, max };
+  return { compact, drawer, collapsed, widths, min, max };
+}
+
+export function withPanelCollapsed(viewport: number, preferences: PanelPreferences, side: PanelSide,
+  value: boolean | ((current: boolean) => boolean)): PanelPreferences {
+  const {compact,drawer,collapsed}=panelLayout(viewport,preferences);
+  const mode=compact?'compact':'desktop';
+  const next=typeof value==='function'?value(collapsed[side]):value;
+  const visibility={...collapsed,[side]:next};
+  if(drawer&&!next)visibility[side==='left'?'right':'left']=true;
+  return {...preferences,[mode]:visibility};
 }
 
 export function useWorkspacePanels() {
@@ -85,11 +99,7 @@ export function useWorkspacePanels() {
   }, [preferences]);
   const layout = panelLayout(viewport, preferences);
   function setCollapsed(side: PanelSide, value: boolean | ((current: boolean) => boolean)) {
-    setPreferences(current => {
-      const mode = window.innerWidth <= compactBreakpoint ? 'compact' : 'desktop';
-      const next = typeof value === 'function' ? value(current[mode][side]) : value;
-      return { ...current, [mode]: { ...current[mode], [side]: next } };
-    });
+    setPreferences(current => withPanelCollapsed(window.innerWidth,current,side,value));
   }
   function resize(side: PanelSide, width: number) {
     setPreferences(current => {
