@@ -1,0 +1,97 @@
+[
+  {
+    "plantedDx": 1,
+    "detected": [
+      [
+        -1,
+        0
+      ]
+    ],
+    "changedPixels": 1370,
+    "motionSupported": 1348
+  },
+  {
+    "plantedDx": 2,
+    "detected": [
+      [
+        -2,
+        0
+      ]
+    ],
+    "changedPixels": 1913,
+    "motionSupported": 1492
+  },
+  {
+    "plantedDx": 4,
+    "detected": [
+      [
+        -4,
+        0
+      ]
+    ],
+    "changedPixels": 2676,
+    "motionSupported": 2552
+  },
+  {
+    "plantedDx": 8,
+    "detected": [
+      [
+        -8,
+        0
+      ]
+    ],
+    "changedPixels": 2449,
+    "motionSupported": 2248
+  },
+  {
+    "plantedDx": 16,
+    "detected": [
+      [
+        -16,
+        0
+      ]
+    ],
+    "changedPixels": 2468,
+    "motionSupported": 2218
+  },
+  {
+    "plantedDx": 24,
+    "detected": [
+      [
+        -24,
+        0
+      ]
+    ],
+    "changedPixels": 2666,
+    "motionSupported": 2384
+  },
+  {
+    "plantedDx": 32,
+    "detected": [
+      [
+        -32,
+        0
+      ]
+    ],
+    "changedPixels": 2703,
+    "motionSupported": 2380
+  },
+  {
+    "plantedDx": 33,
+    "detected": [],
+    "changedPixels": 2726,
+    "motionSupported": 0
+  },
+  {
+    "plantedDx": 48,
+    "detected": [],
+    "changedPixels": 2886,
+    "motionSupported": 0
+  },
+  {
+    "plantedDx": 90,
+    "detected": [],
+    "changedPixels": 3231,
+    "motionSupported": 0
+  }
+]

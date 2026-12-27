@@ -1,0 +1,123 @@
+{
+  "repeated": {
+    "width": 400,
+    "height": 240,
+    "exactChangedPixels": 503,
+    "changedPixels": 488,
+    "motionExplainedPixels": 382,
+    "residualPixels": 106,
+    "totalMotionRegions": 1,
+    "totalResidualRegions": 2,
+    "motions": [
+      {
+        "bounds": {
+          "x": 150,
+          "y": 107,
+          "width": 32,
+          "height": 21
+        },
+        "dx": -9,
+        "dy": 0,
+        "supportingBlocks": 12,
+        "matchedPixels": 382,
+        "confidence": 1
+      }
+    ],
+    "residuals": [
+      {
+        "bounds": {
+          "x": 141,
+          "y": 105,
+          "width": 15,
+          "height": 25
+        },
+        "pixels": 56
+      },
+      {
+        "bounds": {
+          "x": 168,
+          "y": 105,
+          "width": 13,
+          "height": 25
+        },
+        "pixels": 50
+      }
+    ]
+  },
+  "tiny": {
+    "width": 400,
+    "height": 240,
+    "exactChangedPixels": 56,
+    "changedPixels": 56,
+    "motionExplainedPixels": 0,
+    "residualPixels": 56,
+    "totalMotionRegions": 0,
+    "totalResidualRegions": 1,
+    "motions": [],
+    "residuals": [
+      {
+        "bounds": {
+          "x": 95,
+          "y": 95,
+          "width": 11,
+          "height": 7
+        },
+        "pixels": 56
+      }
+    ]
+  },
+  "resize-and-shift": {
+    "width": 400,
+    "height": 240,
+    "exactChangedPixels": 3547,
+    "changedPixels": 3481,
+    "motionExplainedPixels": 954,
+    "residualPixels": 2527,
+    "totalMotionRegions": 1,
+    "totalResidualRegions": 3,
+    "motions": [
+      {
+        "bounds": {
+          "x": 92,
+          "y": 114,
+          "width": 124,
+          "height": 15
+        },
+        "dx": -12,
+        "dy": 0,
+        "supportingBlocks": 36,
+        "matchedPixels": 954,
+        "confidence": 1
+      }
+    ],
+    "residuals": [
+      {
+        "bounds": {
+          "x": 158,
+          "y": 100,
+          "width": 105,
+          "height": 42
+        },
+        "pixels": 2082
+      },
+      {
+        "bounds": {
+          "x": 80,
+          "y": 100,
+          "width": 16,
+          "height": 42
+        },
+        "pixels": 426
+      },
+      {
+        "bounds": {
+          "x": 113,
+          "y": 117,
+          "width": 43,
+          "height": 8
+        },
+        "pixels": 19
+      }
+    ]
+  }
+}
