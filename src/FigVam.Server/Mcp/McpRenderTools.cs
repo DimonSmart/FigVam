@@ -13,13 +13,14 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
     IScreenCaptureService capture, PreviewSessionStore sessions)
 {
     [McpServerTool(Name = "render_screen", ReadOnly = true),
-     Description("Render a screen at its design dimensions in Light or Dark theme (default Light). Optional previewSessionId and previewSessionVersion render the current isolated Preview state at its effective viewport, including open disclosure popups and overlays. Without a session, optional numeric values, tab selections and transient partStates can be supplied. Use designDataPreview=true for read-only collection projection with editor outlines, without Preview state. Returns PNG and revision metadata without modifying the document.")]
+     Description("Render a screen at its design dimensions in Light or Dark theme (default Light). Optional viewportWidth selects responsive breakpoints and changes the rendered width. Optional previewSessionId and previewSessionVersion render the current isolated Preview state at its effective viewport, including open disclosure popups and overlays. Without a session, optional numeric values, tab selections and transient partStates can be supplied. Use designDataPreview=true for read-only collection projection with editor outlines, without Preview state. Returns PNG and revision metadata without modifying the document.")]
     public async Task<CallToolResult> RenderScreen(Guid screenId, long? revision = null, string? theme = null, CancellationToken ct = default,
         Dictionary<Guid, double>? numericValues = null, Dictionary<Guid, ControlVisualState>? controlPartStates = null,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
         IReadOnlyList<ControlPartStateOverride>? partStates = null, Guid? previewSessionId = null,
-        long? previewSessionVersion = null, bool designDataPreview = false)
+        long? previewSessionVersion = null, bool designDataPreview = false, int? viewportWidth = null)
     {
+        if (viewportWidth is not null && (viewportWidth <= 0 || designDataPreview || previewSessionId is not null)) return Error("INVALID_QUERY");
         if (designDataPreview && (previewSessionId is not null || previewSessionVersion is not null || numericValues is not null || controlPartStates is not null || tabSelections is not null || tabHeaderStates is not null || partStates is not null)) return Error("INVALID_QUERY");
         if (theme is not null && theme is not ("Light" or "Dark")) return Error("INVALID_THEME");
         if (McpReadTools.ValidatePartStates(partStates) is { } invalid) return invalid;
@@ -60,8 +61,8 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
             target = revision ?? screen.Response.Revision;
             if (target != screen.Response.Revision) return Error("RENDER_REVISION_MISMATCH");
             var dimensions = screen.Response.Items.Single().Dimensions!;
-            if (!HeadlessPreviewCapture.IsCaptureSizeAllowed(dimensions.Width, dimensions.Height)) return Error("IMAGE_TOO_LARGE");
-            width = (int)Math.Ceiling(dimensions.Width);
+            if (!HeadlessPreviewCapture.IsCaptureSizeAllowed(viewportWidth ?? dimensions.Width, dimensions.Height)) return Error("IMAGE_TOO_LARGE");
+            width = viewportWidth ?? (int)Math.Ceiling(dimensions.Width);
             height = (int)Math.Ceiling(dimensions.Height);
             result = designDataPreview ? await capture.CaptureDesignAsync(grant, screenId, target, ct, theme)
                 : numericValues is null && controlPartStates is null && tabSelections is null && tabHeaderStates is null && partStates is null

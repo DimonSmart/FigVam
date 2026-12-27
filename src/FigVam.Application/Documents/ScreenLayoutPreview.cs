@@ -9,14 +9,15 @@ internal static class ScreenLayoutPreview
     public static DocumentStructure Project(DocumentStructure document, ScreenStructure screen, ScreenVariant? variant,
         Guid? datasetId, INodeProfile profile, Dictionary<Guid, Dictionary<string, NodePropertyValue>> overrides,
         List<LayoutDiagnostic> diagnostics, TokenTheme theme = TokenTheme.Light,
-        Action<Guid, string, PreviewPropertyOrigin>? propertyOrigin = null)
+        Action<Guid, string, PreviewPropertyOrigin>? propertyOrigin = null, ScreenVariant? breakpoint = null)
     {
         var nodes = document.Nodes.ToLookup(node => node.Id);
         var visited = new HashSet<Guid>();
         var cleared = new Dictionary<Guid, HashSet<string>>();
         var pending = new Stack<Guid>(screen.ChildIds);
         var styles = new DesignStyleResolver(document, profile);
-        var variants = (variant?.Overrides ?? []).GroupBy(change => change.NodeId)
+        var breakpointKeys = (breakpoint?.Overrides ?? []).Select(o => (o.NodeId, o.Property)).ToHashSet();
+        var variants = ResponsiveScreen.Merge(variant, breakpoint).GroupBy(change => change.NodeId)
             .ToDictionary(group => group.Key, group => (IReadOnlyDictionary<string, NodePropertyValue>)group.ToDictionary(
                 change => change.Property, change => change.Value, StringComparer.Ordinal));
 
@@ -70,8 +71,7 @@ internal static class ScreenLayoutPreview
                         {
                             propertyOrigin?.Invoke(id, name, origin);
                             if (origin.Detail?.Contains("input=screenVariant", StringComparison.Ordinal) == true)
-                                propertyOrigin?.Invoke(id, name, new("screenVariant", variant!.Id, origin.Name,
-                                    Detail: origin.Detail));
+                                propertyOrigin?.Invoke(id, name, LayerOrigin(id, origin.Name ?? name, origin.Detail));
                         }, variantFields?.Keys.ToHashSet(StringComparer.Ordinal)))
                         Set(id, property, value);
                     // Preserve reference properties themselves, not just resolved style fields.
@@ -79,7 +79,7 @@ internal static class ScreenLayoutPreview
                         Set(id, property, value, FieldOrigin(id, property, value, variantFields));
                     foreach (var (property, value) in fields.Where(p => p.Value is not NodeStyleValue && p.Key is not ("typography" or "textStyle" or "borderStyle")))
                         if (variantFields?.ContainsKey(property) == true)
-                            propertyOrigin?.Invoke(id, property, new("screenVariant", variant!.Id, property));
+                            propertyOrigin?.Invoke(id, property, LayerOrigin(id, property));
                 }
             }
             catch (DesignStyleException error)
@@ -104,11 +104,16 @@ internal static class ScreenLayoutPreview
 
         PreviewPropertyOrigin FieldOrigin(Guid nodeId, string property, NodePropertyValue value,
             IReadOnlyDictionary<string, NodePropertyValue>? variantFields) => variantFields?.ContainsKey(property) == true
-            ? new("screenVariant", variant!.Id, property)
+            ? LayerOrigin(nodeId, property)
             : overrides.TryGetValue(nodeId, out var fields) && fields.ContainsKey(property)
                 ? new("layoutOverride", nodeId, property)
                 : value is NodeTokenValue token ? new("designToken", token.TokenId, property, Detail: $"theme={theme}")
                 : new("authored", nodeId, property);
+
+        PreviewPropertyOrigin LayerOrigin(Guid nodeId, string property, string? detail = null) =>
+            breakpointKeys.Contains((nodeId, property))
+                ? new("screenBreakpoint", breakpoint!.Id, property, Detail: detail)
+                : new("screenVariant", (variant ?? breakpoint)!.Id, property, Detail: detail);
 
         string DescribeBinding(DataBinding binding) =>
             $"operation={binding.Operation}; path={string.Join('.', binding.Path.Select(segment => segment switch

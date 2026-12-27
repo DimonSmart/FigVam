@@ -145,8 +145,8 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             return await handler.HandleAsync(new SetNodePropertiesCommand(DocumentId, id, nodeId, values, expectedParentId, expectedRevision), Actor, ct);
         });
 
-    public Task<McpWriteOutcome> CreateScreenVariant(Guid screenId, Guid variantId, string name, Guid? commandId = null, CancellationToken ct = default) =>
-        Run(commandId, id => handler.HandleAsync(new AddScreenVariantCommand(DocumentId, id, screenId, variantId, name), Actor, ct),
+    public Task<McpWriteOutcome> CreateScreenVariant(Guid screenId, Guid variantId, string name, Guid? commandId = null, CancellationToken ct = default, ViewportWidthRange? widthRange = null) =>
+        Run(commandId, id => handler.HandleAsync(new AddScreenVariantCommand(DocumentId, id, screenId, variantId, name, widthRange), Actor, ct),
             format: result =>
             {
                 var outcome = Result(result);

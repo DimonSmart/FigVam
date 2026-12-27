@@ -180,6 +180,55 @@ public sealed class ScreenVariantTests : IDisposable
     }
 
     [Fact]
+    public async Task ResponsiveBreakpointsComposeWithManualVariantAndRemainRevisionPinned()
+    {
+        var profile = new VisualNodeProfile();
+        var journal = new SqliteDocumentJournal(directory, profile);
+        var handler = new DocumentCommandHandler(new Authorization(), journal, profile);
+        var item = new NodeStructure(node, "Text", []) { Properties =
+            ImmutableSortedDictionary<string, NodePropertyValue>.Empty
+                .Add("width", new NodeNumberValue(300)).Add("height", new NodeNumberValue(30))
+                .Add("text", new NodeStringValue("base")) };
+        await journal.InitializeAsync(new(doc, [], [new(screen, [node], new(1000, 600))], [item]));
+        var mobile = Guid.NewGuid(); var desktop = Guid.NewGuid();
+        Assert.True((await handler.HandleAsync(Add(), actor)).Accepted);
+        Assert.True((await handler.HandleAsync(Set() with { Property = "width", Value = new NodeNumberValue(200) }, actor)).Accepted);
+        Assert.True((await handler.HandleAsync(Add(mobile) with { Name = "Mobile", WidthRange = new(null, 600) }, actor)).Accepted);
+        Assert.True((await handler.HandleAsync(Add(desktop) with { Name = "Desktop", WidthRange = new(800, null) }, actor)).Accepted);
+        var revisionBefore = (await journal.ReadAsync(doc))!.Revision;
+        Assert.Equal("OVERLAPPING_BREAKPOINTS", (await handler.HandleAsync(Add(Guid.NewGuid()) with { Name = "Overlap", WidthRange = new(599, 700) }, actor)).Code);
+        Assert.Equal("INVALID_BREAKPOINT", (await handler.HandleAsync(Add(Guid.NewGuid()) with { Name = "Invalid", WidthRange = new(700, 600) }, actor)).Code);
+        Assert.Equal(revisionBefore, (await journal.ReadAsync(doc))!.Revision);
+        Assert.True((await handler.HandleAsync(Set(mobile) with { Property = "width", Value = new NodeNumberValue(100) }, actor)).Accepted);
+        Assert.True((await handler.HandleAsync(Set(desktop) with { Property = "width", Value = new NodeNumberValue(400) }, actor)).Accepted);
+        var revision = (await journal.ReadAsync(doc))!.Revision;
+        var queries = new DocumentStructureQueries(new Authorization(), journal, profile);
+        async Task<ScreenLayoutResponse> Read(ScreenLayoutQuery query) =>
+            Assert.IsType<ScreenLayoutResponse>((await queries.ReadScreenLayoutAsync(doc, query, actor)).Response);
+        async Task<double> Width(double viewport, Guid? manual = null) =>
+            (await Read(new(screen, revision, Viewport: new(viewport, 600), VariantId: manual))).Boxes.Single(b => b.ObjectId == node).Bounds.Width;
+        Assert.Equal(100, await Width(599.999, variant));
+        Assert.Equal(200, await Width(600, variant));
+        Assert.Equal(300, await Width(799.999));
+        Assert.Equal(400, await Width(800, variant));
+        var design = await Read(new(screen, revision, VariantId: variant) { DesignWidth = 390, BreakpointId = mobile });
+        Assert.Equal(390, design.Boxes.Single(b => b.ObjectId == screen).Bounds.Width);
+        Assert.Equal(100, design.Boxes.Single(b => b.ObjectId == node).Bounds.Width);
+        Assert.Equal(200, (await Read(new(screen, revision, VariantId: variant) { DesignWidth = 390 })).Boxes.Single(b => b.ObjectId == node).Bounds.Width);
+        Assert.Equal("SCREEN_VARIANT_NOT_FOUND", (await queries.ReadScreenLayoutAsync(doc, new(screen, revision, Viewport: new(390, 600), VariantId: mobile), actor)).Code);
+        Assert.Equal(revision, (await journal.ReadAsync(doc))!.Revision);
+        Assert.True((await handler.HandleAsync(new EditScreenBreakpointCommand(doc, Guid.NewGuid(), screen, mobile, "Phone", new(0, 500), revision), actor)).Accepted);
+        var edited = (await journal.ReadAsync(doc))!;
+        Assert.Equal("Phone", edited.Document.Screens.Single().Variants.Single(v => v.Id == mobile).Name);
+        Assert.Equal(new ViewportWidthRange(0, 500), edited.Document.Screens.Single().Variants.Single(v => v.Id == mobile).WidthRange);
+        Assert.True((await handler.HandleAsync(new EditScreenBreakpointCommand(doc, Guid.NewGuid(), screen, mobile, null, null, edited.Revision), actor)).Accepted);
+        Assert.DoesNotContain((await journal.ReadAsync(doc))!.Document.Screens.Single().Variants, v => v.Id == mobile);
+        Assert.True((await handler.HandleAsync(new UndoDocumentCommand(doc, Guid.NewGuid()), actor)).Accepted);
+        Assert.Contains((await journal.ReadAsync(doc))!.Document.Screens.Single().Variants, v => v.Id == mobile);
+        Assert.Equal(100, await Width(599, variant)); // Historical projection did not change.
+    }
+
+    [Fact]
     public async Task PublicApiPublishesContractsAndAuthorizedHistoricalReads()
     {
         using var key = RSA.Create(2048); var config = ServerTestIdentity.Production(key); config["Storage__Directory"] = directory;

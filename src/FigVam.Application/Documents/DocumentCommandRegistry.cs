@@ -71,6 +71,8 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<AddScreenVariantCommand>("AddScreenVariant", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<EditScreenBreakpointCommand>("EditScreenBreakpoint", DocumentCommandChannel.Single,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<SetScreenVariantOverrideCommand>("SetScreenVariantOverride", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<SetScreenVariantPropertiesCommand>("SetScreenVariantProperties", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch | DocumentCommandChannel.HttpBatch,

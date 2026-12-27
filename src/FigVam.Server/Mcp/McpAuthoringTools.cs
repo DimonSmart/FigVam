@@ -39,12 +39,16 @@ public sealed class McpAuthoringTools(IHttpContextAccessor accessor, IDocumentCo
     public Task<CallToolResult> DeleteStyle(Guid styleId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default)
         => Write(new DeleteStyleCommand(Grant.DocumentId, commandId ?? Guid.NewGuid(), styleId, expectedRevision), ct);
 
-    [McpServerTool(Name = "list_screen_variants", ReadOnly = true), Description("List saved screen variants and explicit property overrides. Filter by variantId; omitted overrides inherit the base screen.")]
+    [McpServerTool(Name = "list_screen_variants", ReadOnly = true), Description("List saved screen variants and responsive breakpoints (widthRange present) with property overrides. Filter by variantId; omitted overrides inherit.")]
     public async Task<CallToolResult> ListScreenVariants(Guid screenId, Guid? variantId = null, long? revision = null, int offset = 0, int limit = 20, CancellationToken ct = default)
     {
         var result = await variants.ReadAsync(Grant.DocumentId, screenId, variantId, revision, offset, limit, Actor, ct);
         return McpReadTools.Result(result.Code, result.Response, requestedLimit: limit, availableFilters: ["variantId", "offset", "limit"]);
     }
+
+    [McpServerTool(Name = "edit_screen_breakpoint"), Description("Update an existing breakpoint name and nonoverlapping widthRange. Null widthRange deletes the breakpoint and its overrides, not the screen.")]
+    public Task<CallToolResult> EditScreenBreakpoint(Guid screenId, Guid variantId, string? name, ViewportWidthRange? widthRange, long expectedRevision, Guid? commandId = null, CancellationToken ct = default)
+        => Write(new EditScreenBreakpointCommand(Grant.DocumentId, commandId ?? Guid.NewGuid(), screenId, variantId, name, widthRange, expectedRevision), ct);
 
     [McpServerTool(Name = "rename_document"), Description("Rename the selected document without changing its ID.")]
     public Task<CallToolResult> RenameDocument(string name, Guid? commandId = null, CancellationToken ct = default)

@@ -236,6 +236,20 @@ Button, TextInput и интерактивные контролы использ�
 
 Все три команды доступны в `execute_batch`, где ревизия задаётся только на уровне всего пакета.
 
+### Адаптивные диапазоны ширины
+
+`create_screen_variant` принимает необязательный объект `widthRange`: например, `{"minWidth":null,"maxWidth":600}` создаёт Mobile-диапазон. Нижняя граница включена, верхняя исключена; null — открытая граница. Обычный вариант не содержит widthRange. Диапазоны не перекрываются, а в промежутках сохраняется Base/обычный вариант. Используйте тот же ID и те же команды переопределений; list_screen_variants возвращает widthRange.
+
+Например, для уже созданного Frame с двухколоночным Grid:
+1. `create_screen_variant(screenId, mobileId, "Mobile", widthRange: {maxWidth:600})`.
+2. `set_screen_variant_properties(screenId, mobileId, frameId, {gridColumns:"Fill:1"}, expectedRevision)`.
+3. `get_screen_layout(screenId, viewportWidth:390)` возвращает вычисленную геометрию и activeBreakpointId; `viewportWidth:800` использует другие активные правила. Независимый ручной вариант можно передать в variantId.
+4. `render_screen(screenId, viewportWidth:390)` возвращает PNG при той же ширине. Для конкретного состояния, темы и ручного варианта используйте обычную Preview-сессию и её ID/версию.
+5. `edit_screen_breakpoint(screenId, mobileId, "Phone", {maxWidth:560}, expectedRevision)` изменяет диапазон, сохраняя overrides. Явный widthRange:null удаляет диапазон и его overrides, не экран.
+
+Диапазоны применяются к оформлению, геометрии, видимости и существующим типизированным ссылкам/привязкам свойств. Состояние введённых значений и контракт их проверки остаются общими. В редакторе выбирайте диапазон и тестовую ширину отдельно от ручного варианта; сброс свойства восстанавливает наследование. Preview выбирает диапазон автоматически, не записывая изменения документа.
+
+
 ## execute_batch
 
 Пакет выполняется в одной транзакции SQLite с одной итоговой ревизией. Поддерживаются create_page, rename_page, create_screen, rename_screen, resize_screen, duplicate_screen, create_node, rename_node, move_node, delete_node, set_node_properties, remove_node_properties, create_token, set_token_value, rename_token, delete_token, create_scenario, update_scenario, delete_scenario. Аргументы берутся из схем одноимённых инструментов; вложенные commandId и expectedRevision запрещены. Остальные предусловия сохраняются. Ссылки — строго объекты с единственным ключом "$ref": "operationId.resultField", где resultField — pageId, screenId, nodeId, tokenId или scenarioId. Ссылки допустимы внутри объектов и массивов. Максимум 128 операций и 1 MiB. Ошибка содержит failedOperation, operationIndex, code, message, rolledBack; временные ID не возвращаются. Повтор commandId возвращает сохранённый исходный результат. История хранит один патч, Undo/Redo применяются к целому пакету. Пример (замените expectedRevision актуальной ревизией get_document):

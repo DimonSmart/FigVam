@@ -81,8 +81,7 @@ internal static class ScreenDuplication
         {
             var nodes = CopyNodes(document, reachable, Local);
 
-            var variants = source.Variants.Select(variant => new ScreenVariant(Guid.NewGuid(), variant.Name,
-                variant.Overrides.Select(item => item with { NodeId = Local(item.NodeId) }).ToArray())).ToArray();
+            var variants = source.Variants.Select(variant => variant with { Id = Guid.NewGuid(), Overrides = variant.Overrides.Select(item => item with { NodeId = Local(item.NodeId) }).ToArray() }).ToArray();
             var title = source.Name is { Length: > 0 } sourceName ? sourceName : "Screen";
             const int maxBaseLength = 249;
             var screen = source with

@@ -51,6 +51,11 @@ public sealed class DocumentRevisionDiff(IDocumentAuthorization authorization, I
             foreach (var variant in screen.Variants)
             {
                 var values = new Dictionary<string, object?> { ["screenId"] = screen.Id, ["name"] = variant.Name };
+                if (variant.WidthRange is { } range)
+                {
+                    values["widthRange.minWidth"] = range.MinWidth;
+                    values["widthRange.maxWidth"] = range.MaxWidth;
+                }
                 foreach (var item in variant.Overrides) values["overrides." + item.NodeId + "." + item.Property] = item.Value;
                 result[("screenVariant", variant.Id)] = values;
             }

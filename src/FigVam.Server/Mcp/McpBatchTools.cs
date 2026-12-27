@@ -167,12 +167,12 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var properties = args.Properties;
             return context.Operations.RemoveNodeProperties(nodeId, properties, context.Scope.State.Revision, null, ct);
         });
-        Register<AddScreenVariantCommand, CreateScreenVariantArguments>("create_screen_variant", "Screen", "Create an empty variant inheriting the base screen properties.", true, StandaloneRevision.None, ["screenId", "variantId"], [], static (context, args, ct) =>
+        Register<AddScreenVariantCommand, CreateScreenVariantArguments>("create_screen_variant", "Screen", "Create an empty explicit screen variant, or a responsive breakpoint if widthRange is supplied (inclusive minWidth, exclusive maxWidth, null means open).", true, StandaloneRevision.None, ["screenId", "variantId"], [], static (context, args, ct) =>
         {
             var screenId = args.ScreenId;
             var variantId = args.VariantId;
             var name = args.Name;
-            return context.Operations.CreateScreenVariant(screenId, variantId, name, null, ct);
+            return context.Operations.CreateScreenVariant(screenId, variantId, name, null, ct, args.WidthRange);
         });
         Register<SetScreenVariantPropertiesCommand, SetScreenVariantPropertiesArguments>("set_screen_variant_properties", "Screen", "Atomically set typed property overrides for a node in a screen variant. Accepts the same property values as set_node_properties.", true, StandaloneRevision.Required, ["screenId", "nodeId"], ["get_node_schema"], static (context, args, ct) =>
         {
@@ -409,6 +409,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<EditScreenGuidesCommand, CreateGuideArguments>("create_guide", "Layout", "Create a shared screen guide. Axis x is vertical, y is horizontal; position is in logical UI units.", true, StandaloneRevision.Required, ["screenId", "guideId"], []);
         RegisterStandalone<EditScreenGuidesCommand, MoveGuideArguments>("move_guide", "Layout", "Move a shared guide without changing its orientation.", true, StandaloneRevision.Required, ["screenId"], []);
         RegisterStandalone<EditScreenGuidesCommand, DeleteGuideArguments>("delete_guide", "Layout", "Delete a shared screen guide.", true, StandaloneRevision.Required, ["screenId"], []);
+        RegisterStandalone<EditScreenBreakpointCommand, EditScreenBreakpointArguments>("edit_screen_breakpoint", "Screen", "Update an existing breakpoint name and nonoverlapping widthRange. Null widthRange deletes the breakpoint and its overrides, not the screen.", true, StandaloneRevision.Required, ["screenId", "variantId"], ["list_screen_variants"]);
         RegisterStandalone<DeleteScreenCommand, DeleteScreenArguments>("delete_screen", "Screen", "Delete a screen and its contents at the expected revision. Retained references block deletion.", true, StandaloneRevision.Required, ["screenId"], []);
         RegisterStandalone<UpsertStyleCommand, UpsertStyleArguments>("upsert_style", "Style", "Create or replace a reusable text or border style.", true, StandaloneRevision.Required, [], ["list_styles", "get_style_usages"]);
         RegisterStandalone<DeleteStyleCommand, DeleteStyleArguments>("delete_style", "Style", "Delete an unused style.", true, StandaloneRevision.Required, [], ["get_style_usages"]);
@@ -559,6 +560,16 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required Guid ScreenId { get; init; }
         public required Guid VariantId { get; init; }
         public required string Name { get; init; }
+        public ViewportWidthRange? WidthRange { get; init; }
+    }
+
+    private sealed class EditScreenBreakpointArguments
+    {
+        public EditScreenBreakpointArguments() { }
+        public required Guid ScreenId { get; init; }
+        public required Guid VariantId { get; init; }
+        public required string? Name { get; init; }
+        public required ViewportWidthRange? WidthRange { get; init; }
     }
 
     private sealed class SetScreenVariantPropertiesArguments

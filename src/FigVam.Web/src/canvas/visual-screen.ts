@@ -45,7 +45,7 @@ interface DesignDrawing {
 interface View {host:HTMLElement;feedback:RenderFeedback;controller:AbortController|null;key:string|null;model:DrawingModel|null;selected:HTMLElement|null}
 interface Screen {id:string;dimensions:{width:number;height:number}}
 type SourceNodes = ScreenSourceNode[] | { nodes: Promise<ScreenSourceNode[]>; signal: AbortSignal };
-interface InputContext {authoringSample?:number;authoringRoot?:string|null;authoringVariant?:string|null;documentId:string|null;revision:number|null;navigationEpoch:number;screen?:Screen;sourceNodes?:SourceNodes;selection?:{id:string}|null;selectedIds?:readonly string[];tokens:unknown[];styles?:unknown[];variantId:string|null}
+interface InputContext {authoringSample?:number;authoringRoot?:string|null;authoringVariant?:string|null;documentId:string|null;revision:number|null;navigationEpoch:number;screen?:Screen;sourceNodes?:SourceNodes;selection?:{id:string}|null;selectedIds?:readonly string[];tokens:unknown[];styles?:unknown[];variantId:string|null;manualVariantId?:string|null;breakpointId?:string|null;designWidth?:number|null}
 type Context=Omit<InputContext,'documentId'|'revision'|'screen'|'sourceNodes'>&{documentId:string;revision:number;screen:Screen;sourceNodes:SourceNodes};
 interface Options {chrome:PreviewChrome;publishMode(next:boolean):void;element(id:string):HTMLElement;request:ApiClient;getContext():InputContext;closeInaccessibleDocument(status:number):void;onDesignChange():void}
 type Query=Record<string,string|number>;
@@ -197,7 +197,10 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const active=splitDesignRequest=new AbortController();
     try {
       const parameters:LayoutParameters={theme:activeTheme,...tabParameters(false),...('ratio' in target?{splitRatios:JSON.stringify({[target.id]:target.ratio})}:{geometryPreview:JSON.stringify({[target.id]:Object.fromEntries(Object.entries(target.properties).flatMap(([name,value])=>value?.type==='number'?[[name,value.value]]:[]))})}),...(!ctx.authoringRoot&&showDataPreview?{designDataPreview:true}:{}),...(ctx.authoringRoot?{authoringRootId:ctx.authoringRoot,...(ctx.authoringSample!==undefined?{designSampleIndex:ctx.authoringSample}:{}),...(ctx.authoringVariant?{authoringVariantId:ctx.authoringVariant}:{})}:{})};
-      if(ctx.variantId)parameters.variantId=ctx.variantId;
+      const manual=ctx.manualVariantId===undefined?ctx.variantId:ctx.manualVariantId;
+      if(manual)parameters.variantId=manual;
+      if(ctx.breakpointId)parameters.breakpointId=ctx.breakpointId;
+      if(ctx.designWidth!=null)parameters.designWidth=ctx.designWidth;
       const model=await readScreen(ctx.screen.id,parameters,activeTheme,active.signal);
       if(active.signal.aborted||context!==ctx||design.model!==baseline||isPreview||!splitDesignTarget)return;
       if(model.boxes.has(model.screen)&&model.boxes.has(target.id)){
@@ -468,7 +471,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     synchronizeModelScope(next);
     const nextContext:Context|null=next.screen&&next.documentId&&next.sourceNodes&&typeof next.revision==='number'&&Number.isSafeInteger(next.revision)?{...next,screen:next.screen,documentId:next.documentId,revision:next.revision,sourceNodes:next.sourceNodes}:null;
     const key = nextContext ?
-      `${nextContext.navigationEpoch}:${nextContext.documentId}:${nextContext.screen.id}:${nextContext.revision}:${nextContext.variantId ?? "base"}:${nextContext.authoringRoot??""}:${nextContext.authoringVariant??""}:${nextContext.authoringSample??""}` : null;
+      `${nextContext.navigationEpoch}:${nextContext.documentId}:${nextContext.screen.id}:${nextContext.revision}:${nextContext.variantId ?? "base"}:${nextContext.manualVariantId??""}:${nextContext.breakpointId??""}:${nextContext.designWidth??""}:${nextContext.authoringRoot??""}:${nextContext.authoringVariant??""}:${nextContext.authoringSample??""}` : null;
     const documentChanged = next.documentId !== resourceDocument || next.navigationEpoch !== resourceEpoch;
     if (documentChanged || next.revision !== resourceRevision) {
       if (documentChanged) fonts.dispose();
@@ -486,7 +489,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const sameScreen = !documentChanged && next.screen?.id === context?.screen.id && next.authoringRoot===context?.authoringRoot && next.authoringVariant===context?.authoringVariant;
     const revisionChanged = key !== contextKey;
     const advancePreview = isPreview && sameScreen && context && nextContext &&
-      nextContext.variantId === context.variantId && nextContext.revision > context.revision;
+      nextContext.variantId === context.variantId && nextContext.manualVariantId===context.manualVariantId && nextContext.designWidth===context.designWidth && nextContext.revision > context.revision;
     contextKey = key;
     cancelDesignSplit();clearSplitPreviewTimer();
     if(nextContext?.revision!==context?.revision){
@@ -595,16 +598,22 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   async function readDesignModel() {
     const current = currentContext();
     const variant = current.variantId;
-    const [shared, variants, nodes, authoringList] = await Promise.all([
+    const [shared, variants, nodes, authoringList, inheritedVariant] = await Promise.all([
       readResources(),
       variant ? readPath(`screens/${current.screen.id}/variants`,
         { variantId: variant, offset: 0, limit: 1 }, documentSignal()) : null,
       sourceNodes(current.sourceNodes),
-      current.authoringRoot?readPath('components',{rootNodeId:current.authoringRoot,limit:1},documentSignal()):null
+      current.authoringRoot?readPath('components',{rootNodeId:current.authoringRoot,limit:1},documentSignal()):null,
+      current.breakpointId&&current.manualVariantId?readPath(`screens/${current.screen.id}/variants`,{variantId:current.manualVariantId,offset:0,limit:1},documentSignal()):null
     ]);
     if(context!==current)throw new DOMException('Cancelled','AbortError');
     const authoringDefinition=authoringList?array(authoringList.items,requiredRecord)[0] as unknown as Schema['ComponentDefinition']|undefined:undefined;
     const authoring=authoringDefinition?await readPath('components/'+authoringDefinition.id,current.authoringVariant?{variantId:current.authoringVariant}:{},documentSignal()):null;
+    const inherited = new Map(nodes.map(node=>[node.id,{...node.properties}]));
+    const inheritedItem=inheritedVariant?array(inheritedVariant.items,requiredRecord)[0]:null;
+    for(const item of array(inheritedItem?.overrides??[],requiredRecord)){
+      const fields=inherited.get(text(item.nodeId));if(fields)fields[text(item.property)]=nodeProperty(item.value);
+    }
     const overrides = new Map<string,NodeProperties>();
     const variantItem=variants?array(variants.items,requiredRecord)[0]:null;
     for (const item of array(variantItem?.overrides??[],requiredRecord)) {
@@ -613,9 +622,9 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     }
     if(authoringDefinition&&authoring){const values=requiredRecord(authoring.effectiveParameters);for(const b of authoringDefinition.bindings??[]){const value=requiredRecord(requiredRecord(values[b.parameterId]).value);const type=value.valueType;const converted=nodeProperty({...value,type:type==='text'?'string':type==='bool'?'boolean':type});const fields=overrides.get(b.nodeId)??{};fields[b.property]=converted;overrides.set(b.nodeId,fields);}}
     return {
-      ...shared, authoringDefinition, baseProperties: new Map(nodes.map(node=>[node.id,node.properties])), overridden: new Map([...overrides].map(([id, values]) => [id, new Set(Object.keys(values))])),
+      ...shared, authoringDefinition, baseProperties: inherited, overridden: new Map([...overrides].map(([id, values]) => [id, new Set(Object.keys(values))])),
       nodes: new Map(nodes.map(node => [node.id, {
-        ...node, properties: { ...node.properties, ...overrides.get(node.id) }
+        ...node, properties: { ...inherited.get(node.id), ...overrides.get(node.id) }
       }]))
     };
   }
@@ -739,8 +748,8 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       const selection = playback?.selection;
       const parameters:LayoutParameters = { previewWidth: size.width, previewHeight: size.height, theme: activeTheme };
       if (selection?.datasetId) parameters.datasetId = selection.datasetId;
-      loadView(preview, playback?.surfaces.length ? playback.surfaces.map(s=>s.screenId) : [selection?.screenId ?? context.screen.id, ...(playback?.overlays ?? [])], parameters, selection ? selection.variantId : context.variantId);
-    } else loadView(design, [context.screen.id], { theme: activeTheme,...(!context.authoringRoot&&showDataPreview?{designDataPreview:true}:{}),...(context.authoringRoot?{authoringRootId:context.authoringRoot,...(context.authoringSample!==undefined?{designSampleIndex:context.authoringSample}:{}),...(context.authoringVariant?{authoringVariantId:context.authoringVariant}:{})}:{}) }, context.variantId);
+      loadView(preview, playback?.surfaces.length ? playback.surfaces.map(s=>s.screenId) : [selection?.screenId ?? context.screen.id, ...(playback?.overlays ?? [])], parameters, selection ? selection.variantId : context.manualVariantId===undefined?context.variantId:context.manualVariantId);
+    } else loadView(design, [context.screen.id], { theme: activeTheme,...(context.breakpointId?{breakpointId:context.breakpointId}:{}),...(context.designWidth!=null?{designWidth:context.designWidth}:{}),...(!context.authoringRoot&&showDataPreview?{designDataPreview:true}:{}),...(context.authoringRoot?{authoringRootId:context.authoringRoot,...(context.authoringSample!==undefined?{designSampleIndex:context.authoringSample}:{}),...(context.authoringVariant?{authoringVariantId:context.authoringVariant}:{})}:{}) }, context.manualVariantId===undefined?context.variantId:context.manualVariantId);
   }
 
   async function loadView(view:View, screens:string[], parameters:LayoutParameters|null, variantId:string|null) {
@@ -1092,7 +1101,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       pendingFocusRestore=removed[0]?{nodeId:removed[0].triggerNodeId,parentId:removed[0].parentId}:null;
     if(previousModal!==nextModal&&nextModal)pendingModalFocus=true;
     if((previousSelection?.screenId??context.screen.id)!==nextPlayback.selection.screenId||
-       (previousSelection?previousSelection.variantId:context.variantId)!==nextPlayback.selection.variantId||
+       (previousSelection?previousSelection.variantId:context.manualVariantId===undefined?context.variantId:context.manualVariantId)!==nextPlayback.selection.variantId||
        JSON.stringify(playback?.overlayInstances.map(o=>o.id)??playback?.overlays??[])!==JSON.stringify(nextPlayback.overlayInstances.length?nextPlayback.overlayInstances.map(o=>o.id):nextPlayback.overlays)){
       headerStates.clear();controlPartStates.clear();
     }
@@ -1178,7 +1187,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const size=sizePreview();
     requestedPresentationKey = presentationKey(activeTheme, size);
     const selection:Schema['PreviewSelection']={
-      screenId:context.screen.id,variantId:context.variantId,datasetId:null,theme:activeTheme==='Dark'?1:0,
+      screenId:context.screen.id,variantId:context.manualVariantId===undefined?context.variantId:context.manualVariantId,datasetId:null,theme:activeTheme==='Dark'?1:0,
       viewport:{width:Math.max(1,size.width),height:Math.max(1,size.height)}
     };
     const lifetime=previewLifetime;
@@ -1574,7 +1583,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     const nodes=readScreenSourceNodes(request,documentId,screen.id,revision,cancel.signal);
     void nodes.catch(()=>{}); // The layout read reports the same failure when it needs these nodes.
     guidedSource={context,key:contextKey,cancel,focus:document.activeElement instanceof HTMLElement?document.activeElement:null};
-    context={...current,documentId,revision,screen,sourceNodes:{nodes,signal:cancel.signal},variantId:null};
+    context={...current,documentId,revision,screen,sourceNodes:{nodes,signal:cancel.signal},variantId:null,manualVariantId:null,breakpointId:null,designWidth:null};
     if(!controller||controller.signal.aborted)controller=new AbortController();
     guide.begin(scenario,mode,settings);
     chrome.patch({canGoBack:false});
@@ -1587,6 +1596,11 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     if(!context||isPreview)return;
     if(design.feedback.getSnapshot().status===translate("Загрузка экрана…"))cancelView(design);
     chrome.patch({canGoBack:false});
+    if(context.designWidth!=null){
+      responsiveWidth=clampResponsiveWidth(context.designWidth);
+      presentationMode='responsive';
+      chrome.patch({presentationMode:'responsive',responsiveWidth});
+    }
     showMode(true);
     startPreview();
     document.getElementById('close-preview')?.focus();

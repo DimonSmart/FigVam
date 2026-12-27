@@ -124,7 +124,7 @@ internal static class OverlaySurfaceProjection
             width = Math.Clamp(width, configuration.MinWidth, configuration.MaxWidth ?? double.MaxValue);
             if (instance.ControlPopup is not null)
                 height = ControlPopupLayoutCalculator.MeasureHeight(document, profile, session, instance,
-                    Math.Min(width, viewport.Width), height);
+                    Math.Min(width, viewport.Width), height, parentSurface.Bounds.Width);
             height = Math.Clamp(height, configuration.MinHeight, configuration.MaxHeight ?? double.MaxValue);
             var position = OverlayPlacementEngine.Calculate(viewport, new(width, height), configuration.PlacementMode,
                 configuration.Placement, configuration.OverflowStrategy, anchor, configuration.OffsetX, configuration.OffsetY,

@@ -6306,6 +6306,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/commands/edit-screen-breakpoint": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Update a responsive breakpoint range and name, or delete it with a null widthRange */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["EditScreenBreakpointRequest"];
+                    "application/json": components["schemas"]["EditScreenBreakpointRequest"];
+                    "text/json": components["schemas"]["EditScreenBreakpointRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/commands/edit-screen-guides": {
         parameters: {
             query?: never;
@@ -16842,10 +16967,12 @@ export interface paths {
                 query?: {
                     authoringRootId?: string;
                     authoringVariantId?: string;
+                    breakpointId?: string;
                     controlPartStates?: string;
                     datasetId?: string;
                     designDataPreview?: boolean;
                     designSampleIndex?: number | string;
+                    designWidth?: number | string;
                     geometryPreview?: string;
                     limit?: number | string;
                     numericValues?: string;
@@ -18467,6 +18594,7 @@ export interface components {
             screenId: string;
             /** Format: uuid */
             variantId: string;
+            widthRange?: null | components["schemas"]["ViewportWidthRange"];
         };
         AddTokenRequest: {
             category?: null | components["schemas"]["TokenCategory"];
@@ -20307,6 +20435,18 @@ export interface components {
             resourceIds?: null | string[];
             source?: null | string;
         };
+        EditScreenBreakpointRequest: {
+            /** Format: uuid */
+            commandId: string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            name: null | string;
+            /** Format: uuid */
+            screenId: string;
+            /** Format: uuid */
+            variantId: string;
+            widthRange: null | components["schemas"]["ViewportWidthRange"];
+        };
         EditScreenGuidesRequest: {
             action: string;
             /** Format: uuid */
@@ -22018,6 +22158,8 @@ export interface components {
             };
         };
         ScreenLayoutResponse: {
+            /** Format: uuid */
+            activeBreakpointId?: null | string;
             /** @description Screen-local bounds and accumulated clipping rectangles in tree order, beginning with the screen itself. */
             boxes: components["schemas"]["LayoutBox"][];
             diagnostics: components["schemas"]["LayoutDiagnostic"][];
@@ -22059,6 +22201,7 @@ export interface components {
             id: string;
             name: string;
             overrides: components["schemas"]["ScreenPropertyOverride"][];
+            widthRange?: null | components["schemas"]["ViewportWidthRange"];
         };
         ScreenVariantDifference: {
             /** Format: uuid */
@@ -22728,6 +22871,12 @@ export interface components {
             revision: number | string;
             /** Format: date-time */
             timestamp: string;
+        };
+        ViewportWidthRange: {
+            /** Format: double */
+            maxWidth?: null | number | string;
+            /** Format: double */
+            minWidth?: null | number | string;
         };
     };
     responses: never;

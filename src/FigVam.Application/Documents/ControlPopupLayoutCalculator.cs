@@ -10,35 +10,38 @@ public static class ControlPopupLayoutCalculator
     public static ControlPopupLayoutProjection? Calculate(DocumentStructure document, INodeProfile profile,
         PreviewSession session, Guid surfaceId, IReadOnlyList<ControlPartStateOverride>? partStates = null)
     {
-        var surface = OverlaySurfaceProjection.Calculate(document, profile, session).Surfaces.FirstOrDefault(item =>
+        var surfaces = OverlaySurfaceProjection.Calculate(document, profile, session).Surfaces;
+        var surface = surfaces.FirstOrDefault(item =>
             item.InstanceId == surfaceId && item.ContentSource == "ControlTemplatePart" &&
             item.OwnerNodeId is not null && item.ContentRootNodeId is not null);
         if (surface is null || surface.OwnerNodeId is not Guid ownerId || surface.ContentRootNodeId is not Guid rootId)
             return null;
 
-        return CalculateCore(document, profile, session, surface, ownerId, rootId, partStates, measure: false);
+        var parentId = session.OverlayInstances.Single(o => o.Id == surfaceId).ParentId;
+        var ownerWidth = surfaces.First(s => s.InstanceId == parentId).Bounds.Width;
+        return CalculateCore(document, profile, session, surface, ownerId, rootId, partStates, measure: false, ownerWidth);
     }
 
     // Measure the actual materialized tree before placement; do not recursively
     // invoke OverlaySurfaceProjection while calculating its desired size.
     internal static double MeasureHeight(DocumentStructure document, INodeProfile profile,
-        PreviewSession session, PreviewOverlayInstance instance, double width, double fallbackHeight)
+        PreviewSession session, PreviewOverlayInstance instance, double width, double fallbackHeight, double ownerWidth)
     {
         var popup = instance.ControlPopup!;
         var provisional = new OverlaySurfaceLayout(instance.Id, instance.ScreenId,
             new LayoutRect(0, 0, width, fallbackHeight), true, false);
         var measured = CalculateCore(document, profile, session, provisional, popup.OwnerNodeId,
-            popup.ContentRootNodeId, null, measure: true);
+            popup.ContentRootNodeId, null, measure: true, ownerWidth);
         return measured?.Layout.Boxes.FirstOrDefault(b => b.ObjectId == popup.ContentRootNodeId)?.Bounds.Height
             ?? fallbackHeight;
     }
 
     private static ControlPopupLayoutProjection? CalculateCore(DocumentStructure document, INodeProfile profile,
         PreviewSession session, OverlaySurfaceLayout surface, Guid ownerId, Guid rootId,
-        IReadOnlyList<ControlPartStateOverride>? partStates, bool measure)
+        IReadOnlyList<ControlPartStateOverride>? partStates, bool measure, double ownerWidth)
     {
         var surfaceId = surface.InstanceId!.Value;
-        var runtime = PreviewRuntimeProjection.Create(document, profile, session.ForSurface(surfaceId), partStates);
+        var runtime = PreviewRuntimeProjection.Create(document, profile, session.ForSurface(surfaceId), partStates, scopedViewportWidth: ownerWidth);
         var nodes = runtime.Nodes.ToDictionary(node => node.Id);
         if (!nodes.TryGetValue(rootId, out var popupRoot)) return null;
         if (nodes.Values.FirstOrDefault(node => node.ChildIds.Contains(rootId)) is { } parent)

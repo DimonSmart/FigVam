@@ -245,13 +245,13 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result(r.Code, r.Response);
     }
 
-    [McpServerTool(Name = "get_screen_layout", ReadOnly = true), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. Bounds only by default; set includeRenderNodes=true for renderer nodes and overrides; nodeId selects one authored or runtime layout occurrence before pagination. designDataPreview=true returns read-only design collection occurrences using saved data; preview=true or runtime overrides use the full Preview projection. To read a live Preview stack, pass previewSessionId and previewSessionVersion from simulate_preview; omit previewSurfaceId (or use the empty UUID) for the base screen or pass a runtime surface ID for an overlay or popup. With a session, screenId may be omitted and is resolved from the surface; a supplied screenId must match. The session theme and viewport are authoritative. The detailed response includes all overlaySurfaces and overlayInstances; bounds-only mode omits overlayInstances and dynamic part details. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
+    [McpServerTool(Name = "get_screen_layout", ReadOnly = true), Description("Read computed bounds, projected functional parts and diagnostics for Light (default) or Dark. Set viewportWidth to evaluate responsive breakpoints at that logical width; variantId selects an independent manual variant. Bounds only by default; set includeRenderNodes=true for renderer nodes and overrides; nodeId selects one authored or runtime layout occurrence before pagination. designDataPreview=true returns read-only design collection occurrences using saved data; preview=true or runtime overrides use the full Preview projection. To read a live Preview stack, pass previewSessionId and previewSessionVersion from simulate_preview; omit previewSurfaceId (or use the empty UUID) for the base screen or pass a runtime surface ID for an overlay or popup. With a session, screenId may be omitted and is resolved from the surface; a supplied screenId must match. The session theme and viewport are authoritative. The detailed response includes all overlaySurfaces and overlayInstances; bounds-only mode omits overlayInstances and dynamic part details. partStates addresses transient states by nodeId, optional role for Button (ClickSurface), and tabId for Header; raw state-key maps remain supported.")]
     public async Task<CallToolResult> GetScreenLayout(Guid screenId = default, int offset = 0, int limit = 25, long? revision = null, string theme = "Light", Dictionary<Guid, double>? numericValues = null,
         Dictionary<Guid, ControlVisualState>? controlPartStates = null, CancellationToken ct = default,
         Dictionary<Guid, Guid?>? tabSelections = null, Dictionary<Guid, ControlVisualState>? tabHeaderStates = null,
         IReadOnlyList<ControlPartStateOverride>? partStates = null, bool preview = false,
         Guid? previewSessionId = null, long? previewSessionVersion = null, Guid? previewSurfaceId = null,
-        bool includeRenderNodes = false, Guid? nodeId = null, bool designDataPreview = false)
+        bool includeRenderNodes = false, Guid? nodeId = null, bool designDataPreview = false, double? viewportWidth = null, Guid? variantId = null)
     {
         if (ValidatePage(offset, limit) is { } invalidPage) return invalidPage;
         if (nodeId == Guid.Empty) return Result("INVALID_QUERY", null);
@@ -267,7 +267,9 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         if (theme is not ("Light" or "Dark")) return Result("INVALID_THEME", null, "Theme must be Light or Dark.");
         if (ValidatePartStates(partStates) is { } invalid) return invalid;
         var hasSession = previewSessionId is not null;
-        if (designDataPreview && (hasSession || preview || numericValues is not null || controlPartStates is not null || partStates is not null || tabHeaderStates is not null))
+        if (viewportWidth is double requestedWidth && (!double.IsFinite(requestedWidth) || requestedWidth <= 0 || requestedWidth > 10000)) return Result("INVALID_QUERY", null);
+        if (hasSession && (viewportWidth is not null || variantId is not null)) return Result("PREVIEW_SESSION_OVERRIDE_CONFLICT", null);
+        if (designDataPreview && (viewportWidth is not null || hasSession || preview || numericValues is not null || controlPartStates is not null || partStates is not null || tabHeaderStates is not null))
             return Result("INVALID_QUERY", null, "Design data projection cannot use runtime overrides.");
         if (hasSession != (previewSessionVersion is not null) ||
             !hasSession && previewSurfaceId is not null ||
@@ -347,7 +349,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 return LayoutResult("OK", popupResponse);
             }
             session = session.ForSurface(surface.InstanceId ?? Guid.Empty);
-            var variantId = surface.InstanceId is null ? session.Selection.VariantId : null;
+            var sessionVariantId = surface.InstanceId is null ? session.Selection.VariantId : null;
             var sessionTabSelections = session.TabSelections().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
             var sessionNumericValues = session.NumericValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
             var sessionToggleValues = session.ToggleValues().Where(p => session.IsNodeOnScreen(screenId, p.Key)).ToDictionary(p => p.Key, p => p.Value);
@@ -359,9 +361,9 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
                 : await queries.ReadScreenLayoutAsync(Grant.DocumentId,
                 new(screenId, previewState.Revision, offset, limit,
                     Viewport: new(surface.Bounds.Width, surface.Bounds.Height),
-                    VariantId: variantId, DatasetId: session.Selection.DatasetId, Theme: session.Selection.Theme)
+                    VariantId: sessionVariantId, DatasetId: session.Selection.DatasetId, Theme: session.Selection.Theme)
                 {
-                    SplitRatios = session.SplitRatiosFor(screenId, variantId),
+                    SplitRatios = session.SplitRatiosFor(screenId, sessionVariantId),
                     TabSelections = sessionTabSelections,
                     NumericValues = sessionNumericValues,
                     ToggleValues = sessionToggleValues,
@@ -383,15 +385,16 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             return LayoutResult(layout.Code, runtimeResponse);
         }
         ScreenDimensions? viewport = null;
-        if (!designDataPreview && (preview || numericValues is not null || controlPartStates is not null || tabSelections is not null || tabHeaderStates is not null || partStates is not null))
+        if (!designDataPreview && (viewportWidth is not null || preview || numericValues is not null || controlPartStates is not null || tabSelections is not null || tabHeaderStates is not null || partStates is not null))
         {
             var screen = await queries.QueryAsync(Grant.DocumentId, new("screen", screenId, Fields: "dimensions", Revision: revision), Actor, ct);
             if (screen.Response is null) return Result(screen.Code, null);
             revision = screen.Response.Revision;
             viewport = screen.Response.Items.Single().Dimensions;
+            if (viewportWidth is double w && viewport is not null) viewport = viewport with { Width = w };
         }
         var r = await queries.ReadScreenLayoutAsync(Grant.DocumentId,
-            new(screenId, revision, offset, limit, Viewport: viewport, Theme: Enum.Parse<TokenTheme>(theme))
+            new(screenId, revision, offset, limit, Viewport: viewport, VariantId: variantId, Theme: Enum.Parse<TokenTheme>(theme))
             {
                 NumericValues = numericValues, ControlPartStates = controlPartStates,
                 TabSelections = tabSelections, TabHeaderStates = tabHeaderStates, SemanticPartStates = partStates,
