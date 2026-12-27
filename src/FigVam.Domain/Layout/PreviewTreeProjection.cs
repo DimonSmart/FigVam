@@ -31,6 +31,7 @@ public sealed record PreviewProjectionOptions
     public IReadOnlyDictionary<Guid, string?>? TextValues { get; init; }
     public IReadOnlyDictionary<Guid, PreviewDisclosureState>? DisclosureStates { get; init; }
     public IReadOnlyDictionary<Guid, string?>? DisclosureValues { get; init; }
+    public IReadOnlyDictionary<Guid, PreviewControlPopupContent>? DisclosurePopups { get; init; }
     public DateOnly? PreviewToday { get; init; }
     public Func<NodeStructure, Guid, Action<string, PreviewPropertyOrigin>?, NodeStructure>? ApplyBehavior { get; init; }
     public Action<Guid, RepeaterItemContext>? RuntimeItem { get; init; }
@@ -677,8 +678,10 @@ public static class PreviewTreeProjection
                         // The standard template (including its editable copy) binds the
                         // native design state. An arbitrary native-root template can
                         // instead paint its resolved variant directly.
-                        ButtonUsesNativeState = source.ControlTemplate is null ||
-                            definition.Bindings.Any(b => b.NodeId == visualRoot.Id && b.Property == "designState") ? null : false });
+                        ButtonUsesNativeState = (source.ControlTemplate is null ||
+                            definition.Bindings.Any(b => b.NodeId == visualRoot.Id && b.Property == "designState")) &&
+                            !ControlTemplateResolver.HasAuthoredStateAppearance(definition, composition.Full.Assignment,
+                                template.Full, visualRoot.Id, state) ? null : false });
                     return id;
                 }
                 RecordControlTemplateParameterOrigins(templateModel, template.Full, composition.Full.Assignment,
@@ -880,12 +883,19 @@ public static class PreviewTreeProjection
         private (Guid Root, IReadOnlyDictionary<string, Guid> Roles, Func<Guid, Guid> Map) ProjectVisualTree(ResolvedControlComposition template,
             ComponentModel templateModel, ControlTemplateComposition composition, Guid id, ImmutableDictionary<Guid, NodeStructure> context, int depth,
             ControlVisualState fullState,
-            Func<string, Guid> partId, Func<Guid, Guid> mapContent, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> content, int salt)
+            Func<string, Guid> partId, Func<Guid, Guid> mapContent, IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> content, int salt,
+            Guid? subtreeRoot = null)
         {
             Guid RootOf(Guid definition) => templateModel.Definitions.Single(d => d.Id == definition).RootNodeId;
-            var root = RootOf(template.Full.DefinitionId);
+            var root = subtreeRoot ?? RootOf(template.Full.DefinitionId);
             var members = template.Full.Nodes.Select(n => n.Id).ToHashSet();
-            var parts = template.Parts.ToDictionary(p => p.PlacementNodeId);
+            var projectedParts = template.Parts;
+            if (subtreeRoot is not null)
+            {
+                var subtreeMembers = ComponentValidator.Descendants(template.Full.Nodes.ToDictionary(n => n.Id), root);
+                projectedParts = template.Parts.Where(p => subtreeMembers.Contains(p.PlacementNodeId)).ToArray();
+            }
+            var parts = projectedParts.ToDictionary(p => p.PlacementNodeId);
             bool RoleAtRoot(ResolvedControlPart p) => p.Replacement is null || RootOf(p.Replacement.DefinitionId) == p.RoleNodeId;
             Guid Map(Guid sourceId) => !members.Contains(sourceId) ? mapContent(sourceId) :
                 parts.TryGetValue(sourceId, out var p) && RoleAtRoot(p) ? partId(p.Role) : Derived(id, sourceId, salt);
@@ -895,7 +905,7 @@ public static class PreviewTreeProjection
             foreach (var (container, children) in content)
                 replacements = replacements.SetItem(container, replacements[container] with { ChildIds = children });
             var visualRoot = Visit(root, replacements, Map, depth + 1, true, id);
-            foreach (var part in template.Parts)
+            foreach (var part in projectedParts)
             {
                 if (part.Replacement is not { } replacement) continue;
                 var placement = Map(part.PlacementNodeId);
@@ -933,7 +943,7 @@ public static class PreviewTreeProjection
                     DisclosurePart = null, DisclosureVisualPart = null, DisclosureOwner = null,
                     TabHeader = null, TabHeaderPanel = false, ButtonState = null, ButtonUsesNativeState = null };
             }
-            return (visualRoot, template.Parts.ToDictionary(p => p.Role, p => partId(p.Role)), Map);
+            return (visualRoot, projectedParts.ToDictionary(p => p.Role, p => partId(p.Role)), Map);
         }
 
         private void FitVisualRoot(Guid rootId, NodeStructure owner)
@@ -1328,7 +1338,7 @@ public static class PreviewTreeProjection
                 runtime.Month == 0 ? null : runtime.Month, runtime.Year == 0 ? null : runtime.Year);
             Guid PartId(string role) => DisclosureControlPartOccurrence.StablePartId(id, role);
             ControlVisualState Flags(string role) => options.SemanticPartStates?.LastOrDefault(s =>
-                s.NodeId == id && s.Role == role && s.TabId is null)?.Flags
+                s.NodeId == id && s.Role == role && s.TabId is null && s.PartKey is null)?.Flags
                 ?? options.ControlPartStates?.GetValueOrDefault(PartId(role)) ?? ControlVisualState.Default;
 
             var ownerState = occurrence.Enabled ? ControlVisualState.Default : ControlVisualState.Disabled;
@@ -1417,7 +1427,7 @@ public static class PreviewTreeProjection
                     result[roleId] = roleNode with
                     {
                         DisclosurePart = new(id, source.Kind, part.Role, null, partValue, label,
-                            partEnabled, false, false, occurrence.Invalid, state.ToString(), PartId(part.Role)),
+                            partEnabled, false, false, occurrence.Invalid, state.ToString(), PartId(part.Role), part.UsesNativeState),
                         DisclosureOwner = part.Role is "Trigger" or "InputEditor" ||
                             source.Kind == "ColorPicker" && part.Role == "ColorField" ? occurrence : roleNode.DisclosureOwner,
                         Properties = part.Role == "AlphaSlider" && !occurrence.ShowAlpha
@@ -1453,6 +1463,101 @@ public static class PreviewTreeProjection
                                 ? occurrence : visualNode.DisclosureOwner
                         };
                     }
+                }
+
+                if (options.DisclosurePopups?.GetValueOrDefault(id) is { } openPopup)
+                {
+                    ExpandDynamicRole(openPopup.DynamicRole, openPopup.DynamicParts);
+                    if (openPopup.SecondaryDynamicRole is { } secondaryRole)
+                        ExpandDynamicRole(secondaryRole, openPopup.SecondaryDynamicParts);
+                }
+
+                // Repeated disclosure parts are ordinary transient template
+                // occurrences. Resolve each distinct runtime state once, then
+                // project just that role's subtree with its stable item ID.
+                // This uses the same component/part resolver as other controls,
+                // rather than cloning an already-resolved default appearance.
+                void ExpandDynamicRole(string roleName, IReadOnlyList<PreviewDynamicPart> items)
+                {
+                    if (!projected.Roles.TryGetValue(roleName, out var prototypeId) ||
+                        !result.TryGetValue(prototypeId, out var prototype)) return;
+                    var functionalRole = prototype.DisclosurePart;
+                    var visualRole = prototype.DisclosureVisualPart;
+                    var parent = result.Values.FirstOrDefault(node => node.ChildIds.Contains(prototypeId));
+                    if (parent is null) return;
+                    var prototypeMembers = ComponentValidator.Descendants(result, prototypeId);
+                    var byState = new Dictionary<ControlVisualState, ResolvedControlComposition>();
+                    var dynamicIds = new List<Guid>(items.Count);
+                    var placement = template.Parts.Single(p => p.Role == roleName).PlacementNodeId;
+                    for (var index = 0; index < items.Count; index++)
+                    {
+                        var item = items[index];
+                        var state = item.State is not null && Enum.TryParse<ControlVisualState>(item.State, out var parsed)
+                            ? parsed : ControlVisualState.Default;
+                        if (item.Enabled)
+                            state |= options.SemanticPartStates?.LastOrDefault(s => s.NodeId == id && s.Role == roleName &&
+                                s.PartKey == item.Key)?.Flags ?? ControlVisualState.Default;
+                        if (functionalRole?.Invalid == true) state |= ControlVisualState.Invalid;
+                        if (item.Selected) state |= ControlVisualState.Selected;
+                        if (item.Active) state |= ControlVisualState.Active;
+                        if (!item.Enabled) state |= ControlVisualState.Disabled;
+                        if (!byState.TryGetValue(state, out var itemTemplate))
+                        {
+                            var itemStates = new Dictionary<string, ControlVisualState>(partStates);
+                            if (functionalRole is not null) itemStates[roleName] = state;
+                            itemTemplate = ControlTemplateCompositionResolver.Resolve(templateModel, contract,
+                                composition, occurrence.Context(), state, itemStates, profile, templateNodes);
+                            byState.Add(state, itemTemplate);
+                        }
+                        var start = addedIds.Count;
+                        var itemProjection = ProjectVisualTree(itemTemplate, templateModel, composition, item.Id, context, depth,
+                            state, role => role == roleName ? item.Id : DisclosureControlPartOccurrence.StablePartId(item.Id, role),
+                            static child => child, new Dictionary<Guid, IReadOnlyList<Guid>>(), 57, placement);
+                        var dynamicNode = result[item.Id];
+                        var properties = dynamicNode.Properties;
+                        if (profile.GetProperty(dynamicNode.Kind, "text") is not null)
+                            properties = properties.SetItem("text", new NodeStringValue(item.Label));
+                        if (profile.GetProperty(dynamicNode.Kind, "value") is not null)
+                            properties = properties.SetItem("value", new NodeStringValue(item.Value));
+                        if (roleName == "CalendarDay")
+                            properties = properties.SetItem("gridRow", new NodeNumberValue(index / 7 + 1))
+                                .SetItem("gridColumn", new NodeNumberValue(index % 7 + 1));
+                        // Keep the functional role address separate from the
+                        // authored visual state. The browser only provides
+                        // native chrome when the variant did not own appearance.
+                        var resolvedPart = itemTemplate.Parts.Single(p => p.Role == roleName);
+                        result[item.Id] = dynamicNode with
+                        {
+                            Name = item.Label, Properties = properties,
+                            DisclosurePart = functionalRole is null ? null : functionalRole with
+                            {
+                                Key = item.Key, Value = item.Value, Label = item.Label, Enabled = item.Enabled,
+                                Selected = item.Selected, Active = item.Active, State = state.ToString(),
+                                StateKey = DisclosureControlPartOccurrence.StablePartId(id, roleName, item.Key),
+                                Native = resolvedPart.UsesNativeState
+                            },
+                            DisclosureVisualPart = visualRole is null ? null : visualRole with
+                            {
+                                StateKey = DisclosureControlPartOccurrence.StablePartId(id, roleName, item.Key)
+                            }
+                        };
+                        // A replacement may use a wrapper outside its functional
+                        // role. Preserve the existing dynamic role placement
+                        // contract; only the role subtree is repeated.
+                        if (itemProjection.Root != item.Id)
+                        {
+                            var members = ComponentValidator.Descendants(result, item.Id);
+                            foreach (var extra in addedIds.Skip(start).Where(nodeId => !members.Contains(nodeId)))
+                                result.Remove(extra);
+                        }
+                        dynamicIds.Add(item.Id);
+                    }
+                    result[parent.Id] = parent with
+                    {
+                        ChildIds = parent.ChildIds.SelectMany(child => child == prototypeId ?
+                            (IEnumerable<Guid>)dynamicIds : new[] { child }).ToArray()
+                    };
+                    foreach (var member in prototypeMembers) result.Remove(member);
                 }
 
                 var popupRole = source.Kind == "DatePicker" ? "CalendarPopup" : "Popup";
