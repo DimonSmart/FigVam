@@ -1,0 +1,68 @@
+name: Verify release deploy gate (no deployment)
+on:
+  push:
+    branches:
+      - verify/review-release-deploy-gate-183
+permissions:
+  contents: read
+jobs:
+  full-verification-fresh:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo fresh verification
+  full-verification-reused:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo never executed
+  publish-fresh:
+    needs: full-verification-fresh
+    if: ${{ !cancelled() && needs.full-verification-fresh.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo simulated successful publication
+  publish-reused:
+    needs: full-verification-reused
+    if: ${{ !cancelled() && needs.full-verification-reused.result == 'skipped' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo simulated verified reuse and successful publication
+  publish-failed:
+    runs-on: ubuntu-latest
+    steps:
+      - run: exit 1
+  publish-skipped:
+    if: ${{ false }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo never executed
+  old-deploy-reused:
+    needs: publish-reused
+    if: needs.publish-reused.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo incorrectly reachable
+  deploy-fresh:
+    needs: publish-fresh
+    if: ${{ !cancelled() && needs.publish-fresh.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo simulated deploy fresh
+  deploy-reused:
+    needs: publish-reused
+    if: ${{ !cancelled() && needs.publish-reused.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo simulated deploy reused
+  deploy-failed:
+    needs: publish-failed
+    if: ${{ !cancelled() && needs.publish-failed.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo must not execute
+  deploy-skipped:
+    needs: publish-skipped
+    if: ${{ !cancelled() && needs.publish-skipped.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo must not execute
