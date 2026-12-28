@@ -11,7 +11,9 @@ function model(nodes:CanvasNode[]):CanvasModel {
   const kinds=new Map<string,CanvasKind>([['Frame',{semanticRole:'Container',canContainChildren:true,previewEvents:[],properties:{
     width:{type:'number',minimum:1,maximum:1000},height:{type:'number',minimum:1,maximum:1000},x:{type:'number'},y:{type:'number'},
     layout:{type:'enum',defaultValue:option('Free')},rotation:{type:'number',defaultValue:number(0)},opacity:{type:'number',defaultValue:number(1)},
-    backgroundColor:{type:'color',tokenType:'Color'},borderStyle:{type:'style'},text:{type:'string'},strokeWidth:{type:'number',maximum:100}
+    backgroundColor:{type:'color',tokenType:'Color'},borderStyle:{type:'style'},text:{type:'string'},strokeWidth:{type:'number',maximum:100},
+    layerBlur:{type:'number',defaultValue:number(0)},backgroundBlur:{type:'number',defaultValue:number(0)},
+    blendMode:{type:'enum',defaultValue:option('Normal')},innerShadow:{type:'shadow',tokenType:'Shadow'}
   }}],['Icon',{semanticRole:'Icon',canContainChildren:false,previewEvents:[],properties:{strokeWidth:{type:'number',maximum:8}}}]]);
   const boxes=new Map<string,LayoutBox>([['screen',{bounds:{x:0,y:0,width:400,height:300}}]]);
   const value=(node:CanvasNode,key:string)=>{const p=node.properties[key];return p?.type==='number'?p.value:0;};
@@ -51,6 +53,14 @@ describe('visual edit planning',()=>{
     const m=model([make('g',30,40,100,100,'screen',{},'Group'),make('nested',5,7,10,10,'g',{},'Group'),make('frame',0,0,20,20)]);
     expect(ungrouping(m,'g')).toEqual([{action:'ungroup',nodeId:'g',parentId:'screen'}]);
     expect(ungrouping(m,'frame')).toEqual([]);
+  });
+  it('copies portable graphic effects and compatible shadow references without moving the target',()=>{
+    const shadow={type:'token' as const,tokenId:'shadow'};
+    const m=model([make('a',10,10,30,40,'screen',{layerBlur:number(4),backgroundBlur:number(12),blendMode:option('Multiply'),innerShadow:shadow}),make('b',20,30,40,50)]);
+    const ops=pasteAppearance(m,['b'],copyAppearance(m,'a'));
+    const props=ops.find(op=>op.action==='set')?.properties;
+    expect(props).toMatchObject({layerBlur:number(4),backgroundBlur:number(12),blendMode:option('Multiply'),innerShadow:shadow});
+    expect(props?.x).toBeUndefined();expect(props?.width).toBeUndefined();
   });
   it('preserves token and style references but never transfers text or geometry',()=>{
     const token={type:'token' as const,tokenId:'color'},style={type:'style' as const,styleId:'border'};
