@@ -468,7 +468,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
         foreach (var screen in screens)
         {
             var memberIds = Screen(screen).NodeIds.ToHashSet();
-            foreach (var variant in screen.Variants)
+            foreach (var variant in screen.Variants.Where(v => v.WidthRange is null))
             {
                 variantConstraints[variant.Id] = new System.Collections.ObjectModel.ReadOnlyDictionary<Guid, PreviewValueConstraint>(
                     runtime.Nodes.Values.Where(node => memberIds.Contains(node.Id))
@@ -556,7 +556,7 @@ public sealed class DocumentPreviewFactory(IDocumentAuthorization authorization,
             return RepeaterCollectionInfo.From(sourceId, config, result, expanded);
         }
         return new PreviewDefinition(screens.Select(Screen).ToArray(),
-            screens.SelectMany(s => s.Variants.Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
+            screens.SelectMany(s => s.Variants.Where(v => v.WidthRange is null).Select(v => new PreviewVariant(v.Id, s.Id))).ToArray(),
             document.Datasets.Select(d => d.Id).ToArray(), runtime.Scenarios, selection)
         {
             Variables = document.PrototypeVariables,

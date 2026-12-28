@@ -1,5 +1,15 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Диапазоны ширины": "Intervalos de anchura",
+  "Без диапазона (Base)": "Sin intervalo (Base)",
+  "Тестовая ширина": "Anchura de prueba",
+  "Имя диапазона": "Nombre del intervalo",
+  "От (включая)": "Desde (inclusive)",
+  "До (исключая)": "Hasta (exclusivo)",
+  "Создать диапазон": "Crear intervalo",
+  "Сохранить диапазон": "Guardar intervalo",
+  "Удалить диапазон": "Eliminar intervalo",
+  "Удалить диапазон и его переопределения": "Eliminar intervalo y sus cambios",
   "Коснитесь ячейки, чтобы открыть значение и тип.": "Toca una celda para abrir su valor y tipo.",
   "Прозрачность": "Opacidad",
   "Δx {0}, Δy {1} px": "Δx {0}, Δy {1} px",

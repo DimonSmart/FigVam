@@ -3,17 +3,19 @@ using FigVam.Domain.Documents;
 
 namespace FigVam.Application.Documents;
 
-public sealed record AddScreenVariantCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, string Name) : IDocumentCommand;
+public sealed record AddScreenVariantCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, string Name, ViewportWidthRange? WidthRange = null) : IDocumentCommand;
 public sealed record SetScreenVariantOverrideCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, Guid NodeId, string Property, NodePropertyValue Value) : IDocumentCommand;
 public sealed record RemoveScreenVariantOverrideCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId, Guid NodeId, string Property, long? ExpectedRevision = null) : IDocumentCommand;
 public sealed record SetScreenVariantPropertiesCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId,
     Guid NodeId, IReadOnlyDictionary<string, NodePropertyValue> Properties, long ExpectedRevision, Guid? HistoryGroupId = null) : IDocumentCommand;
+public sealed record EditScreenBreakpointCommand(Guid DocumentId, Guid CommandId, Guid ScreenId, Guid VariantId,
+    string? Name, ViewportWidthRange? WidthRange, long ExpectedRevision) : IDocumentCommand;
 public sealed record ScreenVariantChanged(Guid ScreenId, ScreenVariant Variant, string Operation) : DocumentEvent;
 
 internal sealed partial class DocumentCommandOperations
 {
     public Task<CommandResult> HandleAsync(AddScreenVariantCommand c, DocumentActor actor, CancellationToken cancellationToken = default)
-        => ChangeScreenVariant(c.DocumentId, c.CommandId, c.ScreenId, c.VariantId, c.Name, null, null, null, "ADD_SCREEN_VARIANT", actor, cancellationToken);
+        => ChangeScreenVariant(c.DocumentId, c.CommandId, c.ScreenId, c.VariantId, c.Name, null, null, null, "ADD_SCREEN_VARIANT", actor, cancellationToken, widthRange: c.WidthRange);
     public Task<CommandResult> HandleAsync(SetScreenVariantOverrideCommand c, DocumentActor actor, CancellationToken cancellationToken = default)
         => ChangeScreenVariant(c.DocumentId, c.CommandId, c.ScreenId, c.VariantId, null, c.NodeId, c.Property, c.Value, "SET_SCREEN_VARIANT_OVERRIDE", actor, cancellationToken);
     public Task<CommandResult> HandleAsync(RemoveScreenVariantOverrideCommand c, DocumentActor actor, CancellationToken cancellationToken = default)
@@ -21,9 +23,13 @@ internal sealed partial class DocumentCommandOperations
     public Task<CommandResult> HandleAsync(SetScreenVariantPropertiesCommand c, DocumentActor actor, CancellationToken cancellationToken = default)
         => ChangeScreenVariant(c.DocumentId, c.CommandId, c.ScreenId, c.VariantId, null, c.NodeId, null, null, "SET_SCREEN_VARIANT_PROPERTIES", actor, cancellationToken, c.ExpectedRevision, c.Properties, c.HistoryGroupId);
 
+    public Task<CommandResult> HandleAsync(EditScreenBreakpointCommand c, DocumentActor actor, CancellationToken cancellationToken = default)
+        => ChangeScreenVariant(c.DocumentId, c.CommandId, c.ScreenId, c.VariantId, c.Name, null, null, null,
+            c.WidthRange is null ? "DELETE_SCREEN_BREAKPOINT" : "EDIT_SCREEN_BREAKPOINT", actor, cancellationToken, c.ExpectedRevision, widthRange: c.WidthRange);
+
     private async Task<CommandResult> ChangeScreenVariant(Guid documentId, Guid commandId, Guid screenId, Guid variantId,
         string? name, Guid? nodeId, string? property, NodePropertyValue? value, string operation, DocumentActor actor, CancellationToken ct,
-        long? expectedRevision = null, IReadOnlyDictionary<string, NodePropertyValue>? properties = null, Guid? historyGroupId = null)
+        long? expectedRevision = null, IReadOnlyDictionary<string, NodePropertyValue>? properties = null, Guid? historyGroupId = null, ViewportWidthRange? widthRange = null)
     {
         CommandResult Result(string code, long? revision = null, string? explanation = null) => new(documentId, commandId, code, revision,
             actor.Id, null, DateTimeOffset.UtcNow, ScreenId: screenId, NodeId: nodeId, Explanation: explanation, Property: property,
@@ -42,7 +48,13 @@ internal sealed partial class DocumentCommandOperations
             if (operation == "ADD_SCREEN_VARIANT")
             {
                 if (variant is not null) return new(Result("DUPLICATE_ID"), null);
-                variant = new(variantId, name!, []);
+                variant = new(variantId, name!, []) { WidthRange = widthRange };
+            }
+            else if (operation is "EDIT_SCREEN_BREAKPOINT" or "DELETE_SCREEN_BREAKPOINT")
+            {
+                if (variant?.WidthRange is null) return new(Result("SCREEN_VARIANT_NOT_FOUND"), null);
+                if (operation == "EDIT_SCREEN_BREAKPOINT")
+                    variant = variant with { Name = name!, WidthRange = widthRange };
             }
             else
             {
@@ -80,7 +92,8 @@ internal sealed partial class DocumentCommandOperations
                     variant = variant with { Overrides = items.OrderBy(o => o.NodeId).ThenBy(o => o.Property, StringComparer.Ordinal).ToArray() };
                 }
             }
-            var changed = ScreenVariantEditor.Set(state.Document, screenId, variant);
+            var changed = operation == "DELETE_SCREEN_BREAKPOINT"
+                ? ScreenVariantEditor.Remove(state.Document, screenId, variant.Id) : ScreenVariantEditor.Set(state.Document, screenId, variant);
             if (DocumentStructureValidator.Validate(changed, profile).FirstOrDefault() is { } invalid)
                 return new(Result(invalid.Code == "duplicate-id" ? "DUPLICATE_ID" : invalid.Code, explanation: invalid.Message), null);
             var next = new DocumentState(changed, checked(state.Revision + 1));

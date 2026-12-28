@@ -7,7 +7,7 @@ namespace FigVam.Application.Documents;
 internal sealed record ScreenLayoutRow(LayoutBox Box, ScreenLayoutOverride? Override, StructureItem? RenderNode);
 
 internal sealed record CalculatedScreenLayout(IReadOnlyList<ScreenLayoutRow> Rows, IReadOnlyList<LayoutDiagnostic> Diagnostics,
-    bool HasRenderNodes)
+    bool HasRenderNodes, Guid? ActiveBreakpointId = null)
 {
     public ScreenLayoutResponse Page(Guid documentId, long revision, ScreenLayoutQuery query)
     {
@@ -16,7 +16,8 @@ internal sealed record CalculatedScreenLayout(IReadOnlyList<ScreenLayoutRow> Row
         return new(documentId, revision, query.ScreenId, page.Select(row => row.Box).ToArray(), Diagnostics,
             query.Offset, query.Limit, rows.Count,
             query.IncludeRenderNodes ? page.Select(row => row.Override).OfType<ScreenLayoutOverride>().ToArray() : null,
-            query.IncludeRenderNodes && HasRenderNodes ? page.Select(row => row.RenderNode).OfType<StructureItem>().ToArray() : null);
+            query.IncludeRenderNodes && HasRenderNodes ? page.Select(row => row.RenderNode).OfType<StructureItem>().ToArray() : null,
+            ActiveBreakpointId: ActiveBreakpointId);
     }
 }
 

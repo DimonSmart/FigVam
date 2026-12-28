@@ -351,7 +351,7 @@ public sealed class PreviewRuntimeProjection
     }
 
     public static PreviewRuntimeProjection Create(DocumentStructure document, INodeProfile profile, PreviewSession session,
-        IReadOnlyList<ControlPartStateOverride>? partStates = null, bool captureAddresses = false)
+        IReadOnlyList<ControlPartStateOverride>? partStates = null, bool captureAddresses = false, double? scopedViewportWidth = null)
     {
         var all = new Dictionary<Guid, NodeStructure>();
         var templates = new Dictionary<Guid, NodeStructure>();
@@ -365,7 +365,7 @@ public sealed class PreviewRuntimeProjection
             var screenId = surfaceId == Guid.Empty ? session.Selection.ScreenId
                 : session.OverlayInstances.Single(o => o.Id == surfaceId).ScreenId;
             var surface = ProjectScreen(document, profile, session.ForSurface(surfaceId), screenId,
-                ControlPartStateOverride.ForSurface(partStates, surfaceId), runtimeAddresses: captureAddresses ? new() : null);
+                ControlPartStateOverride.ForSurface(partStates, surfaceId), runtimeAddresses: captureAddresses ? new() : null, viewportWidth: session.RuntimeSurfaceId is not null ? scopedViewportWidth : null);
             foreach (var node in surface.Nodes)
                 if (all.TryAdd(node.Id, node)) owners.Add(node.Id, surface);
             foreach (var node in surface.templateNodes.Values)
@@ -395,11 +395,15 @@ public sealed class PreviewRuntimeProjection
         Dictionary<Guid, Dictionary<string, List<PreviewPropertyOrigin>>>? propertyOrigins = null,
         Dictionary<Guid, object>? runtimeAddresses = null,
         ComponentPlaygroundStart? playgroundConfiguration = null, Guid? playgroundAnchorId = null,
-        List<PreviewInteractionOccurrence>? interactionOccurrences = null)
+        List<PreviewInteractionOccurrence>? interactionOccurrences = null, double? viewportWidth = null)
     {
         var selection = session.Selection;
         var screen = document.Screens.Single(s => s.Id == screenId);
-        var variant = session.RuntimeSurfaceId == Guid.Empty ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId) : null;
+        var variant = session.RuntimeSurfaceId == Guid.Empty ? screen.Variants.FirstOrDefault(v => v.Id == selection.VariantId && v.WidthRange is null) : null;
+        var width = viewportWidth ?? (session.RuntimeSurfaceId is Guid surface && surface != Guid.Empty && screen.Variants.Any(v => v.WidthRange is not null)
+            ? OverlaySurfaceProjection.Calculate(document, profile, session).Surfaces.FirstOrDefault(s => s.InstanceId == surface)?.Bounds.Width ?? screen.Dimensions.Width
+            : selection.Viewport.Width);
+        var breakpoint = ResponsiveScreen.Select(screen, width);
         var diagnostics = new List<LayoutDiagnostic>();
         document = session.EffectiveDocument(document);
         var sourceOrigins = new Dictionary<(Guid NodeId, string Property), List<PreviewPropertyOrigin>>();
@@ -424,7 +428,7 @@ public sealed class PreviewRuntimeProjection
                     existing.VariantId == origin.VariantId && existing.Detail == origin.Detail &&
                     (existing.RelatedIds ?? []).SequenceEqual(origin.RelatedIds ?? [])))
                     entries.Add(origin);
-            });
+            }, breakpoint: breakpoint);
         var temporaryParameterOverrides = playgroundConfiguration is not null && playgroundAnchorId is Guid anchor
             ? new Dictionary<Guid, IReadOnlySet<Guid>>
             {

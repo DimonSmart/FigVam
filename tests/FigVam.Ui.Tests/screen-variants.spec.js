@@ -47,3 +47,49 @@ test('retains an uncertain command when changing screens', async ({ page, reques
   await expect(page.locator('#screen-variants-list')).toContainText('Retained');
   expect(bodies[0]).toBe(bodies[1]);
 });
+
+test('responsive breakpoint edits inherit the manual variant and follow the Preview viewport', async ({page,request},testInfo)=>{
+  const {id,screenId,headers}=await setup(request),nodeId=randomUUID(),variantId=randomUUID();
+  const root='/api/v1/documents/'+id;
+  async function command(name,data){
+    const r=await request.post(root+'/commands/'+name,{headers,data:{commandId:randomUUID(),...data}});
+    expect(r.ok(),await r.text()).toBeTruthy();return r.json();
+  }
+  await command('add-node',{nodeId,parentId:screenId,kind:'Text',properties:{width:{type:'number',value:300},height:{type:'number',value:30},text:{type:'string',value:'Shared'}}});
+  await command('add-screen-variant',{screenId,variantId,name:'Alternative'});
+  await command('set-screen-variant-override',{screenId,variantId,nodeId,property:'width',value:{type:'number',value:220}});
+  await open(page,id);
+  await page.locator('#screen-variants-list [data-variant-id="'+variantId+'"]').click();
+  await show(page,'variants');
+  const create=page.locator('.screen-breakpoint-create').last();
+  await create.getByLabel('Имя диапазона').fill('Mobile');
+  await create.getByLabel('До (исключая)').fill('600');
+  await create.getByRole('button',{name:'Создать диапазон'}).click();
+  await expect(page.locator('.screen-breakpoints-list')).toContainText('Mobile');
+  await expect(page.locator('#screen-variants-trigger')).toContainText('Alternative');
+  await expect(page.locator('#screen-variants-trigger')).toContainText('Mobile');
+  await page.keyboard.press('Escape');
+  await page.locator('[role=treeitem][data-id="'+nodeId+'"]').press('Enter');
+  const panel=page.locator('#visual-inspector');
+  const width=panel.getByLabel('Ширина',{exact:true});
+  await expect(width).toHaveValue('220');
+  await width.fill('110');await width.press('Enter');
+  await expect(panel.getByRole('status')).toHaveText('Свойства сохранены.');
+  await expect(page.locator('[data-visual-node="'+nodeId+'"]')).toHaveCSS('width','110px');
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const preview=page.locator('#preview-viewport'),visual=preview.locator('[data-visual-node="'+nodeId+'"]');
+  await expect(visual).toHaveCSS('width','110px');
+  await page.screenshot({path:testInfo.outputPath('mobile-preview.png')});
+  await page.getByLabel('Ширина Responsive').selectOption('768');
+  await expect(visual).toHaveCSS('width','220px');
+  await page.screenshot({path:testInfo.outputPath('tablet-preview.png')});
+  await page.getByLabel('Ширина Responsive').selectOption('390');
+  await expect(visual).toHaveCSS('width','110px');
+  await page.getByRole('button',{name:'Вернуться в редактор',exact:true}).click();
+  const response=await request.get(root+'/screens/'+screenId+'/variants',{headers});
+  const variants=(await response.json()).items;
+  const mobile=variants.find(v=>v.name==='Mobile');
+  expect(mobile.widthRange.maxWidth).toBe(600);
+  expect(mobile.overrides.find(o=>o.property==='width').value.value).toBe(110);
+  expect(variants.find(v=>v.id===variantId).overrides.find(o=>o.property==='width').value.value).toBe(220);
+});

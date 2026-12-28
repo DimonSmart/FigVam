@@ -1921,7 +1921,10 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .screen-variants-popup { box-sizing:border-box; width:min(340px,calc(100vw - 20px)); max-height:min(480px,var(--available-height)); overflow:auto; padding:10px; border:1px solid var(--ui-border); border-radius:var(--ui-radius); background:var(--ui-surface); color:var(--ui-text); box-shadow:0 8px 24px var(--ui-shadow-color); }
 .screen-variants-popup h2 { font-size:14px; margin:0; }
 .screen-variants-popup p { font-size:12px; }
-#screen-variants-list, #screen-variant-create { list-style:none; display:grid; gap:5px; padding:0; }
+#screen-variants-list, #screen-variant-create, .screen-breakpoints-list, .screen-breakpoint-create { list-style:none; display:grid; gap:5px; padding:0; }
+.screen-breakpoint-bounds { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px; }
+.screen-breakpoints-list button { width:100%;text-align:start; }
+.screen-breakpoints-list [aria-pressed=true] { background:var(--ui-selected);color:var(--ui-selected-text);font-weight:650; }
 #screen-variants-list button { width:100%; text-align:start; }
 #screen-variants-list [aria-pressed=true] { background:var(--ui-selected); color:var(--ui-selected-text); font-weight:650; }
 #screen-variant-create { margin-top:8px; }

@@ -115,7 +115,7 @@ public static class DocumentScenarioValidator
                         }
                         break;
                     case ShowVariant { VariantId: Guid id }:
-                        if (!document.Screens.Any(s => contexts.Any(context => context.NavigationScreen is null || s.Id == context.NavigationScreen) && s.Variants.Any(v => v.Id == id))) Error(id, "Variant must belong to the navigation screen at this action.");
+                        if (!document.Screens.Any(s => contexts.Any(context => context.NavigationScreen is null || s.Id == context.NavigationScreen) && s.Variants.Any(v => v.Id == id && v.WidthRange is null))) Error(id, "Variant must belong to the navigation screen at this action.");
                         break;
                     case ResetControlValue reset:
                         if (!contexts.Any(context => context.DemoScreen is Guid active ? Members(active).Contains(reset.NodeId) : document.Screens.Any(s => Members(s.Id).Contains(reset.NodeId))) ||

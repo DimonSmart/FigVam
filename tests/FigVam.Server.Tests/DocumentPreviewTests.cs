@@ -828,6 +828,60 @@ public sealed class DocumentPreviewTests
     }
 
     [Fact]
+    public async Task ResponsiveBreakpointsFollowOverlayViewportAndPreserveSharedControlState()
+    {
+        var main = Guid.NewGuid(); var overlay = Guid.NewGuid(); var trigger = Guid.NewGuid();
+        var input = Guid.NewGuid(); var button = Guid.NewGuid(); var select = Guid.NewGuid();
+        var desktop = Guid.NewGuid(); var mobile = Guid.NewGuid(); var overlayRange = Guid.NewGuid();
+        var document = new DocumentStructure(Guid.NewGuid(), [], [new(main, [], new(800, 600)), new(overlay, [], new(300, 240))], []);
+        document = DocumentStructureEditor.AddNode(document, main, trigger, "Button");
+        document = DocumentStructureEditor.AddNode(document, main, input, "TextInput");
+        document = DocumentStructureEditor.AddNode(document, overlay, button, "Button");
+        document = DocumentStructureEditor.AddNode(document, overlay, select, "Select");
+        document = document with
+        {
+            Screens = document.Screens.Select(s => s.Id == main ? s with
+            {
+                Variants =
+                [
+                    new(desktop, "Manual", [new(input, "width", new NodeNumberValue(240))]),
+                    new(mobile, "Mobile", [new(input, "width", new NodeNumberValue(120))]) { WidthRange = new(null, 600) }
+                ]
+            } : s with
+            {
+                Variants = [new(overlayRange, "Compact overlay", [new(button, "enabled", new NodeBooleanValue(false)),
+                    new(select, "width", new NodeNumberValue(150))]) { WidthRange = new(null, 400) }]
+            }).ToArray(),
+            Scenarios = [new(Guid.NewGuid(), main, trigger, PreviewEvent.Click,
+                [new OpenOverlay(overlay) { Configuration = new() { Width = 300, Height = 240, Modal = false } }])]
+        };
+        var factory = new DocumentPreviewFactory(new Authorization(), new Reader(document), new VisualNodeProfile(), new NoRemoteReader());
+        var preview = (await factory.CreateAsync(document.Id, 7,
+            new(main, desktop, null, TokenTheme.Light, new(800, 600)), new("viewer"))).Preview!;
+        preview = preview with { Session = preview.Session.WithInput(input, "Preserved") };
+        var compact = preview with { Session = preview.Session.WithPresentation(TokenTheme.Dark, new(390, 600)) };
+        Assert.Equal(desktop, compact.Session.Selection.VariantId);
+        Assert.Equal("Preserved", compact.Session.Values[input]);
+        var layout = compact.Data.ReadSessionLayout(compact.Session, 7, main, null, 0, 100).Response!;
+        Assert.Equal(mobile, layout.ActiveBreakpointId);
+        Assert.Equal(120, layout.Boxes.Single(b => b.ObjectId == input).Bounds.Width);
+        var opened = ControlInteractionEngine.Execute(preview, new(trigger, "Click"));
+        preview = preview with { Session = opened.Session };
+        var surface = preview.OverlaySurfaces.Single(s => s.ScreenId == overlay);
+        Assert.Equal(300, surface.Bounds.Width);
+        var overlayLayout = preview.Data.ReadSessionLayout(preview.Session, 7, overlay, surface.InstanceId, 0, 100).Response!;
+        Assert.Equal(overlayRange, overlayLayout.ActiveBreakpointId);
+        Assert.Equal(150, overlayLayout.Boxes.Single(b => b.ObjectId == select).Bounds.Width);
+        Assert.Equal("PREVIEW_CONTROL_DISABLED", Assert.Throws<PreviewInteractionException>(() =>
+            ControlInteractionEngine.Execute(preview, new(button, "Click", TargetSurfaceId: surface.InstanceId))).Code);
+        // The dynamic popup's sizing must not recurse into the responsive overlay projection.
+        var popupOpened = ControlInteractionEngine.Execute(preview, new(select, "Click", Role: "Trigger", TargetSurfaceId: surface.InstanceId));
+        preview = preview with { Session = popupOpened.Session };
+        var popupSurface = preview.OverlaySurfaces.Single(s => s.ContentSource == "ControlTemplatePart");
+        Assert.NotEmpty(preview.Data.ReadSessionLayout(preview.Session, 7, overlay, popupSurface.InstanceId, 0, 100).Response!.Boxes);
+    }
+
+    [Fact]
     public async Task InteractionEnginePreservesReplayAndSeparatesVisualStateFromScenarios()
     {
         var screen = Guid.NewGuid();

@@ -56,7 +56,11 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
     [HttpPost("delete-scenario"), EndpointSummary("Delete one saved scenario with an exact revision precondition")]
     public async Task<IActionResult> DeleteScenario(Guid documentId, DeleteScenarioRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new DeleteScenarioCommand(documentId, request.CommandId, request.ScenarioId, request.ExpectedRevision), User.GetDocumentActor(), ct));
     [HttpPost("add-screen-variant"), EndpointSummary("Create an empty screen variant inheriting base node properties")]
-    public async Task<IActionResult> AddScreenVariant(Guid documentId, AddScreenVariantRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new AddScreenVariantCommand(documentId, request.CommandId, request.ScreenId, request.VariantId, request.Name), User.GetDocumentActor(), ct));
+    public async Task<IActionResult> AddScreenVariant(Guid documentId, AddScreenVariantRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new AddScreenVariantCommand(documentId, request.CommandId, request.ScreenId, request.VariantId, request.Name, request.WidthRange), User.GetDocumentActor(), ct));
+    [HttpPost("edit-screen-breakpoint"), EndpointSummary("Update a responsive breakpoint range and name, or delete it with a null widthRange")]
+    public async Task<IActionResult> EditScreenBreakpoint(Guid documentId, EditScreenBreakpointRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new EditScreenBreakpointCommand(documentId, request.CommandId, request.ScreenId, request.VariantId,
+            request.Name, request.WidthRange, request.ExpectedRevision), User.GetDocumentActor(), ct));
     [HttpPost("set-screen-variant-override"), EndpointSummary("Set a typed property difference for a node belonging to the screen")]
     public async Task<IActionResult> SetScreenVariantOverride(Guid documentId, SetScreenVariantOverrideRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new SetScreenVariantOverrideCommand(documentId, request.CommandId, request.ScreenId, request.VariantId, request.NodeId, request.Property, request.Value), User.GetDocumentActor(), ct));
     [HttpPost("remove-screen-variant-override"), EndpointSummary("Remove one screen property difference to inherit the base value")]

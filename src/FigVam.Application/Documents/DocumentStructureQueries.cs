@@ -84,6 +84,8 @@ public sealed record ScreenLayoutQuery(Guid ScreenId, long? Revision = null, int
 {
     // Revision-pinned editor-only hypothetical geometry, never persisted or used by runtime Preview.
     public IReadOnlyDictionary<Guid, Dictionary<string, double>>? GeometryPreview { get; init; }
+    public double? DesignWidth { get; init; }
+    public Guid? BreakpointId { get; init; }
     public IReadOnlyDictionary<Guid, double>? SplitRatios { get; init; }
     public IReadOnlyDictionary<Guid, Guid?>? TabSelections { get; init; }
     public IReadOnlyDictionary<Guid, ControlVisualState>? TabHeaderStates { get; init; }
@@ -107,7 +109,8 @@ public sealed record ScreenLayoutResponse(Guid DocumentId, long Revision, Guid S
     IReadOnlyList<LayoutBox> Boxes, IReadOnlyList<LayoutDiagnostic> Diagnostics, int Offset, int Limit, int Total,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ScreenLayoutOverride>? Overrides = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<StructureItem>? RenderNodes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>? SlotVisualNodes = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyDictionary<Guid, IReadOnlyList<Guid>>? SlotVisualNodes = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ActiveBreakpointId = null);
 public sealed record SemanticStateDiagnostic(string Code, Guid NodeId, string? Role, Guid? TabId, string Message);
 public sealed record ScreenLayoutQueryResult(string Code, ScreenLayoutResponse? Response = null, SemanticStateDiagnostic? StateDiagnostic = null);
 
@@ -130,6 +133,11 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             return new("FORBIDDEN");
         if (documentId == Guid.Empty || query.ScreenId == Guid.Empty) return new("INVALID_ID");
         if (query.Revision < 0) return new("INVALID_REVISION");
+        if (query.BreakpointId == Guid.Empty ||
+            query.DesignWidth is double dw && (!double.IsFinite(dw) || dw <= 0 || dw > 10000) ||
+            (query.DesignWidth is not null || query.BreakpointId is not null) &&
+                (query.Viewport is not null || query.PreviewSession is not null || query.AuthoringRootId is not null))
+            return new("INVALID_QUERY");
         if (query.AuthoringRootId == Guid.Empty || query.AuthoringVariantId == Guid.Empty ||
             query.AuthoringVariantId is not null && query.AuthoringRootId is null ||
             query.AuthoringRootId is not null && (query.Viewport is not null || query.VariantId is not null || query.PreviewSession is not null)) return new("INVALID_QUERY");
@@ -234,12 +242,17 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         var sourceDocument = document;
         var diagnostics = new List<LayoutDiagnostic>();
         var overrides = new Dictionary<Guid, Dictionary<string, NodePropertyValue>>();
+        Guid? activeBreakpointId = null;
         // Resolve styles for base and variants; do not mutate the persisted document.
         {
             if (screen is null)
                 return new("SCREEN_NOT_FOUND");
-            var variant = screen.Variants.FirstOrDefault(item => item.Id == query.VariantId);
+            var variant = screen.Variants.FirstOrDefault(item => item.Id == query.VariantId && item.WidthRange is null);
             if (query.VariantId is not null && variant is null) return new("SCREEN_VARIANT_NOT_FOUND");
+            var breakpoint = query.Viewport is { } actual ? ResponsiveScreen.Select(screen, actual.Width) :
+                screen.Variants.FirstOrDefault(v => v.Id == query.BreakpointId && v.WidthRange is not null);
+            if (query.BreakpointId is not null && breakpoint is null) return new("SCREEN_VARIANT_NOT_FOUND");
+            activeBreakpointId = breakpoint?.Id;
             if (query.DatasetId is { } dataset && !document.Datasets.Any(item => item.Id == dataset)) return new("DATASET_NOT_FOUND");
             if (PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected) is { } invalid)
                 return new(invalid.Code);
@@ -266,7 +279,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                             ? n with { Properties = n.Properties.RemoveRange(cleared) } : n).ToArray() };
                     }
             }
-            document = ScreenLayoutPreview.Project(document, screen, variant, query.DatasetId, selected!, overrides, diagnostics, query.Theme);
+            document = ScreenLayoutPreview.Project(document, screen, variant, query.DatasetId, selected!, overrides, diagnostics, query.Theme, breakpoint: breakpoint);
             if (query.GeometryPreview is { Count: 1 } geometry)
             {
                 var (id, fields) = geometry.Single();
@@ -346,7 +359,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 // Confirmed transient states can address functional parts in an open popup.
                 // Validate them in the complete runtime occurrence, not the base-only layout tree.
                 var projection = query.PreviewSession is { } confirmedSession
-                    ? PreviewRuntimeProjection.Create(sourceDocument, profile, confirmedSession, semantic)
+                    ? PreviewRuntimeProjection.Create(sourceDocument, profile, confirmedSession, semantic, scopedViewportWidth: query.Viewport?.Width)
                     : PreviewRuntimeProjection.FromProjected(projected, query.ScreenId, tabAliases: aliases);
                 var canonical = new Dictionary<(Guid, string?, Guid?, string?), ControlPartStateOverride>();
                 foreach (var address in semantic)
@@ -435,7 +448,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             }
             if (renderNodes is not null) renderNodes = document.Nodes.ToDictionary(n => n.Id);
         }
-        var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, query.Viewport, query.Theme, projectControls: needsControlProjection,
+        var layoutViewport = query.Viewport ?? (query.DesignWidth is double designWidth && screen is not null
+            ? new ScreenDimensions(designWidth, screen.Dimensions.Height) : null);
+        var layout = DocumentScreenLayout.Calculate(document, query.ScreenId, profile, layoutViewport, query.Theme, projectControls: needsControlProjection,
             collapseBehaviorHidden: query.Viewport is not null || query.PreviewSession is not null);
         if (layout.Diagnostics is [{ Code: "SCREEN_NOT_FOUND" }]) return new("SCREEN_NOT_FOUND");
         var runtimeBoxes = query.PreviewSession is { } session ? PreviewScrollGeometry.Project(layout.Boxes, document.Nodes, query.ScreenId, profile, session.ScrollOffsetsForSurface()) : layout.Boxes;
@@ -507,7 +522,7 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 GridRowFillResize = Freeze(box.GridRowFillResize)
             }, effective, renderNode);
         }).ToArray();
-        return new("OK", new(rows, Array.AsReadOnly(layout.Diagnostics.Concat(diagnostics).ToArray()), renderNodes is not null));
+        return new("OK", new(rows, Array.AsReadOnly(layout.Diagnostics.Concat(diagnostics).ToArray()), renderNodes is not null, activeBreakpointId));
     }
 
     private static IReadOnlyList<T>? Freeze<T>(IReadOnlyList<T>? values) =>

@@ -34,7 +34,7 @@ public sealed class ScenarioCapabilitiesQuery(IDocumentAuthorization authorizati
         if (targetId is { } target && !state.Document.Screens.Any(s => s.Id == target)) return new("SCREEN_NOT_FOUND");
         var screen = state.Document.Screens.FirstOrDefault(s => s.Id == screenId);
         if (screenId is not null && screen is null) return new("SCREEN_NOT_FOUND");
-        if (variantId is { } variant && !screen!.Variants.Any(v => v.Id == variant)) return new("SCREEN_VARIANT_NOT_FOUND");
+        if (variantId is { } variant && !screen!.Variants.Any(v => v.Id == variant && v.WidthRange is null)) return new("SCREEN_VARIANT_NOT_FOUND");
         if (datasetId is { } dataset && !state.Document.Datasets.Any(d => d.Id == dataset)) return new("DATASET_NOT_FOUND");
         ScenarioActionContext? context = null;
         if (sourceScreenId is Guid sourceScreen)

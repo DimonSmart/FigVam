@@ -1,5 +1,15 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Диапазоны ширины": "Width breakpoints",
+  "Без диапазона (Base)": "No breakpoint (Base)",
+  "Тестовая ширина": "Test width",
+  "Имя диапазона": "Breakpoint name",
+  "От (включая)": "From (inclusive)",
+  "До (исключая)": "To (exclusive)",
+  "Создать диапазон": "Create breakpoint",
+  "Сохранить диапазон": "Save breakpoint",
+  "Удалить диапазон": "Delete breakpoint",
+  "Удалить диапазон и его переопределения": "Delete breakpoint and overrides",
   "Коснитесь ячейки, чтобы открыть значение и тип.": "Tap a cell to open its value and type.",
   "Прозрачность": "Opacity",
   "Δx {0}, Δy {1} px": "Δx {0}, Δy {1} px",

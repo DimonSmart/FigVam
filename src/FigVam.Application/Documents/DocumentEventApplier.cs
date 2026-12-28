@@ -36,7 +36,9 @@ public sealed class DocumentEventApplier(INodeProfile profile)
                 document = DocumentScenarioEditor.Set(document, scenario.ScenarioId, scenario.Scenario);
                 break;
             case ScreenVariantChanged variant:
-                document = ScreenVariantEditor.Set(document, variant.ScreenId, variant.Variant);
+                document = variant.Operation == "DELETE_SCREEN_BREAKPOINT"
+                    ? ScreenVariantEditor.Remove(document, variant.ScreenId, variant.Variant.Id)
+                    : ScreenVariantEditor.Set(document, variant.ScreenId, variant.Variant);
                 break;
             case NodeRepeaterSet repeater:
                 document = DocumentStructureEditor.SetNodeRepeater(document, repeater.NodeId, repeater.Repeater);

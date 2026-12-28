@@ -41,6 +41,8 @@ public static class DocumentGroupEditing
         while (parents.TryGetValue(screenId, out var ancestor)) screenId = ancestor;
         var screen = document.Screens.FirstOrDefault(s => s.Id == screenId);
         if (screen is null) return new("INVALID_LAYOUT_CONTEXT");
+        if (screen.Variants.Any(v => v.WidthRange is not null && v.Overrides.Count > 0))
+            return new("INVALID_LAYOUT_CONTEXT"); // Geometry-preserving grouping must not bake one sample width into a responsive range.
         var siblings = parentId == screen.Id ? screen.ChildIds : nodes[parentId].ChildIds;
         var ordered = siblings.Where(selected.Contains).ToArray();
         if (ordered.Length != selected.Count) return new("INVALID_LAYOUT_CONTEXT");

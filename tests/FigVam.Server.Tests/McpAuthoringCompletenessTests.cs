@@ -110,6 +110,24 @@ public sealed class McpAuthoringCompletenessTests
         var variant = (await Call("list_screen_variants", new { screenId, variantId })).GetProperty("items")[0];
         Assert.Equal(variantId, variant.GetProperty("id").GetGuid());
         Assert.Equal("text", variant.GetProperty("overrides")[0].GetProperty("property").GetString());
+        // The MCP catalog exposes a compact responsive layer with ordinary variant selection.
+        var mobileId = Guid.NewGuid();
+        await Call("create_screen_variant", new { screenId, variantId = mobileId, name = "Mobile", widthRange = new { maxWidth = 600 } });
+        await Call("set_screen_variant_properties", new { screenId, variantId = mobileId, nodeId, properties = new { width = 90 }, expectedRevision = await Revision() });
+        var mobile = (await Call("list_screen_variants", new { screenId, variantId = mobileId })).GetProperty("items")[0];
+        Assert.Equal(600, mobile.GetProperty("widthRange").GetProperty("maxWidth").GetDouble());
+        var responsive = await Call("get_screen_layout", new { screenId, viewportWidth = 390, variantId });
+        Assert.Equal(mobileId, responsive.GetProperty("activeBreakpointId").GetGuid());
+        Assert.Equal(390, responsive.GetProperty("boxes").EnumerateArray().Single(b => b.GetProperty("objectId").GetGuid() == screenId).GetProperty("bounds").GetProperty("width").GetDouble());
+        Assert.Equal(90, responsive.GetProperty("boxes").EnumerateArray().Single(b => b.GetProperty("objectId").GetGuid() == nodeId).GetProperty("bounds").GetProperty("width").GetDouble());
+        var beforeRender = await Revision();
+        var rendered = await Raw("render_screen", new { screenId, viewportWidth = 390 });
+        Assert.False(rendered.IsError == true, rendered.StructuredContent?.GetRawText());
+        Assert.Equal(390, ScreenCaptureResult.FromPng(Assert.Single(rendered.Content.OfType<ImageContentBlock>()).DecodedData.ToArray()).Width);
+        Assert.Equal(beforeRender, await Revision());
+        await Call("edit_screen_breakpoint", new { screenId, variantId = mobileId, name = "Phone", widthRange = new { maxWidth = 500 }, expectedRevision = await Revision() });
+        Assert.Equal("Phone", (await Call("list_screen_variants", new { screenId, variantId = mobileId })).GetProperty("items")[0].GetProperty("name").GetString());
+        await Call("edit_screen_breakpoint", new { screenId, variantId = mobileId, name = (string?)null, widthRange = (object?)null, expectedRevision = await Revision() });
         const string dtcg = """{"color":{"$type":"color","$value":{"colorSpace":"srgb","components":[1,0,0],"alpha":1}},"space":{"$type":"dimension","$value":{"value":8,"unit":"px"}}}""";
         await Call("import_design_tokens", new { lightJson = dtcg, darkJson = dtcg, dimensionTypes = new Dictionary<string,string> { ["space"] = "Spacing" }, expectedRevision = await Revision() });
         Assert.Equal(2, (await Call("list_tokens")).GetProperty("items").GetArrayLength());

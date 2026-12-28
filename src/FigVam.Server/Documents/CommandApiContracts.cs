@@ -400,7 +400,9 @@ public sealed class ImportDesignTokensRequest
 }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-public sealed class AddScreenVariantRequest { public required Guid CommandId { get; init; } public required Guid ScreenId { get; init; } public required Guid VariantId { get; init; } [Required, StringLength(256, MinimumLength = 1)] public required string Name { get; init; } }
+public sealed class AddScreenVariantRequest { public required Guid CommandId { get; init; } public required Guid ScreenId { get; init; } public required Guid VariantId { get; init; } [Required, StringLength(256, MinimumLength = 1)] public required string Name { get; init; } public ViewportWidthRange? WidthRange { get; init; } }
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record EditScreenBreakpointRequest(Guid CommandId, Guid ScreenId, Guid VariantId, string? Name, [property: JsonRequired] ViewportWidthRange? WidthRange, long ExpectedRevision);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class SetScreenVariantOverrideRequest { public required Guid CommandId { get; init; } public required Guid ScreenId { get; init; } public required Guid VariantId { get; init; } public required Guid NodeId { get; init; } [Required, StringLength(256, MinimumLength = 1)] public required string Property { get; init; } [Required] public required NodePropertyValue Value { get; init; } }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]

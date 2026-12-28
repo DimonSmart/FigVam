@@ -628,7 +628,7 @@ const presence: ReturnType<typeof createPresence> = createPresence({
 canvasChrome.patch({showPresenceCursors:presence.showCursors});
 const canvasViewport: ReturnType<typeof createCanvasViewport> = createCanvasViewport({
   chrome:canvasChrome,element,
-  getScreen: () => selectionState.activeScreen,
+  getScreen: () => {const screen=selectionState.activeScreen,width=screenVariants.designWidth;return screen&&width!==null?{...screen,dimensions:{...screen.dimensions,width}}:screen;},
   getFocusBounds:()=>componentNavigation.root?visualScreens.designModel?.boxes.get(componentNavigation.root)?.bounds:undefined,
   getSelectedScreen: () => selectionState.selectedScreen,
   getDocumentId:()=>workspace.documentId,
@@ -644,7 +644,7 @@ const visualScreens: ReturnType<typeof createVisualScreens> = createVisualScreen
   element, request, closeInaccessibleDocument, onDesignChange: () => {componentNavigation.onDesignChange();canvasNodes.sync();visualNodeEditor.refresh();components.refreshView();},
   getContext: () => ({ documentId: workspace.documentId, revision: revisions.revision, navigationEpoch: sessionState.navigationEpoch, screen: selectionState.activeScreen,
     authoringRoot:componentNavigation.root, authoringVariant:componentNavigation.variant, authoringSample:componentNavigation.sample, sourceNodes: layers.sourceNodes ?? (!pendingScreen?.signal.aborted ? pendingScreen ?? undefined : undefined),
-    selection: layers.selection, selectedIds:layers.selectedIds,tokens: tokens.items, styles: styles.items, variantId: screenVariants.selectedVariantId })
+    selection: layers.selection, selectedIds:layers.selectedIds,tokens: tokens.items, styles: styles.items, variantId: screenVariants.selectedVariantId,manualVariantId:screenVariants.selectedManualVariantId,breakpointId:screenVariants.selectedBreakpointId,designWidth:screenVariants.designWidth })
 });
 function openComponentPlayground(id:string,variant:string|null,templateKind:string|null,sourceInstanceId?:string,sourceTemplate?:import('../canvas/chrome-contracts').PlaygroundTemplateSource){
   if(visualNodeEditor.editPending)return;

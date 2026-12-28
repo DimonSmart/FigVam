@@ -99,9 +99,9 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> SetNodeProperties(Guid nodeId, Dictionary<string, JsonElement> properties, Guid? expectedParentId = null, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SetNodeProperties(nodeId, properties, expectedParentId, expectedRevision, commandId, ct));
 
-    [McpServerTool(Name = "create_screen_variant"), Description("Create an empty variant inheriting the base screen properties.")]
-    public async Task<CallToolResult> CreateScreenVariant(Guid screenId, Guid variantId, string name, Guid? commandId = null, CancellationToken ct = default) =>
-        Format(await Operations.CreateScreenVariant(screenId, variantId, name, commandId, ct));
+    [McpServerTool(Name = "create_screen_variant"), Description("Create an empty explicit screen variant, or a responsive breakpoint if widthRange is supplied (inclusive minWidth, exclusive maxWidth, null means open).")]
+    public async Task<CallToolResult> CreateScreenVariant(Guid screenId, Guid variantId, string name, Guid? commandId = null, CancellationToken ct = default, ViewportWidthRange? widthRange = null) =>
+        Format(await Operations.CreateScreenVariant(screenId, variantId, name, commandId, ct, widthRange));
 
     [McpServerTool(Name = "set_screen_variant_properties"), Description("Atomically set typed property overrides for a node in a screen variant. Accepts the same property values as set_node_properties.")]
     public async Task<CallToolResult> SetScreenVariantProperties(Guid screenId, Guid variantId, Guid nodeId, Dictionary<string, JsonElement> properties, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
