@@ -200,6 +200,8 @@ public static class DocumentCommandRegistry
         return entries;
     }
 
+    public static string CommandKind<T>() where T : IDocumentCommand => Registrations[typeof(T)].Descriptor.Id;
+
     internal static Task<CommandResult> ExecuteAsync<T>(DocumentCommandOperations operations, DocumentCommandChannel channel,
         T command, DocumentActor actor, CancellationToken ct) where T : IDocumentCommand
     {
@@ -207,7 +209,7 @@ public static class DocumentCommandRegistry
             throw new InvalidOperationException("Unregistered document command: " + typeof(T).Name);
         if ((typed.Descriptor.Channels & channel) == 0)
             throw new InvalidOperationException("Command is unavailable in this execution mode: " + typed.Descriptor.Id);
-        return typed.Handler(operations, command, actor, ct);
+        return typed.Handler(operations.ForReceipt(typed.Descriptor.Id), command, actor, ct);
     }
 }
 
@@ -220,14 +222,20 @@ internal interface IDocumentCommandExecutionContext
         CancellationToken cancellationToken = default, Func<ValueTask<CommandResult?>>? authorize = null);
 }
 
-internal sealed class JournalCommandExecutionContext(IDocumentCommandJournal journal) : IDocumentCommandExecutionContext
+internal sealed class JournalCommandExecutionContext(IDocumentCommandJournal journal, string? commandKind = null) : IDocumentCommandExecutionContext
 {
     public IDocumentDeletionJournal? DeletionJournal => journal as IDocumentDeletionJournal;
+
+    public JournalCommandExecutionContext ForReceipt(string kind) => new(journal, kind);
 
     public Task<CommandResult> ExecuteAsync(Guid documentId, Guid commandId,
         Func<DocumentState?, Func<Guid, DocumentVersionResult>, Func<string, IReadOnlyList<DocumentCommandHistoryEntry>>, DocumentChange> apply,
         CancellationToken cancellationToken = default, Func<ValueTask<CommandResult?>>? authorize = null)
-        => journal.ExecuteAsync(documentId, commandId, apply, cancellationToken, authorize);
+        => journal.ExecuteAsync(documentId, commandId, (state, version, history) =>
+        {
+            var change = apply(state, version, history);
+            return change with { Result = change.Result with { CommandKind = commandKind } };
+        }, cancellationToken, authorize);
 }
 
 /// <summary>One typed command entry point for standalone and staged execution.</summary>
