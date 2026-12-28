@@ -371,13 +371,13 @@ test('two connected inspectors reconcile one structured shadow edit', async ({ p
     await client.locator('#layers [data-id="' + nodeId + '"]').press('Enter');
     await show(client, 'design');
     await connected(client);
-    await expect(client.locator('.shadow-effects').getByRole('button', { name: 'Добавить тень' })).toBeVisible();
+    await expect(client.locator('.shadow-effects[data-effect-kind="shadow"]').getByRole('button', { name: 'Добавить тень' })).toBeVisible();
   }
-  const effects = page.locator('.shadow-effects');
+  const effects = page.locator('.shadow-effects[data-effect-kind="shadow"]');
   await effects.getByRole('button', { name: 'Добавить тень' }).click();
   await effects.getByLabel('Тень: Размытие', { exact: true }).fill('32');
   await expect(page.locator('#visual-inspector').getByRole('status')).toHaveText('Свойства сохранены.');
-  const otherEffects = other.locator('.shadow-effects');
+  const otherEffects = other.locator('.shadow-effects[data-effect-kind="shadow"]');
   await expect(otherEffects.getByLabel('Тень: Размытие', { exact: true })).toHaveValue('32');
   await expect(other.locator('#revision')).toHaveText(await page.locator('#revision').textContent());
   const selector = '#screen-boundary [data-visual-node="' + nodeId + '"]';

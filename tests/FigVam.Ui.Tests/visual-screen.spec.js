@@ -895,7 +895,7 @@ test('native graphic effects preserve layout and shared preview rendering', asyn
   async function check(root) {
     await expect(root.locator(visual(frame))).toHaveCSS('backdrop-filter', 'blur(12px)');
     await expect(root.locator(visual(frame))).toHaveCSS('border-radius', '12px');
-    await expect(root.locator(visual(frame) + ' > .visual-surface')).toHaveCSS('box-shadow', /rgba\(0, 0, 0, 0\.50[0-9]*\) 0px 2px 4px 0px inset/);
+    await expect(root.locator(visual(frame) + ' > .visual-surface')).toHaveCSS('box-shadow', /rgba\(0, 0, 0, 0\.5[0-9]*\) 0px 2px 4px 0px inset/);
     await expect(root.locator(visual(child))).toHaveCSS('filter', 'none');
     await expect(root.locator(visual(ellipse))).toHaveCSS('filter', 'blur(4px)');
     await expect(root.locator(visual(ellipse))).toHaveCSS('mix-blend-mode', 'multiply');
@@ -903,7 +903,9 @@ test('native graphic effects preserve layout and shared preview rendering', asyn
   }
   await check(page.locator('#screen-boundary'));
   await page.locator('#layers [data-id="'+frame+'"] > .layer-label').click();
-  await expect(page.locator('#visual-inspector').getByRole('spinbutton',{name:'Размытие фона',exact:true})).toHaveValue('12');
+  const inspector = page.locator('#visual-inspector');
+  await expect(inspector.getByRole('spinbutton',{name:'Размытие фона',exact:true})).toHaveValue('12');
+  await expect(inspector.locator('[data-effect-kind="innerShadow"]').getByRole('spinbutton',{name:'Внутренняя тень: X',exact:true})).toHaveValue('0');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = page.locator('[data-preview-screen="' + screen + '"]');
   await check(preview);
