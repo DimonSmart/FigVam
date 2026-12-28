@@ -8,7 +8,8 @@ namespace FigVam.Domain.Layout;
 // these bounds rather than feeding DOM measurements back into the document.
 internal sealed record PortableContentMeasurement(string? Text, LayoutSize NaturalSize, LayoutPadding Padding,
     double FontSize = 16, double LineHeight = 1.25, double LetterSpacing = 0, bool Wrap = false,
-    bool Monospace = false, bool PreserveNewlines = false, double WeightFactor = 1)
+    bool Monospace = false, bool PreserveNewlines = false, double WeightFactor = 1,
+    bool BreakLongWords = true, int MaxLines = 0)
 {
     public static PortableContentMeasurement Create(string kind, Func<string, NodePropertyValue?> value,
         LayoutSize defaultSize, IReadOnlyDictionary<Guid, DocumentAsset> assets)
@@ -56,7 +57,9 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
             1 + Math.Max(0, ((value("fontWeight") as NodeNumberValue)?.Value ?? (Option("fontWeight") switch
             {
                 "Medium" => 500, "Semibold" => 600, "Bold" => 700, _ => 400
-            })) - 400) / 6000);
+            })) - 400) / 6000,
+            kind != "Text" || value("breakLongWords") is not NodeBooleanValue { Value: false },
+            kind == "Text" ? (int)Num("maxLines") : 0);
 
         string ChoiceText()
         {
@@ -96,11 +99,11 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
             var advance = Math.Max(0, FontSize * (Monospace ? 0.6 : rune.Value >= 0x2e80 ? 1 :
                 Rune.IsWhiteSpace(rune) ? 0.33 : rune.Value <= 127 && "ilI.,'!:;|".Contains((char)rune.Value) ? 0.3 :
                 rune.Value <= 127 && "MW@%".Contains((char)rune.Value) ? 0.85 : 0.58) * WeightFactor + LetterSpacing);
-            if (lineWidth > 0 && lineWidth + advance > limit)
+            if (lineWidth > 0 && lineWidth + advance > limit && (BreakLongWords || beforeBreak > 0))
             {
                 // Prefer a whitespace boundary, falling back to breaking a word
                 // when the word itself cannot fit (overflow-wrap: anywhere).
-                if (beforeBreak > 0 && sinceBreak + advance <= limit)
+                if (beforeBreak > 0 && (!BreakLongWords || sinceBreak + advance <= limit))
                 {
                     width = Math.Max(width, beforeBreak);
                     lineWidth = sinceBreak;
@@ -115,13 +118,14 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
             }
             lineWidth += advance;
             sinceBreak += advance;
-            if (Rune.IsWhiteSpace(rune) || rune.Value is '-' or 0x2010 || rune.Value >= 0x2e80)
+            if ((Rune.IsWhiteSpace(rune) && rune.Value is not (0x00a0 or 0x2007 or 0x202f)) ||
+                rune.Value is '-' or 0x2010 || rune.Value >= 0x2e80)
             {
                 beforeBreak = lineWidth;
                 sinceBreak = 0;
             }
         }
         width = Math.Max(width, lineWidth);
-        return new(Math.Min(width, limit), lines * FontSize * LineHeight);
+        return new(Math.Min(width, limit), (MaxLines > 0 ? Math.Min(lines, MaxLines) : lines) * FontSize * LineHeight);
     }
 }

@@ -252,6 +252,38 @@ public sealed class DocumentScreenLayoutTests
         Assert.False(text.Properties.ContainsKey("height"));
     }
 
+    [Fact]
+    public void TextCanKeepLongWordsUnbrokenInContentHeight()
+    {
+        var text = Node("Text", properties: [("text", new NodeStringValue("WWWWWWWWWW")),
+            ("width", new NodeNumberValue(40)), ("heightMode", new NodeEnumValue("Content"))]);
+        var document = Document([text.Id], text);
+        var wrapping = Box(Calculate(document), text).Bounds.Height;
+        var wordOnly = DocumentStructureEditor.SetNodeProperty(document, text.Id, "breakLongWords", new NodeBooleanValue(false));
+        Assert.True(wrapping > 20);
+        Assert.Equal(20, Box(Calculate(wordOnly), text).Bounds.Height);
+        var next = DocumentStructureEditor.SetNodeProperty(wordOnly, text.Id, "text", new NodeStringValue("WWWWWWWWWW short"));
+        Assert.Equal(40, Box(Calculate(next), text).Bounds.Height);
+        var nbsp = DocumentStructureEditor.SetNodeProperty(wordOnly, text.Id, "text", new NodeStringValue("WWWW\u00a0WWWW"));
+        Assert.Equal(20, Box(Calculate(nbsp), text).Bounds.Height);
+        var space = DocumentStructureEditor.SetNodeProperty(wordOnly, text.Id, "text", new NodeStringValue("WWWW WWWW"));
+        Assert.Equal(40, Box(Calculate(space), text).Bounds.Height);
+    }
+
+    [Fact]
+    public void TextContentHeightRespectsExplicitLineLimitWithoutChangingText()
+    {
+        const string content = "one\ntwo\nthree";
+        var text = Node("Text", properties: [("text", new NodeStringValue(content)),
+            ("width", new NodeNumberValue(120)), ("heightMode", new NodeEnumValue("Content")),
+            ("maxLines", new NodeNumberValue(2)), ("textOverflow", new NodeEnumValue("Ellipsis"))]);
+        var document = Document([text.Id], text);
+        Assert.Equal(40, Box(Calculate(document), text).Bounds.Height);
+        var unlimited = DocumentStructureEditor.SetNodeProperty(document, text.Id, "maxLines", new NodeNumberValue(0));
+        Assert.Equal(60, Box(Calculate(unlimited), text).Bounds.Height);
+        Assert.Equal(content, Assert.IsType<NodeStringValue>(text.Properties["text"]).Value);
+    }
+
     [Theory]
     [InlineData("Content", "Fill", "cyclic-constraint")]
     [InlineData("Fixed", "Fixed", "impossible-constraint")]

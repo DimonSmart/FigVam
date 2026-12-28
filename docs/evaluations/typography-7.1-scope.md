@@ -1,0 +1,14 @@
+# Typography 7.1 — implementation scope
+
+The original request spans a full rich-text document/editor model as well as independent typography properties. The first merge deliberately uses only the existing portable node-property system, shared renderer, inspector and command pipeline.
+
+| Requirement | Delivered scope or reason for postponement |
+| --- | --- |
+| 2.1 / 2.2 | Plain Text remains a single literal or whole-node binding and supports existing block styles/tokens. Rich fragments and fragment-local bindings are **not implemented**: this needs a new sole tagged content representation, typed binding resolution, resource dependencies, component overrides, migration and a shared text layout engine. Adding a second text field or HTML would violate the spec. |
+| 2.3 | Existing inspector edit and document Undo/Redo remain available. Inline styled range editing, caret style inheritance, IME, rich clipboard and conflict-preserving draft need a real rich-text editor transaction model; no contentEditable/HTML workaround. |
+| 2.4 | Fixed/Content/Fill and min/max already exist. Added long-word wrapping choice on Text (when wrap is on), plus nonbreaking-space recognition in existing portable measurements. No new redundant size presets. |
+| 2.5 | Added maxLines and explicit textOverflow Auto / Clip / Ellipsis. Content height uses the logical maximum and Chromium uses its native line clamp. Text is never rewritten or shortened on save. Exact line-by-line metrics, truncation diagnostics and font-width equality between logical estimates and browser shaping are not claimed. Current server layout uses approximate rune advances, so precise font-aware measurements require a separate shared shaping/layout change, rather than fabricated DOM-independent measurements. |
+| 3.1 / 3.2 | Paragraphs, numbered/bulleted lists, tabs and inline links postponed. Per-paragraph styling, list editing, hit regions, keyboard focus and per-fragment actions require the same structured model; independent Text nodes or overlay actions would not satisfy the single-block intent. |
+| 4 | Block-level tabular/proportional digits via native OpenType feature selection and LTR/Auto/RTL with logical alignment. Actual font support is required. Fragment settings, font-axis metadata and native font-aware hyphenation diagnostics postponed: font resource metadata and shaping are not yet exposed consistently to server/renderer. |
+| 5 / 6 | Existing node property discovery, set/get, command history, serialization, Preview and renderer cover new scalar properties; no extra duplicate tools. Fragment addressing, exact visible-line geometry and cause diagnostics intentionally postponed with the rich-text layout work. |
+| 7 | Round-trip through MCP, portable layout tests and browser inspector/Design/Preview coverage for delivered scalar features. The full rich-text acceptance suite is not satisfied by this change. |

@@ -92,7 +92,17 @@ public sealed class VisualNodeProfile : INodeProfile
             .. Typography(16, Ink),
             ("textAlignment", Alignment),
             ("lineHeight", Number(1.25, 0.1, 10)),
-            ("wrap", Boolean(true))
+            ("wrap", Boolean(true)),
+            ("breakLongWords", Boolean(true)),
+            ("textDirection", Options("LTR", "Auto", "RTL")),
+            ("digitWidth", Options("Default", "Proportional", "Tabular")),
+            ("maxLines", Number(0, 0, 4096) with
+            {
+                DiscoveryHint = "Maximum visible text lines: integer 0 (unlimited) to 4096.",
+                ValidateValue = v => v is NodeNumberValue n && n.Value == Math.Truncate(n.Value)
+                    ? null : "Maximum lines must be a whole number."
+            }),
+            ("textOverflow", Options("Auto", "Clip", "Ellipsis"))
         ]),
         Kind("Button", NodeSemanticRole.Button, 120, 40, children: true, events: [PreviewEvent.Click], properties:
         [

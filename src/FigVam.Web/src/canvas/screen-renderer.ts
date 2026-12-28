@@ -813,8 +813,31 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       }
     }
     appearance(surface, property, tokens, theme, box.bounds, report, kind.properties, model.fontFamilies);
-    if (role === 'Text' && value('wrap') === false) {
-      surface.style.textOverflow = 'ellipsis';
+    if (role === 'Text') {
+      const direction = value('textDirection');
+      surface.dir = direction === 'Auto' ? 'auto' : direction === 'RTL' ? 'rtl' : 'ltr';
+      const digits = value('digitWidth');
+      if (digits === 'Tabular' || digits === 'Proportional')
+        surface.style.fontVariantNumeric = digits === 'Tabular' ? 'tabular-nums' : 'proportional-nums';
+      const wraps = value('wrap') !== false;
+      if (wraps && value('breakLongWords') === false) surface.style.overflowWrap = 'normal';
+      const overflow = value('textOverflow');
+      const maxLines = value('maxLines');
+      const limit = finite(maxLines) && maxLines > 0 ? maxLines : Infinity;
+      const ellipsis = overflow === 'Ellipsis' || (overflow !== 'Clip' && !wraps);
+      if (ellipsis && !wraps) surface.style.textOverflow = 'ellipsis';
+      if (limit < Infinity || overflow === 'Ellipsis' || overflow === 'Clip') {
+        // Use the effective typography already resolved by the common renderer.
+        // Each line of a plain Text has the same line-height.
+        const leading = (parseFloat(surface.style.fontSize) || 16) * (parseFloat(surface.style.lineHeight) || 1.25);
+        const visibleLines = Math.min(limit, Math.floor((box.bounds.height + 1e-6) / leading));
+        surface.style.maxHeight = px(visibleLines * leading);
+        if (ellipsis && visibleLines > 0 && (wraps || visibleLines > 1)) {
+          surface.style.display = '-webkit-box';
+          surface.style.webkitBoxOrient = 'vertical';
+          surface.style.webkitLineClamp = String(visibleLines);
+        }
+      }
     }
     if (node.disclosurePart?.role === 'PresetSwatch' && /^#[0-9a-f]{8}$/i.test(node.disclosurePart.value)) {
       surface.style.backgroundColor = node.disclosurePart.value;

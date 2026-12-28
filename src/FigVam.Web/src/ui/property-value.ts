@@ -32,7 +32,9 @@ const labels:Record<string,string> = {
   overflow: translate("Переполнение"), scrollbarVisibility: translate("Полосы прокрутки"), text: translate("Текст"), textColor: translate("Цвет текста"), textAlignment: translate("Выравнивание текста"),
   fontSize: translate("Размер шрифта"), fontFamily: translate("Семейство шрифта"), fontFallback: translate("Запасное семейство шрифта"),
   fontWeight: translate("Толщина шрифта"), fontStyle: translate("Начертание"), underline: translate("Подчёркнутый"), strikethrough: translate("Зачёркнутый"), lineHeight: translate("Межстрочный интервал"),
-  letterSpacing: translate("Межбуквенный интервал"), wrap: translate("Перенос строк"),
+  letterSpacing: translate("Межбуквенный интервал"), wrap: translate("Перенос строк"), breakLongWords: translate("Разрывать длинные слова"),
+  textDirection: translate("Направление текста"), digitWidth: translate("Ширина цифр"),
+  maxLines: translate("Макс. строк (0 — без ограничения)"), textOverflow: translate("Усечение текста"),
   enabled: translate("Доступность"), placeholder: translate("Подсказка"), value: translate("Демонстрационное значение"), multiline: translate("Многострочный режим"),
   placeholderColor: translate("Цвет подсказки"), focusBorderColor: translate("Цвет рамки при фокусе"), focusBorderWidth: translate("Толщина рамки при фокусе"),
   validationPattern: translate("Шаблон проверки (regex)"), inputType: translate("Тип ввода"), textStyle: translate("Стиль текста"), borderStyle: translate("Стиль рамки"),
@@ -199,7 +201,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
     validate(raw){
       if(type==='Number'){
         const n=finite(raw,definition.minimum??undefined,definition.maximum??undefined);
-        if(n!==null&&(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].includes(name))&&!Number.isInteger(n))return invalid(translate("Введите целое число."));
+        if(n!==null&&(['gridRow','gridColumn','gridRowSpan','gridColumnSpan','maxLines'].includes(name))&&!Number.isInteger(n))return invalid(translate("Введите целое число."));
         return n===null?invalid(translate("Введите число от {0} до {1}.",definition.minimum??'−∞',definition.maximum??'∞')):{value:{type:'number',value:compactGeometry?Number(n.toFixed(2)):n}};
       }
       const v=rawText(raw);

@@ -829,3 +829,43 @@ test('Preview fits an oversized screen without clipping and Actual size scrolls 
   await expect(viewport).toHaveAttribute('data-preview-session-id', sessionId);
   expect((await read('pages')).revision).toBe(revision);
 });
+
+test('plain Text typography, line limits and logical direction persist and render in both modes', async ({ page, request }) => {
+  const { documentId, label, command, read } = await seed(request, true);
+  const content = 'السعر 111\nSecond line\nThird line';
+  await command('set-node-properties', { nodeId: label, properties: {
+    text: text(content), width: number(220), height: number(80),
+    textDirection: option('Auto'), digitWidth: option('Tabular'),
+    wrap: flag(true), breakLongWords: flag(false), maxLines: number(2),
+    textOverflow: option('Ellipsis')
+  }});
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openScreen(page, documentId);
+  const design = page.locator('#screen-boundary').locator(visual(label)).locator('.visual-surface');
+  const assertAppearance = async surface => {
+    await expect(surface).toHaveAttribute('dir', 'auto');
+    await expect(surface).toHaveCSS('direction', 'rtl');
+    await expect(surface).toHaveCSS('font-variant-numeric', 'tabular-nums');
+    await expect(surface).toHaveCSS('overflow-wrap', 'normal');
+    await expect(surface).toHaveCSS('-webkit-line-clamp', '2');
+    await expect(surface).toHaveCSS('max-height', '40px');
+    // Clamping is presentation only, never a rewrite of the document string.
+    expect(await surface.textContent()).toBe(content);
+  };
+  await assertAppearance(design);
+  await page.locator('#layers [data-id="'+label+'"] > .layer-label').click();
+  const inspector = page.locator('#visual-inspector');
+  const digits = inspector.getByRole('combobox', { name: 'Ширина цифр', exact: true });
+  await expect(digits).toHaveValue('Tabular');
+  await digits.selectOption('Proportional');
+  await expect(design).toHaveCSS('font-variant-numeric', 'proportional-nums');
+  await digits.selectOption('Tabular');
+  await assertAppearance(design);
+  const stored = await read('document.json');
+  const properties = stored.document.nodes.find(node => node.id === label).properties;
+  expect(properties.text).toEqual(text(content));
+  expect(properties.maxLines).toEqual(number(2));
+  expect(properties.digitWidth).toEqual(option('Tabular'));
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  await assertAppearance(page.locator('#preview-viewport').locator(visual(label)).locator('.visual-surface'));
+});
