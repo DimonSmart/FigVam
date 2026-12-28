@@ -1,5 +1,10 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Макс. строк (0 — без ограничения)": "Max lines (0 = unlimited)",
+  "Усечение текста": "Text overflow",
+  "Разрывать длинные слова": "Break long words",
+  "Направление текста": "Text direction",
+  "Ширина цифр": "Digit width",
   "Диапазоны ширины": "Width breakpoints",
   "Без диапазона (Base)": "No breakpoint (Base)",
   "Тестовая ширина": "Test width",

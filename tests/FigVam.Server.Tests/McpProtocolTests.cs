@@ -1125,6 +1125,8 @@ public sealed class McpProtocolTests
         await RoundTrip("Button", new { positionMode = "Absolute", horizontalConstraint = "Stretch",
             verticalConstraint = "End", x = 12, y = 8, rightOffset = 14 });
         await RoundTrip("Text", new { text = "", wrap = false, fontWeight = 450, typography = new { tokenId = composite } });
+        await RoundTrip("Text", new { text = "السعر 123 ₽", wrap = true, breakLongWords = false,
+            textDirection = "Auto", digitWidth = "Tabular", maxLines = 2, textOverflow = "Ellipsis" });
         await RoundTrip("TextInput", new { placeholder = "Password", inputType = "Password", multiline = false });
         await RoundTrip("TextInput", new { placeholder = "Postal code", validationPattern = "[0-9]{5}" });
         await RoundTrip("Checkbox", new { text = "Remember", @checked = true, allowIndeterminate = true, indeterminate = false });

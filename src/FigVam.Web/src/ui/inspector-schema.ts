@@ -48,7 +48,7 @@ export const inspectorSections:readonly InspectorSection[]=[
   ]},
   {id:'text',title:translate("Текст"),groups:[
     {id:'typography',fields:['textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','underline','strikethrough','lineHeight','letterSpacing','textColor','fontFallback']},
-    {id:'textLayout',fields:['textAlignment','wrap','placeholderColor']}
+    {id:'textLayout',fields:['textAlignment','textDirection','digitWidth','wrap','breakLongWords','maxLines','textOverflow','placeholderColor']}
   ]},
   {id:'fill',title:translate("Заливка"),groups:[
     {id:'fill',fields:['backgroundColor','linearGradient','trackColor']}
@@ -78,6 +78,7 @@ export function inspectorCoverage(names:readonly string[]){
   return {missing:[...new Set(names)].filter(n=>!assigned.includes(n)),duplicate:[...new Set(assigned.filter((name,index)=>assigned.indexOf(name)!==index))]};
 }
 const fieldConditions:Readonly<Record<string,(context:InspectorContext)=>boolean>>={
+  breakLongWords:c=>c.value('wrap')!==false,
   widthWeight:c=>c.value('widthMode')==='Fill'&&!c.splitChild,
   heightWeight:c=>c.value('heightMode')==='Fill'&&!c.splitChild,
   aspectRatioLocked:c=>!c.splitChild,
