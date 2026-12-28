@@ -127,3 +127,75 @@ for(const viewport of [{width:320,height:640},{width:390,height:844},{width:768,
     await page.screenshot({path:testInfo.outputPath('editor-shell-mobile-preview.png')});
   });
 }
+
+for(const viewport of [{width:390,height:844},{width:768,height:1024}]){
+  test('two real touch pointers zoom and pan the design canvas without editing nodes at '+viewport.width,async({page,request,context},testInfo)=>{
+    await page.setViewportSize(viewport);
+    const model=await seed(request);
+    await page.goto('/documents/'+model.root.split('/').at(-1));
+    await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+    await page.getByRole('button',{name:'Продолжить',exact:true}).tap();
+    const left=page.getByRole('button',{name:'Показать или скрыть слои'});
+    await left.tap();await expect(page.locator('.layers-sidebar')).toBeVisible();
+    await page.locator('#screens .screen-select[data-screen-id="'+model.screenId+'"]').tap();
+    await left.tap();await expect(page.locator('.layers-sidebar')).toBeHidden();
+    const node=page.locator('#screen-boundary [data-visual-node="'+model.buttonId+'"]');
+    await expect(node).toBeVisible();await page.locator('#fit-screen').tap();
+    await expect(page.locator('#connection-status')).toContainText('Подключено');
+    const layout=async()=>{
+      const response=await request.get(model.root+'/screens/'+model.screenId+'/layout',{headers:model.headers});
+      expect(response.ok(),await response.text()).toBeTruthy();return response.json();
+    };
+    const original=await layout(),bounds=await node.boundingBox(),area=await page.locator('#viewport').boundingBox();
+    const current=()=>page.locator('#screen-boundary').evaluate(el=>{
+      const m=new DOMMatrix(el.style.transform);return {scale:m.a,x:m.e,y:m.f};
+    });
+    const writes=[];
+    page.on('request',req=>{if(req.method()==='POST'&&req.url().includes('/commands/'))writes.push(req.url());});
+    const client=await context.newCDPSession(page);
+    const touch=(type,points)=>client.send('Input.dispatchTouchEvent',{type,touchPoints:points});
+    const p=(id,x,y)=>({id,x,y});
+    const clamp=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+    try{
+      const x=clamp(bounds.x+bounds.width/2,area.x+35,area.x+area.width-100),y=clamp(bounds.y+bounds.height/2,area.y+35,area.y+area.height-35);
+      expect(await node.evaluate((el,point)=>el.contains(document.elementFromPoint(point.x,point.y)),{x,y})).toBeTruthy();
+      const before=await current(), originalLeft=await node.evaluate(el=>el.style.left);
+      await page.screenshot({path:testInfo.outputPath('pinch-before.png')});
+      // First contact starts on a real node. The second contact must cancel any
+      // uncommitted geometry gesture, including one that has already moved.
+      await touch('touchStart',[p(1,x,y)]);
+      await touch('touchMove',[p(1,x+12,y)]);
+      await expect.poll(()=>node.evaluate(el=>el.style.left)).not.toBe(originalLeft);
+      const a=p(1,x+12,y),b=p(2,x+72,y),mid=(a.x+b.x)/2;
+      await touch('touchStart',[a,b]);
+      await expect.poll(()=>node.evaluate(el=>el.style.left)).toBe(originalLeft);
+      await touch('touchMove',[p(1,a.x-18,y+12),p(2,b.x+18,y+12)]);
+      await expect.poll(async()=> (await current()).scale).toBeGreaterThan(before.scale*1.45);
+      const zoomed=await current();
+      expect(zoomed.scale).toBeCloseTo(Math.min(4,before.scale*1.6),2);
+      expect(zoomed.x+(mid-area.x-before.x)/before.scale*zoomed.scale).toBeCloseTo(mid-area.x,0);
+      expect(zoomed.y+(y-area.y-before.y)/before.scale*zoomed.scale).toBeCloseTo(y+12-area.y,0);
+      await expect(page.locator('#zoom-level')).toHaveText(Math.round(zoomed.scale*100)+'%');
+      await page.screenshot({path:testInfo.outputPath('pinch-zoomed.png')});
+      // Both fingers translate together without changing scale.
+      await touch('touchMove',[p(1,a.x-8,y+22),p(2,b.x+28,y+22)]);
+      await expect.poll(async()=> (await current()).x).toBeCloseTo(zoomed.x+10,0);
+      const panned=await current();expect(panned.scale).toBeCloseTo(zoomed.scale,3);expect(panned.y).toBeCloseTo(zoomed.y+10,0);
+      // Lifting one finger and moving the remaining one must not start a drag.
+      await touch('touchEnd',[p(1,a.x-8,y+22)]);
+      await touch('touchMove',[p(2,b.x+40,y+30)]);
+      await touch('touchEnd',[]);
+      expect(await current()).toEqual(panned);
+      // A fresh two-finger gesture can zoom back down, then cancel cleanly.
+      await touch('touchStart',[p(3,mid-40,y),p(4,mid+40,y)]);
+      await touch('touchMove',[p(3,mid-20,y),p(4,mid+20,y)]);
+      await expect.poll(async()=> (await current()).scale).toBeLessThan(panned.scale*.6);
+      await touch('touchCancel',[]);
+      await page.locator('#fit-screen').tap();
+      await expect.poll(async()=> (await current()).scale).toBeCloseTo(before.scale,3);
+      await inViewport(page,viewport.width);
+      expect((await layout()).boxes).toEqual(original.boxes);
+      expect(writes).toEqual([]);
+    }finally{await client.detach();}
+  });
+}

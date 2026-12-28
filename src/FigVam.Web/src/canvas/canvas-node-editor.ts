@@ -730,5 +730,6 @@ export function createCanvasNodeEditor({
     resizeLabel=undefined;paintOverlay();commit(edit);
   }, { capture: true, signal });
 
-  return { sync, paintOverlay, dispose() { cancel();cancelRegion();finishGrid(false);finishSplit(false); listeners.abort(); selectionOverlay.dispose();marquee.remove();gridOverlay.remove();componentDropMarker.remove(); } };
+  function cancelGesture(){cancel();cancelRegion();finishGrid(false);finishSplit(false);}
+  return { sync, paintOverlay, cancelGesture, dispose() { cancelGesture(); listeners.abort(); selectionOverlay.dispose();marquee.remove();gridOverlay.remove();componentDropMarker.remove(); } };
 }
