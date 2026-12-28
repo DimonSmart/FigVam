@@ -15,11 +15,12 @@ interface ViewportOptions {
   canEditGuides: () => boolean;
   editGuides: (screenId: string, action: GuideAction, guides: readonly Guide[], revision: number, onAccepted?: () => void, onSettled?: () => void) => void;
   onBackgroundClick: () => void;
+  cancelNodeGesture: () => void;
   onViewportChange: () => void;
   setPresenceCursor: (point: Point | null, screenId: string | null) => void;
 }
 
-export function createCanvasViewport({ chrome, element: lookup, getScreen, getFocusBounds=()=>undefined, getSelectedScreen, getDocumentId, getRevision, canEditGuides, editGuides, onBackgroundClick, onViewportChange, setPresenceCursor }: ViewportOptions) {
+export function createCanvasViewport({ chrome, element: lookup, getScreen, getFocusBounds=()=>undefined, getSelectedScreen, getDocumentId, getRevision, canEditGuides, editGuides, onBackgroundClick, cancelNodeGesture, onViewportChange, setPresenceCursor }: ViewportOptions) {
   const lifetime = new AbortController();
   const element = (id: string): HTMLElement => {
     const result = lookup(id);
@@ -187,6 +188,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
     if(nextScope&&screen&&revision!==null&&canEditGuides())migrateLegacy(nextScope,revision);
     if (!screen) {
       cancelAnimationFrame(fitFrame);
+      resetTouches();
       displayedScreen = null;
       chrome.patch({caption:translate("Выберите экран, чтобы показать его на холсте.")});
       viewport = { scale: 1, x: 0, y: 0 }; paintViewport(); return;
@@ -195,6 +197,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
     chrome.patch({caption:translate("Экран: {0} × {1} uiUnit",width,height)});
     boundary.style.width = `${width}px`; boundary.style.height = `${height}px`;
     if (displayedScreen !== screen.id) {
+      resetTouches();
       displayedScreen = screen.id;
       scheduleFit();
     }
@@ -232,13 +235,13 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
   });
   observer.observe(canvasArea);
   canvasArea.addEventListener('wheel', event => {
-    if (!getSelectedScreen() || event.defaultPrevented) return;
+    if (!getSelectedScreen() || event.defaultPrevented || navigatingTouch) return;
     event.preventDefault();
     const rect = canvasArea.getBoundingClientRect();
     zoomAt(viewport.scale * Math.exp(-event.deltaY * 0.001), event.clientX - rect.left, event.clientY - rect.top);
   }, { passive: false, signal });
   canvasArea.addEventListener('keydown', event => {
-    if (!getSelectedScreen() || event.defaultPrevented || guideDrag) return;
+    if (!getSelectedScreen() || event.defaultPrevented || guideDrag || navigatingTouch) return;
     const moves: Readonly<Partial<Record<string, readonly [number, number]>>> = { ArrowLeft: [30, 0], ArrowRight: [-30, 0], ArrowUp: [0, 30], ArrowDown: [0, -30] };
     const move = moves[event.key];
     if (!move) return;
@@ -247,6 +250,73 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
   const unmodifiedPrimary = (event: PointerEvent) =>
     event.button === 0 && !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
   let drag: { id: number; x: number; y: number; clickScope: string | null } | null = null;
+  const touches = new Map<number, Point>();
+  let navigatingTouch = false;
+  let pinch: { distance: number; scale: number; anchor: Point } | null = null;
+  function touchGeometry() {
+    if (touches.size !== 2) return null;
+    const [a,b]=[...touches.values()];
+    if(!a||!b)return null;
+    const rect=canvasArea.getBoundingClientRect();
+    return { distance: Math.hypot(a.x-b.x,a.y-b.y), x:(a.x+b.x)/2-rect.left, y:(a.y+b.y)/2-rect.top };
+  }
+  function beginPinch() {
+    const pair=touchGeometry();
+    pinch=pair&&pair.distance>0?{distance:pair.distance,scale:viewport.scale,
+      anchor:{x:(pair.x-viewport.x)/viewport.scale,y:(pair.y-viewport.y)/viewport.scale}}:null;
+  }
+  function consumeTouch(event:PointerEvent) { event.preventDefault();event.stopImmediatePropagation(); }
+  // Capture before the node/guide editors: a second finger turns an uncommitted
+  // single-pointer edit into navigation, never into a document mutation.
+  canvasArea.addEventListener('pointerdown',event=>{
+    if(event.pointerType!=='touch'||!getSelectedScreen())return;
+    touches.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if(touches.size<2&&!navigatingTouch)return;
+    consumeTouch(event);
+    if(!navigatingTouch){
+      navigatingTouch=true;
+      cancelAnimationFrame(fitFrame);
+      drag=null;
+      cancelGuideDrag();paintGuides();
+      cancelNodeGesture();
+      setPresenceCursor(null,null);
+    }
+    for(const id of touches.keys())if(!canvasArea.hasPointerCapture(id))canvasArea.setPointerCapture(id);
+    beginPinch();
+  },{capture:true,signal});
+  canvasArea.addEventListener('pointermove',event=>{
+    if(event.pointerType!=='touch'||!touches.has(event.pointerId))return;
+    touches.set(event.pointerId,{x:event.clientX,y:event.clientY});
+    if(!navigatingTouch)return;
+    consumeTouch(event);
+    const pair=touchGeometry();
+    if(!pair)return;
+    if(!pinch){beginPinch();return;}
+    viewport.scale=Math.max(0.05,Math.min(4,pinch.scale*pair.distance/pinch.distance));
+    viewport.x=pair.x-pinch.anchor.x*viewport.scale;
+    viewport.y=pair.y-pinch.anchor.y*viewport.scale;
+    paintViewport();
+  },{capture:true,signal});
+  function endTouch(event:PointerEvent){
+    if(event.pointerType!=='touch'||!touches.delete(event.pointerId)||!navigatingTouch)return;
+    consumeTouch(event);
+    // The remaining finger must not resume a drag or invoke the background action.
+    if(!touches.size)navigatingTouch=false;
+    beginPinch();
+  }
+  for(const name of ['pointerup','pointercancel'] as const){
+    canvasArea.addEventListener(name,endTouch,{capture:true,signal});
+    window.addEventListener(name,event=>{
+      if(!(event.target instanceof Node)||!canvasArea.contains(event.target))endTouch(event);
+    },{capture:true,signal});
+  }
+  canvasArea.addEventListener('lostpointercapture',event=>{
+    if(navigatingTouch&&event.target===canvasArea&&!canvasArea.hasPointerCapture(event.pointerId))endTouch(event);
+  },{capture:true,signal});
+  function resetTouches(){
+    const ids=[...touches.keys()];touches.clear();navigatingTouch=false;pinch=null;
+    for(const id of ids)if(canvasArea.hasPointerCapture(id))canvasArea.releasePointerCapture(id);
+  }
   canvasArea.addEventListener('pointerdown', event => {
     if (guideDrag || !getSelectedScreen() || event.defaultPrevented || !event.isPrimary || (event.button !== 0 && event.button !== 1)) return;
     if (event.button === 0 && !event.altKey && event.target instanceof Element && event.target.closest('[data-visual-node]')) return;
@@ -289,6 +359,7 @@ export function createCanvasViewport({ chrome, element: lookup, getScreen, getFo
     drag = null;
     if (pointer !== undefined && canvasArea.hasPointerCapture(pointer)) canvasArea.releasePointerCapture(pointer);
     cancelGuideDrag();
+    resetTouches();
     pendingGuides.clear();
     attemptedMigration.clear();
   }
