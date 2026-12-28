@@ -75,7 +75,7 @@ async function saveProperties(page, values = {}, toggles = {}, enums = {}, shado
   }
   if (shadow) {
     await inspector.getByRole('button', { name: 'Добавить тень', exact: true }).click();
-    const effects = inspector.locator('.shadow-effects');
+    const effects = inspector.locator('.shadow-effects[data-effect-kind="shadow"]');
     for (const [label, value] of Object.entries(shadow.geometry))
       await effects.getByLabel('Тень: ' + ({Blur:'Размытие',Spread:'Расширение'}[label] ?? label), { exact: true }).fill(String(value));
     await effects.getByLabel('Тень', { exact: true }).fill(shadow.color);

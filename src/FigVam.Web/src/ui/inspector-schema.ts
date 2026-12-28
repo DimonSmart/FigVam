@@ -24,7 +24,7 @@ const childLayout=(c:InspectorContext)=>c.kind!=='Button'||c.hasChildren===true;
 const corners=(c:InspectorContext)=>c.kind!=='Image'||c.value('imageClip')==='RoundedRectangle';
 export const inspectorSections:readonly InspectorSection[]=[
   {id:'content',title:translate("Содержимое"),groups:[
-    {id:'content',fields:['text','asset','iconName','options','value','minimum','maximum','step','checked','group','placeholder','inputType','allowEmpty','allowCustom','allowIndeterminate','orientation','minimumDate','maximumDate','minimumTime','maximumTime','minuteStep','weekStartsOn','hourCycle','showAlpha','swatches','fit','altText','imageClip','lineDirection','startArrow','endArrow']},
+    {id:'content',fields:['text','asset','iconName','options','value','minimum','maximum','step','checked','group','placeholder','inputType','allowEmpty','allowCustom','allowIndeterminate','orientation','minimumDate','maximumDate','minimumTime','maximumTime','minuteStep','weekStartsOn','hourCycle','showAlpha','swatches','fit','focalX','focalY','altText','imageClip','lineDirection','startArrow','endArrow']},
     {id:'plainInput',fields:['multiline','validationPattern'],when:c=>c.value('inputType')!=='Password'},
     {id:'indeterminate',fields:['indeterminate'],when:c=>c.kind!=='Checkbox'||c.value('allowIndeterminate')===true}
   ]},
@@ -59,7 +59,7 @@ export const inspectorSections:readonly InspectorSection[]=[
     {id:'border',fields:['borderColor','borderWidth','borderPattern','pathStrokeAlignment','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'],when:corners}
   ]},
   {id:'effects',title:translate("Эффекты"),groups:[
-    {id:'effects',fields:['opacity','shadow']}
+    {id:'effects',fields:['opacity','blendMode','shadow','innerShadow','layerBlur','backgroundBlur']}
   ]},
   {id:'states',title:translate("Состояния"),groups:[
     {id:'state',fields:['enabled','invalid','designState']},
@@ -78,6 +78,7 @@ export function inspectorCoverage(names:readonly string[]){
   return {missing:[...new Set(names)].filter(n=>!assigned.includes(n)),duplicate:[...new Set(assigned.filter((name,index)=>assigned.indexOf(name)!==index))]};
 }
 const fieldConditions:Readonly<Record<string,(context:InspectorContext)=>boolean>>={
+  focalX:c=>c.value('fit')==='Cover',focalY:c=>c.value('fit')==='Cover',
   breakLongWords:c=>c.value('wrap')!==false,
   widthWeight:c=>c.value('widthMode')==='Fill'&&!c.splitChild,
   heightWeight:c=>c.value('heightMode')==='Fill'&&!c.splitChild,

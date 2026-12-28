@@ -175,6 +175,11 @@ const enumStyles: Record<'fontFallback' | 'fontWeight' | 'fontStyle' | 'textAlig
   fit: { Contain: 'contain', Cover: 'cover', Stretch: 'fill' }
 };
 
+const blendModes: Readonly<Record<string, string>> = {
+  Multiply:'multiply', Screen:'screen', Overlay:'overlay', Darken:'darken',
+  Lighten:'lighten', SoftLight:'soft-light', HardLight:'hard-light',
+  Difference:'difference', Exclusion:'exclusion'
+};
 const px = (value: number) => `${value}px`;
 
 function place(wrapper: HTMLElement, { bounds, clip }: LayoutBox, parent: Bounds) {
@@ -463,6 +468,17 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     if (resolvedOpacity.error) report('opacity', resolvedOpacity.error);
     const opacity = scalar(resolvedOpacity.value);
     if (finite(opacity)) wrapper.style.opacity = String(opacity);
+    const effectDefinitions = kind.properties;
+    function effectValue(name: string) {
+      const raw = property(name);
+      const result = raw?.type === 'token' ? resolvePropertyToken(raw, tokens, theme, effectDefinitions[name] ?? {}) : { value: raw, error: null };
+      if (result.error) report(name, result.error);
+      return result.value;
+    }
+    const layerBlur = scalar(effectValue('layerBlur'));
+    if (finite(layerBlur) && layerBlur > 0) wrapper.style.filter = `blur(${px(layerBlur)})`;
+    const blend = blendModes[string(value('blendMode'))];
+    if (blend) wrapper.style.mixBlendMode = blend;
     // Descendants must paint together with their parent, below later siblings in tree order.
     wrapper.style.isolation = 'isolate';
 
@@ -771,6 +787,10 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         image.alt = alt;
         image.draggable = false;
         image.style.objectFit = enumStyles.fit[string(value('fit'))] ?? 'fill';
+        if (value('fit') === 'Cover') {
+          const x = value('focalX'), y = value('focalY');
+          image.style.objectPosition = `${finite(x) ? x * 100 : 50}% ${finite(y) ? y * 100 : 50}%`;
+        }
         image.dataset.assetId = assetId;
         images.push({ assetId, surface: image, report });
       } else if (assetId) {
@@ -877,16 +897,22 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       } else surface.append(renderLine(box.bounds, string(value('lineDirection')), stroke ?? 'currentColor', thickness,
         string(value('borderPattern')), string(value('startArrow')), string(value('endArrow'))));
     }
-    const rawShadow = property('shadow');
-    const shadowResult = rawShadow?.type === 'token' ? resolvePropertyToken(rawShadow, tokens, theme, kind.properties.shadow ?? {}) : { value: rawShadow, error: null };
-    if (shadowResult.error) report('shadow', shadowResult.error);
-    const shadow = shadowResult.value;
-    if (shadow?.type === 'shadow') {
+    const backgroundBlur = scalar(effectValue('backgroundBlur'));
+    if (finite(backgroundBlur) && backgroundBlur > 0) {
+      wrapper.style.borderRadius = surface.style.borderRadius;
+      wrapper.style.backdropFilter = `blur(${px(backgroundBlur)})`;
+    }
+    for (const name of ['shadow', 'innerShadow'] as const) {
+      const shadow = effectValue(name);
+      if (shadow?.type !== 'shadow') continue;
       const { offsetX, offsetY, blurRadius, spreadRadius, color: rgba } = shadow;
-      if ([offsetX, offsetY, blurRadius, spreadRadius].every(Number.isFinite) && rgba) {
+      if (![offsetX, offsetY, blurRadius, spreadRadius].every(Number.isFinite) || !rgba) continue;
+      const css = [offsetX, offsetY, blurRadius, spreadRadius].map(px).join(' ') +
+        ' rgba(' + [rgba.red, rgba.green, rgba.blue, rgba.alpha / 255].join(', ') + ')';
+      if (name === 'innerShadow') surface.style.boxShadow = 'inset ' + css;
+      else {
         wrapper.style.borderRadius = surface.style.borderRadius;
-        wrapper.style.boxShadow = [offsetX, offsetY, blurRadius, spreadRadius].map(px).join(' ') +
-          ' rgba(' + [rgba.red, rgba.green, rgba.blue, rgba.alpha / 255].join(', ') + ')';
+        wrapper.style.boxShadow = css;
       }
     }
     if (node.disclosureOwner && (node.disclosureVisualPart?.role === 'Popup' || node.disclosureVisualPart?.role === 'CalendarPopup')) {

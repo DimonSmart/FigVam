@@ -38,7 +38,9 @@ const labels:Record<string,string> = {
   enabled: translate("Доступность"), placeholder: translate("Подсказка"), value: translate("Демонстрационное значение"), multiline: translate("Многострочный режим"),
   placeholderColor: translate("Цвет подсказки"), focusBorderColor: translate("Цвет рамки при фокусе"), focusBorderWidth: translate("Толщина рамки при фокусе"),
   validationPattern: translate("Шаблон проверки (regex)"), inputType: translate("Тип ввода"), textStyle: translate("Стиль текста"), borderStyle: translate("Стиль рамки"),
-  typography: translate("Типографика"), shadow: translate("Drop shadow"),
+  typography: translate("Типографика"), shadow: translate("Drop shadow"), innerShadow: translate("Внутренняя тень"),
+  layerBlur: translate("Размытие слоя"), backgroundBlur: translate("Размытие фона"), blendMode: translate("Режим смешивания"),
+  focalX: translate("Фокус X (0–1)"), focalY: translate("Фокус Y (0–1)"),
   backgroundColor: translate("Цвет фона"), borderColor: translate("Цвет рамки"), borderWidth: translate("Толщина рамки"), cornerRadius: translate("Радиус углов"),
   rotation: translate("Поворот (°)"), transformScale: translate("Масштаб"), iconName: translate("Иконка Lucide"), strokeColor: translate("Цвет линии"), strokeWidth: translate("Толщина линии"),
   lineDirection: translate("Направление линии"), startArrow: translate("Начальный наконечник"), endArrow: translate("Конечный наконечник"),
@@ -138,9 +140,9 @@ function colorSpec(label:string,initial:ColorChannels|null|undefined,compact=fal
     resolvedRaw(result){return result.error||result.value?.type!=='color'?['','255']:[tokenColorHex(result.value),String(result.value.alpha)];}
   };
 }
-export function createShadowSpec(initial:Pick<ShadowValue,'offsetX'|'offsetY'|'blurRadius'|'spreadRadius'> & {color?:ColorChannels}|null|undefined, colorEditor?:ReferenceSpec):ShadowSpec {
-  const value=initial??shadowPreset,color=colorEditor??colorSpec(propertyLabel('shadow'),value.color,true);
-  return {kind:'shadow',label:propertyLabel('shadow'),color,nestedColor:!!colorEditor,count:4+color.count,
+export function createShadowSpec(initial:Pick<ShadowValue,'offsetX'|'offsetY'|'blurRadius'|'spreadRadius'> & {color?:ColorChannels}|null|undefined, colorEditor?:ReferenceSpec, label=propertyLabel('shadow')):ShadowSpec {
+  const value=initial??shadowPreset,color=colorEditor??colorSpec(label,value.color,true);
+  return {kind:'shadow',label,color,nestedColor:!!colorEditor,count:4+color.count,
     initial:[...shadowDimensions.map(([key])=>String(value[key])),...(colorEditor?[color.initial]:rawArray(color.initial))],
     validate(raw){
       const values=rawArray(raw);
@@ -250,7 +252,7 @@ export function createNodeValueSpec(name:string,definition:ControlDefinition,mod
   const hasTokenChoice=definition.tokenType!=null&&definition.type!=='TokenReference';
   const directValue=hasTokenChoice&&initial?.type==='token'?definition.defaultValue:initial;
   const compactGeometry=prefix==='visual-property'&&geometryProperties.has(name)&&definition.type==='Number';
-  const direct=definition.type==='Shadow'?createShadowSpec(directValue?.type==='shadow'?directValue:null):
+  const direct=definition.type==='Shadow'?createShadowSpec(directValue?.type==='shadow'?directValue:null,undefined,propertyLabel(name)):
     definition.type==='Color'?colorSpec(propertyLabel(name),directValue?.type==='color'?directValue:null,hasTokenChoice):
       scalarSpec(name,definition,model,directValue,compactGeometry);
   if(name==='fontFamily'&&direct.kind==='scalar'&&direct.type==='text')direct.fontFamily=true;

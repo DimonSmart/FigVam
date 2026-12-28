@@ -404,7 +404,7 @@ export function createVisualNodeEditor({
           }
           field.lastRaw = raw;
           const inFlight = [...operations.values()].find(op => op.auto && op.draft === state)?.sent.has(name);
-          if (sameRaw(field.readBaseline(), raw) && !inFlight && !((name === 'shadow' || name === 'linearGradient') && !field.hasValue && state.values.has(name))) state.values.delete(name);
+          if (sameRaw(field.readBaseline(), raw) && !inFlight && !((name === 'shadow' || name === 'innerShadow' || name === 'linearGradient') && !field.hasValue && state.values.has(name))) state.values.delete(name);
           else state.values.set(name, raw);
           if (state === inspector && (name === 'x' || name === 'y')) {
             if (state.values.has('x') || state.values.has('y')) state.coordinateParentId??=node?.parentId;
@@ -499,14 +499,14 @@ export function createVisualNodeEditor({
           const current=getContext();if(!current.variantId||!node||!canEdit(current.documentRole))return;
           begin('remove-screen-variant-override',{screenId:current.screen,variantId:current.variantId,nodeId:node.id,property:name,expectedRevision:current.revision},inspector);
         };
-        if(name==='shadow'||name==='linearGradient'){
+        if(name==='shadow'||name==='innerShadow'||name==='linearGradient'){
           const active=values?.[name]!==undefined||Boolean(state?.values.has(name));
           const inherited=active&&context.variantId&&values?.[name]!==undefined&&!overridden&&!state?.values.has(name);
-          entry[name==='shadow'?'shadow':'gradient']={active,toggle:!state||inherited?undefined:()=>{
+          entry[name==='linearGradient'?'gradient':'shadow']={active,toggle:!state||inherited?undefined:()=>{
             const current=getContext();
             if(!node||!model||!canEdit(current.documentRole)||operations.has(scopeKey(current)??'')||resolvedModelKey!==modelKey)return;
             if(!active){
-              const preset=createNodeValueSpec(name,controlDefinition,model,name==='shadow'?shadowPreset:gradientPreset,prefix).initial;
+              const preset=createNodeValueSpec(name,controlDefinition,model,name==='linearGradient'?gradientPreset:shadowPreset,prefix).initial;
               state.values.set(name,preset);render();scheduleApply(state,name,inspectorFields.get(name),true);
             }else if(current.variantId){
               if(model?.overridden?.get(node?.id??'')?.has(name))begin('remove-screen-variant-override',{screenId:current.screen,variantId:current.variantId,nodeId:node.id,property:name,expectedRevision:current.revision},state);

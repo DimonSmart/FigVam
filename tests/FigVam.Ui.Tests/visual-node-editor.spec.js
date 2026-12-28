@@ -743,7 +743,7 @@ test('Effects is optional, edits one typed shadow, resets variants and removes w
   await page.locator('#screens button.screen-select').first().click();
   await show(page, 'design');
   const panel = page.locator('#visual-inspector');
-  const effects = panel.locator('.shadow-effects');
+  const effects = panel.locator('.shadow-effects[data-effect-kind="shadow"]');
   const select = id => page.locator('[role=treeitem][data-id="' + id + '"]').press('Enter');
   await select(nodeId);
   await expect(effects).toHaveCount(0);
@@ -820,7 +820,7 @@ test('Viewer can inspect saved shadow but cannot add, edit or remove it', async 
   await login(page);
   await page.locator('#screens button.screen-select').first().click();
   await page.locator('[role=treeitem][data-id="' + frameId + '"]').press('Enter');
-  const effects = page.locator('#visual-inspector .shadow-effects');
+  const effects = page.locator('#visual-inspector .shadow-effects[data-effect-kind="shadow"]');
   await expect(effects.getByLabel('Тень: Размытие', { exact: true })).toHaveValue('8');
   await expect(effects.getByLabel('Тень: Размытие', { exact: true })).toBeDisabled();
   await expect(effects.getByRole('button', { name: 'Удалить тень' })).toBeHidden();
@@ -1204,7 +1204,7 @@ test('shadow token can be created, edited, bound, resolved by theme, persisted a
   await show(page, 'design');
   await page.locator('#screens button.screen-select').first().click();
   await page.locator('[role=treeitem][data-id="' + frameId + '"]').press('Enter');
-  const effects = page.locator('#visual-inspector .shadow-effects');
+  const effects = page.locator('#visual-inspector .shadow-effects[data-effect-kind="shadow"]');
   await effects.getByRole('button', { name: 'Добавить тень' }).click();
   await expect(page.locator('#visual-inspector').getByRole('status')).toHaveText('Свойства сохранены.');
   await expect(effects.getByRole('button', { name: 'Привязать токен' })).toBeVisible();

@@ -869,3 +869,55 @@ test('plain Text typography, line limits and logical direction persist and rende
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   await assertAppearance(page.locator('#preview-viewport').locator(visual(label)).locator('.visual-surface'));
 });
+
+test('native graphic effects preserve layout and shared preview rendering', async ({ page, request }) => {
+  const { documentId, screen, image, command, read } = await seed(request, true);
+  const frame = randomUUID(), child = randomUUID(), ellipse = randomUUID();
+  await command('add-node', { nodeId: randomUUID(), parentId: screen, kind: 'Frame',
+    properties: { ...geometry(20, 100, 140, 130), backgroundColor: rgba(0,0,0) } });
+  await command('add-node', { nodeId: frame, parentId: screen, kind: 'Frame',
+    properties: { ...geometry(80, 120, 160, 80), cornerRadius: number(12), backgroundColor: rgba(255,255,255,64) } });
+  await command('add-node', { nodeId: child, parentId: frame, kind: 'Text',
+    properties: { ...geometry(16, 20, 120, 30), text: text('Sharp label') } });
+  await command('add-node', { nodeId: ellipse, parentId: screen, kind: 'Ellipse',
+    properties: { ...geometry(260, 140, 80, 80), backgroundColor: rgba(160,0,0) } });
+  const before = await read('screens/' + screen + '/layout');
+  const inner = shadow(0, 2, 4, 0, 0, 0, 0, 128);
+  await command('set-node-properties', { nodeId: frame, properties: {
+    backgroundBlur: number(12), innerShadow: inner } });
+  await command('set-node-properties', { nodeId: ellipse, properties: {
+    layerBlur: number(4), blendMode: option('Multiply') } });
+  await command('set-node-properties', { nodeId: image, properties: {
+    fit: option('Cover'), focalX: number(.75), focalY: number(.25) } });
+  expect((await read('screens/' + screen + '/layout')).boxes).toEqual(before.boxes);
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openScreen(page, documentId);
+  async function check(root) {
+    await expect(root.locator(visual(frame))).toHaveCSS('backdrop-filter', 'blur(12px)');
+    await expect(root.locator(visual(frame))).toHaveCSS('border-radius', '12px');
+    await expect(root.locator(visual(frame) + ' > .visual-surface')).toHaveCSS('box-shadow', /rgba\(0, 0, 0, 0\.5[0-9]*\) 0px 2px 4px 0px inset/);
+    await expect(root.locator(visual(child))).toHaveCSS('filter', 'none');
+    await expect(root.locator(visual(ellipse))).toHaveCSS('filter', 'blur(4px)');
+    await expect(root.locator(visual(ellipse))).toHaveCSS('mix-blend-mode', 'multiply');
+    await expect(root.locator(visual(image) + ' > img')).toHaveCSS('object-position', '75% 25%');
+  }
+  await check(page.locator('#screen-boundary'));
+  await page.locator('#layers [data-id="'+frame+'"] > .layer-label').click();
+  const inspector = page.locator('#visual-inspector');
+  await expect(inspector.getByRole('spinbutton',{name:'Размытие фона',exact:true})).toHaveValue('12');
+  await expect(inspector.locator('[data-effect-kind="innerShadow"]').getByRole('spinbutton',{name:'Внутренняя тень: X',exact:true})).toHaveValue('0');
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const preview = page.locator('[data-preview-screen="' + screen + '"]');
+  await check(preview);
+  const bytes = [...await preview.screenshot({ animations: 'disabled', scale: 'css' })];
+  const [outside, nearEdge, farInside] = await page.evaluate(async bytes => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], {type:'image/png'}));
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext('2d'); ctx.drawImage(bitmap, 0, 0);
+    return [[155,110],[159,185],[110,185]].map(([x,y])=>ctx.getImageData(x,y,1,1).data[0]);
+  },bytes);
+  expect(outside).toBe(0);
+  expect(farInside).toBeLessThan(110);
+  expect(nearEdge).toBeGreaterThan(farInside+25);
+  expect(nearEdge).toBeLessThan(230);
+});
