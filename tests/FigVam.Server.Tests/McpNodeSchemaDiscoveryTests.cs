@@ -139,12 +139,13 @@ public sealed class McpNodeSchemaDiscoveryTests
         var compactProperties = Bytes(Describe(kinds, "compact", ["properties"]));
         var sizes = $"summary={summaryBytes} (properties={summaryProperties}) compact={compactBytes} (properties={compactProperties}) full={exactBytes} UTF-8 bytes";
         // Keep separate absolute budgets for property discovery and total metadata.
-        // Allow up to 500 bytes for the two newly discoverable text decorations;
-        // the relative budgets remain unchanged.
+        // The five plain Text typography fields add bounded schema metadata.
+        // Keep a tight allowance for measured totals (14695 / 20120 bytes);
+        // the relative budgets and property-only budgets remain unchanged.
         Assert.True(summaryProperties <= 9500, sizes);
         Assert.True(compactProperties <= 16500, sizes);
-        Assert.True(summaryBytes <= 14500 && summaryBytes <= exactBytes * .30, sizes);
-        Assert.True(compactBytes <= 20000 && compactBytes <= exactBytes * .50, sizes);
+        Assert.True(summaryBytes <= 15000 && summaryBytes <= exactBytes * .30, sizes);
+        Assert.True(compactBytes <= 20500 && compactBytes <= exactBytes * .50, sizes);
     }
 
     [Fact]
