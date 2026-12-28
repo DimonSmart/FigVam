@@ -12,7 +12,7 @@ public interface IDocumentBatchJournal
         Func<DocumentState?, Task<DocumentChange>> apply, CancellationToken cancellationToken,
         Func<ValueTask<CommandResult?>> authorize);
 }
-public enum BatchResultKind { CommandSequence, Mcp, EditNodes, GroupEdit }
+public enum BatchResultKind { CommandSequence, Mcp, EditNodes, GroupEdit, PathConversion }
 
 public sealed record BatchStepResult(string Id, Guid? PageId = null, Guid? ScreenId = null, Guid? NodeId = null,
     Guid? TokenId = null, Guid? ScenarioId = null, Guid? ComponentId = null, Guid? ParameterId = null, Guid? VariantId = null, Guid? DatasetId = null)

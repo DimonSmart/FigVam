@@ -32,7 +32,7 @@ import { SizeEditor, SizeNumberField, screenSizePresets, sizeSummary } from '../
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { inlineRenameEvents } from '../../ui/inline-rename';
-import { History, Pencil, Download, Info, X, ChevronDown, ArrowLeft, CircleAlert } from 'lucide-react';
+import { History, Pencil, Download, Info, X, ChevronDown, ArrowLeft, CircleAlert, Check, Link2, Unlink2, Circle, Square, Trash2 } from 'lucide-react';
 
 const libraryTabs=[['styles',translate("Стили")],['tokens',translate("Токены")],['images',translate("Изображения")],['fonts',translate("Шрифты")]] as const;
 type LibraryTab=typeof libraryTabs[number][0];
@@ -47,6 +47,8 @@ interface ShellActions {
   beforePrototypeLeave(resume:()=>void):boolean;
   navigateStyle(id:string):void;
   addTool(kind:DrawingToolKind):boolean;
+  exitPathEditor():void;
+  pathAction(action:import('../../canvas/path-editor').PathEditingAction):void;
   canInsertImage?():boolean;
   insertImage?(id:string):boolean;
   leaveAuthoring?():void;
@@ -183,6 +185,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   const connectionLabel=state.connectionState==='connected'?translate("Подключено"):state.connectionState==='recovering'?translate("Восстановление соединения"):state.connectionState==='offline'?translate("Связь прервана"):state.connectionState==='idle'?'':translate("Соединение…");
   const documentRole=state.role==='Owner'?translate("Владелец"):state.role==='Editor'?translate("Редактор"):state.role==='Viewer'?translate("Просмотр"):state.role;
   const availableTools=useSyncExternalStore(shell.drawingTools.subscribe,shell.drawingTools.getSnapshot);
+  const pathEditing=useSyncExternalStore(shell.canvasChrome.subscribe,shell.canvasChrome.getSnapshot).pathEditing;
   const [leftTab,setLeftTab]=useState<LeftTab>('layers');
   useEffect(()=>{if(authoring){setLeftTab('layers');shell.inspectorTarget.publish('layer');}},[authoring?.rootId,shell]);
   const libraryIntent=useSyncExternalStore(shell.componentLibraryIntent.subscribe,shell.componentLibraryIntent.getSnapshot);
@@ -485,7 +488,15 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
             {id:'drawing-tools',label:translate("Панель рисования"),initialPlacement:{mode:'docked',edge:'top',position:0},toolbar:<div className="drawing-toolbar">
             <div className="drawing-tools">
               {mode==='editor'&&<div className="document-history-tools" role="group" aria-label={translate("История действий")}><views.history.toolbar.Component/></div>}
-              <DrawingTools available={availableTools} onSelect={()=>document.getElementById('viewport')?.focus()} onAdd={addFromToolbar}/>
+              <DrawingTools available={availableTools} penActive={pathEditing?.mode==='draw'} onSelect={()=>{shell.exitPathEditor();document.getElementById('viewport')?.focus();}} onAdd={addFromToolbar}/>
+              {pathEditing?.mode==='selected'&&<Button type="button" onClick={()=>shell.pathAction('edit')}>{translate("Редактировать контур")}</Button>}
+              {pathEditing&&pathEditing.mode!=='selected'&&<div className="path-editor-actions" role="group" aria-label={translate("Редактирование контура")}>
+                <IconButton type="button" className="drawing-tool" icon={Check} label={translate("Завершить")} disabled={!pathEditing.canFinish} onClick={()=>shell.pathAction('finish')}/>
+                <IconButton type="button" className="drawing-tool" icon={pathEditing.closed?Unlink2:Link2} label={pathEditing.closed?translate("Разомкнуть"):translate("Замкнуть")} disabled={!pathEditing.closed&&!pathEditing.canClose} onClick={()=>shell.pathAction('close')}/>
+                {pathEditing.mode==='edit'&&<><IconButton type="button" className="drawing-tool" icon={pathEditing.smooth?Square:Circle} label={pathEditing.smooth?translate("Угловая точка"):translate("Гладкая точка")} disabled={!pathEditing.selected} onClick={()=>shell.pathAction('smooth')}/>
+                <IconButton type="button" className="drawing-tool" icon={Trash2} label={translate("Удалить точку")} disabled={!pathEditing.canDelete} onClick={()=>shell.pathAction('delete')}/></>}
+                {pathEditing.mode==='draw'&&<IconButton type="button" className="drawing-tool" icon={X} label={translate("Отмена")} onClick={()=>shell.pathAction('cancel')}/>}
+              </div>}
               <details className="editor-menu palette-options" ref={paletteMenu} data-editor-menu="palette" open={activeMenu==='palette'} onToggle={positionPalette}>
                 <summary className="menu-trigger palette-add" aria-label={translate("Добавить элемент")} title={translate("Добавить элемент")} onClick={menuClick('palette')}><Plus size={16} aria-hidden="true"/></summary>
                 <div ref={palettePopup} className="drawing-palette-popup" popover="manual" style={palettePosition}><views.propertyFields.palette.Component/></div>

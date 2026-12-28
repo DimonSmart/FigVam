@@ -124,7 +124,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var name = args.Name;
             return context.Operations.DuplicateScreen(screenId, context.Scope.State.Revision, null, newScreenId, name, ct);
         });
-        Register<AddNodeCommand, CreateNodeArguments>("create_node", "Node", "Create a node with an optional display name and initial properties atomically. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema. For a composite Button, create the Button first and add decorative children using its node ID as parentId; Text is the fallback when there are no children. Independently interactive children are rejected.", true, StandaloneRevision.None, ["nodeId"], ["get_node_schema", "list_icons"], static (context, args, ct) =>
+        Register<AddNodeCommand, CreateNodeArguments>("create_node", "Node", "Create a node atomically. name is an optional top-level argument, not a property. properties contains only node-kind properties; use get_node_schema for inputSchema. Accepts compact or canonical get_node property values. For a composite Button, create the Button first and add decorative children using its node ID as parentId; Text is the fallback when there are no children. Independently interactive children are rejected.", true, StandaloneRevision.None, ["nodeId"], ["get_node_schema", "list_icons"], static (context, args, ct) =>
         {
             var parentId = args.ParentId;
             var kind = args.Kind;
@@ -133,6 +133,10 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var name = args.Name;
             return context.Operations.CreateNode(parentId, kind, properties, null, nodeId, name, ct);
         });
+        Register<AddNodeCommand, CreatePathArguments>("create_path", "Node", McpPathData.CreateDescription, true, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
+            context.Operations.CreatePath(args.ParentId, args.PathData, args.X, args.Y, args.Width, args.Height, args.BorderWidth, args.BorderColor, args.NodeId, null, ct));
+        Register<SetNodePropertiesCommand, SetPathArguments>("set_path", "Node", McpPathData.SetDescription, true, StandaloneRevision.Optional, ["nodeId"], ["get_node"], static (context, args, ct) =>
+            context.Operations.SetPath(args.NodeId, args.PathData, context.Scope.State.Revision, null, ct));
         Register<SetNodeNameCommand, RenameNodeArguments>("rename_node", "Node", "Set the display name of an existing node.", true, StandaloneRevision.None, ["nodeId"], [], static (context, args, ct) =>
         {
             var nodeId = args.NodeId;
@@ -321,6 +325,11 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var step = await context.Scope.Handler.HandleAsync(new EditTabControlCommand(context.DocumentId, Guid.NewGuid(), args.NodeId, args.TabControl), context.Actor, ct);
             return Outcome(step, "Invalid tab control configuration.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId });
         });
+        Register<ConvertShapeToPathCommand, ConvertShapeToPathArguments>("convert_shape_to_path", "Node", McpPathTools.DescriptionText, true, StandaloneRevision.Required, ["nodeId"], ["get_node_schema"], static async (context, args, ct) =>
+        {
+            var step = await context.Scope.Handler.HandleAsync(new ConvertShapeToPathCommand(context.DocumentId, Guid.NewGuid(), args.NodeId), context.Actor, ct);
+            return Outcome(step, "Shape conversion rejected.", new Dictionary<string, Guid> { ["nodeId"] = args.NodeId });
+        });
         Register<GroupEditCommand, DuplicateTabArguments>("duplicate_tab", "ControlTemplate", "Duplicate Tab. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static (context, args, ct) => DuplicateTab(context, args, "duplicate-tab", ct));
         Register<GroupEditCommand, DuplicateTabArguments>("duplicate_tab_control", "ControlTemplate", "Duplicate Tab Control. Uses the existing application command.", false, StandaloneRevision.None, ["nodeId"], ["get_node_schema"], static (context, args, ct) => DuplicateTab(context, args, "duplicate-tab-control", ct));
         Register<InsertComponentInstanceCommand, CreateComponentInstanceArguments>("create_component_instance", "ComponentInstance", "Create an instance of an existing component at a child position.", true, StandaloneRevision.None, ["nodeId"], ["get_component", "get_component_instance"], static (context, args, ct) =>
@@ -498,6 +507,27 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required Guid ScreenId { get; init; }
         public Guid? NewScreenId { get; init; }
         public string? Name { get; init; }
+    }
+
+    private sealed class CreatePathArguments
+    {
+        public CreatePathArguments() { }
+        public required Guid ParentId { get; init; }
+        public required string PathData { get; init; }
+        public double? X { get; init; }
+        public double? Y { get; init; }
+        public double? Width { get; init; }
+        public double? Height { get; init; }
+        public double? BorderWidth { get; init; }
+        public string? BorderColor { get; init; }
+        public Guid? NodeId { get; init; }
+    }
+
+    private sealed class SetPathArguments
+    {
+        public SetPathArguments() { }
+        public required Guid NodeId { get; init; }
+        public required string PathData { get; init; }
     }
 
     private sealed class CreateNodeArguments
@@ -891,6 +921,12 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required Guid GroupId { get; init; }
     }
 
+    private sealed class ConvertShapeToPathArguments
+    {
+        public ConvertShapeToPathArguments() { }
+        public required Guid NodeId { get; init; }
+    }
+
     private sealed class ConvertFrameToGroupArguments
     {
         public ConvertFrameToGroupArguments() { }
@@ -1006,6 +1042,8 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         if (binding.ArgumentsType == typeof(SetTokenValueArguments)) EnumValues<TokenTheme>("theme");
         if (binding.ArgumentsType == typeof(CreateScenarioArguments) || binding.ArgumentsType == typeof(UpdateScenarioArguments))
             EnumValues<PreviewEvent>("event");
+        if (binding.ArgumentsType == typeof(CreatePathArguments) || binding.ArgumentsType == typeof(SetPathArguments))
+            properties["pathData"] = McpPropertyContracts.PathSchema();
         if (typeof(GuidedScenarioArguments).IsAssignableFrom(binding.ArgumentsType))
             properties["markdown"]!.AsObject()["maxLength"] = DocumentGuide.MaxMarkdownLength;
         if (binding.ArgumentsType == typeof(CreateGuideArguments))

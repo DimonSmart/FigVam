@@ -45,6 +45,10 @@ function tokenValue(value:unknown):TokenValue {
 export function nodeProperty(value:unknown):NodePropertyValue {
   const v=requiredRecord(value);
   switch(v.type){
+    case 'path': return {type:'path',closed:bool(v.closed),points:array(v.points,item=>{
+      const p=requiredRecord(item),point=(value:unknown)=>{const a=requiredRecord(value);return {x:number(a.x),y:number(a.y)};};
+      return {...point(p),incoming:p.incoming==null?null:point(p.incoming),outgoing:p.outgoing==null?null:point(p.outgoing),smooth:p.smooth===true};
+    })};
     case 'linearGradient': return {type:'linearGradient',angle:number(v.angle),stops:array(v.stops, item=>{
       const stop=requiredRecord(item);
       return {position:number(stop.position),color:stop.color==null?null:color(stop.color),tokenId:stop.tokenId==null?null:text(stop.tokenId)};

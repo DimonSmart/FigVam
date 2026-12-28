@@ -56,7 +56,7 @@ export const inspectorSections:readonly InspectorSection[]=[
   {id:'border',title:translate("Граница"),groups:[
     {id:'borderStyle',fields:['borderStyle']},
     {id:'stroke',fields:['strokeColor','strokeWidth']},
-    {id:'border',fields:['borderColor','borderWidth','borderPattern','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'],when:corners}
+    {id:'border',fields:['borderColor','borderWidth','borderPattern','pathStrokeAlignment','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'],when:corners}
   ]},
   {id:'effects',title:translate("Эффекты"),groups:[
     {id:'effects',fields:['opacity','shadow']}
@@ -71,7 +71,7 @@ export const inspectorSections:readonly InspectorSection[]=[
   ]}
 ];
 // Compatibility field maintained in the portable model, intentionally not editable.
-export const internalInspectorFields=['rotationOrigin'] as const;
+export const internalInspectorFields=['rotationOrigin','pathData'] as const;
 export const instanceInspectorFields=new Set(inspectorSections.flatMap(s=>s.groups.filter(g=>g.instance).flatMap(g=>g.fields)));
 export function inspectorCoverage(names:readonly string[]){
   const assigned=inspectorSections.flatMap(section=>section.groups.flatMap(group=>group.fields)).concat([...internalInspectorFields]);

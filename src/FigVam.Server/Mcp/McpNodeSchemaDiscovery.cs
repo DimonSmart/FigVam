@@ -53,7 +53,7 @@ internal static class McpNodeSchemaDiscovery
     }
 
     private static bool Complex(NodePropertyDefinition property) =>
-        property.Type is NodePropertyType.Color or NodePropertyType.Shadow or NodePropertyType.LinearGradient;
+        property.Type is NodePropertyType.Color or NodePropertyType.Shadow or NodePropertyType.LinearGradient or NodePropertyType.Path;
 
     internal static JsonObject Describe(IReadOnlyList<NodeKindDefinition> definitions,
         IReadOnlyList<ControlTemplateContract>? templates, string detail, string[]? fields,
@@ -89,7 +89,12 @@ internal static class McpNodeSchemaDiscovery
                     var metadata = JsonSerializer.SerializeToNode(property, Options)!.AsObject();
                     metadata.Remove("dataBindingExpectedTypes");
                     metadata["inputSchema"] = McpPropertyContracts.InputSchema(property);
-                    if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
+                    if (property.Type == NodePropertyType.Path)
+                    {
+                        metadata["hint"] = McpPathData.Hint;
+                        if (property.DefaultValue is NodePathValue path) metadata["defaultValue"] = McpPathData.Format(path);
+                    }
+                    else if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
                     properties[name] = metadata;
                 }
                 nodes[i]["properties"] = properties;
@@ -165,7 +170,8 @@ internal static class McpNodeSchemaDiscovery
         if (!property.Required) metadata.Remove("required");
         metadata.Remove("defaultValue");
         metadata.Remove("dataBindingExpectedTypes");
-        if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
+        if (property.Type == NodePropertyType.Path) metadata["hint"] = McpPathData.Hint;
+        else if (property.DiscoveryHint is not null) metadata["hint"] = property.DiscoveryHint;
         return metadata;
     }
 
@@ -181,6 +187,7 @@ internal static class McpNodeSchemaDiscovery
         NodeAssetValue a => JsonSerializer.SerializeToNode(new { a.AssetId }, Options),
         NodeTokenValue t => JsonSerializer.SerializeToNode(new { t.TokenId }, Options),
         NodeStyleValue s => JsonSerializer.SerializeToNode(new { s.StyleId }, Options),
+        NodePathValue p => JsonValue.Create(McpPathData.Format(p)),
         _ => JsonSerializer.SerializeToNode<NodePropertyValue>(value, Options)
     };
 }

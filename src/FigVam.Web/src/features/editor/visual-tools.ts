@@ -7,7 +7,7 @@ import { positioned, translateOffsets } from '../../canvas/parent-constraints';
 import { inheritedLock, selectionRoots, proportionalSize } from '../../canvas/visual-geometry';
 import type { NodeEdit } from './node-command';
 export type AlignAction='left'|'right'|'top'|'bottom'|'centerX'|'centerY'|'distributeX'|'distributeY';
-export type VisualAction=AlignAction|'group'|'ungroup'|'copy'|'paste'|'duplicate-group'|'convert-group'|'copy-group'|'paste-group';
+export type VisualAction=AlignAction|'group'|'ungroup'|'copy'|'paste'|'duplicate-group'|'convert-group'|'convert-path'|'copy-group'|'paste-group';
 const num=(value:number)=>({type:'number' as const,value});
 const scalar=(model:CanvasModel,node:CanvasNode,name:string)=>{const v=node.properties[name]??model.kinds.get(node.kind)?.properties[name]?.defaultValue;return v&&'value' in v?v.value:undefined;};
 function rotation(model:CanvasModel,node:CanvasNode){return Number(scalar(model,node,'rotation')??0)*Math.PI/180;}
@@ -88,7 +88,7 @@ export function alignment(model:CanvasModel,ids:readonly string[],action:AlignAc
   for(const item of items)push(item,low+(high-low)*fraction-item.b[axis]-item.b[size]*fraction);
   return invalid?[]:edits;
 }
-const appearance=new Set(['backgroundColor','linearGradient','borderWidth','borderColor','borderPattern','borderStyle','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft','opacity','shadow','textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','underline','strikethrough','fontFallback','lineHeight','letterSpacing','textColor','textAlignment','strokeColor','strokeWidth','focusBorderColor','focusBorderWidth','placeholderColor','activeColor','trackColor','hoverBackgroundColor','pressedBackgroundColor','invalidBorderColor','startArrow','endArrow','imageClip','fit']);
+const appearance=new Set(['backgroundColor','linearGradient','borderWidth','borderColor','borderPattern','pathStrokeAlignment','borderStyle','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft','opacity','shadow','textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','underline','strikethrough','fontFallback','lineHeight','letterSpacing','textColor','textAlignment','strokeColor','strokeWidth','focusBorderColor','focusBorderWidth','placeholderColor','activeColor','trackColor','hoverBackgroundColor','pressedBackgroundColor','invalidBorderColor','startArrow','endArrow','imageClip','fit']);
 const textStyleFields=new Set(['textColor','fontFamily','fontSize','fontWeight','fontStyle','underline','strikethrough','fontFallback','lineHeight','letterSpacing']);
 const borderStyleFields=new Set(['borderColor','borderWidth','cornerRadius','borderPattern','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft']);
 export interface AppearanceClipboard {values:NodeProperties;absent:string[];definitions:PropertyDefinitions}

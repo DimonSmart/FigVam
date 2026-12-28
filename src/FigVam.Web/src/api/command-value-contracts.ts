@@ -27,6 +27,7 @@ export function toApiTokenValue(value: TokenValue): Schema['TokenValue'] {
 export function toApiNodeValue(value: NodePropertyValue): Schema['NodePropertyValue'] {
   switch(value.type){
     case 'typography': return {type:'typography',value:toApiTokenValue(value.value)};
+    case 'path': return {...value,points:value.points.map(p=>({...p,smooth:p.smooth??false}))};
     case 'string': return {type:'string',value:value.value};
     case 'enum': return {type:'enum',value:value.value};
     default:return value;

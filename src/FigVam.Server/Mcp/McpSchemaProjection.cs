@@ -24,6 +24,11 @@ internal static class McpSchemaProjection
             branch is JsonObject alternative && alternative["properties"] is JsonObject fields &&
             fields.All(field => source.ContainsKey(field.Key))))
             result.Remove("oneOf");
+        // responseFormat is the same optional enum/default for every tool. Its
+        // explanation remains in full discovery; repeating it in every compact
+        // schema wastes catalogue space without changing the usable contract.
+        if (result["properties"]?["responseFormat"] is JsonObject responseFormat)
+            responseFormat.Remove("description");
         if (Bytes(exact) <= LargeSchemaBytes) return result;
         var properties = result["properties"]!.AsObject();
         foreach (var (name, value) in source)

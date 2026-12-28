@@ -89,7 +89,7 @@ internal static class ImmutableDocumentStructure
         PrototypeBindings = node.PrototypeBindings.SetItems(node.PrototypeBindings.Select(binding =>
             new KeyValuePair<string, BehaviorExpression>(binding.Key, PrototypeBehavior.FreezeExpression(binding.Value)))),
         Properties = node.Properties.SetItems(node.Properties
-            .Where(item => item.Value is NodeLinearGradientValue)
+            .Where(item => item.Value is NodeLinearGradientValue or NodePathValue)
             .Select(item => new KeyValuePair<string, NodePropertyValue>(item.Key, CopyProperty(item.Value)))),
         DataBindings = node.DataBindings.SetItems(node.DataBindings.Select(item =>
             new KeyValuePair<string, NodeDataBinding>(item.Key, item.Value with { Binding = CopyBinding(item.Value.Binding) }))),
@@ -123,7 +123,12 @@ internal static class ImmutableDocumentStructure
     };
 
     private static NodePropertyValue CopyProperty(NodePropertyValue property) =>
-        property is NodeLinearGradientValue gradient ? gradient with { Stops = gradient.Stops.ToImmutableList() } : property;
+        property switch
+        {
+            NodeLinearGradientValue gradient => gradient with { Stops = gradient.Stops.ToImmutableList() },
+            NodePathValue path => path with { Points = path.Points.ToImmutableList() },
+            _ => property
+        };
 
     private static DataBinding CopyBinding(DataBinding binding) => binding with { Path = binding.Path.ToImmutableList() };
 

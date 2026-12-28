@@ -292,11 +292,21 @@ internal static class McpPropertyContracts
         return WithTag(schema, "linearGradient");
     }
 
+    internal static JsonObject PathSchema()
+    {
+        var schema = Schema<string>();
+        schema["minLength"] = 1;
+        schema["maxLength"] = McpPathData.MaxLength;
+        schema["description"] = McpPathData.Hint;
+        return schema;
+    }
+
     internal static JsonObject CompactLiteralSchema(NodePropertyDefinition definition) => definition.Type switch
     {
         NodePropertyType.Color => ColorSchema(),
         NodePropertyType.Shadow => ShadowSchema(),
         NodePropertyType.LinearGradient => GradientSchema(),
+            NodePropertyType.Path => PathSchema(),
         _ => throw new ArgumentOutOfRangeException(nameof(definition))
     };
 
@@ -318,6 +328,7 @@ internal static class McpPropertyContracts
             NodePropertyType.TokenReference => ReferenceSchema<McpTokenReferenceInput>("token"),
             NodePropertyType.Shadow => ShadowSchema(),
             NodePropertyType.LinearGradient => GradientSchema(),
+            NodePropertyType.Path => PathSchema(),
             _ => throw new ArgumentOutOfRangeException(nameof(definition))
         };
 

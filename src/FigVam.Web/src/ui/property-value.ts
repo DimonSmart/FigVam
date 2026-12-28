@@ -40,7 +40,7 @@ const labels:Record<string,string> = {
   backgroundColor: translate("Цвет фона"), borderColor: translate("Цвет рамки"), borderWidth: translate("Толщина рамки"), cornerRadius: translate("Радиус углов"),
   rotation: translate("Поворот (°)"), transformScale: translate("Масштаб"), iconName: translate("Иконка Lucide"), strokeColor: translate("Цвет линии"), strokeWidth: translate("Толщина линии"),
   lineDirection: translate("Направление линии"), startArrow: translate("Начальный наконечник"), endArrow: translate("Конечный наконечник"),
-  borderPattern: translate("Тип линии"), imageClip: translate("Форма обрезки"), linearGradient: translate("Линейный градиент"),
+  borderPattern: translate("Тип линии"), pathStrokeAlignment: translate("Расположение обводки"), imageClip: translate("Форма обрезки"), linearGradient: translate("Линейный градиент"),
   radiusTopLeft: translate("Верхний левый радиус"), radiusTopRight: translate("Верхний правый радиус"),
   radiusBottomRight: translate("Нижний правый радиус"), radiusBottomLeft: translate("Нижний левый радиус"),
   asset: translate("Ассет"), altText: translate("Альтернативное описание"), fit: translate("Режим отображения"),

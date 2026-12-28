@@ -7,7 +7,7 @@ using FigVam.Domain.Tokens;
 namespace FigVam.Domain.Documents;
 
 [JsonConverter(typeof(JsonStringEnumConverter<NodeSemanticRole>))]
-public enum NodeSemanticRole { Container, Text, Button, TextInput, Image, Ellipse, Line, Icon }
+public enum NodeSemanticRole { Container, Text, Button, TextInput, Image, Ellipse, Line, Icon, Path }
 
 public sealed record NodeKindDefinition(string Kind, NodeSemanticRole SemanticRole, bool CanContainChildren,
     IReadOnlyDictionary<string, NodePropertyDefinition> Properties, IReadOnlyList<PreviewEvent> PreviewEvents,
@@ -274,6 +274,17 @@ public sealed class VisualNodeProfile : INodeProfile
             ("startArrow", Options("None", "Open", "Filled")),
             ("endArrow", Options("None", "Open", "Filled"))
         ]),
+        Kind("Path", NodeSemanticRole.Path, 160, 100, properties:
+        [
+            ("pathData", new(NodePropertyType.Path) { DefaultValue = new NodePathValue(false, [new(0, 0.75), new(0.5, 0.15, new(0.2, 0.15), new(0.8, 0.15), true), new(1, 0.75)]), DiscoveryHint = NodePathValue.ValidationHint }),
+            ("backgroundColor", Color(Transparent)),
+            ("linearGradient", new(NodePropertyType.LinearGradient)),
+            ("borderWidth", Length(2)),
+            ("borderColor", Color(Ink)),
+            ("borderPattern", Options("Solid", "Dashed", "Dotted")),
+            ("borderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)),
+            ("pathStrokeAlignment", Options("Center", "Inside"))
+        ]),
         Kind("Icon", NodeSemanticRole.Icon, 24, 24, properties:
         [
             ("iconName", String("circle") with { MaxLength = 100, Pattern = "^[a-z0-9]+(?:-[a-z0-9]+)*$" }),
@@ -505,7 +516,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("gridColumn", GridIndex()),
             ("gridRowSpan", GridSpan()),
             ("gridColumnSpan", GridSpan()),
-            .. (role == NodeSemanticRole.Text ? Array.Empty<(string, NodePropertyDefinition)>() :
+            .. (role is NodeSemanticRole.Text or NodeSemanticRole.Path ? Array.Empty<(string, NodePropertyDefinition)>() :
                 new (string, NodePropertyDefinition)[] { ("shadow", new(NodePropertyType.Shadow)) }),
             .. properties
         ];

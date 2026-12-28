@@ -40,7 +40,7 @@ const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
 function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefined{
   if(!value)return undefined;
-  switch(value.type){case 'color':case 'shadow':case 'linearGradient':case 'string':case 'enum':case 'boolean':case 'asset':case 'style':case 'token':return value;case 'number':return {type:'number',value:value.value};case 'typography':if('value' in value)return value;}
+  switch(value.type){case 'color':case 'shadow':case 'linearGradient':case 'path':case 'string':case 'enum':case 'boolean':case 'asset':case 'style':case 'token':return value;case 'number':return {type:'number',value:value.value};case 'typography':if('value' in value)return value;}
   return undefined;
 }
 function definitionValue(value:unknown):unknown{return value&&typeof value==='object'&&'value' in value?value.value:undefined;}
@@ -350,7 +350,7 @@ export function createVisualNodeEditor({
     }
 
     for(const [name,definition] of Object.entries(definitions??{})){
-      if(name==='rotationOrigin'||!model||!definition||!definition.type)continue;
+      if(name==='rotationOrigin'||name==='pathData'||!model||!definition||!definition.type)continue;
       const controlDefinition:ControlDefinition={...definition,type:definition.type};
       const choices=definition.type==='Asset'?[...model.assets.values()]:
         definition.type==='StyleReference'?styleReferenceChoices(model,definition.styleType):
@@ -746,7 +746,8 @@ export function createVisualNodeEditor({
       resolvedModelKey !== modelKey) return false;
     const group = body.operations?.find(item => item.action === 'group' || item.action === 'duplicate-group');
     const ungroup = body.operations?.find(item => item.action === 'ungroup');
-    let nodeIds = command === 'add-node' || selectCreated ? [body.nodeId] : group ? [group.nodeId] : [];
+    const pathCreated=body.operations?.find(item=>item.action==='add'&&item.kind==='Path');
+    let nodeIds = command === 'add-node' || selectCreated ? [body.nodeId] : group ? [group.nodeId] : pathCreated?[pathCreated.nodeId]:[];
     if (ungroup) {
       const drawing = getCanvasModel();
       if (drawing?.screen === current.screen && drawing.revision === current.revision)
@@ -944,6 +945,10 @@ export function createVisualNodeEditor({
       const source=id?drawing.nodes.get(id):undefined;
       return source?.kind==='Group'&&!source.designComponentOwnerId&&!source.authoredParentId?[{action:'duplicate-group',nodeId:crypto.randomUUID(),nodeIds:[source.id],parentId:source.parentId}]:[];
     }
+    if(action==='convert-path'){
+      const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;
+      return source&&['Frame','Ellipse','Line'].includes(source.kind)&&!source.designComponentOwnerId&&!source.authoredParentId&&!(source.childCount??drawing.orderedNodes.filter(n=>n.parentId===source.id).length)?[{action:'convert-path',nodeId:source.id,parentId:source.parentId}]:[];
+    }
     if(action==='convert-group'){
       const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;
       return source?.kind==='Frame'&&!source.designComponentOwnerId&&!source.authoredParentId&&(source.childCount??drawing.orderedNodes.filter(n=>n.parentId===source.id).length)>0?[{action:'convert-group',nodeId:source.id,parentId:source.parentId}]:[];
@@ -962,7 +967,7 @@ export function createVisualNodeEditor({
     const ids=context.selectedIds??(context.selection?[context.selection.id]:[]),drawing=getCanvasModel(),available:VisualAction[]=[];
     if(drawing&&drawing.revision===context.revision&&ids.length){
       if(ids.length===1&&!drawing.nodes.get(ids[0]??'')?.designComponentOwnerId){available.push('copy');if(drawing.nodes.get(ids[0]??'')?.kind==='Group')available.push('copy-group');}
-      if(!blocked&&!context.authoringVariant&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','paste-group'] as VisualAction[]){
+      if(!blocked&&!context.authoringVariant&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','convert-path','paste-group'] as VisualAction[]){
         const changes=planAction(action,drawing,ids);
         if(changes.length&&(!context.variantId||changes.every(op=>op.action==='set'||op.action==='remove')))available.push(action);
       }
@@ -1039,7 +1044,7 @@ export function createVisualNodeEditor({
   function editBatch(operations:NodeEdit[], expectedRevision:number, settle:(confirmed:boolean)=>void=()=>{}) {
     const root=getContext().authoringRoot;
     if(root){const inside=(id:string)=>{const seen=new Set<string>();let n=model?.nodes.get(id);while(n&&!seen.has(n.id)){if(n.id===root)return true;seen.add(n.id);n=model?.nodes.get(n.parentId);}return false;};
-      if(operations.some(op=>{if(op.action==='edit-component-contract'||op.action==='set-control-template-roles')return false;if(op.action==='add')return !op.parentId||!inside(op.parentId);if(op.action==='group'||op.action==='duplicate-group')return !op.nodeIds?.length||op.nodeIds.some(id=>id===root||!inside(id))||!!op.parentId&&!inside(op.parentId);return !inside(op.nodeId)||(op.nodeId===root&&['delete','move','ungroup','duplicate-group','convert-group'].includes(op.action))||!!op.parentId&&!inside(op.parentId);}))return false;
+      if(operations.some(op=>{if(op.action==='edit-component-contract'||op.action==='set-control-template-roles')return false;if(op.action==='add')return !op.parentId||!inside(op.parentId);if(op.action==='group'||op.action==='duplicate-group')return !op.nodeIds?.length||op.nodeIds.some(id=>id===root||!inside(id))||!!op.parentId&&!inside(op.parentId);return !inside(op.nodeId)||(op.nodeId===root&&['delete','move','ungroup','duplicate-group','convert-group','convert-path'].includes(op.action))||!!op.parentId&&!inside(op.parentId);}))return false;
     }
     const current=getContext(),key=scopeKey(current);
     if(current.variantId!==context.variantId||current.variantId&&operations.some(op=>
