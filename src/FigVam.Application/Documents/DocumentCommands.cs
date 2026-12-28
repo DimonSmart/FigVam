@@ -84,6 +84,12 @@ public sealed record CommandResult(Guid DocumentId, Guid CommandId, string Code,
     string ActorId, Guid? PageId, DateTimeOffset Timestamp, Guid? ScreenId = null, Guid? NodeId = null, Guid? VersionId = null, string? Explanation = null, string? Property = null, IReadOnlyList<Guid>? AffectedIds = null, IReadOnlyList<TokenImportDiagnostic>? Diagnostics = null)
 {
     public string Source { get; init; } = "UI";
+    // Durable command identity, not part of the REST/MCP response schema.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CommandKind { get; init; }
+    // Older receipts can be classified by their committed journal event when it is unambiguous.
+    [JsonIgnore]
+    public string? LegacyEventType { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Expected { get; init; }
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -97,7 +103,7 @@ public sealed record CommandResult(Guid DocumentId, Guid CommandId, string Code,
     public bool Accepted => Code == "ACCEPTED";
     public bool Equals(CommandResult? other) => other is not null &&
         DocumentId == other.DocumentId && CommandId == other.CommandId && Code == other.Code && Revision == other.Revision &&
-        ActorId == other.ActorId && Source == other.Source && PageId == other.PageId && Timestamp == other.Timestamp && ScreenId == other.ScreenId &&
+        ActorId == other.ActorId && Source == other.Source && CommandKind == other.CommandKind && PageId == other.PageId && Timestamp == other.Timestamp && ScreenId == other.ScreenId &&
         NodeId == other.NodeId && VersionId == other.VersionId && Explanation == other.Explanation && Property == other.Property &&
         Expected == other.Expected && Actual == other.Actual && PropertyPath == other.PropertyPath && Equals(Batch, other.Batch) &&
         (IdentityMap is null ? other.IdentityMap is null : other.IdentityMap is not null && IdentityMap.Count == other.IdentityMap.Count && IdentityMap.All(pair => other.IdentityMap.TryGetValue(pair.Key, out var value) && value == pair.Value)) &&
@@ -256,6 +262,11 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
     FigVam.Application.Connectors.IRemoteJsonConnectorCatalog? connectors = null)
 {
     private readonly DocumentEventApplier eventApplier = new(profile);
+
+    internal DocumentCommandOperations ForReceipt(string commandKind) =>
+        execution is JournalCommandExecutionContext journal
+            ? new(authorization, journal.ForReceipt(commandKind), profile, connectors)
+            : this;
 
     public Task<CommandResult> HandleAsync(SetComponentVariantParameterChangeCommand command, DocumentActor actor, CancellationToken cancellationToken = default)
     {

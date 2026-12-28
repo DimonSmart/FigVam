@@ -322,6 +322,85 @@ public sealed partial class SqliteDocumentJournal
         }
     }
 
+    // One registry governs full polymorphic payloads on both write and recovery.
+    // The few older normalized encodings below retain their exact on-disk format.
+    private static readonly IReadOnlyDictionary<string, Type> PayloadEventTypes = new Dictionary<string, Type>(StringComparer.Ordinal)
+    {
+        ["EXECUTE_BATCH"] = typeof(BatchApplied),
+        ["SET_NODE_PROPERTIES"] = typeof(NodePropertiesSet),
+        ["RENAME_DOCUMENT"] = typeof(DocumentRenamed),
+        ["UPLOAD_ASSET"] = typeof(AssetAdded),
+        ["DELETE_PAGE"] = typeof(PageDeleted),
+        ["DELETE_SCREEN"] = typeof(ScreenDeleted),
+        ["EDIT_GUIDES"] = typeof(GuidesEdited),
+        ["CREATE_SCENARIO"] = typeof(ScenarioChanged),
+        ["UPDATE_SCENARIO"] = typeof(ScenarioChanged),
+        ["DELETE_SCENARIO"] = typeof(ScenarioChanged),
+        ["DUPLICATE_SCREEN"] = typeof(ScreenDuplicated),
+        ["ADD_SCREEN_VARIANT"] = typeof(ScreenVariantChanged),
+        ["SET_SCREEN_VARIANT_OVERRIDE"] = typeof(ScreenVariantChanged),
+        ["REMOVE_SCREEN_VARIANT_OVERRIDE"] = typeof(ScreenVariantChanged),
+        ["SET_SCREEN_VARIANT_PROPERTIES"] = typeof(ScreenVariantChanged),
+        ["EDIT_SCREEN_BREAKPOINT"] = typeof(ScreenVariantChanged),
+        ["DELETE_SCREEN_BREAKPOINT"] = typeof(ScreenVariantChanged),
+        ["IMPORT_DESIGN_TOKENS"] = typeof(TokensImported),
+        ["SET_NODE_REPEATER"] = typeof(NodeRepeaterSet),
+        ["BIND_NODE_DATA"] = typeof(NodeDataBindingSet),
+        ["UNBIND_NODE_DATA"] = typeof(NodeDataBindingSet),
+        ["SET_DATASET_CONNECTOR"] = typeof(DatasetConnectorSet),
+        ["REMOVE_DATASET_CONNECTOR"] = typeof(DatasetConnectorSet),
+        ["RENAME_DATASET"] = typeof(DatasetRenamed),
+        ["DELETE_DATASET"] = typeof(DatasetDeleted),
+        ["ADD_DATASET"] = typeof(DatasetAdded),
+        ["REPLACE_DATASET_FIXTURE"] = typeof(DatasetFixtureReplaced),
+        ["DELETE_COMPONENT_DEFINITION"] = typeof(ComponentDefinitionDeleted),
+        ["SET_COMPONENT_VARIANT_PARAMETER_CHANGE"] = typeof(ComponentVariantParameterChangeSet),
+        ["REMOVE_COMPONENT_VARIANT_PARAMETER_CHANGE"] = typeof(ComponentVariantParameterChangeSet),
+        ["SET_COMPONENT_PARAMETER_DEFAULT"] = typeof(ComponentParameterDefaultSet),
+        ["ADD_COMPONENT_SLOT"] = typeof(ComponentSlotAdded),
+        ["SET_COMPONENT_SLOT_CONTENT"] = typeof(ComponentSlotContentSet),
+        ["ADD_COMPONENT_VARIANT"] = typeof(ComponentVariantAdded),
+        ["SET_COMPONENT_INSTANCE_VARIANT"] = typeof(ComponentInstanceVariantSet),
+        ["SET_COMPONENT_PARAMETER_OVERRIDE"] = typeof(ComponentParameterOverrideSet),
+        ["ADD_COMPONENT_PARAMETER"] = typeof(ComponentParameterAdded),
+        ["DETACH_COMPONENT_INSTANCE"] = typeof(ComponentInstanceDetached),
+        ["INSERT_COMPONENT_INSTANCE"] = typeof(ComponentInstanceInserted),
+        ["ADD_COMPONENT_DEFINITION"] = typeof(ComponentDefinitionAdded),
+        ["ADD_TOKEN"] = typeof(TokenAdded),
+        ["DELETE_TOKEN"] = typeof(TokenDeleted),
+        ["RENAME_TOKEN"] = typeof(TokenRenamed),
+        ["SET_TOKEN_VALUE"] = typeof(TokenValueSet),
+        ["UPSERT_STYLE"] = typeof(StyleUpserted),
+        ["DELETE_STYLE"] = typeof(StyleDeleted),
+        ["REMOVE_NODE_PROPERTIES"] = typeof(NodePropertiesRemoved),
+        ["SET_NODE_NAME"] = typeof(NodeNameSet),
+        ["SET_NODE_SEMANTIC_KEY"] = typeof(NodeSemanticKeySet),
+        ["RENAME_PAGE"] = typeof(PageRenamed),
+        ["RENAME_SCREEN"] = typeof(ScreenRenamed),
+        ["ADD_SCREEN"] = typeof(ScreenAdded),
+        ["RESIZE_SCREEN"] = typeof(ScreenResized)
+    };
+
+    private static bool HasPayload(DocumentEvent payload, string eventType)
+    {
+        if (payload is NodeAdded added) return added.Properties is not null || added.Name is not null;
+        if (payload is PageAdded page) return page.Name is not null;
+        if (payload is NodePropertySet or NodeMoved or NodeDeleted or VersionRestored or VersionSaved or HistoryCompensated)
+            return false;
+        // A tombstone is not replayed as part of a live document.
+        if (payload is DocumentDeleted) return true;
+        if (!PayloadEventTypes.TryGetValue(eventType, out var type) || payload.GetType() != type)
+            throw new InvalidOperationException("Unregistered document event payload.");
+        return true;
+    }
+
+    private static DocumentEvent ReadPayload(SqliteDataReader reader, Type type)
+    {
+        var payload = JsonSerializer.Deserialize<DocumentEvent>(reader.GetString(14));
+        return payload?.GetType() == type
+            ? payload : throw new InvalidDataException("Invalid document event payload type.");
+    }
+
     private static DocumentEvent ReadEvent(SqliteDataReader reader)
     {
         RequireEventSchemaVersion(reader.GetInt64(16));
@@ -331,12 +410,12 @@ public sealed partial class SqliteDocumentJournal
             "EXECUTE_BATCH" when !reader.IsDBNull(14)
                 => JsonSerializer.Deserialize<DocumentEvent>(reader.GetString(14)) is BatchApplied batch
                     ? batch : throw new InvalidDataException("Invalid batch payload."),
-            "RENAME_DOCUMENT" or "UPLOAD_ASSET" or "DELETE_PAGE" or "DELETE_SCREEN" or "EDIT_GUIDES" or "CREATE_SCENARIO" or "UPDATE_SCENARIO" or "DELETE_SCENARIO" or "DUPLICATE_SCREEN" or "ADD_SCREEN_VARIANT" or "SET_SCREEN_VARIANT_OVERRIDE" or "REMOVE_SCREEN_VARIANT_OVERRIDE" or "SET_SCREEN_VARIANT_PROPERTIES" or "IMPORT_DESIGN_TOKENS" or "SET_NODE_REPEATER" or "BIND_NODE_DATA" or "UNBIND_NODE_DATA" or "SET_DATASET_CONNECTOR" or "REMOVE_DATASET_CONNECTOR" or "RENAME_DATASET" or "DELETE_DATASET" or "ADD_DATASET" or "REPLACE_DATASET_FIXTURE" or "DELETE_COMPONENT_DEFINITION" or "SET_COMPONENT_VARIANT_PARAMETER_CHANGE" or "REMOVE_COMPONENT_VARIANT_PARAMETER_CHANGE" or "SET_COMPONENT_PARAMETER_DEFAULT" or "ADD_COMPONENT_SLOT" or "SET_COMPONENT_SLOT_CONTENT" or "ADD_COMPONENT_VARIANT" or "SET_COMPONENT_INSTANCE_VARIANT" or "SET_COMPONENT_PARAMETER_OVERRIDE" or "ADD_COMPONENT_PARAMETER" or "DETACH_COMPONENT_INSTANCE" or "INSERT_COMPONENT_INSTANCE" or "ADD_COMPONENT_DEFINITION" or "ADD_TOKEN" or "DELETE_TOKEN" or "RENAME_TOKEN" or "SET_TOKEN_VALUE" or "UPSERT_STYLE" or "DELETE_STYLE" or "REMOVE_NODE_PROPERTIES" or "SET_NODE_NAME" or "SET_NODE_SEMANTIC_KEY" or "RENAME_PAGE" or "RENAME_SCREEN" or "ADD_SCREEN" or "RESIZE_SCREEN" when !reader.IsDBNull(14)
-                => JsonSerializer.Deserialize<DocumentEvent>(reader.GetString(14)) ?? throw new InvalidDataException("Missing event payload."),
             "SET_NODE_PROPERTIES" when !reader.IsDBNull(14)
                 => JsonSerializer.Deserialize<DocumentEvent>(reader.GetString(14)) is NodePropertiesSet properties &&
                     properties.NodeId == subjectId && properties.Properties is { Count: > 0 }
                     ? properties : throw new InvalidDataException("Invalid node properties event."),
+            var type when !reader.IsDBNull(14) && PayloadEventTypes.TryGetValue(type, out var payloadType)
+                => ReadPayload(reader, payloadType),
             "SET_NODE_PROPERTY" when !reader.IsDBNull(12) && !reader.IsDBNull(13)
                 => new NodePropertySet(subjectId, reader.GetString(12), JsonSerializer.Deserialize<NodePropertyValue>(reader.GetString(13))
                     ?? throw new InvalidDataException("Missing property value.")),
@@ -389,9 +468,17 @@ public sealed partial class SqliteDocumentJournal
         RequireDocumentStorage(connection, transaction);
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "SELECT result FROM results WHERE command_id=$id";
+        command.CommandText = """
+            SELECT results.result,events.type FROM results LEFT JOIN events ON events.command_id=results.command_id
+            WHERE results.command_id=$id
+            """;
         command.Parameters.AddWithValue("$id", commandId.ToString());
-        return command.ExecuteScalar() is string original ? JsonSerializer.Deserialize<CommandResult>(original) : null;
+        using var stored = command.ExecuteReader();
+        if (!stored.Read()) return null;
+        var result = JsonSerializer.Deserialize<CommandResult>(stored.GetString(0));
+        return result is { CommandKind: null } && !stored.IsDBNull(1)
+            ? result with { LegacyEventType = stored.GetString(1) }
+            : result;
     }
 
     public async Task<bool> IsAssetUploadResultAsync(CommandResult result, DocumentActor actor, CancellationToken cancellationToken = default)
@@ -599,7 +686,7 @@ public sealed partial class SqliteDocumentJournal
                     command.Parameters.AddWithValue("$kind", kind!);
                     command.ExecuteNonQuery();
                 }
-                if (change.Event is BatchApplied or NodeAdded { Properties: not null } or NodeAdded { Name: not null } or PageAdded { Name: not null } or NodePropertiesSet or DocumentDeleted or DocumentRenamed or AssetAdded or PageDeleted or ScreenDeleted or ScreenAdded or ScreenDuplicated or ScreenResized or ScreenRenamed or PageRenamed or ScenarioChanged or GuidesEdited or ScreenVariantChanged or TokensImported or NodeRepeaterSet or NodeDataBindingSet or DatasetConnectorSet or DatasetRenamed or DatasetDeleted or DatasetAdded or DatasetFixtureReplaced or ComponentDefinitionDeleted or ComponentVariantParameterChangeSet or ComponentParameterDefaultSet or ComponentSlotAdded or ComponentSlotContentSet or ComponentVariantAdded or ComponentInstanceVariantSet or ComponentParameterOverrideSet or ComponentParameterAdded or ComponentInstanceDetached or ComponentInstanceInserted or ComponentDefinitionAdded or TokenAdded or TokenDeleted or TokenRenamed or TokenValueSet or StyleUpserted or StyleDeleted or NodePropertiesRemoved or NodeNameSet or NodeSemanticKeySet)
+                if (change.Event is { } payloadEvent && HasPayload(payloadEvent, eventType))
                 {
                     command.CommandText = "INSERT INTO payload_events(revision,payload) VALUES($revision,$metadata)";
                     command.Parameters.AddWithValue("$metadata", change.Event is NodeAdded { Name: null } added

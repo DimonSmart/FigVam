@@ -218,11 +218,14 @@ public sealed class ScreenVariantTests : IDisposable
         Assert.Equal("SCREEN_VARIANT_NOT_FOUND", (await queries.ReadScreenLayoutAsync(doc, new(screen, revision, Viewport: new(390, 600), VariantId: mobile), actor)).Code);
         Assert.Equal(revision, (await journal.ReadAsync(doc))!.Revision);
         Assert.True((await handler.HandleAsync(new EditScreenBreakpointCommand(doc, Guid.NewGuid(), screen, mobile, "Phone", new(0, 500), revision), actor)).Accepted);
-        var edited = (await journal.ReadAsync(doc))!;
+        var edited = (await new SqliteDocumentJournal(directory, profile).ReadAsync(doc))!;
         Assert.Equal("Phone", edited.Document.Screens.Single().Variants.Single(v => v.Id == mobile).Name);
         Assert.Equal(new ViewportWidthRange(0, 500), edited.Document.Screens.Single().Variants.Single(v => v.Id == mobile).WidthRange);
         Assert.True((await handler.HandleAsync(new EditScreenBreakpointCommand(doc, Guid.NewGuid(), screen, mobile, null, null, edited.Revision), actor)).Accepted);
-        Assert.DoesNotContain((await journal.ReadAsync(doc))!.Document.Screens.Single().Variants, v => v.Id == mobile);
+        var reopened = new SqliteDocumentJournal(directory, profile);
+        Assert.DoesNotContain((await reopened.ReadAsync(doc))!.Document.Screens.Single().Variants, v => v.Id == mobile);
+        var changes = (await reopened.ReadEventsAsync(doc, revision)).Events!;
+        Assert.Equal(new[] { "EDIT_SCREEN_BREAKPOINT", "DELETE_SCREEN_BREAKPOINT" }, changes.Select(c => Assert.IsType<ScreenVariantChanged>(c.Payload).Operation));
         Assert.True((await handler.HandleAsync(new UndoDocumentCommand(doc, Guid.NewGuid()), actor)).Accepted);
         Assert.Contains((await journal.ReadAsync(doc))!.Document.Screens.Single().Variants, v => v.Id == mobile);
         Assert.Equal(100, await Width(599, variant)); // Historical projection did not change.

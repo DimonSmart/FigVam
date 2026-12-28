@@ -78,6 +78,38 @@ public sealed class McpProtocolTests
     }
 
     [Fact]
+    public async Task StandaloneToolRejectsCrossCommandReceiptWithoutPublishingMutation()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key));
+        var documentId = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "Typed receipts" })).EnsureSuccessStatusCode();
+        using var grant = await user.GrantDocumentAsync(documentId);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+        Task<JsonElement> Call(string name, object? args = null, bool error = false) => CallAsync(mcp, name, args, error);
+        var commandId = Guid.NewGuid();
+        var dataset = await Call("create_dataset", new { commandId, name = "Cards", fixtureJson = "[]" });
+        var retry = await Call("create_dataset", new { commandId, name = "Cards", fixtureJson = "[]" });
+        Assert.Equal(dataset.GetRawText(), retry.GetRawText());
+        var conflict = await Call("create_token", new { commandId, name = "Brand/Primary", type = "Color", light = "#000000", dark = "#FFFFFF" }, true);
+        Assert.Equal("COMMAND_ID_IN_USE", conflict.GetProperty("code").GetString());
+        Assert.False(conflict.TryGetProperty("tokenId", out _));
+        Assert.Equal(dataset.GetProperty("revision").GetInt64(), (await Call("get_document")).GetProperty("revision").GetInt64());
+        Assert.Empty((await Call("list_tokens")).GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
     public async Task OfficialClientEditsOnlyGrantedDocumentAndRevocationSurvivesReconnect()
     {
         using var key = RSA.Create(2048);

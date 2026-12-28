@@ -148,3 +148,13 @@ test('PR build-only, wrong head, unsuccessful runs and wrong-attempt jobs cannot
     assert.equal(await prHarness({runs: [{...prRun, ...changes}]}).check(), null);
   }
 });
+
+test('deploy explicitly overrides implicit success() for skipped ancestor verification', () => {
+  const {readFileSync} = require('node:fs');
+  const {join} = require('node:path');
+  const workflow = readFileSync(join(__dirname, '../workflows/ci.yml'), 'utf8');
+  // A reused verified release skips Full verification. A successful publication
+  // must still authorize deployment, while failed/skipped publication cannot.
+  assert.match(workflow, /^  deploy-dev:\r?\n    needs: publish-image\r?\n    if: \$\{\{ !cancelled\(\) && needs\.publish-image\.result == 'success' \}\}/m);
+  assert.match(workflow, /needs\.release-verification\.result == 'success' &&\s*\(needs\.full-verification\.result == 'success' \|\|\s*\(needs\.release-verification\.outputs\.reuse == 'true' && needs\.full-verification\.result == 'skipped'\)\)/);
+});
