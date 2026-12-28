@@ -796,14 +796,23 @@ test('document tabs stay put and side panels resize, collapse and restore locall
   await page.screenshot({path:testInfo.outputPath('workspace-resized-dark.png')});
   await page.setViewportSize({width:390,height:844});
   await expect(left).toBeHidden();await expect(right).toBeHidden();
-  for(const side of ['left','right'])await expectEmbedded(side,10);
+  async function expectDrawerTargets(){
+    for(const control of [leftToggle,rightToggle]){
+      const box=await control.boundingBox();
+      expect(box.width).toBeGreaterThanOrEqual(44);expect(box.height).toBeGreaterThanOrEqual(44);
+      expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(390);
+    }
+    await expect(page.locator('.workspace-resize-handle')).toHaveCount(0);
+  }
+  await expectDrawerTargets();
   const mobileTabs=await positions();
   for(const name of ['Библиотека','Датасеты','Сценарии','Настройки','Редактор']){
     await page.getByRole('tab',{name,exact:true}).click();
     await expect.poll(positions).toEqual(mobileTabs);
   }
-  await leftToggle.click();await expect(left).toBeVisible();await expect(leftToggle).toBeVisible();
-  await expectEmbedded('left',6);await expectEmbedded('right',10);
+  await leftToggle.click();await expect(left).toBeVisible();await expect(right).toBeHidden();
+  await expectDrawerTargets();
+  await rightToggle.click();await expect(left).toBeHidden();await expect(right).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
   await page.setViewportSize({width:1440,height:940});
   await expect.poll(()=>width(left)).toBe(leftInitial+90);

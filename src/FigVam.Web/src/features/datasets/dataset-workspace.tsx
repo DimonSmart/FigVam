@@ -1,7 +1,7 @@
 import { applicationLanguage, t as translate } from "../../i18n/language";
 import { requestConfirmation } from '../../ui/confirmation';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { Database, Plus, Ellipsis, Copy, Check, ChevronDown, ChevronRight, Table2, Pencil, Link2, Upload, Download, Trash2 } from 'lucide-react';
+import { ArrowLeft, Database, Plus, Ellipsis, Copy, Check, ChevronDown, ChevronRight, Table2, Pencil, Link2, Upload, Download, Trash2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { Menu } from '@base-ui/react/menu';
 import { IconButton } from '../../ui/IconButton';
@@ -129,7 +129,7 @@ function CellDialog({value,label,editable,allowMissing,change,close,path}:{value
 function Cell({value,editable,change,label,allowMissing=true,path}:{value:Json|undefined;editable:boolean;change(v:Json|undefined):void;label:string;allowMissing?:boolean;path?:Segment[]}){
   const [draft,setDraft]=useState<string|null>(null),[dialog,setDialog]=useState(false);
   const display=useRef<HTMLButtonElement>(null),input=useRef<HTMLInputElement>(null);
-  const cancelled=useRef(false),selectOnOpen=useRef(true);
+  const cancelled=useRef(false),selectOnOpen=useRef(true),touch=useRef(false);
   const kind=cellKind(value),preview=cellText(value);
   const parsed=draft!==null&&kind==='number'?parseFixture(draft):null;
   const valid=kind!=='number'||!!(parsed?.valid&&parsed.lossless&&typeof parsed.value==='number');
@@ -163,7 +163,8 @@ function Cell({value,editable,change,label,allowMissing=true,path}:{value:Json|u
       onBlur={()=>finish(true,false)} onKeyDown={e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();finish(false,true);}else if(e.key==='Enter'){e.preventDefault();if(valid)finish(true,true);}else if(e.key==='Tab'){if(!valid){e.preventDefault();return;}const target=tabTarget(e.shiftKey);if(target){e.preventDefault();finish(true,false);requestAnimationFrame(()=>target.focus());}}}}/>
     :kind==='asset'&&editable?<ImagePicker label={label} value={assetReference(value)!} change={id=>{if(id)change({assetId:id});}}/>
     :<button type="button" ref={display} className="dataset-cell-display" data-kind={kind} aria-label={label} aria-description={editable?translate("Enter или двойной клик — редактировать; контекстное меню — изменить тип"):translate("Enter — полное значение")} title={kind==='object'||kind==='array'?JSON.stringify(value):preview}
-      onDoubleClick={()=>start()} onKeyDown={e=>{
+      onPointerDown={e=>{touch.current=e.pointerType==='touch';}} onPointerCancel={()=>{touch.current=false;}}
+      onClick={()=>{if(touch.current){touch.current=false;setDialog(true);}}} onDoubleClick={()=>start()} onKeyDown={e=>{
         if(e.key==='Enter'||e.key==='F2'){e.preventDefault();start();}
         else if(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10')){e.preventDefault();setDialog(true);}
         else if(editable&&short&&e.key.length===1&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();start(e.key);}
@@ -230,7 +231,7 @@ function TableEditor({rows,sourcePath,editable,change}:{rows:Row[];sourcePath:Se
       <Button disabled={!editable||!fields.length} onClick={paste}>{translate("Вставить TSV")}</Button>
       <Button disabled={!fields.length} onClick={()=>copy([fields.join('\t'),...visible.map(({row})=>fields.map(k=>Object.hasOwn(row,k)?JSON.stringify(row[k]):'').join('\t'))].join('\n'))}>{translate("Копировать TSV")}</Button>
       <TableDimensions rowCount={rows.length} columnCount={fields.length}/>
-      <small className="dataset-grid-hint">{editable?translate("Двойной клик / Enter — правка · ПКМ — тип и значение"):translate("Enter — полное значение")}</small>
+      <small className="dataset-grid-hint"><span className="dataset-pointer-hint">{editable?translate("Двойной клик / Enter — правка · ПКМ — тип и значение"):translate("Enter — полное значение")}</span><span className="dataset-touch-hint">{translate("Коснитесь ячейки, чтобы открыть значение и тип.")}</span></small>
       <small role="status">{copied?translate("Скопировано"):''}</small>
       {sort&&<Button onClick={()=>setSort(null)}>{translate("Сбросить сортировку")}</Button>}{visible.length>pageSize&&<><Button disabled={page===0} onClick={()=>setRowPage(page-1)}>←</Button><small>{page*pageSize+1}–{Math.min((page+1)*pageSize,visible.length)}{translate(" из ")}{visible.length}</small><Button disabled={(page+1)*pageSize>=visible.length} onClick={()=>setRowPage(page+1)}>→</Button></>}
     </div>
@@ -333,7 +334,7 @@ function ImportDialog({creating,busy,close,submit}:{creating:boolean;busy:boolea
     <InlineError>{error}</InlineError><div className="dataset-toolbar"><Button onClick={close}>{translate("Отмена")}</Button><Button type="submit" disabled={busy||!!preview&&!preview.valid||!!csvPreview&&!csvPreview.valid}>{creating?translate("Создать датасет"):translate("Заменить фикстуру")}</Button></div>
   </form></dialog>;
 }
-function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import';intent:number}|null}){
+function Editor({props,requestedTab,showList}:{props:Props;requestedTab:{tab:Tab|'import';intent:number}|null;showList():void}){
   const {state,editable,busy,save,discard}=props;
   const text=state.draft?.text??state.detail?.fixture??'';
   const parsed=useMemo(()=>parseFixture(text),[text]);
@@ -367,6 +368,8 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import'
     download((state.detail?.name??'dataset')+'.csv',csv.text,'text/csv;charset=utf-8');
   }
   return <main className="dataset-editor" onKeyDown={keyDown}>
+    <Button className="dataset-mobile-list" onClick={showList}><ArrowLeft size={18} aria-hidden="true"/>{translate("Датасеты")}</Button>
+    <div className="dataset-mobile-feedback"><DatasetFeedback props={props} mobile/></div>
     <header className="dataset-editor-header"><div><h2 id="dataset-title">{state.detail?.name??translate("Локальный черновик")}</h2><small>{state.detail?.connectorId?translate("Удалённый источник · локальная фикстура"):translate("Локальный JSON")}</small></div>
       <div className="dataset-toolbar">
         <Button disabled={!canEdit} onClick={()=>setImportOpen(true)}>{translate("Импорт")}</Button>
@@ -392,12 +395,22 @@ function Editor({props,requestedTab}:{props:Props;requestedTab:{tab:Tab|'import'
     {importOpen&&<ImportDialog creating={false} busy={busy} close={()=>setImportOpen(false)} submit={(_name,csv,content)=>csv?props.replace(true,content):change(content)}/>}
   </main>;
 }
+function DatasetFeedback({props,mobile=false}:{props:Props;mobile?:boolean}){
+  const {state}=props;
+  return <>
+    <StatusMessage id={mobile?'dataset-mobile-status':'datasets-status'}>{state.status}</StatusMessage><InlineError id={mobile?'dataset-mobile-error':'datasets-error'}>{state.error}</InlineError>
+    <Button id={mobile?'dataset-mobile-retry':'datasets-retry'} hidden={!state.retry} onClick={props.reload}>{translate("Повторить загрузку датасетов")}</Button>
+    <Button id={mobile?'dataset-mobile-command-retry':'dataset-command-retry'} hidden={!props.pendingRetry} onClick={props.retryCommand}>{translate("Повторить операцию с датасетом")}</Button>
+  </>;
+}
 export function DatasetWorkspace(props:Props){
   const {state,editable,busy,select}=props;
-  const [query,setQuery]=useState(''),[createOpen,setCreateOpen]=useState(false);
+  const [query,setQuery]=useState(''),[createOpen,setCreateOpen]=useState(false),[mobileList,setMobileList]=useState(!state.selection);
   const [requestedTab,setRequestedTab]=useState<{id:string;tab:Tab|'import';intent:number}|null>(null);
   useEffect(()=>{setQuery('');setCreateOpen(false);setRequestedTab(null);},[state.formKey]);
-  function showTab(id:string,tab:Tab|'import'){setRequestedTab(prev=>({id,tab,intent:(prev?.intent??0)+1}));select(id);}
+  useEffect(()=>{setMobileList(!state.selection);},[state.selection]);
+  function open(id:string){setMobileList(false);select(id);}
+  function showTab(id:string,tab:Tab|'import'){setRequestedTab(prev=>({id,tab,intent:(prev?.intent??0)+1}));open(id);}
   const list=useMemo(()=>state.items.filter(i=>i.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})||a.id.localeCompare(b.id)),[state.items,query]);
   function listKeys(e:KeyboardEvent<HTMLUListElement>){
     if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
@@ -407,11 +420,12 @@ export function DatasetWorkspace(props:Props){
     const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:index+(e.key==='ArrowDown'?1:-1);
     if(buttons[next]){e.preventDefault();buttons[next]?.focus();}
   }
-  return <div className="dataset-workspace-grid">
+  const hasEditor=!!state.selection&&!!(state.detail||state.draft);
+  return <div className="dataset-workspace-grid" data-mobile-view={mobileList||!hasEditor?'list':'editor'}>
     <aside className="dataset-explorer"><header><h2 id="datasets-title">{translate("Датасеты ")}<small>{state.total}</small></h2><Button aria-label={translate("Новый датасет")} title={translate("Новый датасет")} disabled={!editable||busy} onClick={()=>setCreateOpen(true)}><Plus size={16}/></Button></header>
       <TextInput aria-label={translate("Поиск датасетов")} placeholder={translate("Поиск датасетов…")} value={query} onChange={e=>setQuery(e.currentTarget.value)}/>
       <ul id="datasets-list" aria-label={translate("Датасеты документа")} onKeyDown={listKeys}>{list.map(item=><li key={item.id}>
-        <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>{setRequestedTab(null);select(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}{state.dirtyIds.includes(item.id)?' •':''}</strong><small>{item.connectorId?translate("Remote · "):''}{item.fixtureBytes}{translate(" Б")}</small></span></Button>
+        <Button className="dataset-select" aria-pressed={state.selection===item.id} onClick={()=>{setRequestedTab(null);open(item.id);}}><Database size={16} aria-hidden="true"/><span><strong>{item.name}{state.dirtyIds.includes(item.id)?' •':''}</strong><small>{item.connectorId?translate("Remote · "):''}{item.fixtureBytes}{translate(" Б")}</small></span></Button>
         <GridMenu label={translate("Операции: ")+item.name} triggerClass="dataset-context-trigger">
           <Menu.Item disabled={!editable||busy} onClick={()=>props.rename(item.id)}><Pencil size={15} aria-hidden="true"/>{translate("Переименовать")}</Menu.Item>
           <Menu.Item disabled={busy} onClick={()=>showTab(item.id,'usages')}><Link2 size={15} aria-hidden="true"/>{translate("Использования")}</Menu.Item>
@@ -422,14 +436,12 @@ export function DatasetWorkspace(props:Props){
           <Menu.Separator className="dataset-menu-separator"/>
           <Menu.Item className="dataset-menu-destructive" disabled={!editable||busy} onClick={()=>props.remove(item.id,()=>showTab(item.id,'usages'))}><Trash2 size={15} aria-hidden="true"/>{translate("Удалить датасет")}</Menu.Item>
         </GridMenu>
-      </li>)}{state.orphanDrafts.filter(d=>d.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(d=><li key={d.id}><Button className="dataset-select" aria-pressed={state.selection===d.id} onClick={()=>select(d.id)}><Database size={16}/><span><strong>{d.name} •</strong><small>{translate("Удалённый датасет · локальный черновик")}</small></span></Button></li>)}</ul>
+      </li>)}{state.orphanDrafts.filter(d=>d.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(d=><li key={d.id}><Button className="dataset-select" aria-pressed={state.selection===d.id} onClick={()=>open(d.id)}><Database size={16}/><span><strong>{d.name} •</strong><small>{translate("Удалённый датасет · локальный черновик")}</small></span></Button></li>)}</ul>
       {!list.length&&<p className="dataset-empty">{query?translate("Нет результатов поиска."):translate("Датасетов пока нет.")}</p>}
-      <StatusMessage id="datasets-status">{state.status}</StatusMessage><InlineError id="datasets-error">{state.error}</InlineError>
-      <Button id="datasets-retry" hidden={!state.retry} onClick={props.reload}>{translate("Повторить загрузку датасетов")}</Button>
-      <Button id="dataset-command-retry" hidden={!props.pendingRetry} onClick={props.retryCommand}>{translate("Повторить операцию с датасетом")}</Button>
+      <DatasetFeedback props={props}/>
       {editable&&<small className="dataset-session-note">{translate("Черновики сохраняются при переключении в текущей сессии.")}</small>}
     </aside>
-    {state.selection&&(state.detail||state.draft)?<Editor key={state.selection} props={props} requestedTab={requestedTab?.id===state.selection&&state.detail?requestedTab:null}/>:<main className="dataset-empty-area"><Database size={36}/><h2>{state.total?translate("Выберите датасет"):translate("Создайте первый датасет")}</h2>{!state.total&&editable&&<Button disabled={busy} onClick={()=>setCreateOpen(true)}>{translate("Создать датасет")}</Button>}</main>}
+    {state.selection&&(state.detail||state.draft)?<Editor key={state.selection} props={props} showList={()=>setMobileList(true)} requestedTab={requestedTab?.id===state.selection&&state.detail?requestedTab:null}/>:<main className="dataset-empty-area"><Database size={36}/><h2>{state.total?translate("Выберите датасет"):translate("Создайте первый датасет")}</h2>{!state.total&&editable&&<Button disabled={busy} onClick={()=>setCreateOpen(true)}>{translate("Создать датасет")}</Button>}</main>}
     {createOpen&&<ImportDialog creating busy={busy} close={()=>setCreateOpen(false)} submit={props.create}/>}
   </div>;
 }

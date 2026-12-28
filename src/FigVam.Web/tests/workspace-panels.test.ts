@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { panelLayout } from '../src/features/editor/workspace-panels';
+import { panelLayout, withPanelCollapsed } from '../src/features/editor/workspace-panels';
 
 const preferences = {
   widths: { left: 640, right: 640 },
@@ -24,6 +24,22 @@ describe('workspace panel sizing', () => {
     const layout = panelLayout(1200, { ...preferences, desktop: { left: true, right: false } });
     expect(layout.widths.right).toBe(640);
     expect(layout.max.right).toBe(640);
+  });
+
+  it('uses exactly one narrow drawer without altering desktop preferences', () => {
+    const old={...preferences,compact:{left:false,right:false}};
+    for(const viewport of [320,390,768]){
+      expect(panelLayout(viewport,old).collapsed).toEqual({left:true,right:false});
+      const left=withPanelCollapsed(viewport,old,'left',value=>!value);
+      expect(panelLayout(viewport,left).collapsed).toEqual({left:false,right:true});
+      const right=withPanelCollapsed(viewport,left,'right',value=>!value);
+      expect(panelLayout(viewport,right).collapsed).toEqual({left:true,right:false});
+      const closed=withPanelCollapsed(viewport,right,'right',true);
+      expect(panelLayout(viewport,closed).collapsed).toEqual({left:true,right:true});
+      expect(panelLayout(1440,closed).collapsed).toEqual(preferences.desktop);
+      expect(closed.widths).toEqual(preferences.widths);
+    }
+    expect(panelLayout(769,old).collapsed).toEqual({left:false,right:false});
   });
 
   it('keeps compact overlay visibility independent of desktop and within viewport', () => {

@@ -202,7 +202,6 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   const panels=useWorkspacePanels();
   const {left:leftCollapsed,right:rightCollapsed}=panels.collapsed;
   const variantInInspector=state.hasScreen&&!authoring&&selectedScreenOnly&&!rightCollapsed&&rightTab==='design'&&!componentInspector;
-  const setLeftCollapsed=(value:boolean)=>panels.setCollapsed('left',value);
   const setRightCollapsed=(value:boolean)=>panels.setCollapsed('right',value);
   const [split,setSplit]=useState(42);
   const dragging=useRef(false),layersPage=useRef<HTMLDivElement>(null);
@@ -217,8 +216,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   function focusComponentInspector(select:()=>void,fromRow=true){
     const apply=()=>{
       setLeftTab('components');setRightTab('design');shell.inspectorTarget.publish('component');
-      if(fromRow||!matchMedia('(max-width: 640px)').matches)setRightCollapsed(false);
-      if(fromRow&&matchMedia('(max-width: 640px)').matches)setLeftCollapsed(true);
+      if(fromRow||!panels.drawer)setRightCollapsed(false);
       select();
     };
     if(rightTab==='prototype'&&!componentInspector&&!shell.beforePrototypeLeave(apply))return;
@@ -472,7 +470,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
             </div>
           </div>
         </aside>
-        <WorkspaceDivider side="left" collapsed={leftCollapsed} width={panels.widths.left} min={panels.min.left} max={panels.max.left}
+        <WorkspaceDivider side="left" collapsed={leftCollapsed} drawer={panels.drawer} width={panels.widths.left} min={panels.min.left} max={panels.max.left}
           resize={width=>panels.resize('left',width)} toggle={()=>panels.setCollapsed('left',value=>!value)}/>
         <section className="canvas design-canvas" aria-labelledby="canvas-title">
           {authoring&&<div className="component-authoring-bar"><Button type="button" onClick={shell.leaveAuthoring}>{translate("← Назад")}</Button> <strong>{authoring.sampleIndex!==undefined?translate("Collection template / "):translate("Components / ")}{authoring.name}</strong> {authoring.sampleIndex!==undefined?<label>{translate("Sample record ")}<input aria-label={translate("Sample record")} type="number" min={1} max={1000} value={authoring.sampleIndex+1} onChange={e=>shell.setAuthoringSample?.(Math.min(999,Math.max(0,Math.floor(Number(e.target.value)||1)-1)))}/></label>:<small>{translate("Исходное определение · ")}{authoring.depth>1?translate("Уровень ")+authoring.depth+' · ':''}{authoring.variantName??translate("Base")}</small>}</div>}
@@ -514,7 +512,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
           <views.propertyFields.canvasFeedback.Component/>
           </DockingSurface>
         </section>
-        <WorkspaceDivider side="right" collapsed={rightCollapsed} width={panels.widths.right} min={panels.min.right} max={panels.max.right}
+        <WorkspaceDivider side="right" collapsed={rightCollapsed} drawer={panels.drawer} width={panels.widths.right} min={panels.min.right} max={panels.max.right}
           resize={width=>panels.resize('right',width)} toggle={()=>panels.setCollapsed('right',value=>!value)}/>
         <aside id="workspace-inspector" className="properties-sidebar" aria-labelledby={componentInspector?'component-inspector-title':'inspector-title'}>
           {!componentInspector&&<TabBar entries={rightTabs} label={translate("Разделы инспектора")} selected={rightTab} select={selectRight}/>}

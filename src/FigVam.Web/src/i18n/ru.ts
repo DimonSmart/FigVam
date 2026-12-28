@@ -1,5 +1,6 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Коснитесь ячейки, чтобы открыть значение и тип.": "Коснитесь ячейки, чтобы открыть значение и тип.",
   "Прозрачность": "Прозрачность",
   "Δx {0}, Δy {1} px": "Δx {0}, Δy {1} px",
   "Не удалось прочитать изображение.": "Не удалось прочитать изображение.",
