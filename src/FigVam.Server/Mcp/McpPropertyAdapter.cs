@@ -17,7 +17,7 @@ public sealed class McpContractException(string code, string message,
 public static class McpPropertyAdapter
 {
     public static IReadOnlyDictionary<string, NodePropertyValue> ConvertProperties(INodeProfile profile,
-        string kind, IReadOnlyDictionary<string, JsonElement> properties)
+        string kind, IReadOnlyDictionary<string, JsonElement> properties, IReadOnlyDictionary<string, NodePropertyValue>? previous = null)
     {
         if (!profile.IsKnownKind(kind)) throw new McpContractException("UNSUPPORTED_NODE_KIND", "Unknown node kind.");
         var result = new Dictionary<string, NodePropertyValue>(StringComparer.Ordinal);
@@ -41,6 +41,7 @@ public static class McpPropertyAdapter
                     NodePropertyType.StyleReference => new NodeStyleValue(Reference(value, "styleId") ?? throw new FormatException()),
                     NodePropertyType.Shadow => Shadow(value),
                     NodePropertyType.LinearGradient => McpPropertyContracts.Read<NodeLinearGradientValue>(Untag(value, "linearGradient")),
+                    NodePropertyType.Path => McpPathData.Parse(value, previous?.GetValueOrDefault(name) as NodePathValue),
                     _ => throw new FormatException()
                 };
             }

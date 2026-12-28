@@ -10,6 +10,7 @@ import { planGridDrop, planTrackResize, gridTracks, gridValue, type GridAxis } f
 import type { NodeEdit } from '../features/editor/node-command';
 import { prioritizedSnap, selectionRoots, inheritedLock, type GridSettings } from './visual-geometry';
 import { availableHandles, handleAxes, resizeAxisAvailable, resizeBounds, type ResizeHandle, type ResizeCapabilities } from './resize-geometry';
+import {createPathEditor,type PathEditingState} from './path-editor';
 import { createSelectionOverlay } from './selection-overlay';
 
 type Axis = keyof Bounds;
@@ -18,7 +19,7 @@ type GeometryStyle = 'left' | 'top' | 'width' | 'height';
 interface GeometryCommand { nodeId: string; expectedParentId: string; expectedRevision: number; properties: Geometry }
 interface NodeEditorOptions {
   element(id: string): HTMLElement;
-  getContext(): { authoringRoot?:string|null;documentRole: string | null; revision: number | null; selection?: { id: string } | null;selectedIds?:readonly string[] };
+  getContext(): { screenId?:string|null;documentId?:string|null;authoringRoot?:string|null;authoringVariant?:string|null;variantId?:string|null;preview?:boolean;documentRole: string | null; revision: number | null; selection?: { id: string } | null;selectedIds?:readonly string[] };
   getModel(): CanvasModel | null;
   getScale(): number;
   getGrid(): GridSettings;
@@ -30,6 +31,7 @@ interface NodeEditorOptions {
   previewSplit?(id:string,ratio:number|null):void;
   previewGeometry?(id:string,properties:Geometry|null):void;
   setHint(hint:string):void;
+  onPathState?(state:PathEditingState|null):void;
   deleteSelected():void;
   editCollectionTemplate?(id:string):void;
   componentDrag?():string|null;
@@ -52,12 +54,13 @@ const arrows: Record<string, [number, number] | undefined> = {
 const geometryStyles: Record<Axis, GeometryStyle> = { x: 'left', y: 'top', width: 'width', height: 'height' };
 
 export function createCanvasNodeEditor({
-  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, previewGeometry=()=>{}, setHint, deleteSelected, editCollectionTemplate=()=>{}, componentDrag=()=>null, insertComponent=()=>false, finishComponentDrag=()=>{}
+  element, getContext, getModel, getScale, getGrid, selectLayer, selectRegion, editGeometry, editBatch, isEditPending, previewSplit=()=>{}, previewGeometry=()=>{}, setHint, onPathState=()=>{}, deleteSelected, editCollectionTemplate=()=>{}, componentDrag=()=>null, insertComponent=()=>false, finishComponentDrag=()=>{}
 }: NodeEditorOptions) {
   const listeners = new AbortController();
   const signal = listeners.signal;
   const viewport = element('viewport'), boundary = element('screen-boundary');
   const selectionOverlay=createSelectionOverlay(viewport);
+  const paths=createPathEditor({viewport,boundary,getContext,getModel,getScale,editBatch,isEditPending,setHint,onState:onPathState});
   let resizeLabel:string|undefined;
   let gesture: Gesture | null = null, selectedWrapper: HTMLElement | null = null;
   const marquee=document.createElement('div');marquee.className='canvas-marquee';marquee.hidden=true;viewport.append(marquee);
@@ -239,6 +242,7 @@ export function createCanvasNodeEditor({
   }
   function paintOverlay(){
     const model=getModel(),id=getContext().selection?.id;
+    if(paths.active){selectionOverlay.paint([],getScale());paths.paint();return;}
     const items=(model?getContext().selectedIds??(id?[id]:[]):[]).flatMap(selectedId=>{
       const wrapper=gridWrapper(selectedId),box=model?.boxes.get(selectedId);
       if(!wrapper||!box||box.clip&&(box.clip.width<=0||box.clip.height<=0))return [];
@@ -264,6 +268,7 @@ export function createCanvasNodeEditor({
     if(!gridGesture){gridOverlay.remove();const model=getModel(),parent=id?model?.nodes.get(id):undefined;if(model&&parent&&gridGeometry(model,parent))drawGrid(model,parent,!!selected&&writable()&&!isEditPending());}
     setHint(stack ? translate("Положение слоя задаёт стек. Размер можно изменить по доступным осям.") : '');
     if (selectedWrapper && selected && !stack && writable()) selectedWrapper.dataset.canvasEditable = '';
+    paths.sync();
     paintOverlay();
   }
 
@@ -586,9 +591,11 @@ export function createCanvasNodeEditor({
     if(!wrapper||!boundary.contains(wrapper)||wrapper.hasAttribute('data-template-visual'))return;
     const path=groupPath(wrapper),index=path.findIndex(item=>item.dataset.visualNode===getContext().selection?.id);
     const next=target((path[Math.max(0,index-1)]??wrapper).dataset.visualNode);
+    if(next?.node.kind==='Path'&&!paths.active){selectLayer(next.node,next.model.orderedNodes,'replace');if(paths.startEdit(next.node.id)){event.preventDefault();paintOverlay();return;}}
     if(path.length>1&&next){event.preventDefault();selectLayer(next.node,next.model.orderedNodes,'replace');}
   },{signal});
   viewport.addEventListener('pointerdown', event => {
+    if(paths.begin(event))return;
     const markerHandle=event.target instanceof Element?event.target.closest<SVGElement>('[data-resize-handle]'):null;
     const resize=markerHandle?.dataset.resizeHandle as ResizeHandle|undefined;
     if (!event.isPrimary || (event.button !== 0 && event.button !== 2) || event.altKey&&!resize || event.target instanceof Element&&event.target.closest('[data-guide-id]')) return;
@@ -648,6 +655,7 @@ export function createCanvasNodeEditor({
   }, { capture: true, signal });
 
   function track(event: PointerEvent) {
+    if(paths.move(event))return;
     if(trackSplit(event)||trackGrid(event))return;
     if(region?.pointer===event.pointerId){const b=regionBounds(event),v=viewport.getBoundingClientRect();if(b){marquee.hidden=false;Object.assign(marquee.style,{left:b.left-v.left+'px',top:b.top-v.top+'px',width:b.right-b.left+'px',height:b.bottom-b.top+'px'});}return;}
     if (gesture?.pointer !== event.pointerId) return;
@@ -676,6 +684,7 @@ export function createCanvasNodeEditor({
 
   viewport.addEventListener('pointermove', track, { signal });
   viewport.addEventListener('pointerup', event => {
+    if(paths.finish(event))return;
     track(event);
     if(splitGesture?.pointer===event.pointerId){finishSplit(true);return;}
     if(gridGesture?.pointer===event.pointerId){finishGrid(true);return;}
@@ -684,6 +693,7 @@ export function createCanvasNodeEditor({
   }, { signal });
   for (const type of ['pointercancel', 'lostpointercapture'] as const) {
     viewport.addEventListener(type, event => {
+      paths.onCancel(event);
       if(splitGesture?.pointer===event.pointerId)finishSplit(false);
       if(gridGesture?.pointer===event.pointerId)finishGrid(false);
       if(region?.pointer===event.pointerId)cancelRegion();
@@ -691,9 +701,10 @@ export function createCanvasNodeEditor({
     }, { signal });
   }
   viewport.addEventListener('wheel', event => {
-    if (gesture||region||gridGesture||splitGesture) event.preventDefault();
+    if (gesture||region||gridGesture||splitGesture||paths.dragging) event.preventDefault();
   }, { capture: true, passive: false, signal });
   viewport.addEventListener('keydown', event => {
+    if(paths.key(event)){paintOverlay();return;}
     if(event.target instanceof Element&&event.target.closest('[data-guide-id]'))return;
     if(event.key==='Escape'&&splitGesture){event.preventDefault();finishSplit(false);return;}
     if(event.key==='Escape'&&gridGesture){event.preventDefault();finishGrid(false);return;}
@@ -730,6 +741,6 @@ export function createCanvasNodeEditor({
     resizeLabel=undefined;paintOverlay();commit(edit);
   }, { capture: true, signal });
 
-  function cancelGesture(){cancel();cancelRegion();finishGrid(false);finishSplit(false);}
-  return { sync, paintOverlay, cancelGesture, dispose() { cancelGesture(); listeners.abort(); selectionOverlay.dispose();marquee.remove();gridOverlay.remove();componentDropMarker.remove(); } };
+  function cancelGesture(){paths.cancelGesture();cancel();cancelRegion();finishGrid(false);finishSplit(false);}
+  return { sync, paintOverlay, cancelGesture,startPen:()=>{const result=paths.startPen();paintOverlay();return result;},exitPathEditor:()=>{paths.exit();paintOverlay();},pathAction:(action:import('./path-editor').PathEditingAction)=>{paths.action(action);paintOverlay();}, dispose() { cancelGesture(); paths.dispose(); listeners.abort(); selectionOverlay.dispose();marquee.remove();gridOverlay.remove();componentDropMarker.remove(); } };
 }

@@ -4,6 +4,7 @@ using FigVam.Domain.Components;
 namespace FigVam.Application.Documents;
 
 public sealed record EditComponentContractCommand(Guid DocumentId, Guid CommandId, ComponentContractEdit Edit) : IDocumentCommand;
+public sealed record ConvertShapeToPathCommand(Guid DocumentId, Guid CommandId, Guid NodeId) : IDocumentCommand;
 public sealed record GroupEditCommand(Guid DocumentId, Guid CommandId, string Action, Guid GroupId, IReadOnlyList<Guid>? NodeIds = null, string? Name = null) : IDocumentCommand;
 public sealed record EditTabControlCommand(Guid DocumentId, Guid CommandId, Guid NodeId, TabControlDefinition Definition) : IDocumentCommand;
 public sealed record CopyDefaultControlTemplateCommand(Guid DocumentId, Guid CommandId, Guid NodeId, Guid ComponentId) : IDocumentCommand;
@@ -34,6 +35,10 @@ internal sealed partial class DocumentCommandOperations
             return apply(document, selected!);
         }, ct);
     }
+
+    public Task<CommandResult> HandleAsync(ConvertShapeToPathCommand command, DocumentActor actor, CancellationToken ct)
+        => Structural(command.DocumentId, command.CommandId, actor, (document, selected) =>
+            DocumentPathConversion.Apply(document, selected, command.NodeId), ct);
 
     public Task<CommandResult> HandleAsync(GroupEditCommand command, DocumentActor actor, CancellationToken ct)
         => Structural(command.DocumentId, command.CommandId, actor, (document, selected) =>

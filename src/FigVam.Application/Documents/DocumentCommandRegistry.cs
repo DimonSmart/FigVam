@@ -185,6 +185,8 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<DuplicateScreenCommand>("DuplicateScreen", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<ConvertShapeToPathCommand>("ConvertShapeToPath", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<GroupEditCommand>("GroupEdit", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch | DocumentCommandChannel.GroupBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<EditTabControlCommand>("EditTabControl", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,

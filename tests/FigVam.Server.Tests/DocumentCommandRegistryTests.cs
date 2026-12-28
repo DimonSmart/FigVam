@@ -65,7 +65,7 @@ public sealed class DocumentCommandRegistryTests
     {
         using var services = CreateMcpServices();
         var tools = new McpBatchTools(null!, null!, null!, services.GetRequiredService<McpToolCatalog>());
-        var methods = new[] { typeof(McpWriteTools), typeof(McpGroupTools), typeof(McpAssetTools), typeof(McpAuthoringTools) }
+        var methods = new[] { typeof(McpWriteTools), typeof(McpGroupTools), typeof(McpPathTools), typeof(McpAssetTools), typeof(McpAuthoringTools) }
             .SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Public))
             .Select(m => (Method: m, Tool: m.GetCustomAttribute<McpServerToolAttribute>()))
             .Where(item => item.Tool is not null && item.Tool.ReadOnly != true)

@@ -43,7 +43,10 @@ export interface DesignToken {
 export type TokenReference = { type: 'token'; tokenId: string };
 export interface GradientStop { position: number; color?: ColorChannels | null; tokenId?: string | null }
 export interface LinearGradientValue { type: 'linearGradient'; angle: number; stops: GradientStop[] }
-export type NodePropertyValue = TokenReference | ColorValue | ShadowValue | LinearGradientValue
+export interface PathPoint {x:number;y:number}
+export interface PathAnchor extends PathPoint {incoming?:PathPoint|null;outgoing?:PathPoint|null;smooth?:boolean}
+export interface PathValue {type:'path';closed:boolean;points:PathAnchor[]}
+export type NodePropertyValue = TokenReference | ColorValue | ShadowValue | LinearGradientValue | PathValue
   | { type: 'string' | 'enum'; value: string }
   | { type: 'number'; value: number }
   | { type: 'boolean'; value: boolean }

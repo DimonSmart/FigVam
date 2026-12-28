@@ -31,6 +31,7 @@ public static class DocumentStructuralEquality
                 a.Id == b.Id && a.Kind == b.Kind && a.Name == b.Name && a.SemanticKey == b.SemanticKey &&
                 Seq(a.ChildIds, b.ChildIds) && Map(a.Properties, b.Properties) && Map(a.DataBindings, b.DataBindings) && Map(a.PrototypeBindings, b.PrototypeBindings) &&
                 Equal(a.Repeater, b.Repeater) && Equal(a.TabControl, b.TabControl) && Equal(a.ControlTemplate, b.ControlTemplate),
+            (NodePathValue a, NodePathValue b) => a.Closed == b.Closed && Seq(a.Points, b.Points),
             (NodeLinearGradientValue a, NodeLinearGradientValue b) => a.Angle == b.Angle && Seq(a.Stops, b.Stops),
             (NodeDataBinding a, NodeDataBinding b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding) && Equal(a.Match, b.Match),
             (DataBinding a, DataBinding b) =>

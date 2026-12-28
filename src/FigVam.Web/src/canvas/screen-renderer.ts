@@ -1,6 +1,6 @@
 import { t as translate } from "../i18n/language";
 import { nodeTransform } from './node-transform';
-import { renderLine, renderIcon } from './graphics';
+import { renderLine, renderIcon, renderPath } from './graphics';
 import { bindNumericPart, numericPartInteraction, validNumeric, type NumericInteraction } from './numeric-interaction';
 import { bindRangePart, rangeInteraction } from './range-interaction';
 import { bindTab, tabInteraction } from './tab-interaction';
@@ -828,6 +828,18 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     if ((role === 'Ellipse' && node.disclosurePart?.role !== 'ColorField') || role === 'Image' && value('imageClip') === 'Ellipse') surface.style.borderRadius = '50%';
     else if (role === 'Image' && value('imageClip') !== 'RoundedRectangle') surface.style.borderRadius = '0';
+    if(role==='Path') {
+      const geometry=property('pathData');
+      if(geometry?.type==='path'){
+        const stroke=property('borderColor'),fill=property('backgroundColor'),width=property('borderWidth');
+        const thickness=scalar(width?.type==='token'?resolvePropertyToken(width,tokens,theme,kind.properties.borderWidth??{}).value:width);
+        const gradient=property('linearGradient');
+        const stops=gradient?.type==='linearGradient'?[...gradient.stops].sort((a,b)=>a.position-b.position).map(stop=>({position:stop.position,color:stop.tokenId?color({type:'token',tokenId:stop.tokenId},tokens,theme):stop.color?color({type:'color',...stop.color},tokens,theme):null})):[];
+        const usable=stops.flatMap(stop=>stop.color?[{position:stop.position,color:stop.color}]:[]);
+        surface.style.backgroundColor='transparent';surface.style.backgroundImage='none';surface.style.borderWidth='0';
+        surface.append(renderPath(box.bounds,geometry,{fill:fill?color(fill,tokens,theme)??'transparent':'transparent',stroke:stroke?color(stroke,tokens,theme)??'transparent':'transparent',thickness:finite(thickness)?(geometry.closed&&value('pathStrokeAlignment')==='Inside'?Math.min(thickness,box.bounds.width/2,box.bounds.height/2):thickness):0,pattern:string(value('borderPattern')),inside:value('pathStrokeAlignment')==='Inside',gradient:gradient?.type==='linearGradient'&&usable.length===stops.length?{angle:gradient.angle,stops:usable}:undefined}));
+      }
+    }
     if (role === 'Icon' || role === 'Line') {
       const strokeColor = property('strokeColor');
       const stroke = strokeColor ? color(strokeColor, tokens, theme) : null;

@@ -20942,8 +20942,8 @@ export interface components {
             type: components["schemas"]["NodePropertyType"];
         };
         /** @enum {unknown} */
-        NodePropertyType: "String" | "Number" | "Boolean" | "Asset" | "TokenReference" | "Enum" | "Color" | "StyleReference" | "Shadow" | "LinearGradient";
-        NodePropertyValue: components["schemas"]["NodePropertyValueNodeStringValue"] | components["schemas"]["NodePropertyValueNodeNumberValue"] | components["schemas"]["NodePropertyValueNodeBooleanValue"] | components["schemas"]["NodePropertyValueNodeAssetValue"] | components["schemas"]["NodePropertyValueNodeTokenValue"] | components["schemas"]["NodePropertyValueNodeStyleValue"] | components["schemas"]["NodePropertyValueNodeTypographyValue"] | components["schemas"]["NodePropertyValueNodeEnumValue"] | components["schemas"]["NodePropertyValueNodeColorValue"] | components["schemas"]["NodePropertyValueNodeShadowValue"] | components["schemas"]["NodePropertyValueNodeLinearGradientValue"];
+        NodePropertyType: "String" | "Number" | "Boolean" | "Asset" | "TokenReference" | "Enum" | "Color" | "StyleReference" | "Shadow" | "LinearGradient" | "Path";
+        NodePropertyValue: components["schemas"]["NodePropertyValueNodeStringValue"] | components["schemas"]["NodePropertyValueNodeNumberValue"] | components["schemas"]["NodePropertyValueNodeBooleanValue"] | components["schemas"]["NodePropertyValueNodeAssetValue"] | components["schemas"]["NodePropertyValueNodeTokenValue"] | components["schemas"]["NodePropertyValueNodeStyleValue"] | components["schemas"]["NodePropertyValueNodeTypographyValue"] | components["schemas"]["NodePropertyValueNodeEnumValue"] | components["schemas"]["NodePropertyValueNodeColorValue"] | components["schemas"]["NodePropertyValueNodeShadowValue"] | components["schemas"]["NodePropertyValueNodeLinearGradientValue"] | components["schemas"]["NodePropertyValueNodePathValue"];
         NodePropertyValueNodeAssetValue: {
             /** Format: uuid */
             assetId: string;
@@ -20987,6 +20987,12 @@ export interface components {
             type?: "number";
             /** Format: double */
             value: number | string;
+        };
+        NodePropertyValueNodePathValue: {
+            closed: boolean;
+            points: components["schemas"]["PathAnchor"][];
+            /** @enum {string} */
+            type?: "path";
         };
         NodePropertyValueNodeShadowValue: {
             /** Format: double */
@@ -21039,7 +21045,7 @@ export interface components {
             view?: null | components["schemas"]["CollectionView"];
         };
         /** @enum {unknown} */
-        NodeSemanticRole: "Container" | "Text" | "Button" | "TextInput" | "Image" | "Ellipse" | "Line" | "Icon";
+        NodeSemanticRole: "Container" | "Text" | "Button" | "TextInput" | "Image" | "Ellipse" | "Line" | "Icon" | "Path";
         NodeStructure: {
             childIds: string[];
             controlTemplate?: null | components["schemas"]["ControlTemplateConfiguration"];
@@ -21161,6 +21167,22 @@ export interface components {
             id: string;
             name?: string;
             screenIds: string[];
+        };
+        PathAnchor: {
+            incoming?: null | components["schemas"]["PathPoint"];
+            outgoing?: null | components["schemas"]["PathPoint"];
+            /** @default false */
+            smooth: boolean;
+            /** Format: double */
+            x: number | string;
+            /** Format: double */
+            y: number | string;
+        };
+        PathPoint: {
+            /** Format: double */
+            x: number | string;
+            /** Format: double */
+            y: number | string;
         };
         PlaygroundContextField: {
             definition: components["schemas"]["NodePropertyDefinition"];

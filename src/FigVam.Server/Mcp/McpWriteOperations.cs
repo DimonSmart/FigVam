@@ -149,6 +149,23 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             return await handler.HandleAsync(new AddNodeCommand(DocumentId, id, parentId, nodeId ?? Guid.NewGuid(), kind, values, name), Actor, ct);
         });
 
+    // Thin model-facing convenience wrappers; the general node operations own
+    // all normalization, validation, authorization, revision checks and receipts.
+    public Task<McpWriteOutcome> CreatePath(Guid parentId, string pathData, double? x = null, double? y = null,
+        double? width = null, double? height = null, double? borderWidth = null, string? borderColor = null,
+        Guid? nodeId = null, Guid? commandId = null, CancellationToken ct = default)
+    {
+        var properties = new Dictionary<string, JsonElement> { ["pathData"] = JsonSerializer.SerializeToElement(pathData) };
+        foreach (var (name, value) in new (string, double?)[] { ("x", x), ("y", y), ("width", width), ("height", height), ("borderWidth", borderWidth) })
+            if (value is not null) properties[name] = JsonSerializer.SerializeToElement(value.Value);
+        if (borderColor is not null) properties["borderColor"] = JsonSerializer.SerializeToElement(borderColor);
+        return CreateNode(parentId, "Path", properties, commandId, nodeId, ct: ct);
+    }
+
+    public Task<McpWriteOutcome> SetPath(Guid nodeId, string pathData, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
+        SetNodeProperties(nodeId, new Dictionary<string, JsonElement> { ["pathData"] = JsonSerializer.SerializeToElement(pathData) },
+            expectedRevision: expectedRevision, commandId: commandId, ct: ct);
+
     public Task<McpWriteOutcome> RenameNode(Guid nodeId, string name, Guid? commandId = null, CancellationToken ct = default) =>
         Run<SetNodeNameCommand>(commandId, "SET_NODE_NAME", id => handler.HandleAsync(new SetNodeNameCommand(DocumentId, id, nodeId, name), Actor, ct));
 
@@ -161,7 +178,7 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             var state = await State(ct);
             var node = state.Document.Nodes.FirstOrDefault(n => n.Id == nodeId) ??
                 throw new McpContractException("NODE_NOT_FOUND", "Node not found.");
-            var values = McpPropertyAdapter.ConvertProperties(Profile(state), node.Kind, properties);
+            var values = McpPropertyAdapter.ConvertProperties(Profile(state), node.Kind, properties, node.Properties);
             return await handler.HandleAsync(new SetNodePropertiesCommand(DocumentId, id, nodeId, values, expectedParentId, expectedRevision), Actor, ct);
         });
 
@@ -181,7 +198,9 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             var state = await State(ct);
             var node = state.Document.Nodes.FirstOrDefault(n => n.Id == nodeId) ??
                 throw new McpContractException("NODE_NOT_FOUND", "Node not found.");
-            var values = McpPropertyAdapter.ConvertProperties(Profile(state), node.Kind, properties);
+            var values = McpPropertyAdapter.ConvertProperties(Profile(state), node.Kind, properties,
+                node.Properties.SetItems(state.Document.Screens.FirstOrDefault(s => s.Id == screenId)?.Variants.FirstOrDefault(v => v.Id == variantId)?.Overrides
+                    .Where(o => o.NodeId == nodeId).Select(o => KeyValuePair.Create(o.Property, o.Value)) ?? []));
             return await handler.HandleAsync(new SetScreenVariantPropertiesCommand(DocumentId, id, screenId, variantId, nodeId, values, expectedRevision), Actor, ct);
         });
 

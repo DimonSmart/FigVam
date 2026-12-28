@@ -31,7 +31,8 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         int? requestedLimit = null, string[]? availableFilters = null, object? suggestedArguments = null)
     {
         var failed = response is null;
-        var value = JsonSerializer.SerializeToElement(response ?? new { status = "REJECTED", code, message = message ?? "The document operation was rejected." },
+        var projected = response is StructureResponse structure ? McpPathData.Project(structure, ResponseOptions) : null;
+        var value = JsonSerializer.SerializeToElement(projected ?? response ?? new { status = "REJECTED", code, message = message ?? "The document operation was rejected." },
             ResponseOptions);
         if (System.Text.Encoding.UTF8.GetByteCount(value.GetRawText()) > 256 * 1024)
         {

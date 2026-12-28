@@ -83,9 +83,19 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> DeleteScreen(Guid screenId, long expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.DeleteScreen(screenId, expectedRevision, commandId, ct));
 
-    [McpServerTool(Name = "create_node"), Description("Create a node with an optional display name and initial properties atomically. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema. For a composite Button, create the Button first and add decorative children using its node ID as parentId; Text is the fallback when there are no children. Independently interactive children are rejected.")]
+    [McpServerTool(Name = "create_node"), Description("Create a node atomically. name is an optional top-level argument, not a property. properties contains only node-kind properties; use get_node_schema for inputSchema. Accepts compact or canonical get_node property values. For a composite Button, create the Button first and add decorative children using its node ID as parentId; Text is the fallback when there are no children. Independently interactive children are rejected.")]
     public async Task<CallToolResult> CreateNode(Guid parentId, string kind, Dictionary<string, JsonElement>? properties = null, Guid? commandId = null, Guid? nodeId = null, string? name = null, CancellationToken ct = default) =>
         Format(await Operations.CreateNode(parentId, kind, properties, commandId, nodeId, name, ct));
+
+    [McpServerTool(Name = "create_path"), Description(McpPathData.CreateDescription)]
+    public async Task<CallToolResult> CreatePath(Guid parentId, string pathData, double? x = null, double? y = null,
+        double? width = null, double? height = null, double? borderWidth = null, string? borderColor = null,
+        Guid? nodeId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.CreatePath(parentId, pathData, x, y, width, height, borderWidth, borderColor, nodeId, commandId, ct));
+
+    [McpServerTool(Name = "set_path"), Description(McpPathData.SetDescription)]
+    public async Task<CallToolResult> SetPath(Guid nodeId, string pathData, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetPath(nodeId, pathData, expectedRevision, commandId, ct));
 
     [McpServerTool(Name = "rename_node"), Description("Set the display name of an existing node.")]
     public async Task<CallToolResult> RenameNode(Guid nodeId, string name, Guid? commandId = null, CancellationToken ct = default) =>

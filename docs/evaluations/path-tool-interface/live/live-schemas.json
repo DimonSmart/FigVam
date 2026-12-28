@@ -1,0 +1,689 @@
+{
+  "tools": {
+    "create_node": {
+      "name": "create_node",
+      "description": "Create a node with an optional display name and initial properties atomically. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema. For a composite Button, create the Button first and add decorative children using its node ID as parentId; Text is the fallback when there are no children. Independently interactive children are rejected.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "parentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "properties": {
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "nodeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commandId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "list_documents ID; required if multiple allowed."
+          },
+          "responseFormat": {
+            "type": "string",
+            "enum": [
+              "text",
+              "structured"
+            ],
+            "default": "structured",
+            "description": "JSON format; images remain."
+          }
+        },
+        "required": [
+          "parentId",
+          "kind"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "set_node_properties": {
+      "name": "set_node_properties",
+      "description": "Atomically set only the supplied node properties. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "properties": {
+            "type": "object"
+          },
+          "expectedParentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "commandId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "list_documents ID; required if multiple allowed."
+          },
+          "responseFormat": {
+            "type": "string",
+            "enum": [
+              "text",
+              "structured"
+            ],
+            "default": "structured",
+            "description": "JSON format; images remain."
+          }
+        },
+        "required": [
+          "nodeId",
+          "properties"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "get_node": {
+      "name": "get_node",
+      "description": "Read node kind, semanticKey (guided scenario tag), explicitly assigned properties and child IDs. Use set_node_semantic_key to assign or clear the tag. Use depth=0 for one node, fields (comma-separated name, kind, properties, childCount, parentId, tabControl, controlTemplate, semanticKey, dataBindings, repeater) and propertyNames to narrow output. Set includeResolvedProperties for effective properties and defaults.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null
+          },
+          "includeResolvedProperties": {
+            "type": "boolean",
+            "default": false
+          },
+          "theme": {
+            "description": "Theme for this read-only operation.",
+            "type": "string",
+            "enum": [
+              "Light",
+              "Dark"
+            ],
+            "default": "Light"
+          },
+          "depth": {
+            "type": "integer",
+            "default": 1
+          },
+          "fields": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "propertyNames": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "list_documents ID; required if multiple allowed."
+          },
+          "responseFormat": {
+            "type": "string",
+            "enum": [
+              "text",
+              "structured"
+            ],
+            "default": "structured",
+            "description": "JSON format; images remain."
+          }
+        },
+        "required": [
+          "nodeId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    "get_node_schema": {
+      "name": "get_node_schema",
+      "description": "Discover node properties for create_node/set_node_properties. Supply kind or kinds (batch). Default detail=summary: propertyGroups sections (optional kinds, properties array of descriptors with names, type and constraints); omitted kinds means all requested kinds. detail=compact adds defaultGroups (optional kinds, values map) and complex formats; detail=full returns exact JSON input schemas. Filter with properties or fields (properties, controlTemplate, functionalActions, behaviorBindings, dataBindings). Request fields=[dataBindings] for accepted Dataset JSON types and value conventions.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "kinds": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "default": null
+          },
+          "fields": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "properties": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "default": null
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "list_documents ID; required if multiple allowed."
+          },
+          "responseFormat": {
+            "type": "string",
+            "enum": [
+              "text",
+              "structured"
+            ],
+            "default": "structured",
+            "description": "JSON format; images remain."
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    "create_page": {
+      "name": "create_page",
+      "description": "Create a page with an optional display name.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commandId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "list_documents ID; required if multiple allowed."
+          },
+          "responseFormat": {
+            "type": "string",
+            "enum": [
+              "text",
+              "structured"
+            ],
+            "default": "structured",
+            "description": "JSON format; images remain."
+          }
+        },
+        "additionalProperties": false,
+        "required": []
+      }
+    },
+    "create_screen": {
+      "name": "create_screen",
+      "description": "Create a screen in a page with finite dimensions and an optional display name. New screen width and height must each be at least 32 logical UI units.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "pageId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "width": {
+            "type": "number",
+            "minimum": 32
+          },
+          "height": {
+            "type": "number",
+            "minimum": 32
+          },
+          "screenId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "commandId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "list_documents ID; required if multiple allowed."
+          },
+          "responseFormat": {
+            "type": "string",
+            "enum": [
+              "text",
+              "structured"
+            ],
+            "default": "structured",
+            "description": "JSON format; images remain."
+          }
+        },
+        "required": [
+          "pageId",
+          "width",
+          "height"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "render_screen": {
+      "name": "render_screen",
+      "description": "Render a screen or exact Preview session state as PNG. Optional viewportWidth selects responsive breakpoints; theme, revision and runtime overrides are also supported. Read-only; full input contract in get_tool_schema.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "screenId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null
+          },
+          "theme": {
+            "description": "Optional render-only theme; defaults to Light.",
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Light",
+                  "Dark"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "numericValues": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "number"
+            },
+            "default": null
+          },
+          "controlPartStates": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": null
+          },
+          "tabSelections": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "default": null
+          },
+          "tabHeaderStates": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "default": null
+          },
+          "partStates": {
+            "description": "Transient part states; use owning nodeId and role (optional for Button), plus tabId for Header. State is Default, Hover, Pressed, Focused or a comma-separated combination.",
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "array",
+                "maxItems": 128,
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "nodeId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "role": {
+                      "description": "Optional for Button; ClickSurface is its primary role.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "enum": [
+                            "AlphaSlider",
+                            "Apply",
+                            "CalendarDay",
+                            "Cancel",
+                            "ClearButton",
+                            "ClickSurface",
+                            "ColorField",
+                            "Decrement",
+                            "Header",
+                            "HexEditor",
+                            "HourOption",
+                            "HueSlider",
+                            "Increment",
+                            "InputEditor",
+                            "MinuteOption",
+                            "NextMonth",
+                            "OptionItem",
+                            "PresetSwatch",
+                            "PreviousMonth",
+                            "SliderSurface",
+                            "TimeOption",
+                            "TodayAction",
+                            "Trigger",
+                            "ValueEditor"
+                          ]
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "tabId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    },
+                    "state": {
+                      "type": "string"
+                    },
+                    "partKey": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "maxLength": 256
+                    },
+                    "surfaceId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "uuid"
+                    }
+                  },
+                  "required": [
+                    "nodeId",
+                    "state"
+                  ]
+                }
+              }
+            ]
+          },
+          "previewSessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null
+          },
+          "previewSessionVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null
+          },
+          "designDataPreview": {
+            "type": "boolean",
+            "default": false
+          },
+          "viewportWidth": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "default": null
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "list_documents ID; required if multiple allowed."
+          },
+          "responseFormat": {
+            "type": "string",
+            "enum": [
+              "text",
+              "structured"
+            ],
+            "default": "structured",
+            "description": "JSON format; images remain."
+          }
+        },
+        "required": [
+          "screenId"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": true
+      }
+    },
+    "convert_shape_to_path": {
+      "name": "convert_shape_to_path",
+      "description": "Convert an Ellipse, a Line without arrowheads, or an empty rectangular Frame to an editable Path, preserving its node ID, position, dimensions, and compatible appearance. Rejects conversions that would lose data or semantics.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "nodeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "commandId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "expectedRevision": {
+            "type": "integer"
+          },
+          "targetDocumentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "list_documents ID; required if multiple allowed."
+          },
+          "responseFormat": {
+            "type": "string",
+            "enum": [
+              "text",
+              "structured"
+            ],
+            "default": "structured",
+            "description": "JSON format; images remain."
+          }
+        },
+        "required": [
+          "nodeId",
+          "expectedRevision"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "pathData": {
+    "kind": "Path",
+    "semanticRole": "Path",
+    "canContainChildren": false,
+    "previewEvents": [
+      "Hover",
+      "Leave",
+      "ContextMenu"
+    ],
+    "supportsDemoValue": false,
+    "detail": "full",
+    "properties": {
+      "pathData": {
+        "type": "Path",
+        "defaultValue": {
+          "type": "path",
+          "closed": false,
+          "points": [
+            {
+              "x": 0,
+              "y": 0.75,
+              "smooth": false
+            },
+            {
+              "x": 0.5,
+              "y": 0.15,
+              "incoming": {
+                "x": 0.2,
+                "y": 0.15
+              },
+              "outgoing": {
+                "x": 0.8,
+                "y": 0.15
+              },
+              "smooth": true
+            },
+            {
+              "x": 1,
+              "y": 0.75,
+              "smooth": false
+            }
+          ]
+        },
+        "required": false,
+        "inputSchema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32768,
+          "description": "Use one absolute path in normalized node coordinates, with anchors in [0,1] and controls in [-8,9]. M x y = first anchor; L x y = straight to next anchor; C x1 y1 x2 y2 x y = cubic (first two pairs are control points, last pair is next anchor); Z = close to first anchor. Open paths must not use Z. During edit keep all unrequested coordinates and commands unchanged. Example: M 0 1 L 0.3 1 C 0.5 0 0.7 0 1 1. Each segment must include its command. For a curved closing segment, use C ending at the starting point before Z."
+        },
+        "hint": "Use one absolute path in normalized node coordinates, with anchors in [0,1] and controls in [-8,9]. M x y = first anchor; L x y = straight to next anchor; C x1 y1 x2 y2 x y = cubic (first two pairs are control points, last pair is next anchor); Z = close to first anchor. Open paths must not use Z. During edit keep all unrequested coordinates and commands unchanged. Example: M 0 1 L 0.3 1 C 0.5 0 0.7 0 1 1. Each segment must include its command. For a curved closing segment, use C ending at the starting point before Z."
+      }
+    }
+  }
+}

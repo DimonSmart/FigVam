@@ -1,4 +1,6 @@
 import catalog from 'virtual:figvam-lucide';
+import type {PathValue} from '../core/tokens/token-model';
+import {pathData} from './path-geometry';
 import type { Bounds } from './canvas-model';
 
 const ns = 'http://www.w3.org/2000/svg';
@@ -45,4 +47,27 @@ export function renderLine(bounds: Bounds, direction: string, stroke: string, th
   arrow(start,x1!,y1!,-ux,-uy);
   arrow(end,x2!,y2!,ux,uy);
   return svg;
+}
+
+export interface PathAppearance {fill:string;stroke:string;thickness:number;pattern:string;inside:boolean;gradient?:{angle:number;stops:{position:number;color:string}[]}}
+let pathId=0;
+export function renderPath(bounds:Bounds,geometry:PathValue,appearance:PathAppearance):SVGSVGElement {
+  const w=Math.max(.001,bounds.width),h=Math.max(.001,bounds.height);
+  const svg=svgElement('svg',{width:'100%',height:'100%',viewBox:`0 0 ${w} ${h}`,preserveAspectRatio:'none',overflow:'visible','data-path-geometry':''});
+  const id=`figvam-path-${++pathId}`;
+  const defs=svgElement('defs',{});svg.append(defs);
+  let fill=geometry.closed?appearance.fill:'none';
+  if(geometry.closed&&appearance.gradient){
+    const angle=appearance.gradient.angle*Math.PI/180,dx=Math.sin(angle),dy=-Math.cos(angle),extent=(Math.abs(dx)*w+Math.abs(dy)*h)/2;
+    const gradient=svgElement('linearGradient',{id:id+'-gradient',gradientUnits:'userSpaceOnUse',x1:w/2-dx*extent,y1:h/2-dy*extent,x2:w/2+dx*extent,y2:h/2+dy*extent});
+    for(const stop of appearance.gradient.stops)gradient.append(svgElement('stop',{offset:stop.position,'stop-color':stop.color}));
+    defs.append(gradient);fill=`url(#${id}-gradient)`;
+  }
+  const d=pathData(geometry,p=>({x:p.x*w,y:p.y*h})),inside=geometry.closed&&appearance.inside;
+  if(inside){const clip=svgElement('clipPath',{id:id+'-clip'});clip.append(svgElement('path',{d,'data-path-outline':''}));defs.append(clip);}
+  const shape=svgElement('path',{d,fill,stroke:appearance.stroke,'stroke-width':Math.max(0,appearance.thickness)*(inside?2:1),'vector-effect':'non-scaling-stroke','data-path-outline':''});
+  if(inside)shape.setAttribute('clip-path',`url(#${id}-clip)`);
+  if(appearance.pattern==='Dashed')shape.setAttribute('stroke-dasharray',`${appearance.thickness*4} ${appearance.thickness*2}`);
+  if(appearance.pattern==='Dotted'){shape.setAttribute('stroke-linecap','round');shape.setAttribute('stroke-dasharray',`0 ${appearance.thickness*2.5}`);}
+  svg.append(shape);return svg;
 }
