@@ -44,7 +44,7 @@ function PropertyRow({entry,displayLabel,placeholder,compact=false,compactValue=
     {entry.resetVariant&&<Button className="variant-override-reset" disabled={state.actionsDisabled} onClick={entry.resetVariant} aria-label={translate("Reset Override")} title={translate("Reset Override")}>{compact?<RotateCcw size={12}/>:translate("Reset Override")}</Button>}
   </div>;
   if(entry.gradient)return <section className="gradient-effects">{row}<Button type="button" hidden={!entry.gradient.toggle} disabled={state.actionsDisabled} onClick={entry.gradient.toggle}>{entry.gradient.active?translate("Удалить градиент"):translate("Добавить градиент")}</Button></section>;
-  return entry.shadow?<section className="shadow-effects">{row}<Button className="shadow-action" hidden={!entry.shadow.toggle} disabled={state.actionsDisabled} onClick={entry.shadow.toggle}>{entry.shadow.active?translate("Remove drop shadow"):translate("Add drop shadow")}</Button></section>:row;
+  return entry.shadow?<section className="shadow-effects">{row}<Button className="shadow-action" hidden={!entry.shadow.toggle} disabled={state.actionsDisabled} onClick={entry.shadow.toggle}>{name==='innerShadow'?(entry.shadow.active?translate("Удалить внутреннюю тень"):translate("Добавить внутреннюю тень")):(entry.shadow.active?translate("Remove drop shadow"):translate("Add drop shadow"))}</Button></section>:row;
 }
 export function PaddingEditor({fields}:{fields:ReadonlyMap<string,FieldPresentation>}){
   const root=useRef<HTMLElement>(null);

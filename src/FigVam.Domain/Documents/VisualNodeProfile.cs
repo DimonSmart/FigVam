@@ -262,6 +262,8 @@ public sealed class VisualNodeProfile : INodeProfile
         [
             ("asset", new(NodePropertyType.Asset)),
             ("fit", Options("Contain", "Cover", "Stretch")),
+            ("focalX", Number(0.5, 0, 1)),
+            ("focalY", Number(0.5, 0, 1)),
             ("altText", String("")),
             ("imageClip", Options("Rectangle", "RoundedRectangle", "Ellipse")),
             .. Corners(0)
@@ -310,7 +312,8 @@ public sealed class VisualNodeProfile : INodeProfile
     }).ToArray());
     private static NodePropertyDefinition TokenizedProperty(string name, NodePropertyDefinition old) => name switch
     {
-        "shadow" => old with { TokenType = TokenType.Shadow },
+        "shadow" or "innerShadow" => old with { TokenType = TokenType.Shadow },
+        "layerBlur" or "backgroundBlur" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Radius },
         "width" or "height" or "headerSize" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Size },
         "opacity" => old with { TokenType = TokenType.Number, TokenCategory = TokenCategory.Opacity },
         "paddingTop" or "paddingRight" or "paddingBottom" or "paddingLeft" or "gap" or "lineGap" or "gridColumnGap" or "gridRowGap" or "headerGap" or "headerPaddingTop" or "headerPaddingRight" or "headerPaddingBottom" or "headerPaddingLeft" => old with
@@ -507,6 +510,13 @@ public sealed class VisualNodeProfile : INodeProfile
             ("maxHeight", Length(MaxGeometry)),
             ("controlSlot", String("") with { DefaultValue = null, MaxLength = 256 }),
             ("opacity", Number(1, 0, 1)),
+            ("layerBlur", Number(0, 0, 256)),
+            ("blendMode", Options("Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
+                "SoftLight", "HardLight", "Difference", "Exclusion")),
+            .. (name is "Frame" or "Ellipse" ? new (string, NodePropertyDefinition)[] { ("backgroundBlur", Number(0, 0, 256)) } :
+                Array.Empty<(string, NodePropertyDefinition)>()),
+            .. (name is "Frame" or "Ellipse" or "Button" or "TextInput" ? new (string, NodePropertyDefinition)[] { ("innerShadow", new(NodePropertyType.Shadow)) } :
+                Array.Empty<(string, NodePropertyDefinition)>()),
             ("rotation", Number(0, -MaxGeometry, MaxGeometry)),
             ("rotationOrigin", Options("LayoutOrigin", "Center")),
             ("transformScale", Number(1, 0.000001, MaxGeometry)),

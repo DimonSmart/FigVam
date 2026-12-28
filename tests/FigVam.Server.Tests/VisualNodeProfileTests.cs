@@ -82,6 +82,14 @@ public sealed class VisualNodeProfileTests : IDisposable
         Valid("TextInput", "inputType", new NodeEnumValue("Password"));
         Invalid("INVALID_PROPERTY_VALUE", "TextInput", "inputType", new NodeEnumValue("Email"));
         Valid("Image", "fit", new NodeEnumValue("Cover"));
+        Valid("Image", "focalX", new NodeNumberValue(.75));
+        Invalid("INVALID_PROPERTY_VALUE", "Image", "focalY", new NodeNumberValue(1.1));
+        Valid("Frame", "backgroundBlur", new NodeNumberValue(12));
+        Valid("Frame", "layerBlur", new NodeNumberValue(256));
+        Invalid("INVALID_PROPERTY_VALUE", "Frame", "layerBlur", new NodeNumberValue(257));
+        Valid("Frame", "blendMode", new NodeEnumValue("Multiply"));
+        Invalid("UNSUPPORTED_PROPERTY", "Path", "backgroundBlur", new NodeNumberValue(1));
+
         Invalid("INVALID_PROPERTY_VALUE", "Frame", "width", new NodeNumberValue(-1));
         Invalid("INVALID_PROPERTY_VALUE", "Frame", "gap", new NodeNumberValue(double.NaN));
         Valid("Frame", "heightMode", new NodeEnumValue("Fill"));

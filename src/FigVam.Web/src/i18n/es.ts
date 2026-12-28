@@ -1,5 +1,13 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Внутренняя тень": "Sombra interior",
+  "Размытие слоя": "Desenfoque de capa",
+  "Размытие фона": "Desenfoque de fondo",
+  "Режим смешивания": "Modo de fusión",
+  "Фокус X (0–1)": "Foco X (0–1)",
+  "Фокус Y (0–1)": "Foco Y (0–1)",
+  "Удалить внутреннюю тень": "Quitar sombra interior",
+  "Добавить внутреннюю тень": "Añadir sombra interior",
   "Макс. строк (0 — без ограничения)": "Máx. líneas (0 = sin límite)",
   "Усечение текста": "Desbordamiento de texto",
   "Разрывать длинные слова": "Dividir palabras largas",

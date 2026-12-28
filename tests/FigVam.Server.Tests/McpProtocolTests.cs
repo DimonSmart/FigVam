@@ -1116,6 +1116,9 @@ public sealed class McpProtocolTests
             layout = "Free", paddingRight = new { tokenId = spacing }, shadow = new
                 { type = "shadow", offsetX = 0, offsetY = 8, blurRadius = 24, spreadRadius = 0,
                     color = new { type = "color", red = 15, green = 23, blue = 42, alpha = 28 } } });
+        await RoundTrip("Frame", new { layerBlur = 4, backgroundBlur = 12, blendMode = "Multiply",
+            innerShadow = new { offsetX = 0, offsetY = 2, blurRadius = 4, spreadRadius = 0, color = "#00000040" } });
+        await RoundTrip("Image", new { fit = "Cover", focalX = .75, focalY = .25, layerBlur = 2 });
         foreach (var overflow in new[] { "ScrollVertical", "ScrollHorizontal", "ScrollBoth" })
             foreach (var scrollbarVisibility in new[] { "Auto", "Always", "Hidden" })
                 await RoundTrip("Frame", new { overflow, scrollbarVisibility });
