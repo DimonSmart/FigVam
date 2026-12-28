@@ -10,6 +10,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Сохранить диапазон": "Guardar intervalo",
   "Удалить диапазон": "Eliminar intervalo",
   "Удалить диапазон и его переопределения": "Eliminar intervalo y sus cambios",
+  "Коснитесь ячейки, чтобы открыть значение и тип.": "Toca una celda para abrir su valor y tipo.",
   "Прозрачность": "Opacidad",
   "Δx {0}, Δy {1} px": "Δx {0}, Δy {1} px",
   "Не удалось прочитать изображение.": "No se pudo leer la imagen.",

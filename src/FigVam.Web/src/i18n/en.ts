@@ -10,6 +10,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Сохранить диапазон": "Save breakpoint",
   "Удалить диапазон": "Delete breakpoint",
   "Удалить диапазон и его переопределения": "Delete breakpoint and overrides",
+  "Коснитесь ячейки, чтобы открыть значение и тип.": "Tap a cell to open its value and type.",
   "Прозрачность": "Opacity",
   "Δx {0}, Δy {1} px": "Δx {0}, Δy {1} px",
   "Не удалось прочитать изображение.": "Could not read the image.",
