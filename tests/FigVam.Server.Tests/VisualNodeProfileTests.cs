@@ -278,4 +278,17 @@ public sealed class VisualNodeProfileTests : IDisposable
         if (Directory.Exists(directory))
             Directory.Delete(directory, recursive: true);
     }
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(4096, true)]
+    [InlineData(-1, false)]
+    [InlineData(1.5, false)]
+    [InlineData(4097, false)]
+    public void TextLineLimitsAcceptOnlyWholeNumbersInRange(double value, bool valid)
+    {
+        var profile = new VisualNodeProfile();
+        Assert.Equal(valid, NodePropertyValidator.Validate(profile, "Text", "maxLines", new NodeNumberValue(value)) is null);
+        Assert.NotNull(NodePropertyValidator.Validate(profile, "Button", "maxLines", new NodeNumberValue(value)));
+    }
 }
