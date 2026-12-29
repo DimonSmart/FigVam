@@ -1,0 +1,3 @@
+/* Named page rules apply to the printed sheet, not document nodes. UI selectors remain scoped in editor-shell.css. */
+@page graphA4 { size:A4 landscape; margin:10mm; }
+@page graphA3 { size:A3 landscape; margin:10mm; }

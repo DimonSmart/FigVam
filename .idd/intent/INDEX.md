@@ -72,3 +72,4 @@ opened.
 | IDD-0041 | Spec | Design Inspector | Read-only layout, ресурсные и визуальные диагностики в UI и MCP; явное покрытие. |
 | IDD-0042 | Spec | Заливки и эффекты | Типизированные упорядоченные коллекции, Fill-токены, совместимость и компактный MCP. |
 | IDD-0043 | Spec | Общие библиотеки | Неизменяемые публикации, локальные снимки и явное обновление версий |
+| IDD-0044 | Spec | Scenario transition overview | Read-only application graph with screen previews, conditional routes, layout presets and printing. |

@@ -5,21 +5,25 @@ import { array, page, requiredRecord, text } from '../api/decode';
 import type { components } from '../api/schema.generated';
 import { DocumentFontRegistry } from './document-font-registry';
 import { loadPreviewFonts } from './preview-fonts';
-import { readRenderModel, token, nodeProperty } from './render-model';
+import { readRenderModel, token, nodeProperty, kind } from './render-model';
+import { readScreenLayout } from './screen-layout';
+import { readScreenSourceNodes } from './screen-source-nodes';
 import { renderScreen, type RenderModel } from './screen-renderer';
 import type { DesignStyle } from '../features/styles/style-values';
 import type { Theme } from '../core/tokens/token-model';
 
 type Schema=components['schemas'];
 export interface VisualContext { documentId: string; revision: number; theme: Theme }
-export interface ComponentVisualData {
+export interface StaticVisualData {
   model: RenderModel;
+  diagnostics: readonly string[];
+  assetBlob(id:string,signal:AbortSignal):Promise<Blob>;
+}
+export interface ComponentVisualData extends StaticVisualData {
   parameters: Schema['ComponentVisualResponse']['parameters'];
   slotNames: Readonly<Record<string,string>>;
   slotVisualNodes: Readonly<Record<string,readonly string[]>>;
   contracts: readonly Schema['ControlTemplateContract'][];
-  diagnostics: readonly string[];
-  assetBlob(id:string,signal:AbortSignal):Promise<Blob>;
 }
 const cancelError=()=>new DOMException('Cancelled','AbortError');
 export function createComponentVisualLoader(request:ApiClient) {
@@ -128,6 +132,30 @@ export function createComponentVisualLoader(request:ApiClient) {
         return result;
     });
   }
+  const screenQueue=new VisualWorkQueue<StaticVisualData>(2);
+  function loadScreen(ctx:VisualContext,id:string,signal:AbortSignal):Promise<StaticVisualData>{
+    ensureContext(ctx);
+    const scope=lifetime.signal;
+    return screenQueue.enqueue(stamp+':'+ctx.theme+':'+id,1,AbortSignal.any([signal,scope]),async job=>{
+      const combined=AbortSignal.any([job,scope]);
+      const [layout,sharedData]=await Promise.all([
+        readScreenLayout(request,ctx.documentId,id,ctx.revision,{theme:ctx.theme},combined),
+        resources(ctx,scope)
+      ]);
+      const nodes=layout.renderNodes??await readScreenSourceNodes(request,ctx.documentId,id,ctx.revision,combined);
+      combined.throwIfAborted();
+      const overrides=new Map(layout.overrides.map(item=>[item.nodeId,item.properties]));
+      const model:RenderModel={screen:id,theme:ctx.theme,overrides,
+        nodes:new Map(nodes.map(node=>[node.id,{...node,properties:{...node.properties,...overrides.get(node.id)}}])),
+        boxes:new Map(layout.items.map(box=>[box.objectId,box])),
+        kinds:new Map(sharedData.kinds.map(value=>{const parsed=kind(value);return [parsed.kind,parsed] as const;})),
+        tokens:new Map(sharedData.tokens.map(value=>{const parsed=token(value);return [parsed.id,parsed] as const;})),
+        assets:new Map(sharedData.assets.map(value=>{const asset=requiredRecord(value);return [text(asset.id),asset] as const;})),
+        fontFamilies:sharedData.fontFamilies};
+      return {model,diagnostics:[...sharedData.diagnostics,...layout.diagnostics.map(item=>item.message)],
+        assetBlob:(assetId,consumer)=>assetBlob(ctx,assetId,sharedData.assets,consumer)};
+    });
+  }
   async function readParameters(ctx:VisualContext,id:string,variant:string|null,signal:AbortSignal){
     const params=new URLSearchParams({revision:String(ctx.revision)});
     if(variant)params.set('variantId',variant);
@@ -153,7 +181,7 @@ export function createComponentVisualLoader(request:ApiClient) {
   function readAsset(ctx:VisualContext,id:string,signal:AbortSignal){
     return request.readPng('/api/v1/documents/'+encodeURIComponent(ctx.documentId)+'/assets/'+encodeURIComponent(id)+'?revision='+ctx.revision,{},signal);
   }
-  return {load,reset,readParameters,readResourceInfo,readAsset};
+  return {load,loadScreen,reset,readParameters,readResourceInfo,readAsset};
 }
 export type ComponentVisualLoader=ReturnType<typeof createComponentVisualLoader>;
 
@@ -161,6 +189,23 @@ export type ComponentVisualLoader=ReturnType<typeof createComponentVisualLoader>
 // the same renderer as the editor; no document-specific controls are recreated.
 export async function mountComponentVisual(host:HTMLElement,data:ComponentVisualData,signal:AbortSignal){
   signal.throwIfAborted();
+  const {surface,content,diagnostics}=await mountStaticVisual(host,data,signal);
+  const bounds=visualBounds(surface);
+  const width=Math.max(1,bounds?bounds.right-bounds.left:1),height=Math.max(1,bounds?bounds.bottom-bounds.top:1);
+  content.style.width=width+'px';content.style.height=height+'px';
+  surface.style.left=-(bounds?.left??0)+'px';surface.style.top=-(bounds?.top??0)+'px';
+  return {width,height,content,empty:!bounds,diagnostics};
+}
+
+/** The graph uses the authored screen bounds, not the component paint bounds. */
+export async function mountStaticScreen(host:HTMLElement,data:StaticVisualData,width:number,height:number,signal:AbortSignal){
+  const {content,surface,diagnostics}=await mountStaticVisual(host,data,signal);
+  content.style.width=width+'px';content.style.height=height+'px';
+  surface.style.width=width+'px';surface.style.height=height+'px';
+  surface.style.overflow='hidden';
+  return diagnostics;
+}
+async function mountStaticVisual(host:HTMLElement,data:StaticVisualData,signal:AbortSignal){
   const diagnostics=new Set(data.diagnostics);
   const drawing=renderScreen(data.model,{preview:false,staticPresentation:true,report:(node,name,message)=>diagnostics.add((node.name||node.kind)+' · '+name+': '+message)});
   const surface=document.createElement('div');
@@ -182,11 +227,7 @@ export async function mountComponentVisual(host:HTMLElement,data:ComponentVisual
     finally{if(url)URL.revokeObjectURL(url);}
   }));
   signal.throwIfAborted();
-  const bounds=visualBounds(surface);
-  const width=Math.max(1,bounds?bounds.right-bounds.left:1),height=Math.max(1,bounds?bounds.bottom-bounds.top:1);
-  content.style.width=width+'px';content.style.height=height+'px';
-  surface.style.left=-(bounds?.left??0)+'px';surface.style.top=-(bounds?.top??0)+'px';
-  return {width,height,content,empty:!bounds,diagnostics:[...diagnostics]};
+  return {surface,content,diagnostics:[...diagnostics]};
 }
 
 // Measure the actual DOM produced by the common renderer. DOM rectangles include
