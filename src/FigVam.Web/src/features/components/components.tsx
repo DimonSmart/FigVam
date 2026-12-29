@@ -14,6 +14,7 @@ import { type LibraryEditorContext, type TemplateTarget } from './component-acti
 import { ComponentLifecyclePanel,type LifecycleMode,type ContractEdit } from './component-lifecycle';
 import { ComponentDetail } from './component-detail';
 import { ComponentPackagePanel } from './component-package-panel';
+import { SharedLibraryPanel } from './shared-library-panel';
 import { ComponentVisual } from './component-visual';
 import { createComponentVisualLoader, type ComponentVisualLoader, type VisualContext } from '../../canvas/component-visual';
 import type { Theme } from '../../core/tokens/token-model';
@@ -63,18 +64,18 @@ function ComponentRow(p:RowProps&{item:Summary}){
       onKeyDown={e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();setMenu(true);}if(e.key==='Escape')setMenu(false);}}>
     <ComponentVisual loader={p.loader} context={p.visualContext} id={item.id} visualKey={item.visualKey}/>
     <Button className="component-row-action" aria-label={item.name} title={item.name} aria-pressed={item.id===state.selection}
-      onClick={()=>p.select(item.id)} onDoubleClick={()=>p.openSource(item.id)}>
-      <span className="component-row-label"><span>{leafName(item.name)}</span><small>{item.templateKind ? translate("Шаблон · ")+item.templateKind : translate("Компонент")}</small></span>
+      onClick={()=>p.select(item.id)} onDoubleClick={()=>!item.libraryVersion&&p.openSource(item.id)}>
+      <span className="component-row-label"><span>{leafName(item.name)}</span><small>{item.libraryVersion ? item.libraryName+' · '+item.libraryVersion+' · '+translate("Только чтение") : item.templateKind ? translate("Шаблон · ")+item.templateKind : translate("Компонент")}</small></span>
     </Button>
     <Button className="component-menu-toggle" aria-label={translate("Действия: ")+item.name} aria-expanded={menu} onClick={()=>setMenu(value=>!value)}><MoreHorizontal size={14}/></Button>
     {menu&&<div className="component-context-menu" aria-label={translate("Действия ")+item.name}>
       <Button disabled={!p.editor.canInsert} onClick={()=>{setMenu(false);p.insert(item.id);}}>{translate("Вставить экземпляр")}</Button>
       {item.templateKind&&<Button onClick={()=>{setMenu(false);p.select(item.id);}}>{translate("Применить шаблон…")}</Button>}
       {p.openPlayground&&<Button onClick={()=>{setMenu(false);p.openPlayground?.(item.id,null,item.templateKind??null);}}>{translate("Открыть Playground")}</Button>}
-      <Button onClick={()=>{setMenu(false);p.openSource(item.id);}}>{translate("Редактировать исходный компонент")}</Button>
+      <Button disabled={!!item.libraryVersion} onClick={()=>{setMenu(false);p.openSource(item.id);}}>{translate("Редактировать исходный компонент")}</Button>
       <Button onClick={()=>{setMenu(false);p.findUsages(item.id);}}>{translate("Найти использования")}</Button>
       <Button disabled={!p.editor.canCreate} onClick={()=>{setMenu(false);p.openPackage(item.id);}}>{translate("Экспорт пакета…")}</Button>
-      {(['rename','group','description','replace','delete'] as const).map((mode,i)=><Button key={mode} disabled={!p.editor.canEdit} onClick={()=>{setMenu(false);p.openLifecycle(item.id,mode);}}>{[translate("Переименовать"),translate("Переместить в группу"),translate("Изменить описание"),translate("Заменить использования…"),translate("Удалить компонент…")][i]}</Button>)}
+      {(['rename','group','description','replace','delete'] as const).map((mode,i)=><Button key={mode} disabled={!p.editor.canEdit||!!item.libraryVersion} onClick={()=>{setMenu(false);p.openLifecycle(item.id,mode);}}>{[translate("Переименовать"),translate("Переместить в группу"),translate("Изменить описание"),translate("Заменить использования…"),translate("Удалить компонент…")][i]}</Button>)}
     </div>}
   </li>;
 }
@@ -101,7 +102,7 @@ function View(p: ViewProps) {
   const select=(id:string)=>focusInspector(()=>p.select(id));
   const [mode,setMode] = useState<ViewMode>(savedMode);
   const [lifecycle,setLifecycle]=useState<{id:string;mode:LifecycleMode}|null>(null);
-  const [packagePanel,setPackagePanel]=useState<{mode:'export'|'import';root?:string}|null>(null);
+  const [packagePanel,setPackagePanel]=useState<{mode:'export'|'import'|'publish'|'libraries';root?:string}|null>(null);
   useEffect(()=>{setLifecycle(null);setPackagePanel(null);},[p.resetKey]);
   const openLifecycle=(id:string,mode:LifecycleMode)=>focusInspector(()=>{p.select(id);setLifecycle({id,mode});});
   const [creating,setCreating]=useState(false),[name,setName]=useState(''),[description,setDescription]=useState(''),[width,setWidth]=useState('240'),[height,setHeight]=useState('160'),[fromSelection,setFromSelection]=useState(false),[saving,setSaving]=useState(false);
@@ -140,12 +141,15 @@ function View(p: ViewProps) {
             <Menu.Popup className="file-command-menu">
               <Menu.Item disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'import'})}>{translate("Импорт пакета…")}</Menu.Item>
               <Menu.Item disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'export'})}>{translate("Экспорт пакета…")}</Menu.Item>
+              <Menu.Item disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'publish'})}>{translate("Опубликовать библиотеку")}</Menu.Item>
+              <Menu.Item disabled={!p.packageContext} onClick={()=>setPackagePanel({mode:'libraries'})}>{translate("Общие библиотеки")}</Menu.Item>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
     </div>
-    {packagePanel&&p.packageContext&&<ComponentPackagePanel key={p.packageContext.documentId+':'+packagePanel.mode+':'+(packagePanel.root??'')} mode={packagePanel.mode} initialRoot={packagePanel.root} context={p.packageContext} editable={!!p.editor.canCreate} request={p.request} synchronize={p.synchronizePackage} close={()=>setPackagePanel(null)}/>}
+    {packagePanel?.mode==='libraries'&&p.packageContext&&<SharedLibraryPanel key={p.packageContext.documentId} context={p.packageContext} editable={!!p.editor.canCreate} request={p.request} synchronize={p.synchronizePackage} close={()=>setPackagePanel(null)}/>}
+    {packagePanel&&packagePanel.mode!=='libraries'&&p.packageContext&&<ComponentPackagePanel key={p.packageContext.documentId+':'+packagePanel.mode+':'+(packagePanel.root??'')} mode={packagePanel.mode} initialRoot={packagePanel.root} context={p.packageContext} editable={!!p.editor.canCreate} request={p.request} synchronize={p.synchronizePackage} close={()=>setPackagePanel(null)}/>}
     {creating&&<fieldset disabled={saving||!p.editor.canCreate}><legend>{translate("Новый компонент")}</legend>
       <label>{translate("Источник ")}<select value={fromSelection?'selection':'empty'} onChange={e=>setFromSelection(e.target.value==='selection')}><option value="empty">{translate("Пустой Frame")}</option><option value="selection" disabled={!count}>{translate("Выбранные слои (")}{count})</option></select></label>
       <label>{translate("Название ")}<input value={name} onChange={e=>setName(e.target.value)} maxLength={256}/></label>
@@ -185,7 +189,7 @@ function DefinitionInspector(p:ViewProps){
   return <ComponentDetail component={state.component} title={state.detailTitle} error={state.detailError}
       usages={state.usages} usageStatus={state.usageStatus} usageError={state.usageError} usageVisible={state.usageVisible}
       usageSummary={state.usageSummary} usageMode={state.usageMode} navigateUsage={p.navigateUsage} goBack={p.goBack} resourceName={p.resourceName}
-      loader={p.loader} visualContext={p.visualContext} editor={p.editor} templateKind={state.items.find(i=>i.id===state.selection)?.templateKind??null} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openPlayground={p.openPlayground} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} changeUsageMode={p.changeUsageMode}/>;
+      loader={p.loader} visualContext={p.visualContext} editor={p.editor} templateKind={state.items.find(i=>i.id===state.selection)?.templateKind??null} visualKey={state.items.find(i=>i.id===state.selection)?.visualKey??''} insert={()=>{if(state.selection)p.insert(state.selection);}} apply={p.apply} openPlayground={p.openPlayground} readOnlySource={!!state.items.find(i=>i.id===state.selection)?.libraryVersion} openSource={id=>p.openSource(id)} retry={p.loadDetail} showUsages={p.showUsages} changeUsageMode={p.changeUsageMode}/>;
 }
 
 /** The catalog and definition inspector are two views of one immutable model.

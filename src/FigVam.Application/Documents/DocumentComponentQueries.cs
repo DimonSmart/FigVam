@@ -5,7 +5,11 @@ using FigVam.Domain.Tokens;
 
 namespace FigVam.Application.Documents;
 
-public sealed record ComponentCatalogItem(Guid Id, string Name, string? TemplateKind, string VisualKey);
+public sealed record ComponentCatalogItem(Guid Id, string Name, string? TemplateKind, string VisualKey)
+{
+    public string? LibraryName { get; init; }
+    public string? LibraryVersion { get; init; }
+}
 public sealed record ComponentCatalogResponse(Guid DocumentId, long Revision, IReadOnlyList<ComponentCatalogItem> Items, int Offset, int Limit, int Total);
 public sealed record ComponentListResponse(Guid DocumentId, long Revision, IReadOnlyList<ComponentDefinition> Items, int Offset, int Limit, int Total);
 public sealed record ComponentResponse(Guid DocumentId, long Revision, ComponentDefinition Component)
@@ -63,11 +67,14 @@ public sealed class DocumentComponentQueries(IDocumentAuthorization authorizatio
             (kind is null or "all" || (kind == "template") == (index.TemplateKind(d) is not null)) &&
             (search is null || d.Name.Contains(search, StringComparison.OrdinalIgnoreCase) || d.Description.Contains(search, StringComparison.OrdinalIgnoreCase)))
             .OrderBy(d => d.Name, StringComparer.OrdinalIgnoreCase).ThenBy(d => d.Name, StringComparer.Ordinal).ThenBy(d => d.Id).ToArray();
+        var ownership = InstalledLibraries.Of(state.Document).SelectMany(l => l.IdentityMap.Values.Select(id => (id, l))).ToDictionary(p => p.id, p => p.l);
         var items = new List<ComponentCatalogItem>();
         foreach (var definition in definitions.Skip(offset).Take(limit))
         {
             ct.ThrowIfCancellationRequested();
-            items.Add(new(definition.Id, definition.Name, index.TemplateKind(definition), index.VisualKey(definition)));
+            var library = ownership.GetValueOrDefault(definition.Id);
+            items.Add(new(definition.Id, definition.Name, index.TemplateKind(definition), index.VisualKey(definition))
+                { LibraryName = library?.Name, LibraryVersion = library?.Version });
         }
         return new("OK", new(documentId, state.Revision, items, offset, limit, definitions.Length));
     }

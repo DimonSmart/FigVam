@@ -20,7 +20,7 @@ export interface DetailProps {
   loader:ComponentVisualLoader; visualContext:VisualContext|null; editor:LibraryEditorContext; templateKind:string|null; visualKey:string; insert():void; apply(target:TemplateTarget):void;
   usages: Usage[]; usageStatus: string; usageError: string; usageVisible: boolean;
   usageSummary:UsageSummary|null;usageMode:UsageMode;navigateUsage(usage:Usage):void;goBack?():void;
-  resourceName: ResourceName; openSource(id: string): void; openPlayground?(id:string,variant:string|null,templateKind:string|null):void; retry(): void;
+  resourceName: ResourceName; readOnlySource?:boolean; openSource(id: string): void; openPlayground?(id:string,variant:string|null,templateKind:string|null):void; retry(): void;
   showUsages(): void; changeUsageMode(mode:UsageMode):void;
 }
 export function ComponentDetail(p: DetailProps) {
@@ -81,7 +81,7 @@ function SelectedDetail(p: DetailProps) {
       <div className="component-detail-actions">
       <Button className="primary-action" disabled={!p.editor.canInsert} onClick={p.insert}>{translate("Вставить экземпляр")}</Button>
       <div className="component-secondary-actions">
-        <Button aria-label={translate("Редактировать исходный компонент")} title={translate("Редактировать исходный компонент")} onClick={()=>p.openSource(c.rootNodeId)}>{translate("Редактировать")}</Button>
+        <Button disabled={p.readOnlySource} aria-label={translate("Редактировать исходный компонент")} title={translate("Редактировать исходный компонент")} onClick={()=>p.openSource(c.rootNodeId)}>{translate("Редактировать")}</Button>
         {p.openPlayground&&<Button aria-label={translate("Открыть Playground")} title={translate("Открыть Playground")} onClick={()=>p.openPlayground?.(c.id,variant,p.templateKind)}>Playground</Button>}
       </div>
       {p.templateKind&&<>{targets.length>1&&<label>{translate("Назначение ")}<select value={chosen?.id??''} onChange={e=>setTarget(e.target.value)}>{targets.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></label>}<Button disabled={!p.editor.canEdit||!chosen} onClick={()=>{if(chosen)p.apply(chosen);}}>{translate("Применить шаблон")}</Button>{!chosen&&<small>{translate("Выберите совместимый контрол и назначение шаблона.")}</small>}</>}
@@ -107,7 +107,7 @@ function SelectedDetail(p: DetailProps) {
         </dl>{(parameterInfo?.error||resourceInfo?.partial||resourceResult?.key===resourceKey&&resourceResult.error)&&<><small>{translate("Не удалось загрузить часть сведений.")}</small><Button onClick={()=>{setParameterResult(null);setRetryCount(v=>v+1);}}>{translate("Повторить загрузку сведений")}</Button></>}{!c.parameters.length && <p>{translate("Параметров нет.")}</p>}
       </details>
       <details><summary>{translate("Области содержимого (")}{c.slots.length})</summary>
-        <ul id="component-slots">{c.slots.map(slot => <li key={slot.id}><Button aria-pressed={selectedSlot===slot.id} onClick={()=>setSelectedSlot(selectedSlot===slot.id?null:slot.id)}>{slot.name}</Button> <Button onClick={()=>p.openSource(slot.containerNodeId)}>{translate("Перейти к контейнеру")}</Button>{visual?.slotNames[slot.id]&&<small>{visual.slotNames[slot.id]}</small>}{selectedSlot===slot.id&&visual&&!visual.slotVisualNodes[slot.id]?.length&&<small>{translate("Контейнер не виден в этом варианте")}</small>}</li>)}</ul>
+        <ul id="component-slots">{c.slots.map(slot => <li key={slot.id}><Button aria-pressed={selectedSlot===slot.id} onClick={()=>setSelectedSlot(selectedSlot===slot.id?null:slot.id)}>{slot.name}</Button> <Button disabled={p.readOnlySource} onClick={()=>p.openSource(slot.containerNodeId)}>{translate("Перейти к контейнеру")}</Button>{visual?.slotNames[slot.id]&&<small>{visual.slotNames[slot.id]}</small>}{selectedSlot===slot.id&&visual&&!visual.slotVisualNodes[slot.id]?.length&&<small>{translate("Контейнер не виден в этом варианте")}</small>}</li>)}</ul>
         {!c.slots.length && <p>{translate("Областей содержимого нет.")}</p>}
       </details>
       <details><summary>{translate("Варианты (")}{c.variants.length})</summary>
