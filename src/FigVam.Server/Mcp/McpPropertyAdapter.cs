@@ -42,6 +42,8 @@ public static class McpPropertyAdapter
                     NodePropertyType.Shadow => Shadow(value),
                     NodePropertyType.LinearGradient => McpPropertyContracts.Read<NodeLinearGradientValue>(Untag(value, "linearGradient")),
                     NodePropertyType.Path => McpPathData.Parse(value, previous?.GetValueOrDefault(name) as NodePathValue),
+                    NodePropertyType.Fills => McpAppearanceInput.Fills(value),
+                    NodePropertyType.Effects => McpAppearanceInput.Effects(value),
                     _ => throw new FormatException()
                 };
             }
@@ -153,6 +155,7 @@ public static class McpPropertyAdapter
                 TokenType.FontWeight => new FontWeightValue(value.GetInt32()),
                 TokenType.Typography => Typography(value),
                 TokenType.Shadow => ShadowToken(value),
+                TokenType.Fill => McpAppearanceInput.FillToken(value),
                 _ => throw new FormatException()
             };
             return new LiteralTokenValue(literal);

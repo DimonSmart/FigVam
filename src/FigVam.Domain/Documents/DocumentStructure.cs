@@ -466,6 +466,11 @@ public static class DocumentStructureValidator
         errors.AddRange(DesignTokenValidator.Validate(document.Tokens).Select(e =>
             new StructureError(e.Code, e.TokenId, e.ReferenceId, e.Message, e.Field)
                 { TokenTheme = e.Theme, Expected = e.Expected, Actual = e.Actual }));
+        foreach (var token in document.Tokens)
+        foreach (var (theme, expression) in token.Values ?? new Dictionary<TokenTheme, TokenExpression>())
+            if (expression is LiteralTokenValue { Value: FillValue { Paint: ImagePaint image } } &&
+                !document.Assets.Any(a => a.Id == image.AssetId && DocumentAssetValidator.IsImageContentType(a.ContentType)))
+                errors.Add(new("missing-reference", token.Id, image.AssetId, "Fill image does not exist in this document.", "paint.assetId") { TokenTheme = theme });
         errors.AddRange(DesignStyleValidator.Validate(document, profile));
         Register(document.Id, "document");
         foreach (var page in document.Pages) Register(page.Id, "page");

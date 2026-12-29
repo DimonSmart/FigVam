@@ -35,6 +35,11 @@ public sealed class DocumentTokenExporter(IDocumentAuthorization authorization, 
         var root = new JsonObject();
         foreach (var token in tokens)
         {
+            if (token.Type == TokenType.Fill)
+            {
+                Error("unsupported-value", token, "DTCG export does not support FigVam Fill tokens; use a FigVam resource package to preserve paint and image dependencies.");
+                continue;
+            }
             var parts = token.Name.Split('.');
             if (!parts.All(ValidSegment))
             {

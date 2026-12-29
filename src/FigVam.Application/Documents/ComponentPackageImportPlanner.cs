@@ -119,9 +119,24 @@ public static class ComponentPackageImportPlanner
             LiteralTokenValue literal => literal with { Value = Token(literal.Value) },
             _ => throw new InvalidDataException("Unknown token expression.")
         };
+        FillPaint Paint(FillPaint paint) => paint switch
+        {
+            SolidPaint solid => solid with { ColorTokenId = Optional(solid.ColorTokenId) },
+            LinearPaint linear => linear with { Stops = linear.Stops.Select(stop => stop with { TokenId = Optional(stop.TokenId) }).ToArray() },
+            RadialPaint radial => radial with { Stops = radial.Stops.Select(stop => stop with { TokenId = Optional(stop.TokenId) }).ToArray() },
+            ImagePaint image => image with { AssetId = Map(image.AssetId) },
+            _ => throw new InvalidDataException("Unknown fill paint.")
+        };
+        AppearanceEffect Effect(AppearanceEffect effect) => effect switch
+        {
+            ShadowEffect shadow => shadow with { TokenId = Optional(shadow.TokenId) },
+            BlurEffect blur => blur with { TokenId = Optional(blur.TokenId) },
+            _ => throw new InvalidDataException("Unknown effect.")
+        };
         TokenValue Token(TokenValue value) => value switch
         {
             ShadowFieldsValue shadow => shadow with { Color = Expr(shadow.Color) },
+            FillValue fill => fill with { Paint = Paint(fill.Paint) },
             TypographyFieldsValue typography => typography with
             {
                 FontFamily = Expr(typography.FontFamily), FontSize = Expr(typography.FontSize),
@@ -136,6 +151,10 @@ public static class ComponentPackageImportPlanner
             NodeTokenValue token => token with { TokenId = Map(token.TokenId) },
             NodeStyleValue style => style with { StyleId = Map(style.StyleId) },
             NodeTypographyValue typography => typography with { Value = Token(typography.Value) },
+            NodeFillsValue fills => fills with { Layers = fills.Layers.Select(layer => layer with
+                { TokenId = Optional(layer.TokenId), Paint = layer.Paint is { } paint ? Paint(paint) : null }).ToArray() },
+            NodeEffectsValue effects => effects with { Layers = effects.Layers.Select(layer => layer with
+                { Effect = Effect(layer.Effect) }).ToArray() },
             NodeLinearGradientValue gradient => gradient with
             { Stops = gradient.Stops.Select(stop => stop with { TokenId = Optional(stop.TokenId) }).ToArray() },
             _ => value

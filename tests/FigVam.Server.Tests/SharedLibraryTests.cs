@@ -3,6 +3,7 @@ using System.Text;
 using FigVam.Application.Documents;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
+using FigVam.Domain.Tokens;
 using FigVam.Infrastructure.Documents;
 
 namespace FigVam.Server.Tests;
@@ -22,7 +23,8 @@ public sealed class SharedLibraryTests
             var service = new SharedLibraries(journal, journal, journal, journal, files,
                 new ComponentPackageExporter(journal, journal, journal, profile), profile, journal);
             var owner = new DocumentActor("owner");
-            var root = Guid.NewGuid(); var text = Guid.NewGuid(); var image = Guid.NewGuid();
+            var root = Guid.NewGuid(); var text = Guid.NewGuid();
+            var colorId = Guid.NewGuid(); var paintId = Guid.NewGuid(); var imagePaintId = Guid.NewGuid();
             var screen = Guid.NewGuid(); var parameter = Guid.NewGuid(); var assetId = Guid.NewGuid();
             var bytes = Encoding.UTF8.GetBytes("""<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#795548"/></svg>""");
             var asset = DocumentAssetContentFormat.Inspect(assetId, "image/svg+xml", bytes)!;
@@ -31,10 +33,17 @@ public sealed class SharedLibraryTests
             var definition = new ComponentDefinition(Guid.NewGuid(), "Card", "", root,
                 [new(parameter, "Title", ComponentParameterType.Text, new ComponentText("v1"))], [], [])
                 { Bindings = [new(parameter, text, "text")] };
+            DesignToken Token(Guid id, string name, TokenType type, TokenValue value) => new(id, name, type,
+                new Dictionary<TokenTheme, TokenExpression> { [TokenTheme.Light] = new LiteralTokenValue(value), [TokenTheme.Dark] = new LiteralTokenValue(value) });
+            // Resources reachable only through nested appearance values must be
+            // included and remapped in the immutable shared-library dependency closure.
             var source = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])], [new(screen, [root], new(640, 480))],
-                [Node(root, "Frame", [text, image]), Node(text, "Text", [], ("text", new NodeStringValue("v1"))),
-                Node(image, "Image", [], ("asset", new NodeAssetValue(assetId)))])
-                { Assets = [asset], ComponentDefinitions = [definition] };
+                [Node(root, "Frame", [text], ("fills", new NodeFillsValue([new(Guid.NewGuid(), TokenId: paintId), new(Guid.NewGuid(), TokenId: imagePaintId)]))),
+                 Node(text, "Text", [], ("text", new NodeStringValue("v1")))])
+                { Assets = [asset], ComponentDefinitions = [definition], Tokens =
+                    [Token(colorId, "Brand color", TokenType.Color, new ColorValue(0,0,255,128)),
+                     Token(paintId, "Brand fill", TokenType.Fill, new FillValue(new SolidPaint(ColorTokenId: colorId))),
+                     Token(imagePaintId, "Photo fill", TokenType.Fill, new FillValue(new ImagePaint(assetId)))] };
             var parent = Guid.NewGuid(); var targetScreen = Guid.NewGuid();
             var target = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [targetScreen])],
                 [new(targetScreen, [parent], new(640, 480))], [Node(parent, "Frame", [])]);
@@ -54,6 +63,13 @@ public sealed class SharedLibraryTests
             var owned = Assert.Single((await Read()).Document.InstalledLibraries!);
             var localDefinition = owned.IdentityMap[definition.Id]; var localParam = owned.IdentityMap[parameter];
             var localAsset = owned.IdentityMap[assetId];
+            var localPaint = owned.IdentityMap[paintId]; var localColor = owned.IdentityMap[colorId];
+            var localImagePaint = owned.IdentityMap[imagePaintId];
+            var installedDocument = (await Read()).Document;
+            var rootFills = Assert.IsType<NodeFillsValue>(installedDocument.Nodes.Single(n => n.Id == owned.IdentityMap[root]).Properties["fills"]);
+            Assert.Equal(new[] { localPaint, localImagePaint }, rootFills.Layers.Select(l => l.TokenId!.Value));
+            Assert.Equal(localColor, Assert.IsType<SolidPaint>(Assert.IsType<FillValue>(Assert.IsType<LiteralTokenValue>(installedDocument.Tokens.Single(t => t.Id == localPaint).Values[TokenTheme.Light]).Value).Paint).ColorTokenId);
+            Assert.Equal(localAsset, Assert.IsType<ImagePaint>(Assert.IsType<FillValue>(Assert.IsType<LiteralTokenValue>(installedDocument.Tokens.Single(t => t.Id == localImagePaint).Values[TokenTheme.Light]).Value).Paint).AssetId);
             Assert.Equal(bytes, await journal.ReadAssetContentAsync(target.Id, Assert.Single((await Read()).Document.Assets), default));
             var anchor = Guid.NewGuid();
             Assert.True((await handler.HandleAsync(new InsertComponentInstanceCommand(target.Id, Guid.NewGuid(), anchor, localDefinition, parent, 0), owner)).Accepted);
@@ -79,6 +95,9 @@ public sealed class SharedLibraryTests
             Assert.Equal(localDefinition, newOwned.IdentityMap[definition.Id]);
             Assert.Equal(localParam, newOwned.IdentityMap[parameter]);
             Assert.Equal(localAsset, newOwned.IdentityMap[assetId]);
+            Assert.Equal(localPaint, newOwned.IdentityMap[paintId]);
+            Assert.Equal(localImagePaint, newOwned.IdentityMap[imagePaintId]);
+            Assert.Equal(localColor, newOwned.IdentityMap[colorId]);
             Assert.Equal(new ComponentText("v2"), Assert.Single(Assert.Single((await Read()).Document.ComponentDefinitions).Parameters).DefaultValue);
             Assert.Equal(new ComponentText("Custom"), await Resolved());
             Assert.True((await handler.HandleAsync(new UndoDocumentCommand(target.Id, Guid.NewGuid()), owner)).Accepted);

@@ -17,6 +17,8 @@ namespace FigVam.Domain.Documents;
 [JsonDerivedType(typeof(NodeShadowValue), "shadow")]
 [JsonDerivedType(typeof(NodeLinearGradientValue), "linearGradient")]
 [JsonDerivedType(typeof(NodePathValue), "path")]
+[JsonDerivedType(typeof(NodeFillsValue), "fills")]
+[JsonDerivedType(typeof(NodeEffectsValue), "effects")]
 public abstract record NodePropertyValue;
 public sealed record NodeStringValue(string Value) : NodePropertyValue;
 public sealed record NodeNumberValue(double Value) : NodePropertyValue;
@@ -47,7 +49,11 @@ public sealed record NodeGradientStop([property: JsonRequired] double Position,
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record NodeLinearGradientValue([property: JsonRequired] double Angle,
     [property: JsonRequired] IReadOnlyList<NodeGradientStop> Stops) : NodePropertyValue;
-public enum NodePropertyType { String, Number, Boolean, Asset, TokenReference, Enum, Color, StyleReference, Shadow, LinearGradient, Path }
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record NodeFillsValue([property: JsonRequired] IReadOnlyList<FillLayer> Layers) : NodePropertyValue;
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record NodeEffectsValue([property: JsonRequired] IReadOnlyList<EffectLayer> Layers) : NodePropertyValue;
+public enum NodePropertyType { String, Number, Boolean, Asset, TokenReference, Enum, Color, StyleReference, Shadow, LinearGradient, Path, Fills, Effects }
 
 // The profile supplies target-specific restrictions and their diagnostic reasons.
 public sealed record NodePropertyDefinition(
@@ -94,6 +100,8 @@ public static class NodePropertyValidator
             (NodePropertyType.Shadow, NodeShadowValue) => true,
             (NodePropertyType.LinearGradient, NodeLinearGradientValue) => true,
             (NodePropertyType.Path, NodePathValue) => true,
+            (NodePropertyType.Fills, NodeFillsValue) => true,
+            (NodePropertyType.Effects, NodeEffectsValue) => true,
             (NodePropertyType.Number or NodePropertyType.Color or NodePropertyType.String or NodePropertyType.Enum or NodePropertyType.Shadow, NodeTokenValue)
                 => definition.TokenType is not null,
             (NodePropertyType.Enum, NodeNumberValue) => definition.NumericFontWeight,
@@ -110,6 +118,10 @@ public static class NodePropertyValidator
              gradient.Stops.Any(stop => stop is null || !InRange(stop.Position, 0, 1) ||
                  (stop.Color is null) == (stop.TokenId is null) || stop.TokenId == Guid.Empty)))
             return new("INVALID_PROPERTY_VALUE", "Gradient requires a finite angle and at least two stops with positions in [0, 1] and exactly one color or color token.");
+        if (value is NodeFillsValue fills && !AppearanceValidation.ValidFills(fills.Layers))
+            return new("INVALID_PROPERTY_VALUE", "Fills require up to 16 valid layers with unique IDs.");
+        if (value is NodeEffectsValue effects && !AppearanceValidation.ValidEffects(effects.Layers))
+            return new("INVALID_PROPERTY_VALUE", "Effects require up to 16 valid layers with unique IDs.");
         if (value is NodePathValue path && !path.IsValid())
             return new("INVALID_PROPERTY_VALUE", NodePathValue.ValidationHint);
         if (value is NodeShadowValue shadow && !IsValidShadow(shadow))
@@ -221,6 +233,33 @@ public static class NodePropertyValidator
         DocumentStructure document, DesignTokenResolver tokens, NodePropertyDefinition? definition,
         string property, NodePropertyValue value, TokenTheme? theme = null)
     {
+        (string Code, Guid Id, string Reason)? Token(Guid id, TokenType type, TokenCategory? category = null) =>
+            ValidateTokenReference(tokens, new(NodePropertyType.TokenReference, TokenType: type, TokenCategory: category),
+                property, new NodeTokenValue(id), theme);
+        (string Code, Guid Id, string Reason)? Paint(FillPaint paint)
+        {
+            foreach (var colorId in paint.ColorTokenIds())
+                if (Token(colorId, TokenType.Color) is { } invalid) return invalid;
+            if (paint is ImagePaint image && !document.Assets.Any(a => a.Id == image.AssetId && DocumentAssetValidator.IsImageContentType(a.ContentType)))
+                return ("missing-reference", image.AssetId, "Fill image does not exist in this document.");
+            return null;
+        }
+        if (value is NodeFillsValue fills)
+            foreach (var layer in fills.Layers)
+            {
+                if (layer.TokenId is { } id && Token(id, TokenType.Fill) is { } invalid) return invalid;
+                if (layer.Paint is { } paint && Paint(paint) is { } error) return error;
+            }
+        if (value is NodeEffectsValue effects)
+            foreach (var layer in effects.Layers)
+            {
+                if (layer.Effect is ShadowEffect { TokenId: { } shadow } && Token(shadow, TokenType.Shadow) is { } invalid)
+                    return invalid;
+                if (layer.Effect is BlurEffect { TokenId: { } blur } &&
+                    ValidateTokenReference(tokens, new(NodePropertyType.Number, TokenType: TokenType.Dimension, TokenCategory: TokenCategory.Radius)
+                        { Minimum = 0, Maximum = 256 }, property, new NodeTokenValue(blur), theme) is { } error)
+                    return error;
+            }
         if (value is NodeLinearGradientValue gradient)
         {
             foreach (var stop in gradient.Stops)

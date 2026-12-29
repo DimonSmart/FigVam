@@ -55,6 +55,7 @@ public sealed class DocumentResourceExporter(IDocumentAuthorization authorizatio
             {
                 TokenAlias a => new[] { a.TokenId },
                 LiteralTokenValue { Value: ShadowFieldsValue { Color: TokenAlias a } } => new[] { a.TokenId },
+                LiteralTokenValue { Value: FillValue fill } => fill.Paint.ColorTokenIds(),
                 LiteralTokenValue { Value: TypographyFieldsValue t } => new[] { t.FontFamily, t.FontSize, t.FontWeight, t.LineHeight, t.LetterSpacing }
                     .OfType<TokenAlias>().Select(x => x.TokenId),
                 _ => Enumerable.Empty<Guid>()
@@ -87,6 +88,8 @@ internal sealed class CssResourceWriter(DocumentStructure document)
     public string Write()
     {
         var output = new StringBuilder("/* FigVam portable-ui/4 resources. Explicit theme selection: data-figvam-theme. */\n");
+        if (document.Tokens.SelectMany(t => t.Values.Values).Any(v => v is LiteralTokenValue { Value: FillValue { Paint: ImagePaint } }))
+            output.Append("/* Image fills require --figvam-asset-<asset UUID without dashes>: url(...) supplied by the consumer. Use neutral paint metadata for fit and focal position. */\n");
         foreach (var theme in Enum.GetValues<TokenTheme>())
         {
             output.Append(theme == TokenTheme.Light ? ":root, [data-figvam-theme=\"Light\"] {\n"
@@ -224,6 +227,22 @@ internal sealed class CssResourceWriter(DocumentStructure document)
     private static string ShadowCss(double x, double y, double blur, double spread, string color) =>
         $"{Number(x)}px {Number(y)}px {Number(blur)}px {Number(spread)}px {color}";
 
+    private static string PaintCss(FillPaint paint)
+    {
+        static string Color(NodeColorValue? color, Guid? token) => token is { } id ? Var(id) :
+            color is { } c ? CssColor(c.Red, c.Green, c.Blue, c.Alpha) : "transparent";
+        static string Stops(IReadOnlyList<NodeGradientStop> stops) => string.Join(", ", stops.OrderBy(s => s.Position)
+            .Select(s => Color(s.Color, s.TokenId) + " " + Number(s.Position * 100) + "%"));
+        return paint switch
+        {
+            SolidPaint solid => Color(solid.Color, solid.ColorTokenId),
+            LinearPaint linear => "linear-gradient(" + Number(linear.Angle) + "deg, " + Stops(linear.Stops) + ")",
+            RadialPaint radial => "radial-gradient(at " + Number(radial.CenterX * 100) + "% " + Number(radial.CenterY * 100) + "%, " + Stops(radial.Stops) + ")",
+            ImagePaint image => "var(--figvam-asset-" + image.AssetId.ToString("N") + ")",
+            _ => throw new InvalidOperationException("Unsupported fill paint.")
+        };
+    }
+
     private static string Scalar(TokenExpression expression, TokenType type)
     {
         if (expression is TokenAlias alias) return Var(alias.TokenId);
@@ -231,6 +250,7 @@ internal sealed class CssResourceWriter(DocumentStructure document)
         return (type, literal.Value) switch
         {
             (TokenType.Color, ColorValue c) => CssColor(c.Red, c.Green, c.Blue, c.Alpha),
+            (TokenType.Fill, FillValue fill) => PaintCss(fill.Paint),
             (TokenType.Shadow, ShadowValue v) => ShadowCss(v.OffsetX, v.OffsetY, v.BlurRadius, v.SpreadRadius, CssColor(v.Color.Red, v.Color.Green, v.Color.Blue, v.Color.Alpha)),
             (TokenType.Shadow, ShadowFieldsValue v) => ShadowCss(v.OffsetX, v.OffsetY, v.BlurRadius, v.SpreadRadius, Scalar(v.Color, TokenType.Color)),
             (TokenType.Spacing, SpacingValue v) => Number(v.Value) + "px",
