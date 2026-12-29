@@ -255,7 +255,9 @@ public static class NodePropertyValidator
             {
                 if (layer.Effect is ShadowEffect { TokenId: { } shadow } && Token(shadow, TokenType.Shadow) is { } invalid)
                     return invalid;
-                if (layer.Effect is BlurEffect { TokenId: { } blur } && Token(blur, TokenType.Dimension, TokenCategory.Radius) is { } error)
+                if (layer.Effect is BlurEffect { TokenId: { } blur } &&
+                    ValidateTokenReference(tokens, new(NodePropertyType.Number, TokenType: TokenType.Dimension, TokenCategory: TokenCategory.Radius)
+                        { Minimum = 0, Maximum = 256 }, property, new NodeTokenValue(blur), theme) is { } error)
                     return error;
             }
         if (value is NodeLinearGradientValue gradient)

@@ -1,3 +1,4 @@
+import { AppearanceEditor } from './appearance-editor';
 import { t as translate } from "../i18n/language";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Link2, ArrowUpRight } from 'lucide-react';
@@ -139,6 +140,7 @@ export function GradientEditor(p:EditorProps&{spec:GradientSpec}){
 function ValueEditor(p:EditorProps){
   const {spec,raw,onEdit}=p,values=rawArray(raw),baseline=rawArray(p.baseline??spec.initial);
   switch(spec.kind){
+    case 'appearance':return <AppearanceEditor spec={spec} raw={raw} disabled={p.disabled} onEdit={onEdit}/>;
     case 'gradient':return <GradientEditor {...p} spec={spec}/>;
     case 'scalar':return <ScalarEditor {...p} spec={spec}/>;
     case 'color':return <ColorEditor {...p} spec={spec}/>;

@@ -1,3 +1,4 @@
+import { createAppearanceSpec, type LegacyProperty } from './appearance-value';
 import { t as translate } from "../i18n/language";
 import catalog from 'virtual:figvam-lucide';
 import type { ColorChannels, DesignToken, GradientStop, LinearGradientValue, NodePropertyValue, Resolution, ResolvableValue, ShadowValue, Theme, TokenMap } from '../core/tokens/token-model';
@@ -38,6 +39,7 @@ const labels:Record<string,string> = {
   enabled: translate("Доступность"), placeholder: translate("Подсказка"), value: translate("Демонстрационное значение"), multiline: translate("Многострочный режим"),
   placeholderColor: translate("Цвет подсказки"), focusBorderColor: translate("Цвет рамки при фокусе"), focusBorderWidth: translate("Толщина рамки при фокусе"),
   validationPattern: translate("Шаблон проверки (regex)"), inputType: translate("Тип ввода"), textStyle: translate("Стиль текста"), borderStyle: translate("Стиль рамки"),
+  fills:translate("Fill layers"), effects:translate("Effect layers"),
   typography: translate("Типографика"), shadow: translate("Drop shadow"), innerShadow: translate("Внутренняя тень"),
   layerBlur: translate("Размытие слоя"), backgroundBlur: translate("Размытие фона"), blendMode: translate("Режим смешивания"),
   focalX: translate("Фокус X (0–1)"), focalY: translate("Фокус Y (0–1)"),
@@ -87,7 +89,7 @@ export interface ReferenceSpec extends BaseSpec {
   kind:'reference';direct:ValueSpec;displayLabel:string;mode:string;theme:Theme;customDirect:boolean;
   getCompatible():DesignToken[];getToken(id:string):DesignToken|undefined;resolve(id:string):Resolution;validateChoices:boolean;
 }
-export type ValueSpec=ScalarSpec|ColorSpec|WeightSpec|ShadowSpec|TokenScalarSpec|CompositeSpec|ReferenceSpec|GradientSpec;
+export type ValueSpec=ReturnType<typeof createAppearanceSpec>|ScalarSpec|ColorSpec|WeightSpec|ShadowSpec|TokenScalarSpec|CompositeSpec|ReferenceSpec|GradientSpec;
 const invalid=(error:string,index=0):ValueValidation=>({error,index});
 const finite=(raw:RawValue|undefined,min=-Infinity,max=Infinity,integer=false):number|null=>{
   if(raw==null||typeof raw==='boolean'||Array.isArray(raw)||!String(raw).trim())return null;
@@ -246,8 +248,9 @@ export function createReferenceSpec(definition:ControlDefinition,model:{tokens:T
   };
 }
 
-export function createNodeValueSpec(name:string,definition:ControlDefinition,model:PropertyModel,value:NodePropertyValue|null|undefined,prefix:string):ValueSpec {
+export function createNodeValueSpec(name:string,definition:ControlDefinition,model:PropertyModel,value:NodePropertyValue|null|undefined,prefix:string,legacy?:LegacyProperty):ValueSpec {
   const initial=value??definition.defaultValue;
+  if(definition.type==='Fills'||definition.type==='Effects')return createAppearanceSpec(definition.type==='Fills'?'fills':'effects',model,initial,legacy);
   if(definition.type==='LinearGradient')return gradientSpec(initial?.type==='linearGradient'?initial:gradientPreset,model);
   const hasTokenChoice=definition.tokenType!=null&&definition.type!=='TokenReference';
   const directValue=hasTokenChoice&&initial?.type==='token'?definition.defaultValue:initial;

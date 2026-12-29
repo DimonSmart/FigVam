@@ -360,7 +360,10 @@ export function createVisualNodeEditor({
       const canClearImage=prefix==='visual-property'&&definition.type==='Asset'&&!definition.required&&
         !context.variantId&&!context.authoringVariant&&!boundParameter(node?.id,name);
       const canClearReference=canClearBorderStyle||canClearImage;
-      const signature=JSON.stringify([definition,choices,Boolean(state),context.theme,canClearReference]);
+      const legacyNames=name==='fills'?['linearGradient','backgroundColor']:name==='effects'?['shadow','innerShadow','layerBlur','backgroundBlur']:[];
+      const legacy=(property:string)=>values?.[property]??definitions?.[property]?.defaultValue;
+      const signature=JSON.stringify([definition,choices,Boolean(state),context.theme,canClearReference,legacyNames.map(legacy),
+        name==='fills'?[...model.assets.values()]:null]);
       const visual=prefix==='visual-property'&&node?getCanvasModel()?.nodes.get(node.id):undefined;
       const componentPlacement=visual&&visual.designComponentOwnerId===node?.id&&instanceInspectorFields.has(name)?visual?.properties[name]:undefined;
       const inherited=inheritedValue(name),initial=inherited??values?.[name]??componentPlacement;
@@ -368,7 +371,7 @@ export function createVisualNodeEditor({
       const previous=existing.get(name);
       let field:Field;
       if(!previous||previous.signature!==signature){
-        const spec=createNodeValueSpec(name,controlDefinition,model,initial,prefix);
+        const spec=createNodeValueSpec(name,controlDefinition,model,initial,prefix,legacy);
         if(prefix==='visual-property'&&definition.type==='StyleReference'&&spec.kind==='scalar')spec.manageStyle=true;
         if(canClearBorderStyle&&spec.kind==='scalar'&&spec.choices?.length)spec.placeholder=translate("Без стиля");
         if(prefix==='visual-property'&&definition.type==='Asset'&&spec.kind==='scalar'&&!canClearImage)spec.required=true;
@@ -490,7 +493,7 @@ export function createVisualNodeEditor({
           begin('remove-node-properties',{nodeId:node.id,properties:[name],expectedRevision:current.revision},inspector);
         };
         if(!context.variantId&&state&&node&&node.properties[name]!==undefined&&!localOverride&&
-          (['radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'].includes(name) ||
+          (['fills','effects','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'].includes(name) ||
             node.kind==='TextInput'&&['paddingTop','paddingRight','paddingBottom','paddingLeft','placeholderColor','focusBorderColor','focusBorderWidth','lineHeight'].includes(name)))entry.resetLocal=()=>{
           const current=getContext();if(current.variantId||!node||!canEdit(current.documentRole))return;
           begin('remove-node-properties',{nodeId:node.id,properties:[name],expectedRevision:current.revision},inspector);
