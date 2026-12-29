@@ -2638,4 +2638,5 @@ export const messages: Readonly<Record<string,string>> = {
   "Контур: перетаскивайте точки и ручки; клик по сегменту вставляет точку; Alt — независимая ручка; Esc — выйти.": "Path: drag anchors or handles; click segment to insert; Alt breaks alignment; Esc exits.",
   "Редактировать контур": "Edit path",
   "Двойной клик или Enter — редактировать контур.": "Double-click or Enter to edit the path.",
+  "Не удалось разрешить заливку.": "Could not resolve the fill.",
 };

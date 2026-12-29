@@ -1,3 +1,4 @@
+import {t} from '../i18n/language';
 import type { AppearanceEffect, EffectsValue, FillLayer, FillPaint, FillsValue, FillValue, NodePropertyValue, ResolvableValue, ShadowValue } from '../core/tokens/token-model';
 import { compatibleToken } from '../core/tokens/token-resolution';
 import type { PropertyModel, RawValue } from './property-control-contract';
@@ -40,11 +41,11 @@ export function createAppearanceSpec(mode:AppearanceMode,model:PropertyModel,val
   // Raw JSON is the inspector's private draft value. The UI never exposes it;
   // the existing typed property/command validation is still authoritative.
   const initial=value?.type===mode?JSON.stringify(value):mode==='fill'?JSON.stringify({type:'fill',paint:blankPaint()}):'';
-  return {kind:'appearance' as const,mode,model,legacy,choices,initial,count:1,label:mode==='fill'?'Paint':mode==='fills'?'Fill layers':'Effect layers',
+  return {kind:'appearance' as const,mode,model,legacy,choices,initial,count:1,label:mode==='fill'?t("Paint"):mode==='fills'?t("Fill layers"):t("Effect layers"),
     validate(raw:RawValue):{value?:AppearanceValue;error?:string;index?:number}{
       const data=readAppearance(raw);
-      if(!data||data.type!==mode)return {error:'Choose a paint or enable the layer collection.'};
-      if(data.type!=='fill'&&(!Array.isArray(data.layers)||data.layers.length>16))return {error:'Up to 16 layers are supported.'};
+      if(!data||data.type!==mode)return {error:t("Choose a paint or enable the layer collection.")};
+      if(data.type!=='fill'&&(!Array.isArray(data.layers)||data.layers.length>16))return {error:t("Up to 16 layers are supported.")};
       return {value:data};
     },
     resolvedRaw(result:{value:ResolvableValue|null}):RawValue{return result.value?.type===mode?JSON.stringify(result.value):initial;}

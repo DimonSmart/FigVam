@@ -1,10 +1,15 @@
 using System.Text.Json;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using ModelContextProtocol.Client;
+using ModelContextProtocol.Protocol;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Tokens;
 using FigVam.Server.Mcp;
 
 namespace FigVam.Server.Tests;
 
+[Collection(ProcessTestCollection.Name)]
 public sealed class AppearanceTests
 {
     [Fact]
@@ -66,5 +71,55 @@ public sealed class AppearanceTests
         Assert.NotEmpty(McpPropertyContracts.InputSchema(new(NodePropertyType.Fills)).ToJsonString());
         Assert.NotEmpty(McpPropertyContracts.InputSchema(new(NodePropertyType.Effects)).ToJsonString());
         Assert.NotEmpty(McpPropertyContracts.TokenInputSchema(TokenType.Fill).ToJsonString());
+    }
+    [Fact]
+    public async Task FillTokensAndLayersAreValidatedAndRoundTripThroughRealMcp()
+    {
+        using var key = RSA.Create(2048);
+        var config = ServerTestIdentity.Production(key);
+        await using var server = new ServerProcess(config);
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key));
+        var doc = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId = doc, name = "Appearance workflow" })).EnsureSuccessStatusCode();
+        using var grant = await user.GrantDocumentAsync(doc);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!), TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+        async Task<JsonElement> Call(string name, object? arguments = null, bool error = false)
+        {
+            var args = JsonSerializer.SerializeToElement(arguments ?? new { }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            var result = await mcp.CallToolAsync(name, args);
+            Assert.True((result.IsError == true) == error, name + ": " + result.StructuredContent?.GetRawText());
+            return result.StructuredContent!.Value;
+        }
+        var page = (await Call("create_page")).GetProperty("pageId").GetGuid();
+        var screen = (await Call("create_screen", new { pageId = page, width = 400, height = 300 })).GetProperty("screenId").GetGuid();
+        var color = (await Call("create_token", new { name = "brand.base", type = "Color", light = "#4466AA", dark = "#AACCFF" })).GetProperty("tokenId").GetGuid();
+        var paint = new { kind = "solid", colorTokenId = color };
+        var fill = (await Call("create_token", new { name = "brand.paint", type = "Fill", light = paint, dark = paint })).GetProperty("tokenId").GetGuid();
+        var node = (await Call("create_node", new { parentId = screen, kind = "Frame", properties = new { backgroundColor = "#000000", fills = new object[] { new { tokenId = fill }, new { kind = "solid", color = "#FFFF00" } }, effects = new object[] { new { kind = "shadow", offsetX = 0, offsetY = 4, blurRadius = 8, spreadRadius = 0, color = "#00000040" }, new { kind = "blur", radius = 3 } } } })).GetProperty("nodeId").GetGuid();
+        async Task<JsonElement> Read() => (await Call("get_node", new { nodeId = node })).GetProperty("items")[0].GetProperty("properties");
+        var props = await Read();
+        var first = props.GetProperty("fills");
+        Assert.Equal(fill, first.GetProperty("layers")[0].GetProperty("tokenId").GetGuid());
+        Assert.NotEqual(Guid.Empty, first.GetProperty("layers")[0].GetProperty("id").GetGuid());
+        await Call("set_node_properties", new { nodeId = node, properties = new { fills = first, effects = props.GetProperty("effects") } });
+        Assert.Equal(first.GetRawText(), (await Read()).GetProperty("fills").GetRawText());
+        var revision = (await Call("get_document")).GetProperty("revision").GetInt64();
+        await Call("set_node_properties", new { nodeId = node, properties = new { fills = new[] { new { kind = "solid", color = "#FF0000", colorTokenId = color } } } }, true);
+        Assert.Equal(revision, (await Call("get_document")).GetProperty("revision").GetInt64());
+        await Call("delete_token", new { tokenId = color, expectedRevision = revision }, true);
+        await Call("delete_token", new { tokenId = fill, expectedRevision = revision }, true);
+        Assert.Equal(revision, (await Call("get_document")).GetProperty("revision").GetInt64());
+        await Call("set_node_properties", new { nodeId = node, properties = new { fills = Array.Empty<object>() } });
+        Assert.Empty((await Read()).GetProperty("fills").GetProperty("layers").EnumerateArray());
+        await Call("undo_document", new { documentId = doc, commandId = Guid.NewGuid() });
+        Assert.Equal(first.GetRawText(), (await Read()).GetProperty("fills").GetRawText());
     }
 }

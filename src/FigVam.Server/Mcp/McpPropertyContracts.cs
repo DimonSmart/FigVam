@@ -175,15 +175,29 @@ internal static class McpPropertyContracts
         return schema;
     }
 
+    // A compact literal or an ID, never both. Optional null members remain compatible
+    // with the strict DTO readers; the selected alternative must be nonnull.
+    private static void ExactlyOne(JsonObject schema, string left, string right)
+    {
+        static JsonObject Present(string name) => new()
+        {
+            ["required"] = new JsonArray(name),
+            ["properties"] = new JsonObject { [name] = new JsonObject { ["not"] = new JsonObject { ["type"] = "null" } } }
+        };
+        schema["oneOf"] = new JsonArray(Present(left), Present(right));
+    }
+
     private static JsonObject CompactPaintSchema()
     {
         var solid = KindSchema<McpSolidPaintInput>("solid");
         solid["properties"]!["color"] = Choice(ColorSchema(), new JsonObject { ["type"] = "null" });
+        ExactlyOne(solid, "color", "colorTokenId");
         var linear = KindSchema<McpLinearPaintInput>("linear");
         var radial = KindSchema<McpRadialPaintInput>("radial");
         var image = KindSchema<McpImagePaintInput>("image");
         var stop = Schema<McpPaintStopInput>();
         stop["properties"]!["color"] = Choice(ColorSchema(), new JsonObject { ["type"] = "null" });
+        ExactlyOne(stop, "color", "tokenId");
         stop["properties"]!["position"]!["minimum"] = 0;
         stop["properties"]!["position"]!["maximum"] = 1;
         foreach (var paint in new[] { linear, radial })
@@ -219,6 +233,20 @@ internal static class McpPropertyContracts
         shadow["properties"]!["color"] = ColorSchema();
         var reference = KindSchema<McpShadowEffectReferenceInput>("shadow");
         var blur = KindSchema<McpBlurEffectInput>("blur");
+        ExactlyOne(blur, "radius", "tokenId");
+        foreach (var (name, min, max) in new[]
+        {
+            ("offsetX", -NodeShadowValue.MaxOffset, NodeShadowValue.MaxOffset),
+            ("offsetY", -NodeShadowValue.MaxOffset, NodeShadowValue.MaxOffset),
+            ("blurRadius", 0d, NodeShadowValue.MaxBlurRadius),
+            ("spreadRadius", -NodeShadowValue.MaxSpreadRadius, NodeShadowValue.MaxSpreadRadius)
+        })
+        {
+            shadow["properties"]![name]!["minimum"] = min;
+            shadow["properties"]![name]!["maximum"] = max;
+        }
+        blur["properties"]!["radius"]!["minimum"] = 0;
+        blur["properties"]!["radius"]!["maximum"] = 256;
         return LayersSchema([shadow, reference, blur]);
     }
 

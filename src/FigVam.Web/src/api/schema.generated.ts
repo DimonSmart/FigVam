@@ -18620,6 +18620,24 @@ export interface components {
             title: string;
             type: string;
         };
+        AppearanceEffect: components["schemas"]["AppearanceEffectShadowEffect"] | components["schemas"]["AppearanceEffectBlurEffect"];
+        AppearanceEffectBlurEffect: {
+            background: boolean;
+            /** @enum {string} */
+            kind?: "blur";
+            /** Format: double */
+            radius?: null | number | string;
+            /** Format: uuid */
+            tokenId?: null | string;
+        };
+        AppearanceEffectShadowEffect: {
+            inner: boolean;
+            /** @enum {string} */
+            kind?: "shadow";
+            shadow?: null | components["schemas"]["NodeShadowValue"];
+            /** Format: uuid */
+            tokenId?: null | string;
+        };
         BehaviorBinaryOperation: number;
         BehaviorBindingResponse: {
             /** Format: uuid */
@@ -20463,6 +20481,13 @@ export interface components {
             /** Format: uuid */
             variantId?: null | string;
         };
+        EffectLayer: {
+            effect: components["schemas"]["AppearanceEffect"];
+            /** @default true */
+            enabled: boolean;
+            /** Format: uuid */
+            id: string;
+        };
         EntityChangeOfComponentDefinition: {
             after: null | components["schemas"]["ComponentDefinition"];
             /** Format: int32 */
@@ -20647,6 +20672,59 @@ export interface components {
             fileDownloadName?: null | string;
             /** Format: date-time */
             lastModified?: null | string;
+        };
+        FillLayer: {
+            /** @default true */
+            enabled: boolean;
+            /** Format: uuid */
+            id: string;
+            paint?: null | components["schemas"]["FillPaint"];
+            /** Format: uuid */
+            tokenId?: null | string;
+        };
+        FillPaint: {
+            color?: null | components["schemas"]["NodeColorValue"];
+            /** Format: uuid */
+            colorTokenId?: null | string;
+            /** @enum {string} */
+            kind?: "solid";
+        } | {
+            /** Format: double */
+            angle: number | string;
+            /** @enum {string} */
+            kind?: "linear";
+            stops: components["schemas"]["NodeGradientStop"][];
+        } | {
+            /**
+             * Format: double
+             * @default 0.5
+             */
+            centerX: number | string;
+            /**
+             * Format: double
+             * @default 0.5
+             */
+            centerY: number | string;
+            /** @enum {string} */
+            kind?: "radial";
+            stops: components["schemas"]["NodeGradientStop"][];
+        } | {
+            /** Format: uuid */
+            assetId: string;
+            /** @default Cover */
+            fit: string;
+            /**
+             * Format: double
+             * @default 0.5
+             */
+            focalX: number | string;
+            /**
+             * Format: double
+             * @default 0.5
+             */
+            focalY: number | string;
+            /** @enum {string} */
+            kind?: "image";
         };
         FolderChange: {
             after: string[];
@@ -20870,7 +20948,19 @@ export interface components {
             after: string;
             before: string;
         };
-        NodeColorValue: unknown;
+        NodeColorValue: {
+            /**
+             * Format: uint8
+             * @default 255
+             */
+            alpha: number | string;
+            /** Format: uint8 */
+            blue: number | string;
+            /** Format: uint8 */
+            green: number | string;
+            /** Format: uint8 */
+            red: number | string;
+        };
         NodeDataBinding: {
             binding: components["schemas"]["DataBinding"];
             /** Format: uuid */
@@ -20942,8 +21032,8 @@ export interface components {
             type: components["schemas"]["NodePropertyType"];
         };
         /** @enum {unknown} */
-        NodePropertyType: "String" | "Number" | "Boolean" | "Asset" | "TokenReference" | "Enum" | "Color" | "StyleReference" | "Shadow" | "LinearGradient" | "Path";
-        NodePropertyValue: components["schemas"]["NodePropertyValueNodeStringValue"] | components["schemas"]["NodePropertyValueNodeNumberValue"] | components["schemas"]["NodePropertyValueNodeBooleanValue"] | components["schemas"]["NodePropertyValueNodeAssetValue"] | components["schemas"]["NodePropertyValueNodeTokenValue"] | components["schemas"]["NodePropertyValueNodeStyleValue"] | components["schemas"]["NodePropertyValueNodeTypographyValue"] | components["schemas"]["NodePropertyValueNodeEnumValue"] | components["schemas"]["NodePropertyValueNodeColorValue"] | components["schemas"]["NodePropertyValueNodeShadowValue"] | components["schemas"]["NodePropertyValueNodeLinearGradientValue"] | components["schemas"]["NodePropertyValueNodePathValue"];
+        NodePropertyType: "String" | "Number" | "Boolean" | "Asset" | "TokenReference" | "Enum" | "Color" | "StyleReference" | "Shadow" | "LinearGradient" | "Path" | "Fills" | "Effects";
+        NodePropertyValue: components["schemas"]["NodePropertyValueNodeStringValue"] | components["schemas"]["NodePropertyValueNodeNumberValue"] | components["schemas"]["NodePropertyValueNodeBooleanValue"] | components["schemas"]["NodePropertyValueNodeAssetValue"] | components["schemas"]["NodePropertyValueNodeTokenValue"] | components["schemas"]["NodePropertyValueNodeStyleValue"] | components["schemas"]["NodePropertyValueNodeTypographyValue"] | components["schemas"]["NodePropertyValueNodeEnumValue"] | components["schemas"]["NodePropertyValueNodeColorValue"] | components["schemas"]["NodePropertyValueNodeShadowValue"] | components["schemas"]["NodePropertyValueNodeLinearGradientValue"] | components["schemas"]["NodePropertyValueNodePathValue"] | components["schemas"]["NodePropertyValueNodeFillsValue"] | components["schemas"]["NodePropertyValueNodeEffectsValue"];
         NodePropertyValueNodeAssetValue: {
             /** Format: uuid */
             assetId: string;
@@ -20970,10 +21060,20 @@ export interface components {
             /** @enum {string} */
             type?: "color";
         };
+        NodePropertyValueNodeEffectsValue: {
+            layers: components["schemas"]["EffectLayer"][];
+            /** @enum {string} */
+            type?: "effects";
+        };
         NodePropertyValueNodeEnumValue: {
             /** @enum {string} */
             type?: "enum";
             value: string;
+        };
+        NodePropertyValueNodeFillsValue: {
+            layers: components["schemas"]["FillLayer"][];
+            /** @enum {string} */
+            type?: "fills";
         };
         NodePropertyValueNodeLinearGradientValue: {
             /** Format: double */
@@ -21046,6 +21146,17 @@ export interface components {
         };
         /** @enum {unknown} */
         NodeSemanticRole: "Container" | "Text" | "Button" | "TextInput" | "Image" | "Ellipse" | "Line" | "Icon" | "Path";
+        NodeShadowValue: {
+            /** Format: double */
+            blurRadius: number | string;
+            color: components["schemas"]["NodeColorValue"];
+            /** Format: double */
+            offsetX: number | string;
+            /** Format: double */
+            offsetY: number | string;
+            /** Format: double */
+            spreadRadius: number | string;
+        };
         NodeStructure: {
             childIds: string[];
             controlTemplate?: null | components["schemas"]["ControlTemplateConfiguration"];
@@ -22732,7 +22843,7 @@ export interface components {
             /** Format: int32 */
             total: number | string;
         };
-        TokenValue: components["schemas"]["TokenValueColorValue"] | components["schemas"]["TokenValueSpacingValue"] | components["schemas"]["TokenValueTypographyValue"] | components["schemas"]["TokenValueTypographyFieldsValue"] | components["schemas"]["TokenValueGeometryValue"] | components["schemas"]["TokenValueDimensionValue"] | components["schemas"]["TokenValueNumberValue"] | components["schemas"]["TokenValueFontFamilyValue"] | components["schemas"]["TokenValueFontWeightValue"] | components["schemas"]["TokenValueShadowValue"] | components["schemas"]["TokenValueShadowFieldsValue"];
+        TokenValue: components["schemas"]["TokenValueColorValue"] | components["schemas"]["TokenValueSpacingValue"] | components["schemas"]["TokenValueTypographyValue"] | components["schemas"]["TokenValueTypographyFieldsValue"] | components["schemas"]["TokenValueGeometryValue"] | components["schemas"]["TokenValueDimensionValue"] | components["schemas"]["TokenValueNumberValue"] | components["schemas"]["TokenValueFontFamilyValue"] | components["schemas"]["TokenValueFontWeightValue"] | components["schemas"]["TokenValueShadowValue"] | components["schemas"]["TokenValueShadowFieldsValue"] | components["schemas"]["TokenValueFillValue"];
         TokenValueColorValue: {
             /**
              * Format: uint8
@@ -22753,6 +22864,11 @@ export interface components {
             type?: "dimension";
             /** Format: double */
             value: number | string;
+        };
+        TokenValueFillValue: {
+            paint: components["schemas"]["FillPaint"];
+            /** @enum {string} */
+            type?: "fill";
         };
         TokenValueFontFamilyValue: {
             /** @enum {string} */

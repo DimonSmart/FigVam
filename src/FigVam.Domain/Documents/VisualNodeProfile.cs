@@ -512,8 +512,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("opacity", Number(1, 0, 1)),
             ("layerBlur", Number(0, 0, 256)),
             .. (name is "Frame" or "Ellipse" ? new (string, NodePropertyDefinition)[] {
-                ("fills", new(NodePropertyType.Fills)),
-                ("effects", new(NodePropertyType.Effects))
+                ("fills", new(NodePropertyType.Fills) { DiscoveryHint = "Replace the whole ordered fill list (topmost first, max 16). In set_node_properties use properties: {fills:[{kind:solid,color:#RRGGBB}]} or {fills:[{tokenId:existing Fill UUID}]}. Gradient stops use position 0..1 and color or tokenId; image uses assetId. Omit IDs for new layers. [] clears paint. Do not put type or layers directly in properties." }),
+                ("effects", new(NodePropertyType.Effects) { DiscoveryHint = "Replace the whole effect list (max 16). In set_node_properties use properties: {effects:[{kind:shadow,offsetX:0,offsetY:4,blurRadius:8,spreadRadius:0,color:#00000040}]} or {effects:[{kind:blur,radius:4}]}. inner:true makes an inner shadow; background:true makes a background blur. Use tokenId instead of literal parameters for Shadow or Radius tokens. Omit IDs for new layers. [] clears effects." })
             } : Array.Empty<(string, NodePropertyDefinition)>()),
             ("blendMode", Options("Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
                 "SoftLight", "HardLight", "Difference", "Exclusion")),

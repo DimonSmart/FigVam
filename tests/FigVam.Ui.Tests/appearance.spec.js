@@ -1,0 +1,47 @@
+const {test, expect, bearer} = require('./fixtures');
+const {show} = require('./ui-panels');
+const {randomUUID} = require('node:crypto');
+const headers = {Authorization:`Bearer ${bearer}`};
+const color=(red,green,blue,alpha=255)=>({red,green,blue,alpha});
+async function post(request,path,data){const response=await request.post(path,{headers,data});expect(response.ok(),`${path}: ${await response.text()}`).toBeTruthy();return response.json();}
+
+test('ordered fills in inspector preserve legacy paint and render atomically with reusable tokens', async({page,request})=>{
+ const doc=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),nodeId=randomUUID(),tokenId=randomUUID(),other=randomUUID();
+ const base=`/api/v1/documents/${doc}`;
+ const cmd=(name,data)=>post(request,`${base}/commands/${name}`,{commandId:randomUUID(),...data});
+ await post(request,'/api/v1/documents',{documentId:doc,name:'Appearance layers'});
+ await cmd('add-page',{pageId});
+ await cmd('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+ const light={type:'fill',paint:{kind:'solid',color:color(255,0,0)}};
+ const dark={type:'fill',paint:{kind:'solid',color:color(0,255,0)}};
+ await cmd('add-token',{tokenId,name:'Brand paint',type:9,values:{Light:{expression:'literal',value:light},Dark:{expression:'literal',value:dark}}});
+ await cmd('add-node',{nodeId,parentId:screenId,kind:'Frame',properties:{backgroundColor:{type:'color',...color(10,20,30)}}});
+ await cmd('add-node',{nodeId:other,parentId:screenId,kind:'Ellipse',properties:{x:{type:'number',value:300},fills:{type:'fills',layers:[{id:randomUUID(),enabled:true,tokenId}]}}});
+ await page.goto(`/documents/${doc}`);
+ await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+ await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+ await page.locator('#screens button.screen-select').first().click();
+ await show(page,'layers');
+ await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
+ const surface=page.locator(`[data-visual-node="${nodeId}"] > .visual-surface`);
+ await expect(surface).toHaveCSS('background-color','rgb(10, 20, 30)');
+ const inspector=page.locator('#visual-inspector');
+ await inspector.getByRole('button',{name:'Использовать слои заливки'}).click();
+ const stack=inspector.locator('.appearance-stack').filter({has:page.getByRole('button',{name:'Добавить заливку',exact:true})});
+ await expect(surface.locator('[data-fill-layer]')).toHaveCount(1);
+ await expect(surface.locator('[data-fill-layer]')).toHaveCSS('background-color','rgb(10, 20, 30)');
+ await stack.getByRole('button',{name:'Добавить заливку',exact:true}).click();
+ await expect(surface.locator('[data-fill-layer]')).toHaveCount(2);
+ const last=stack.locator('details').last();
+ if(!await last.getByLabel('Источник заливки').isVisible())await last.locator('summary').click();
+ await last.getByLabel('Источник заливки').selectOption(tokenId);
+ await expect(surface.locator('[data-fill-layer]').first()).toHaveCSS('background-color','rgb(255, 0, 0)');
+ await last.getByRole('button',{name:'Переместить слой вверх'}).click();
+ await expect(surface.locator('[data-fill-layer]').last()).toHaveCSS('background-color','rgb(255, 0, 0)');
+ const first=stack.locator('details').first();
+ if(!await first.getByRole('checkbox').isVisible())await first.locator('summary').click();
+ await first.getByRole('checkbox').uncheck();
+ await expect(surface.locator('[data-fill-layer]')).toHaveCount(1);
+ await expect(surface.locator('[data-fill-layer]')).toHaveCSS('background-color','rgb(10, 20, 30)');
+ await expect(page.locator(`[data-visual-node="${other}"] [data-fill-layer]`)).toHaveCSS('background-color','rgb(255, 0, 0)');
+});

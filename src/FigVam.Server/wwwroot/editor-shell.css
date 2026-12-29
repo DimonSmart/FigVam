@@ -2435,3 +2435,14 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 }
 
 }
+
+/* Compact, collapsible appearance layer fields in the existing inspector. */
+.app-shell .appearance-stack, .app-shell .appearance-stack fieldset { display:grid; gap:6px; min-width:0; max-width:100%; margin:0; padding:6px; border:1px solid var(--ui-border); border-radius:4px; }
+.app-shell .appearance-stack details { min-width:0; border-top:1px solid var(--ui-border); padding:4px 0; }
+.app-shell .appearance-stack details > summary { cursor:pointer; padding:3px 0; }
+.app-shell .appearance-stack details[open] > :not(summary) { margin-top:5px; }
+.app-shell .appearance-stack label { display:grid; gap:3px; min-width:0; }
+.app-shell .appearance-stack label:has(> input[type=checkbox]) { display:flex; align-items:center; }
+.app-shell .appearance-stack label > :is(select,input:not([type=checkbox])) { width:100%; min-width:0; }
+.app-shell .appearance-layer-actions { display:flex; gap:4px; }
+.app-shell .appearance-layer-actions button { min-width:24px; padding:2px 6px; }

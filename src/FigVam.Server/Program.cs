@@ -46,8 +46,32 @@ builder.Services.AddControllers().ConfigureApiBehaviorOptions(options =>
     options.SuppressMapClientErrors = true;
     options.InvalidModelStateResponseFactory = _ => new BadRequestObjectResult(ApiErrors.Create(400));
 });
-builder.Services.AddOpenApi("v1", options => options.AddDocumentTransformer((document, _, _) =>
+builder.Services.AddOpenApi("v1", options => options.AddDocumentTransformer(async (document, context, cancellationToken) =>
 {
+    // Repeated optional/required uses of the same polymorphic paint can cause
+    // ASP.NET to componentize only a reference. Request complete schemas from
+    // the framework's own generator, rather than maintaining a second DTO contract.
+    document.Components ??= new OpenApiComponents();
+    document.Components.Schemas ??= new Dictionary<string, IOpenApiSchema>();
+    var schemas = document.Components.Schemas;
+    var colorSchema = await context.GetOrCreateSchemaAsync(typeof(FigVam.Domain.Documents.NodeColorValue), cancellationToken: cancellationToken);
+    var stopSchema = await context.GetOrCreateSchemaAsync(typeof(FigVam.Domain.Documents.NodeGradientStop), cancellationToken: cancellationToken);
+    var paintSchema = await context.GetOrCreateSchemaAsync(typeof(FigVam.Domain.Documents.FillPaint), cancellationToken: cancellationToken);
+    // GetOrCreateSchemaAsync returns inline alternatives; a discriminator mapping
+    // to absent component refs would be invalid. Each alternative retains its enum.
+    paintSchema.Discriminator = null;
+    OpenApiSchema OptionalColor() => new() { OneOf = [new OpenApiSchema { Type = JsonSchemaType.Null },
+        new OpenApiSchemaReference(nameof(FigVam.Domain.Documents.NodeColorValue), document)] };
+    stopSchema.Properties!["color"] = OptionalColor();
+    foreach (var branch in paintSchema.AnyOf!.OfType<OpenApiSchema>())
+    {
+        if (branch.Properties?.TryGetValue("stops", out var stops) == true && stops is OpenApiSchema array)
+            array.Items = new OpenApiSchemaReference(nameof(FigVam.Domain.Documents.NodeGradientStop), document);
+        if (branch.Properties?.ContainsKey("color") == true) branch.Properties["color"] = OptionalColor();
+    }
+    schemas[nameof(FigVam.Domain.Documents.NodeColorValue)] = colorSchema;
+    schemas[nameof(FigVam.Domain.Documents.NodeGradientStop)] = stopSchema;
+    schemas[nameof(FigVam.Domain.Documents.FillPaint)] = paintSchema;
     document.Info.Title = "FigVam document API";
     document.Info.Description = "Document access and typed command API. Identity cookie sessions are required in the deployed application. " +
         "This is not the complete design API or a verified portable profile. Errors: " +
@@ -113,7 +137,6 @@ builder.Services.AddOpenApi("v1", options => options.AddDocumentTransformer((doc
                 if (method.ToString().Equals("GET", StringComparison.OrdinalIgnoreCase) && operation.Responses?.TryGetValue("200", out var success) == true)
                     operation.Responses!["200"] = new OpenApiResponse { Description = success.Description, Content = binaryContent };
             }
-    return Task.CompletedTask;
 }));
 // Allow local development UI tests to raise the read budget without changing production defaults.
 var readPermitLimit = builder.Environment.IsDevelopment()
