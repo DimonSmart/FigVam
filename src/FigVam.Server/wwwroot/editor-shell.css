@@ -2444,7 +2444,6 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .design-inspector-severity.warning { color:var(--ui-muted); }
 .design-inspector-severity.suggestion { color:var(--ui-accent); }
 
-}
 
 /* Compact, collapsible appearance layer fields in the existing inspector. */
 .app-shell .appearance-stack, .app-shell .appearance-stack fieldset { display:grid; gap:6px; min-width:0; max-width:100%; margin:0; padding:6px; border:1px solid var(--ui-border); border-radius:4px; }
@@ -2456,3 +2455,5 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .app-shell .appearance-stack label > :is(select,input:not([type=checkbox])) { width:100%; min-width:0; }
 .app-shell .appearance-layer-actions { display:flex; gap:4px; }
 .app-shell .appearance-layer-actions button { min-width:24px; padding:2px 6px; }
+
+}
