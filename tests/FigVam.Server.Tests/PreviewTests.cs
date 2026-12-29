@@ -70,4 +70,84 @@ public class PreviewTests
         Assert.Contains(errors, e => e.Code == "invalid-viewport");
         Assert.Throws<InvalidOperationException>(() => PreviewSession.Start(d));
     }
+
+    [Fact]
+    public void BackHistoryIsBoundedAndPresentationSurvivesBackAndReset()
+    {
+        var d = Definition();
+        var start = PreviewSession.Start(d);
+        var session = start;
+        for (var i = 0; i < 300; i++)
+            session = session.Select(session.Selection with { DatasetId = i % 2 == 0 ? d.DatasetIds[0] : null });
+        Assert.Equal(256, session.HistoryDepth());
+        var viewport = new PreviewViewport(420, 300);
+        session = session.WithPresentation(TokenTheme.Dark, viewport);
+        var reset = session.Reset();
+        Assert.Equal(TokenTheme.Dark, reset.Selection.Theme);
+        Assert.Equal(viewport, reset.Selection.Viewport);
+        Assert.False(reset.CanGoBack);
+        for (var i = 0; i < 256; i++)
+        {
+            Assert.True(session.CanGoBack);
+            session = session.Back();
+            Assert.Equal(TokenTheme.Dark, session.Selection.Theme);
+            Assert.Equal(viewport, session.Selection.Viewport);
+        }
+        Assert.False(session.CanGoBack);
+        Assert.Same(session, session.Back());
+        Assert.Equal(TokenTheme.Light, start.Selection.Theme);
+    }
+
+    [Fact]
+    public void SelectionAndSameScreenNavigationPreserveDistinctTransitionSemantics()
+    {
+        var d = Definition();
+        var screen = d.Screens[0].Id;
+        var node = d.Screens[0].NodeIds[0];
+        var popup = d.Screens[1].Id;
+        var variant = d.Variants[0].Id;
+        d = d with { Scenarios =
+        [
+            new(Guid.NewGuid(), screen, node, PreviewEvent.Click,
+                [new SetDemoValue(node, "base"), new OpenOverlay(popup) { Configuration = new() { Modal = false } }]),
+            new(Guid.NewGuid(), screen, node, PreviewEvent.Hover, [new Navigate(screen)])
+        ] };
+        var opened = PreviewSession.Start(d).Select(d.InitialSelection with { VariantId = variant }).Trigger(node, PreviewEvent.Click);
+        var surface = Assert.Single(opened.OverlayInstances).Id;
+        var selected = opened.Select(opened.Selection with { DatasetId = d.DatasetIds[0] });
+        Assert.Equal(surface, Assert.Single(selected.OverlayInstances).Id);
+        var navigated = selected.Trigger(node, PreviewEvent.Hover);
+        Assert.Empty(navigated.OverlayInstances);
+        Assert.Equal(variant, navigated.Selection.VariantId);
+        Assert.Equal(d.DatasetIds[0], navigated.Selection.DatasetId);
+        Assert.Equal("base", navigated.Values[node]);
+        Assert.Equal(surface, Assert.Single(navigated.Back().OverlayInstances).Id);
+        Assert.Equal(surface, Assert.Single(opened.OverlayInstances).Id);
+    }
+
+    [Fact]
+    public void ScreenDependenciesIncludeBothConditionalBranchesAndTransitiveOverlays()
+    {
+        var d = Definition();
+        var screen = d.Screens[0].Id;
+        var node = d.Screens[0].NodeIds[0];
+        var next = d.Screens[1].Id;
+        var nextNode = d.Screens[1].NodeIds[0];
+        var other = Guid.NewGuid(); var overlay = Guid.NewGuid(); var unused = Guid.NewGuid();
+        d = d with
+        {
+            Screens = [.. d.Screens, new(other, []), new(overlay, []), new(unused, [])],
+            Scenarios =
+            [
+                new(Guid.NewGuid(), screen, node, PreviewEvent.Click,
+                    [new ConditionalAction(new BehaviorLiteral(PrototypeValue.From(true)), [new Navigate(next)], [new Navigate(other)])]),
+                new(Guid.NewGuid(), next, nextNode, PreviewEvent.Hover, [new OpenOverlay(overlay)])
+            ]
+        };
+        var session = PreviewSession.Start(d);
+        Assert.True(session.DependentScreenIds().SetEquals([screen, next, other, overlay]));
+        var navigated = session.Trigger(node, PreviewEvent.Click);
+        Assert.Equal(next, navigated.Selection.ScreenId);
+        Assert.True(navigated.DependentScreenIds().SetEquals([screen, next, other, overlay]));
+    }
 }
