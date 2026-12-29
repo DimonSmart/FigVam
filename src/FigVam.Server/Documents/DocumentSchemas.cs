@@ -103,6 +103,8 @@ public static class DocumentSchemas
         [nameof(DeleteNodeRequest)] = typeof(DeleteNodeRequest),
         [nameof(MoveNodeRequest)] = typeof(MoveNodeRequest),
         [nameof(SetNodeNameRequest)] = typeof(SetNodeNameRequest),
+        [nameof(SetDesignIntentRequest)] = typeof(SetDesignIntentRequest),
+        [nameof(FigVam.Domain.Documents.DesignIntent)] = typeof(FigVam.Domain.Documents.DesignIntent),
         [nameof(SetNodeSemanticKeyRequest)] = typeof(SetNodeSemanticKeyRequest),
         [nameof(FigVam.Application.Documents.TokenExportResponse)] = typeof(FigVam.Application.Documents.TokenExportResponse),
         [nameof(FigVam.Application.Documents.TokenListResponse)] = typeof(FigVam.Application.Documents.TokenListResponse),

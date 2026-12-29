@@ -179,6 +179,8 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };
         return StatusCode(status, ApiErrors.Create(status, result.Code));
     }
+    [HttpGet("intents"), EndpointSummary("List nonempty authored design intents in the document or one screen")]
+    public Task<IActionResult> Intents(Guid documentId, [FromQuery] QueryOptions options, CancellationToken ct) => Read(documentId, "intents", null, options, ct);
     [HttpGet("nodes"), EndpointSummary("List document nodes")]
     public Task<IActionResult> Nodes(Guid documentId, [FromQuery] QueryOptions options, CancellationToken ct) => Read(documentId, "nodes", null, options, ct);
     [HttpGet("nodes/{nodeId}"), EndpointSummary("Read a node")]

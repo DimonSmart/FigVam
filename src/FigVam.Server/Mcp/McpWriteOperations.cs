@@ -169,6 +169,9 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
     public Task<McpWriteOutcome> RenameNode(Guid nodeId, string name, Guid? commandId = null, CancellationToken ct = default) =>
         Run<SetNodeNameCommand>(commandId, "SET_NODE_NAME", id => handler.HandleAsync(new SetNodeNameCommand(DocumentId, id, nodeId, name), Actor, ct));
 
+    public Task<McpWriteOutcome> SetDesignIntent(Guid targetId, string? userIntent, string? designRationale, long? expectedRevision, Guid? commandId = null, CancellationToken ct = default) =>
+        Run<SetDesignIntentCommand>(commandId, null, id => handler.HandleAsync(new SetDesignIntentCommand(DocumentId, id, targetId, userIntent, designRationale, expectedRevision), Actor, ct));
+
     public Task<McpWriteOutcome> SetNodeSemanticKey(Guid nodeId, string? semanticKey, Guid? commandId = null, CancellationToken ct = default) =>
         Run<SetNodeSemanticKeyCommand>(commandId, "SET_NODE_SEMANTIC_KEY", id => handler.HandleAsync(new SetNodeSemanticKeyCommand(DocumentId, id, nodeId, semanticKey), Actor, ct));
 

@@ -9826,6 +9826,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/commands/set-design-intent": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Replace or clear authored intent metadata on a document, screen, node or component */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetDesignIntentRequest"];
+                    "application/json": components["schemas"]["SetDesignIntentRequest"];
+                    "text/json": components["schemas"]["SetDesignIntentRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/commands/set-document-cover": {
         parameters: {
             query?: never;
@@ -14209,6 +14334,109 @@ export interface paths {
                 };
             };
         };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/intents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List nonempty authored design intents in the document or one screen */
+        get: {
+            parameters: {
+                query?: {
+                    Depth?: number | string;
+                    Fields?: string;
+                    Kind?: string;
+                    Limit?: number | string;
+                    NamePrefix?: string;
+                    Offset?: number | string;
+                    /** @description Committed document revision to read; omitted selects the current revision. */
+                    Revision?: number | string;
+                    ScreenId?: string;
+                    SemanticKey?: string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["StructureResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -20547,6 +20775,10 @@ export interface components {
             /** Format: int32 */
             warnings: number | string;
         };
+        DesignIntent: {
+            designRationale?: null | string;
+            userIntent?: null | string;
+        };
         DesignIssue: {
             bounds?: null | components["schemas"]["LayoutRect"];
             category: string;
@@ -21218,6 +21450,7 @@ export interface components {
             fonts?: components["schemas"]["EntityChangeOfDocumentFontFamily"][];
             guides?: components["schemas"]["EntityChangeOfDocumentGuide"][];
             installedLibraries?: components["schemas"]["EntityChangeOfInstalledLibrary"][];
+            intent?: null | components["schemas"]["IntentChange"];
             name: null | components["schemas"]["NameChange"];
             nodes: components["schemas"]["EntityChangeOfNodeStructure"][];
             pages: components["schemas"]["EntityChangeOfPageStructure"][];
@@ -21314,6 +21547,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             installedLibraries?: null | components["schemas"]["InstalledLibrary"][];
+            intent?: null | components["schemas"]["DesignIntent"];
             name: string;
             nodes: components["schemas"]["NodeStructure"][];
             pages: components["schemas"]["PageStructure"][];
@@ -21780,6 +22014,10 @@ export interface components {
             /** Format: int64 */
             revision: number | string;
         };
+        IntentChange: {
+            after: null | components["schemas"]["DesignIntent"];
+            before: null | components["schemas"]["DesignIntent"];
+        };
         InvitationListResponse: {
             enabled: boolean;
             invitations: components["schemas"]["InvitationSummary"][];
@@ -22183,6 +22421,7 @@ export interface components {
             };
             /** Format: uuid */
             id: string;
+            intent?: null | components["schemas"]["DesignIntent"];
             kind: string;
             name: string;
             properties: {
@@ -23344,6 +23583,7 @@ export interface components {
             guides?: components["schemas"]["ScreenGuide"][];
             /** Format: uuid */
             id: string;
+            intent?: null | components["schemas"]["DesignIntent"];
             name?: null | string;
             variants: components["schemas"]["ScreenVariant"][];
         };
@@ -23447,6 +23687,16 @@ export interface components {
             datasetId: string;
             /** Format: int64 */
             expectedRevision: number | string;
+        };
+        SetDesignIntentRequest: {
+            /** Format: uuid */
+            commandId: string;
+            designRationale?: null | string;
+            /** Format: int64 */
+            expectedRevision?: null | number | string;
+            /** Format: uuid */
+            targetId: string;
+            userIntent?: null | string;
         };
         SetDocumentCoverRequest: {
             /** Format: uuid */
@@ -23650,8 +23900,10 @@ export interface components {
             disclosurePart?: null | components["schemas"]["DisclosurePartOccurrence"];
             disclosureVisualPart?: null | components["schemas"]["DisclosureVisualPartOccurrence"];
             guides?: null | components["schemas"]["ScreenGuide"][];
+            hasUserIntent?: null | boolean;
             /** Format: uuid */
             id: string;
+            intent?: null | components["schemas"]["DesignIntent"];
             kind?: null | string;
             name?: null | string;
             numericPart?: null | components["schemas"]["NumericPartOccurrence"];

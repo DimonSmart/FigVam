@@ -16,7 +16,7 @@ public static class DocumentStructuralEquality
         return (left, right) switch
         {
             (DocumentStructure a, DocumentStructure b) =>
-                a.Id == b.Id && a.Name == b.Name && a.CoverAssetId == b.CoverAssetId && a.Profile == b.Profile &&
+                a.Id == b.Id && a.Name == b.Name && a.CoverAssetId == b.CoverAssetId && a.Intent == b.Intent && a.Profile == b.Profile &&
                 Seq(a.Pages, b.Pages) && Seq(a.Screens, b.Screens) && Seq(a.Nodes, b.Nodes) &&
                 Seq(ResourceFolders.Explicit(a, ResourceFolders.Tokens), ResourceFolders.Explicit(b, ResourceFolders.Tokens)) &&
                 Seq(ResourceFolders.Explicit(a, ResourceFolders.Images), ResourceFolders.Explicit(b, ResourceFolders.Images)) &&
@@ -28,10 +28,10 @@ public static class DocumentStructuralEquality
                 a.Version == b.Version && a.Sha256 == b.Sha256 && Map(a.IdentityMap, b.IdentityMap),
             (PageStructure a, PageStructure b) => a.Id == b.Id && a.Name == b.Name && Seq(a.ScreenIds, b.ScreenIds),
             (ScreenStructure a, ScreenStructure b) =>
-                a.Id == b.Id && a.Name == b.Name && a.Dimensions == b.Dimensions &&
+                a.Id == b.Id && a.Name == b.Name && a.Intent == b.Intent && a.Dimensions == b.Dimensions &&
                 Seq(a.ChildIds, b.ChildIds) && Seq(a.Variants, b.Variants) && Seq(a.Guides, b.Guides),
             (NodeStructure a, NodeStructure b) =>
-                a.Id == b.Id && a.Kind == b.Kind && a.Name == b.Name && a.SemanticKey == b.SemanticKey &&
+                a.Id == b.Id && a.Kind == b.Kind && a.Name == b.Name && a.SemanticKey == b.SemanticKey && a.Intent == b.Intent &&
                 Seq(a.ChildIds, b.ChildIds) && Map(a.Properties, b.Properties) && Map(a.DataBindings, b.DataBindings) && Map(a.PrototypeBindings, b.PrototypeBindings) &&
                 Equal(a.Repeater, b.Repeater) && Equal(a.TabControl, b.TabControl) && Equal(a.ControlTemplate, b.ControlTemplate),
             (NodePathValue a, NodePathValue b) => a.Closed == b.Closed && Seq(a.Points, b.Points),

@@ -33,6 +33,8 @@ public static class DocumentCommandRegistry
                 throw new InvalidOperationException("Duplicate document command registration: " + id);
         }
 
+        Register<SetDesignIntentCommand>("SetDesignIntent", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
+            CommandRevisionPolicy.Optional, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<EditScreenGuidesCommand>("EditScreenGuides", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<DeleteDocumentCommand>("DeleteDocument", DocumentCommandChannel.Single,

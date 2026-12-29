@@ -413,6 +413,13 @@ public static class ComponentOperations
             if (anchor.DataBindings.Any(b => definitionRoot.DataBindings.TryGetValue(b.Key, out var existing) && existing != b.Value))
                 throw new InvalidOperationException("Detaching would overwrite a data binding on the source root.");
             var supplied = instance.SlotContent.Values.SelectMany(c => c).ToHashSet();
+            static DesignIntent? MergeIntent(DesignIntent? source, DesignIntent? local)
+            {
+                static string? Join(string? a, string? b) => a is null ? b : b is null || a == b ? a : a + "\n" + b;
+                var intent = DesignIntent.Create(Join(source?.UserIntent, local?.UserIntent), Join(source?.DesignRationale, local?.DesignRationale));
+                if (!DesignIntent.IsValid(intent)) throw new InvalidOperationException("Resolve the component and instance intent notes before detaching.");
+                return intent;
+            }
             var copies = definitionNodes.Select(n =>
             {
                 var children = n.ChildIds.Select(id => ids[id]).ToList();
@@ -425,6 +432,7 @@ public static class ComponentOperations
                     Name = n.Id == definition.RootNodeId && !string.IsNullOrWhiteSpace(anchor.Name) ? anchor.Name : n.Name,
                     Properties = n.Id == definition.RootNodeId ? n.Properties.SetItems(anchor.Properties.Where(p =>
                         !definition.Bindings.Any(b => b.NodeId == n.Id && b.Property == p.Key))) : n.Properties,
+                    Intent = n.Id == definition.RootNodeId ? MergeIntent(n.Intent, anchor.Intent) : n.Intent,
                     SemanticKey = n.Id == definition.RootNodeId ? anchor.SemanticKey : null,
                     DataBindings = n.Id == definition.RootNodeId ? n.DataBindings.SetItems(anchor.DataBindings) : n.DataBindings,
                     PrototypeBindings = n.Id == definition.RootNodeId ? anchor.PrototypeBindings : n.PrototypeBindings,

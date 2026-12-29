@@ -45,6 +45,29 @@ public sealed class DocumentJsonExportTests
     }
 
     [Fact]
+    public void DesignIntentIsAnOptionalAdditiveDocumentV1Field()
+    {
+        var original = RichDocument();
+        var legacy = DocumentJsonFormat.Serialize(new(1, 7, null, original));
+        var schema = JsonSchema.Build(JsonSerializer.SerializeToElement(DocumentSchemas.CreateDocumentFormat()), new BuildOptions { SchemaRegistry = new SchemaRegistry() });
+        Assert.True(schema.EvaluateNode(JsonNode.Parse(legacy)!).IsValid);
+        var annotated = original with
+        {
+            Intent = new("A readable UI", null),
+            Screens = original.Screens.Select(s => s with { Intent = new(null, "Prefer quiet navigation") }).ToArray(),
+            Nodes = original.Nodes.Select((n, i) => i == 0 ? n with { Intent = new("Red button", "High contrast") } : n).ToArray()
+        };
+        var bytes = DocumentJsonFormat.Serialize(new(1, 7, null, annotated));
+        Assert.True(schema.EvaluateNode(JsonNode.Parse(bytes)!).IsValid);
+        var reopened = JsonSerializer.Deserialize<DocumentJsonExport>(bytes, DocumentJsonFormat.CreateOptions())!;
+        Assert.True(DocumentStructuralEquality.Equal(annotated, reopened.Document));
+        Assert.Equal(bytes, DocumentJsonFormat.Serialize(reopened));
+        Assert.Equal("A readable UI", reopened.Document.Intent!.UserIntent);
+        Assert.Null(reopened.Document.Intent.DesignRationale);
+        Assert.Equal(legacy, DocumentJsonFormat.Serialize(JsonSerializer.Deserialize<DocumentJsonExport>(legacy, DocumentJsonFormat.CreateOptions())!));
+    }
+
+    [Fact]
     public async Task CompleteDurableModelIsSchemaValidAndRetainsAllFieldsAndOrderedLists()
     {
         var doc = RichDocument(); var reader = new Reader(doc);

@@ -1,5 +1,17 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Повторите неподтверждённую команду": "Retry the unconfirmed command",
+  "Сохранено": "Saved",
+  "Интент": "Intent",
+  "Интент пользователя": "User intent",
+  "Обоснование дизайна": "Design rationale",
+  "Область": "Scope",
+  "Выбранный элемент": "Selected element",
+  "Все интенты": "All intents",
+  "Область списка": "List scope",
+  "Нет интентов": "No intents",
+  "Элемент": "Element",
+
   "Инспектор макета": "Design Inspector",
   "Категория": "Category",
   "Далее": "Next",

@@ -3,10 +3,11 @@ import type { ReactElement } from 'react';
 import { Button } from '../../ui/Button';
 import { IconButton } from '../../ui/IconButton';
 import { TextInput } from '../../ui/Inputs';
+import { DesignIntentPanel } from './design-intent-panel';
 import { createViewModel } from '../../app/view-model';
 import { ChevronDown, ChevronRight, ArrowUpRight, Lock, LockOpen, Eye, EyeOff, ArrowUp, ArrowDown, ArrowUpToLine, ArrowDownToLine } from 'lucide-react';
 import { layerDisplayName, type LayerCaptionSource } from '../../core/layer-caption';
-export interface LayerItem extends LayerCaptionSource {id:string;parentId:string;childCount:number;canContainChildren?:boolean}
+export interface LayerItem extends LayerCaptionSource {id:string;parentId:string;childCount:number;canContainChildren?:boolean;hasUserIntent?:boolean}
 export type MetadataKind='name'|'key';
 const layerKindIcons: Record<string,string> = { Frame: '▣', Group: '⧉', Container: '▣', Text: 'T', Button: '▭', TextInput: '▤', Image: '▧', Checkbox: '☑', RadioButton: '◉', Switch: '⊙', Select: '⌄', ComboBox: '⌕', Slider: '↔', NumericInput: '#', ProgressBar: '▰', DatePicker: '◫', TimePicker: '◷', ColorPicker: '◈' };
 
@@ -36,6 +37,7 @@ function LayerTree({layerRoots,layerChildren,layerExpanded,interactiveNodes,sele
             <span className="layer-disclosure" aria-hidden="true">{item.childCount ? (expanded ? <ChevronDown size={12}/> : <ChevronRight size={12}/>) : ''}</span>
             <span className="layer-kind-icon" aria-hidden="true" title={item.kind}>{layerKindIcons[item.kind] ?? '◇'}</span>
             <span className="layer-name" data-label-source={source}>{name}</span>
+            {item.hasUserIntent&&<span className="layer-intent-mark" title={translate("Интент пользователя")}>◇</span>}
             <IconButton type="button" className="layer-action" disabled={!editable} label={(locked?translate("Разблокировать слой: "):translate("Заблокировать слой: "))+name} icon={locked?Lock:LockOpen} iconSize={13} onClick={event=>{event.stopPropagation();onProperty(item.id,'editorLocked',!locked);}}/>
             <IconButton type="button" className="layer-action" disabled={!editable||locked} label={(visible?translate("Скрыть слой: "):translate("Показать слой: "))+name} icon={visible?Eye:EyeOff} iconSize={13} onClick={event=>{event.stopPropagation();onProperty(item.id,'visible',!visible);}}/>
             {interactive && <span className="layer-interaction" title={translate("Есть взаимодействия")} aria-hidden="true"><ArrowUpRight size={12}/></span>}
@@ -75,7 +77,7 @@ function LayerOrder(p:{retryHidden:boolean;status:string;retry():void;up:boolean
     <Button id="node-order-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{translate("Повторить перемещение слоя")}</Button></>;
 }
 export function createLayersModel() {
-  return {...createViewModel(LayerTree), metadata:createViewModel(MetadataView), deletion:createViewModel(LayerDeletion), order:createViewModel(LayerOrder),
+  return {...createViewModel(LayerTree), metadata:createViewModel(MetadataView),intent:createViewModel(DesignIntentPanel), deletion:createViewModel(LayerDeletion), order:createViewModel(LayerOrder),
     status:createViewModel(({text}:{text:string})=><p id="layers-status" role="status" aria-live="polite">{text}</p>),
     caption:createViewModel(({text}:{text:string})=><p id="inspector-selection">{text}</p>)};
 }
