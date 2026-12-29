@@ -143,6 +143,9 @@ public sealed class DesignResourceDependencies
                 var reference = layer.Effect switch { ShadowEffect shadow => shadow.TokenId, BlurEffect blur => blur.TokenId, _ => null };
                 if (reference is Guid id) Add("token", id, kind, ownerId, property + "." + layer.Id, theme, parameter, nextKind, nextId);
             }
+        if (value is NodeRichTextValue rich)
+            for (var i = 0; i < rich.Runs.Count; i++)
+                if (rich.Runs[i].ColorTokenId is { } id) Add("token", id, kind, ownerId, property + ".runs." + i, theme, parameter, nextKind, nextId);
         if (value is NodeLinearGradientValue gradient)
             for (var i = 0; i < gradient.Stops.Count; i++)
                 if (gradient.Stops[i].TokenId is { } id)

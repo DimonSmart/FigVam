@@ -6,6 +6,7 @@ namespace FigVam.Domain.Documents;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
 [JsonDerivedType(typeof(NodeStringValue), "string")]
+[JsonDerivedType(typeof(NodeRichTextValue), "richText")]
 [JsonDerivedType(typeof(NodeNumberValue), "number")]
 [JsonDerivedType(typeof(NodeBooleanValue), "boolean")]
 [JsonDerivedType(typeof(NodeAssetValue), "asset")]
@@ -21,6 +22,20 @@ namespace FigVam.Domain.Documents;
 [JsonDerivedType(typeof(NodeEffectsValue), "effects")]
 public abstract record NodePropertyValue;
 public sealed record NodeStringValue(string Value) : NodePropertyValue;
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record RichTextRun(string Text, bool? Bold = null, bool? Italic = null, bool? Underline = null,
+    double? FontSize = null, string? Color = null, Guid? ColorTokenId = null);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record NodeRichTextValue(IReadOnlyList<RichTextRun> Runs) : NodePropertyValue
+{
+    [JsonIgnore] public string PlainText => string.Concat(Runs.Select(run => run.Text));
+    public bool IsValid() => Runs is { Count: >= 1 and <= 128 } &&
+        Runs.All(r => r is not null && r.Text is not null && r.Text.Length > 0 &&
+            (r.FontSize is null || double.IsFinite(r.FontSize.Value) && r.FontSize is >= 1 and <= 512) &&
+            (r.Color is null || Regex.IsMatch(r.Color, "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$")) &&
+            (r.Color is null || r.ColorTokenId is null) && r.ColorTokenId != Guid.Empty) &&
+        Runs.Sum(r => (long)r.Text.Length) <= 16384;
+}
 public sealed record NodeNumberValue(double Value) : NodePropertyValue;
 public sealed record NodeBooleanValue(bool Value) : NodePropertyValue;
 public sealed record NodeAssetValue(Guid AssetId) : NodePropertyValue;
@@ -65,6 +80,7 @@ public sealed record NodePropertyDefinition(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool NumericFontWeight = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignStyleType? StyleType = null)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool RichTextAllowed { get; init; }
     [JsonIgnore] public string? DiscoveryHint { get; init; }
     public IReadOnlyList<DataExpectedType> DataBindingExpectedTypes => NodeDataBindingEvaluator.ExpectedTypes(this);
     public NodePropertyValue? DefaultValue { get; init; }
@@ -90,6 +106,7 @@ public static class NodePropertyValidator
         var matches = (definition.Type, value) switch
         {
             (NodePropertyType.String, NodeStringValue) => true,
+            (NodePropertyType.String, NodeRichTextValue) => definition.RichTextAllowed,
             (NodePropertyType.Number, NodeNumberValue) => true,
             (NodePropertyType.Boolean, NodeBooleanValue) => true,
             (NodePropertyType.Asset, NodeAssetValue) => true,
@@ -113,6 +130,8 @@ public static class NodePropertyValidator
                 ? $"{definition.Type} or a {tokenType} token" : definition.Type.ToString();
             return new("INVALID_PROPERTY_TYPE", $"Property '{property}' requires {expected}.");
         }
+        if (value is NodeRichTextValue rich && !rich.IsValid())
+            return new("INVALID_PROPERTY_VALUE", "Rich text requires 1–128 nonempty runs, up to 16384 characters, valid font sizes and colors.");
         if (value is NodeLinearGradientValue gradient &&
             (!double.IsFinite(gradient.Angle) || gradient.Stops is null || gradient.Stops.Count < 2 ||
              gradient.Stops.Any(stop => stop is null || !InRange(stop.Position, 0, 1) ||
@@ -244,6 +263,9 @@ public static class NodePropertyValidator
                 return ("missing-reference", image.AssetId, "Fill image does not exist in this document.");
             return null;
         }
+        if (value is NodeRichTextValue rich)
+            foreach (var run in rich.Runs)
+                if (run.ColorTokenId is { } id && Token(id, TokenType.Color) is { } invalid) return invalid;
         if (value is NodeFillsValue fills)
             foreach (var layer in fills.Layers)
             {

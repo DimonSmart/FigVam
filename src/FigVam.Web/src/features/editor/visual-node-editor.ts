@@ -40,7 +40,7 @@ const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
 function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefined{
   if(!value)return undefined;
-  switch(value.type){case 'fills':case 'effects':case 'color':case 'shadow':case 'linearGradient':case 'path':case 'string':case 'enum':case 'boolean':case 'asset':case 'style':case 'token':return value;case 'number':return {type:'number',value:value.value};case 'typography':if('value' in value)return value;}
+  switch(value.type){case 'richText':case 'fills':case 'effects':case 'color':case 'shadow':case 'linearGradient':case 'path':case 'string':case 'enum':case 'boolean':case 'asset':case 'style':case 'token':return value;case 'number':return {type:'number',value:value.value};case 'typography':if('value' in value)return value;}
   return undefined;
 }
 function definitionValue(value:unknown):unknown{return value&&typeof value==='object'&&'value' in value?value.value:undefined;}

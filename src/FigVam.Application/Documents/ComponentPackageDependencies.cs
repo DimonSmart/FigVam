@@ -119,6 +119,9 @@ public static class ComponentPackageDependencies
                         if (reference is Guid id) Token(id);
                     }
                     break;
+                case NodeRichTextValue rich:
+                    foreach (var run in rich.Runs) if (run.ColorTokenId is Guid id) Token(id);
+                    break;
                 case NodeLinearGradientValue gradient:
                     foreach (var stop in gradient.Stops)
                         if (stop.TokenId is Guid id) Token(id);

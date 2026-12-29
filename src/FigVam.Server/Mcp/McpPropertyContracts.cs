@@ -489,6 +489,7 @@ internal static class McpPropertyContracts
             _ => null
         };
         if (scalarTag is not null) alternatives.Add(TaggedScalar(literal, scalarTag));
+        if (definition.RichTextAllowed) { alternatives.Add(Schema<RichTextRun[]>()); alternatives.Add(WithTag(EmbeddedAppearanceSchema<NodeRichTextValue>(), "richText", required: true)); }
         if (definition.Type == NodePropertyType.Enum && definition.NumericFontWeight)
         {
             var number = Schema<int>();

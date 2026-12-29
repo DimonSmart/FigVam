@@ -22,6 +22,8 @@ public sealed record DesignIssueEvidence([property: JsonIgnore(Condition = JsonI
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? FontFamily = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ExtraWidth = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ExtraHeight = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ContentWidth = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ContentHeight = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ContrastRatio = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] double? ContrastThreshold = null);
 public sealed record DesignIssue(string Code, string Severity, string Category, string Message,
@@ -42,7 +44,8 @@ public sealed record DesignInspectionReport(Guid DocumentId, long Revision, Guid
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? ActiveBreakpointId,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? VariantId, string Mode,
     string Status, DesignInspectionSummary Summary, IReadOnlyList<DesignInspectionCoverage> Coverage,
-    IReadOnlyList<DesignIssue> Items, int Offset, int Limit, bool HasMore);
+    IReadOnlyList<DesignIssue> Items, int Offset, int Limit, bool HasMore,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignTextMeasurement? TextMeasurement = null);
 public sealed record DesignInspectionResult(string Code, DesignInspectionReport? Report = null);
 
 // Optional browser measurements, using the existing capture pipeline, not a second renderer.
@@ -51,7 +54,7 @@ public interface IDesignInspectionRender
     Task<DesignInspectionRenderResult> InspectAsync(Guid documentId, Guid screenId, long revision, DocumentActor actor,
         string theme, int width, int height, CancellationToken cancellationToken);
 }
-public sealed record DesignTextMeasurement(Guid NodeId, string Status, double ExtraWidth, double ExtraHeight, bool Intentional);
+public sealed record DesignTextMeasurement(Guid NodeId, string Status, double ExtraWidth, double ExtraHeight, bool Intentional, double? ContentWidth = null, double? ContentHeight = null);
 public sealed record DesignInspectionRenderResult(string Code, IReadOnlyList<string> FontFamilies, IReadOnlyList<DesignTextMeasurement>? TextMeasurements = null);
 
 public sealed class DesignInspectionService(IDocumentAuthorization authorization, IDocumentStateReader reader,
@@ -227,7 +230,7 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
             }
             if (node.Kind == "Text")
             {
-                if (cleanPaint && authored.TryGetValue(parentId, out var background) && background.Kind == "Frame" &&
+                if (Effective(node, "text") is not NodeRichTextValue && cleanPaint && authored.TryGetValue(parentId, out var background) && background.Kind == "Frame" &&
                     Effective(background, "linearGradient") is null &&
                     ResolvedColor(Effective(background, "backgroundColor")) is { Alpha: 255 } bg &&
                     ResolvedColor(Effective(node, "textColor")) is { Alpha: 255 } fg &&
@@ -318,6 +321,7 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
         if (transformedSkipped > 0) coverage.Add(new("TRANSFORMED_GEOMETRY", "Partial", "Axis-aligned bounds do not prove clipping of transformed content."));
         if (visibilitySkipped > 0) coverage.Add(new("VISIBILITY", "Partial", "Some visibility values could not be resolved."));
         var textChecked = false;
+        DesignTextMeasurement? measurement = null;
         if (request.Mode == "rendered" && request.VariantId is null &&
             ResponsiveScreen.Select(screen, width)?.Id == calculated.ActiveBreakpointId && width == Math.Truncate(width) && height == Math.Truncate(height) && width >= 1 && height >= 1 && width <= 4096 && height <= 4096 && Math.Ceiling(width) * Math.Ceiling(height) <= 4 * 1024 * 1024)
         {
@@ -331,6 +335,7 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
                 if (scope is not null) coverage.Add(new("EXTERNAL_FONT_UNAVAILABLE", "Partial", "Font diagnostics are document-wide; subtree attribution is unavailable."));
                 var textMeasurements = result.TextMeasurements ?? [];
                 textChecked = result.TextMeasurements is not null;
+                if (request.NodeId is { } requestedNode) measurement = textMeasurements.FirstOrDefault(m => m.NodeId == requestedNode);
                 if (textMeasurements.Any(m => m.Status != "Measured"))
                 {
                     coverage.Add(new("TEXT_OVERFLOW", "Partial", "Clamp or transformed text is not measured."));
@@ -344,7 +349,7 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
                         m.Intentional ? "Suggestion" : "Warning", "Typography",
                         "Native browser scroll metrics exceed the text surface.", m.NodeId, textNode.Name,
                         Bounds: rows.GetValueOrDefault(m.NodeId)?.Box.Bounds,
-                        Evidence: new(ExtraWidth: m.ExtraWidth, ExtraHeight: m.ExtraHeight)));
+                        Evidence: new(ExtraWidth: m.ExtraWidth, ExtraHeight: m.ExtraHeight, ContentWidth: m.ContentWidth, ContentHeight: m.ContentHeight)));
                 }
             }
             else coverage.Add(new("EXTERNAL_FONT_UNAVAILABLE", "NotEvaluated", result.Code));
@@ -358,7 +363,7 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
         }
         if (contrastSkipped > 0 || contrastChecked == 0)
             coverage.Add(new("LOW_TEXT_CONTRAST", contrastChecked == 0 ? "NotEvaluated" : "Partial",
-                "Only a proven single paint branch with opaque solid background is evaluated; complex compositing is excluded."));
+                "Only plain text with a proven single paint branch and opaque solid background is evaluated; rich runs and complex compositing are excluded."));
         if (!await authorization.CanReadAsync(actor, documentId, ct)) return new("FORBIDDEN");
 
         var ordered = issues.OrderBy(i => Array.IndexOf(Severities, i.Severity))
@@ -371,7 +376,7 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
             calculated.ActiveBreakpointId, request.VariantId, request.Mode, coverage.Count == 0 ? "Complete" : "Partial",
             new(ordered.Count(i => i.Severity == "Error"), ordered.Count(i => i.Severity == "Warning"),
                 ordered.Count(i => i.Severity == "Suggestion"), matches.Length), coverage, page,
-            request.Offset, request.Limit, (long)request.Offset + page.Length < matches.Length));
+            request.Offset, request.Limit, (long)request.Offset + page.Length < matches.Length, measurement));
     }
 
     private static double Contrast(NodeColorValue a, NodeColorValue b)

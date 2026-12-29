@@ -142,11 +142,20 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
                     if (css.transform !== 'none') return {NodeId:id, Status:'NotEvaluated', ExtraWidth:0, ExtraHeight:0, Intentional:false};
                   }
                   const css = getComputedStyle(surface);
-                  if (css.webkitLineClamp !== 'none' && css.webkitLineClamp !== '') return {NodeId:id, Status:'NotEvaluated', ExtraWidth:0, ExtraHeight:0, Intentional:false};
+                  // Measure the actual native line layout without clipping. The clone is
+                  // removed immediately and does not change document state.
+                  const probe = surface.cloneNode(true);
+                  Object.assign(probe.style,{position:'absolute',inset:'auto',left:'0',top:'0',width:css.whiteSpace==='pre'?'max-content':css.width,height:'auto',maxHeight:'none',minHeight:'0',display:'block',webkitLineClamp:'unset',overflow:'visible',visibility:'hidden'});
+                  wrapper.append(probe);
+                  const natural = probe.getBoundingClientRect();
+                  const contentWidth = Math.max(natural.width, probe.scrollWidth);
+                  const contentHeight = natural.height;
+                  probe.remove();
+                  if (css.webkitLineClamp !== 'none' && css.webkitLineClamp !== '') return {NodeId:id, Status:'NotEvaluated', ExtraWidth:0, ExtraHeight:0, Intentional:true, ContentWidth:contentWidth, ContentHeight:contentHeight};
                   const extraWidth = Math.max(0, surface.scrollWidth - surface.clientWidth);
                   const extraHeight = Math.max(0, surface.scrollHeight - surface.clientHeight);
                   return {NodeId:id, Status:'Measured', ExtraWidth:extraWidth, ExtraHeight:extraHeight,
-                    Intentional: surface.dataset.intentionalTextLimit === 'true'};
+                    Intentional: surface.dataset.intentionalTextLimit === 'true', ContentWidth:contentWidth, ContentHeight:contentHeight};
                 }).filter(Boolean))
                 """).WaitAsync(ct);
             DesignTextMeasurement[] measurements;

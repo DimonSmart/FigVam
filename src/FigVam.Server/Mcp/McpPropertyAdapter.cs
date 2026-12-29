@@ -31,6 +31,8 @@ public static class McpPropertyAdapter
             {
                 converted = Reference(value, "tokenId") is { } token ? new NodeTokenValue(token) : definition.Type switch
                 {
+                    NodePropertyType.String when definition.RichTextAllowed && value.ValueKind == JsonValueKind.Array => new NodeRichTextValue(McpPropertyContracts.Read<RichTextRun[]>(value)),
+                    NodePropertyType.String when definition.RichTextAllowed && HasTag(value, "richText") => McpPropertyContracts.Read<NodePropertyValue>(value),
                     NodePropertyType.String => new NodeStringValue(Scalar(value, "string").GetString() ?? throw new FormatException()),
                     NodePropertyType.Number => new NodeNumberValue(Scalar(value, "number").GetDouble()),
                     NodePropertyType.Boolean => new NodeBooleanValue(Scalar(value, "boolean").GetBoolean()),

@@ -8,7 +8,7 @@ namespace FigVam.Server.Mcp;
 [McpServerToolType]
 public sealed class McpDesignInspectionTools(IHttpContextAccessor accessor, DesignInspectionService inspection)
 {
-    [McpServerTool(Name = "inspect_design", ReadOnly = true), Description("Inspect a screen for design issues: layout bounds, clipped controls, unresolved resources and repeated literal colors. Rendered mode checks external fonts. Returns issue locations, evidence and explicit skipped checks. Read only.")]
+    [McpServerTool(Name = "inspect_design", ReadOnly = true), Description("Inspect a screen for design issues: layout bounds, clipped controls, unresolved resources and repeated literal colors. Rendered mode checks fonts and browser text overflow; specify nodeId for unclipped text dimensions. Returns issue locations, evidence and explicit skipped checks. Read only.")]
     public async Task<CallToolResult> InspectDesign(Guid screenId, double? viewportWidth = null, string theme = "Light",
         long? revision = null, Guid? variantId = null, Guid? nodeId = null, string mode = "layout",
         string? severity = null, string? category = null, int offset = 0, int limit = 20, CancellationToken ct = default)
