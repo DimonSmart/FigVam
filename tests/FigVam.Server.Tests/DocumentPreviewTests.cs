@@ -415,6 +415,68 @@ public sealed class DocumentPreviewTests
         Assert.Equal(7, preview.Revision);
     }
 
+    [Fact]
+    public async Task SelectKeyboardNavigatesAndCommitsWithinTheSamePopup()
+    {
+        var (preview, document, owner) = await DisclosureFixture("Select", "a=Alpha\nb=Beta\nc=Gamma");
+        var original = JsonSerializer.Serialize(document);
+        preview = Interact(preview, new(owner, "KeyDown", "ArrowDown", "Trigger"));
+        var initial = DisclosureSurface(preview).InstanceId;
+        preview = Interact(preview, new(owner, "KeyDown", "End", "Trigger"));
+        Assert.Equal(initial, DisclosureSurface(preview).InstanceId);
+        Assert.Equal("c", preview.Session.DisclosureState(owner).ActiveKey);
+        preview = Interact(preview, new(owner, "KeyDown", "Enter", "Trigger"));
+        Assert.Equal("c", preview.Session.Values[owner]);
+        Assert.Empty(preview.Session.OverlayInstances);
+        Assert.Equal(original, JsonSerializer.Serialize(document));
+    }
+
+    [Fact]
+    public async Task DatePickerKeyboardCrossesLeapDayWithoutPrematureCommit()
+    {
+        var (preview, document, owner) = await DisclosureFixture("DatePicker", "2024-02-28");
+        var original = JsonSerializer.Serialize(document);
+        preview = Interact(preview, new(owner, "KeyDown", "ArrowDown", "InputEditor"));
+        preview = Interact(preview, new(owner, "KeyDown", "ArrowRight", "InputEditor"));
+        Assert.Equal("2024-02-29", preview.Session.DisclosureState(owner).ActiveKey);
+        Assert.False(preview.Session.Values.ContainsKey(owner));
+        preview = Interact(preview, new(owner, "KeyDown", "ArrowRight", "InputEditor"));
+        Assert.Equal("2024-03-01", preview.Session.DisclosureState(owner).ActiveKey);
+        Assert.False(preview.Session.Values.ContainsKey(owner));
+        preview = Interact(preview, new(owner, "KeyDown", "Enter", "InputEditor"));
+        Assert.Equal("2024-03-01", preview.Session.Values[owner]);
+        Assert.Empty(preview.Session.OverlayInstances);
+        Assert.Equal(original, JsonSerializer.Serialize(document));
+    }
+
+    [Theory]
+    [InlineData(7, 56, 9)]
+    [InlineData(17, 51, 4)]
+    [InlineData(60, 0, 1)]
+    public async Task TimePickerStepDefinesTheSameChoicesForOpeningAndSelection(int step, int lastMinute, int count)
+    {
+        var (preview, document, owner) = await DisclosureFixture("TimePicker", "18:00", minuteStep: step);
+        var original = JsonSerializer.Serialize(document);
+        preview = Interact(preview, new(owner, "Click", Role: "InputEditor"));
+        var popup = Assert.Single(preview.Session.OverlayInstances).ControlPopup!;
+        var minutes = popup.SecondaryDynamicParts!;
+        Assert.Equal(count, minutes.Count);
+        Assert.Equal(Enumerable.Range(0, count).Select(i => (i * step).ToString("00", System.Globalization.CultureInfo.InvariantCulture)),
+            minutes.Select(part => part.Key));
+        Assert.All(minutes, part => Assert.True(part.Enabled));
+        Assert.True(minutes[0].Selected);
+        var target = minutes[^1];
+        preview = Interact(preview, new(owner, "Click", Role: "HourOption", PartKey: "19"));
+        Assert.False(preview.Session.Values.ContainsKey(owner));
+        preview = Interact(preview, new(owner, "Click", Role: "MinuteOption", PartKey: target.Key));
+        Assert.Equal($"19:{lastMinute:00}", preview.Session.Values[owner]);
+        Assert.Empty(preview.Session.OverlayInstances);
+        preview = Interact(preview, new(owner, "Click", Role: "InputEditor"));
+        var reopened = Assert.Single(preview.Session.OverlayInstances).ControlPopup!.SecondaryDynamicParts!;
+        Assert.Equal(target.Id, Assert.Single(reopened, p => p.Selected).Id);
+        Assert.Equal(original, JsonSerializer.Serialize(document));
+    }
+
     [Theory]
     [InlineData(TokenTheme.Light)]
     [InlineData(TokenTheme.Dark)]
