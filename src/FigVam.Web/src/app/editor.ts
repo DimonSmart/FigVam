@@ -85,7 +85,7 @@ const editorShell = createEditorShell({ storage: {
     if(workspace.documentId===id){documentHistory.prepare();void documentHistory.load();}
     return {beforeBytes:result.beforeBytes,afterBytes:result.afterBytes,compacted:result.compacted};
   }
-}, guided: {screens:signal=>guideDocuments.screens(signal),nodes:(id,signal)=>guideDocuments.nodes(id,signal),geometry:(id,signal)=>guideDocuments.geometry(id,signal),read:signal=>guideDocuments.read(signal),compile:(...args)=>guideDocuments.compile(...args),write:(changes,rev)=>guideDocuments.write(changes,rev),start:(...args)=>guideDocuments.start(...args),next:()=>guideDocuments.next(),togglePause:()=>guideDocuments.togglePause()}, canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),setShowDataPreview:next=>{canvasChrome.patch({showDataPreview:next});visualScreens.setShowDataPreview(next);},setShowPresenceCursors:next=>{canvasChrome.patch({showPresenceCursors:next});presence.setShowCursors(next);},addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, previewComparisonSession:()=>visualScreens.comparisonSession(), leaveAuthoring:()=>{void componentNavigation.leave();},setAuthoringSample:index=>componentNavigation.selectSample(index), openPreview:()=>{if(!componentNavigation.root){canvasNodes.exitPathEditor();visualScreens.openPreview();diagnostics.refresh();}}, closePreview:()=>{visualScreens.closePreview();diagnostics.refresh();},openDataset:id=>{const open=()=>{if(previewChrome.getSnapshot().active)visualScreens.closePreview();editorShell.showDatasets();datasets.select(id);};if(scenarios.requestLeave(open))open();},configurePlayground:patch=>visualScreens.configurePlayground(patch),restorePlayground:()=>visualScreens.restorePlayground(),refreshPlaygroundSource:()=>void visualScreens.refreshPlaygroundSource(),loadPlaygroundChoices:kind=>void visualScreens.loadPlaygroundChoices(kind),loadPlaygroundFixture:id=>visualScreens.loadPlaygroundFixture(id),clearPlaygroundJournal:()=>visualScreens.clearPlaygroundJournal(),duplicatePlayground:()=>void visualScreens.duplicatePlayground(),activateComparison:()=>visualScreens.activateComparison(),closeComparison:()=>visualScreens.closeComparison(),changePlaygroundEnvironment:patch=>visualScreens.changePlaygroundEnvironment(patch),setPlaygroundVariable:(id,value,item,surface)=>void visualScreens.setPlaygroundVariable(id,value,item,surface),setPlaygroundInspectState:(states,control,variant)=>void visualScreens.setPlaygroundInspectState(states,control,variant),selectPlaygroundRuntimeTarget:id=>visualScreens.selectPlaygroundRuntimeTarget(id),selectPlaygroundSlot:id=>visualScreens.selectPlaygroundSlot(id),inspectPreview:(open,surface,offset)=>visualScreens.inspectPreview(open,surface,offset),inspectCollections:(open,repeater,item,offset)=>visualScreens.inspectCollections(open,repeater,item,offset),changeCollection:(repeater,event,value)=>visualScreens.changeCollection(repeater,event,value), changePreviewTheme:theme=>{visualScreens.changeTheme(theme);components.refreshView();diagnostics.refresh();}, changePreviewMode:mode=>visualScreens.changePreviewMode(mode), changeResponsiveWidth:width=>visualScreens.changeResponsiveWidth(width), resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(previewChrome.getSnapshot().playground||layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), navigateStyle: id => styles.select(id), addTool: kind => {if(kind==='Path')return canvasNodes.startPen();canvasNodes.exitPathEditor();return visualNodeEditor.addFromToolbar(kind);},exitPathEditor:()=>canvasNodes.exitPathEditor(),pathAction:action=>canvasNodes.pathAction(action), canInsertImage:()=>componentEditorContext().canInsert, insertImage:id=>{if(!componentEditorContext().canInsert)return false;if(!visualNodeEditor.insertImage(id))return false;editorShell.showEditor();return true;}, createPage, document: documentShell, deletion: deletionView, renameDocument, retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
+}, guided: {graph:signal=>guideDocuments.graph(signal),graphPreview:(...args)=>guideDocuments.graphPreview(...args),disposeGraph:()=>guideDocuments.disposeGraph(),openGraphScreen:screen=>guideDocuments.openGraphScreen(screen),screens:signal=>guideDocuments.screens(signal),nodes:(id,signal)=>guideDocuments.nodes(id,signal),geometry:(id,signal)=>guideDocuments.geometry(id,signal),read:signal=>guideDocuments.read(signal),compile:(...args)=>guideDocuments.compile(...args),write:(changes,rev)=>guideDocuments.write(changes,rev),start:(...args)=>guideDocuments.start(...args),next:()=>guideDocuments.next(),togglePause:()=>guideDocuments.togglePause()}, canvasChrome, zoomIn:()=>canvasViewport.zoomIn(),zoomOut:()=>canvasViewport.zoomOut(),fitCanvas:()=>canvasViewport.fit(),actualSize:()=>canvasViewport.actualSize(),setGrid:next=>canvasViewport.setGrid(next),setShowDataPreview:next=>{canvasChrome.patch({showDataPreview:next});visualScreens.setShowDataPreview(next);},setShowPresenceCursors:next=>{canvasChrome.patch({showPresenceCursors:next});presence.setShowCursors(next);},addGuide:axis=>canvasViewport.addGuide(axis), previewChrome, previewComparisonSession:()=>visualScreens.comparisonSession(), leaveAuthoring:()=>{void componentNavigation.leave();},setAuthoringSample:index=>componentNavigation.selectSample(index), openPreview:()=>{if(!componentNavigation.root){canvasNodes.exitPathEditor();visualScreens.openPreview();diagnostics.refresh();}}, closePreview:()=>{visualScreens.closePreview();diagnostics.refresh();},openDataset:id=>{const open=()=>{if(previewChrome.getSnapshot().active)visualScreens.closePreview();editorShell.showDatasets();datasets.select(id);};if(scenarios.requestLeave(open))open();},configurePlayground:patch=>visualScreens.configurePlayground(patch),restorePlayground:()=>visualScreens.restorePlayground(),refreshPlaygroundSource:()=>void visualScreens.refreshPlaygroundSource(),loadPlaygroundChoices:kind=>void visualScreens.loadPlaygroundChoices(kind),loadPlaygroundFixture:id=>visualScreens.loadPlaygroundFixture(id),clearPlaygroundJournal:()=>visualScreens.clearPlaygroundJournal(),duplicatePlayground:()=>void visualScreens.duplicatePlayground(),activateComparison:()=>visualScreens.activateComparison(),closeComparison:()=>visualScreens.closeComparison(),changePlaygroundEnvironment:patch=>visualScreens.changePlaygroundEnvironment(patch),setPlaygroundVariable:(id,value,item,surface)=>void visualScreens.setPlaygroundVariable(id,value,item,surface),setPlaygroundInspectState:(states,control,variant)=>void visualScreens.setPlaygroundInspectState(states,control,variant),selectPlaygroundRuntimeTarget:id=>visualScreens.selectPlaygroundRuntimeTarget(id),selectPlaygroundSlot:id=>visualScreens.selectPlaygroundSlot(id),inspectPreview:(open,surface,offset)=>visualScreens.inspectPreview(open,surface,offset),inspectCollections:(open,repeater,item,offset)=>visualScreens.inspectCollections(open,repeater,item,offset),changeCollection:(repeater,event,value)=>visualScreens.changeCollection(repeater,event,value), changePreviewTheme:theme=>{visualScreens.changeTheme(theme);components.refreshView();diagnostics.refresh();}, changePreviewMode:mode=>visualScreens.changePreviewMode(mode), changeResponsiveWidth:width=>visualScreens.changeResponsiveWidth(width), resetPreview:()=>visualScreens.resetPreview(), previewBack:()=>visualScreens.goBack(), retryRender:()=>{if(previewChrome.getSnapshot().playground||layers.sourceNodes)visualScreens.retry();else void loadSelectedScreen();}, beforePrototypeLeave: next => scenarios.requestLeave(next), navigateStyle: id => styles.select(id), addTool: kind => {if(kind==='Path')return canvasNodes.startPen();canvasNodes.exitPathEditor();return visualNodeEditor.addFromToolbar(kind);},exitPathEditor:()=>canvasNodes.exitPathEditor(),pathAction:action=>canvasNodes.pathAction(action), canInsertImage:()=>componentEditorContext().canInsert, insertImage:id=>{if(!componentEditorContext().canInsert)return false;if(!visualNodeEditor.insertImage(id))return false;editorShell.showEditor();return true;}, createPage, document: documentShell, deletion: deletionView, renameDocument, retryDeletion, createScreen, refreshPages: () => { void refreshPages(); } });
 const views = createApplicationViews();
 initializeApplicationLanguage();
 mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views, model: shellState, actions: {
@@ -197,7 +197,15 @@ const componentNavigation=createComponentNavigation({request,queries:documentQue
 const guideDocuments=createGuidedDocumentController({request,queries:documentQueries,
   context:()=>({documentId:workspace.documentId,revision:revisions.revision,epoch:sessionState.navigationEpoch,editable:canEditDocument(getDocumentRole())}),
   synchronize:synchronizeConfirmation,authoring:()=>!!componentNavigation.root,editPending:()=>visualNodeEditor.editPending,
-  open:(...args)=>visualScreens.openGuidedPreview(...args),next:()=>visualScreens.advanceGuided(),togglePause:()=>visualScreens.toggleGuidedPause()});
+  open:(...args)=>visualScreens.openGuidedPreview(...args),openGraphScreen:screen=>{
+    if(!screen.pageId||!selectionState.pages.some(page=>page.id===screen.pageId))return;
+    const open=()=>{
+      editorShell.showEditor();
+      if(screen.pageId!==selectionState.selectedPage)openPage(screen.pageId!,screen.id);
+      else selectScreen(screen.id);
+    };
+    if(scenarios.requestLeave(open))open();
+  },next:()=>visualScreens.advanceGuided(),togglePause:()=>visualScreens.toggleGuidedPause()});
 const componentCreation=createComponentCreation({request,
   context:()=>({documentId:workspace.documentId,revision:revisions.revision,editable:canEditDocument(getDocumentRole()),
     editPending:visualNodeEditor.editPending,variantId:screenVariants.selectedVariantId,selectedIds:layers.selectedIds}),
@@ -538,13 +546,13 @@ function selectPage(id: string) {
   }
   openPage(id);
 }
-function openPage(id: string) {
+function openPage(id: string, preferredScreen?:string) {
   confirmation.cancel();
   layers.onScreenContextChanged();
   selectionState.selectPage(id);
   cancelScreenRead();
   diagnostics.reset(); scenarios.reset(); screenVariants.reset(); layers.reset();
-  renderScreens(); void loadPageScreens(id);
+  renderScreens(); void loadPageScreens(id,preferredScreen);
 }
 function selectScreen(id: string) {
   if(componentNavigation.root)componentNavigation.clear();
@@ -563,7 +571,7 @@ function openScreen(id: string) {
   void loadSelectedScreen();
 }
 
-async function loadPageScreens(page: string) {
+async function loadPageScreens(page: string, preferredScreen?:string) {
   const id = workspace.documentId, revision = revisions.revision, signal = selectionState.navigationSignal;
   if (!id || revision === null) return;
   const current = () => !signal.aborted && id === workspace.documentId && revision === revisions.revision &&
@@ -574,6 +582,7 @@ async function loadPageScreens(page: string) {
       (empty ? [] : (await documentQueries.readScreens(id, page, signal, current, revision))?.items);
     if (!current() || !screens) return;
     selectionState.acceptPageScreens(page, revision, screens);
+    if(preferredScreen&&screens.some(item=>item.id===preferredScreen))selectionState.selectScreen(preferredScreen);
     await loadSelectedScreen();
   } catch (error) {
     if (current()) reportNavigationFailure(error);

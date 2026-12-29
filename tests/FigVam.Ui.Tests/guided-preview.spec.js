@@ -691,3 +691,28 @@ test('pausing a submitted interaction allows confirmation but prevents the next 
   await expect(guide).toContainText('Сценарий завершён');
   await expect(preview).toContainText('Заказ оформлен');
 });
+
+test('scenario transition graph uses authored events and real previews, and prints',async({page,request},testInfo)=>{
+  const f=await seed(request,{withSameScreen:true});
+  await saveFixture(request,f,f.scenario);
+  const before=await f.read();
+  await editAtOtherScreen(page,f);
+  await page.getByRole('button',{name:'Граф переходов',exact:true}).click();
+  const graph=page.getByRole('region',{name:'Граф переходов',exact:true});
+  await expect(graph.locator('.transition-graph-card')).toHaveCount(3);
+  await expect(graph.locator('.transition-edge-label')).toHaveCount(2);
+  await expect(graph.locator('.transition-thumbnail[data-preview-state=ready]')).toHaveCount(3,{timeout:30000});
+  await expect(graph.locator('.transition-thumbnail-host')).toContainText(['Новый заказ','Сохранить заказ','Заказ оформлен']);
+  await graph.locator('.transition-card-title').filter({hasText:'Каталог'}).click();
+  await expect(graph.locator('.transition-action-details')).toContainText('Город засыпает');
+  await graph.locator('.transition-edge-label').filter({hasText:'Сохранить заказ'}).click();
+  await expect(graph.locator('.transition-action-details')).toContainText('If');
+  await graph.getByLabel('Баланс').selectOption('transitions');
+  await expect(graph.locator('.transition-graph-card')).toHaveCount(3);
+  await page.emulateMedia({media:'print'});
+  await page.pdf({path:testInfo.outputPath('transition-graph.pdf'),printBackground:true,preferCSSPageSize:true});
+  await page.screenshot({path:testInfo.outputPath('transition-graph-print.png'),fullPage:true});
+  await page.emulateMedia({media:'screen'});
+  await page.screenshot({path:testInfo.outputPath('transition-graph.png'),fullPage:true});
+  expect((await f.read()).revision).toBe(before.revision);
+});

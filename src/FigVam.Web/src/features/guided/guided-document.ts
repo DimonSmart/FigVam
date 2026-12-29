@@ -6,7 +6,10 @@ import { createDocumentCommand } from '../../api/document-commands';
 import { createCommandRetrySlot } from '../../app/command-retry-slot';
 import type { ApiClient } from '../../api/api-client';
 import type { createDocumentQueries } from '../../api/document-queries';
-import { requiredRecord, array } from '../../api/decode';
+import { requiredRecord, array, page } from '../../api/decode';
+import { readScenario } from '../interactions/scenario-codec';
+import { projectTransitionGraph } from './transition-graph-model';
+import { createComponentVisualLoader, mountStaticScreen } from '../../canvas/component-visual';
 import type { GuideScreen, GuidedActions } from './guided-workspace';
 
 interface Options {
@@ -19,11 +22,13 @@ interface Options {
   open(scenario:GuidedScenario,mode:GuidedMode,screen:GuideScreen,settings:GuidedPresentation):boolean;
   next():void;
   togglePause():void;
+  openGraphScreen(screen:GuideScreen):void;
 }
 
 /** Revision-pinned scenario reads and recoverable writes, independent of the editor shell. */
 export function createGuidedDocumentController(options:Options):GuidedActions&{discard(documentId:string):void}{
   const guideWrite=createCommandRetrySlot<null>();
+  const graphVisuals=createComponentVisualLoader(options.request);
   function guideDocument(signal:AbortSignal){
     const documentId=options.context().documentId,revision=options.context().revision,epoch=options.context().epoch;
     if(!documentId||revision===null)throw new Error(translate("Документ ещё не открыт."));
@@ -38,7 +43,7 @@ export function createGuidedDocumentController(options:Options):GuidedActions&{d
     for(const page of pages.items){
       const read=await options.queries.readScreens(documentId,page.id,signal,current,revision);
       if(!read||!current())return [];
-      screens.push(...read.items.map(screen=>({...screen,label:(page.name?page.name+' / ':'')+(screen.name||translate("Без названия"))})));
+      screens.push(...read.items.map(screen=>({...screen,pageId:page.id,label:(page.name?page.name+' / ':'')+(screen.name||translate("Без названия"))})));
     }
     return screens;
   }
@@ -51,6 +56,35 @@ export function createGuidedDocumentController(options:Options):GuidedActions&{d
     const layout=await readScreenLayout(options.request,documentId,screenId,revision,{},signal);
     if(!current())throw new DOMException('Cancelled','AbortError');
     return layout.items;
+  }
+  async function readGraph(signal:AbortSignal){
+    const {documentId,revision,current}=guideDocument(signal);
+    const screens=await readGuideScreens(signal);
+    const scenarios=[];let total:number|undefined;
+    do{
+      const data=requiredRecord(await options.request('/api/v1/documents/'+encodeURIComponent(documentId)+'/scenarios?revision='+revision+'&limit=100&offset='+scenarios.length,{},signal,current));
+      const batch=page(data,readScenario);
+      if(!current())throw new DOMException('Cancelled','AbortError');
+      if(data.documentId!==documentId||data.revision!==revision||data.offset!==scenarios.length||
+        (total!==undefined&&batch.total!==total)||batch.items.length!==Math.min(100,batch.total-scenarios.length))
+        throw new Error(translate("Inconsistent transition catalog"));
+      total=batch.total;scenarios.push(...batch.items);
+    }while(scenarios.length<total);
+    const names=new Map<string,string>();
+    const sources=[...new Set(scenarios.map(scenario=>scenario.screenId))];
+    for(let i=0;i<sources.length;i+=3){
+      const nodes=await Promise.all(sources.slice(i,i+3).map(screen=>readGuideNodes(screen,signal)));
+      for(const node of nodes.flat())names.set(node.id,node.name||node.kind);
+    }
+    return projectTransitionGraph(screens,scenarios,names);
+  }
+  async function graphPreview(screen:GuideScreen,host:HTMLElement,signal:AbortSignal){
+    const {documentId,revision,current}=guideDocument(signal);
+    const visual=await graphVisuals.loadScreen({documentId,revision,theme:'Light'},screen.id,signal);
+    if(!current())throw new DOMException('Cancelled','AbortError');
+    const diagnostics=await mountStaticScreen(host,visual,screen.dimensions.width,screen.dimensions.height,signal);
+    if(!current())throw new DOMException('Cancelled','AbortError');
+    return diagnostics;
   }
   async function readDocumentGuides(signal:AbortSignal){
     const {documentId,revision,current}=guideDocument(signal);
@@ -88,6 +122,6 @@ export function createGuidedDocumentController(options:Options):GuidedActions&{d
     if(options.editPending())throw new Error(translate("Дождитесь сохранения текущей правки."));
     if(!options.open(scenario,mode,screen,settings))throw new Error(translate("Не удалось начать сценарий из текущего состояния редактора."));
   }
-  return {screens:readGuideScreens,nodes:readGuideNodes,geometry:readGuideGeometry,read:readDocumentGuides,
+  return {graph:readGraph,graphPreview,openGraphScreen:options.openGraphScreen,disposeGraph:()=>graphVisuals.reset(),screens:readGuideScreens,nodes:readGuideNodes,geometry:readGuideGeometry,read:readDocumentGuides,
     compile:compileDocumentGuide,write:writeDocumentGuides,start:startGuide,next:options.next,togglePause:options.togglePause,discard:guideWrite.discard};
 }

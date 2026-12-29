@@ -70,3 +70,4 @@ opened.
 | IDD-0039 | Spec | Прототип / Демонстрации | Вкладка «Сценарии», независимый запуск и пошаговый показ в Preview |
 | IDD-0040 | Spec | Preview / Visual Compare | Сравнение подтверждённого Preview и внешнего снимка в обоих направлениях, карта смещений и MCP. |
 | IDD-0041 | Spec | Design Inspector | Read-only layout, ресурсные и визуальные диагностики в UI и MCP; явное покрытие. |
+| IDD-0044 | Spec | Scenario transition overview | Read-only application graph with screen previews, conditional routes, layout presets and printing. |

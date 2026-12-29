@@ -11,10 +11,16 @@ import type { ScreenSourceNode } from '../../canvas/screen-source-nodes';
 
 import { writeGuidedMarkdown } from '../../canvas/guided-markdown';
 import { GuidedMarkdownEditor } from './guided-markdown-editor';
+import { TransitionGraphView } from './transition-graph';
+import type { TransitionGraph } from './transition-graph-model';
 import type { LayoutBox } from '../../canvas/canvas-model';
 
-export type GuideScreen=ScreenItem & {label:string};
+export type GuideScreen=ScreenItem & {label:string;pageId?:string};
 export interface GuidedActions {
+  graph(signal:AbortSignal):Promise<TransitionGraph>;
+  graphPreview(screen:GuideScreen,host:HTMLElement,signal:AbortSignal):Promise<string[]>;
+  disposeGraph():void;
+  openGraphScreen(screen:GuideScreen):void;
   read(signal:AbortSignal):Promise<GuidedScenario[]>;
   compile(scenario:GuidedScenario,source:GuidedMarkdown,signal:AbortSignal):Promise<GuidedScenario>;
   write(changes:{id:string;definition:GuidedScenario|null;addOnly?:boolean}[],expectedRevision:number):Promise<number>;
@@ -143,6 +149,7 @@ function StepEditor({step,index,screens,replace,remove,move,first,last,actions,r
 }
 
 export function GuidedWorkspace({documentId,revision,active,editable,actions}:{documentId:string;revision:number;active:boolean;editable:boolean;actions:GuidedActions}){
+  const [showGraph,setShowGraph]=useState(false);
   const playbackKey=settingsKey(documentId);
   const [settings,setSettings]=useState(()=>readPlayback(playbackKey));
   function updatePlayback(patch:Partial<PlaybackSettings>){
@@ -282,6 +289,8 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
     {catalogError&&<p role="alert">{catalogError} <Button onClick={()=>setRefresh(n=>n+1)}>{translate("Обновить список")}</Button></p>}
     {error&&<p role="alert">{error}</p>}
     {!draft&&<>
+      <div className="guided-list-toolbar"><Button aria-pressed={showGraph} onClick={()=>setShowGraph(value=>!value)}>{translate("Transition graph")}</Button></div>
+      <div className={'guided-catalog-layout'+(showGraph?' with-transition-graph':'')}><div className="guided-catalog-pane">
       <fieldset className="guided-show-settings">
         <legend>{translate("Параметры показа")}</legend>
         <label><Checkbox checked={settings.manual} onChange={e=>updatePlayback({manual:e.currentTarget.checked})}/>{translate(" По щелчку")}</label>
@@ -306,6 +315,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
         </table>}
       {editable&&<div className="guided-list-toolbar"><Button disabled={checking||loading||!screens.length} onClick={newScenario}>
         <Plus size={16} aria-hidden="true"/>{translate(" Новый сценарий")}</Button></div>}
+      </div>{showGraph&&active&&<TransitionGraphView actions={actions} revision={revision}/>}</div>
     </>}
     {draft&&<section className="guided-form guided-open" aria-label={translate("Редактор сценария")}>
       <header className="guided-open-heading">
