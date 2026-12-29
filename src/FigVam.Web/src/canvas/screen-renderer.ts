@@ -869,7 +869,22 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       }
     } else {
       surface = document.createElement('div');
-      if (role === 'Text') surface.textContent = string(value('text'));
+      if (role === 'Text') {
+        const rich = property('text');
+        if(rich?.type==='richText'){
+          surface.dataset.richText='true';
+          for(const run of rich.runs){
+            const span=document.createElement('span');span.textContent=run.text;
+            if(run.bold!=null)span.style.fontWeight=run.bold?'700':'400';
+            if(run.italic!=null)span.style.fontStyle=run.italic?'italic':'normal';
+            if(run.underline!=null)span.dataset.runUnderline=String(run.underline);
+            if(run.fontSize!=null)span.style.fontSize=px(run.fontSize);
+            const c=run.colorTokenId?color({type:'token',tokenId:run.colorTokenId},tokens,theme):run.color;
+            if(c)span.style.color=c;
+            surface.append(span);
+          }
+        }else surface.textContent = string(value('text'));
+      }
     }
     if (options.preview && !node.templateVisual && !customInteractiveKinds.has(node.kind) && (isInput(surface) || surface instanceof HTMLButtonElement))
       bindInteraction(surface, { id, events: kind.previewEvents, options, templateButton: node.kind === 'Button' && node.buttonState !== undefined });
@@ -904,6 +919,18 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     appearance(surface, property, tokens, theme, box.bounds, report, kind.properties, model.fontFamilies);
     if (role === 'Text') {
+      // CSS text-decoration on a parent propagates even through a child with
+      // decoration:none. Move the resolved block decoration to runs so an
+      // explicit false is honored and an omitted flag inherits.
+      if(surface.dataset.richText==='true'){
+        const inherited=surface.style.textDecorationLine.split(' ');
+        surface.style.textDecorationLine='none';
+        for(const child of surface.children){
+          if(!(child instanceof HTMLElement))continue;
+          const underline=child.dataset.runUnderline===undefined?inherited.includes('underline'):child.dataset.runUnderline==='true';
+          child.style.textDecorationLine=[underline?'underline':'',inherited.includes('line-through')?'line-through':''].filter(Boolean).join(' ')||'none';
+        }
+      }
       const direction = value('textDirection');
       surface.dir = direction === 'Auto' ? 'auto' : direction === 'RTL' ? 'rtl' : 'ltr';
       const digits = value('digitWidth');
@@ -917,7 +944,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       surface.dataset.intentionalTextLimit = String(limit < Infinity || overflow === 'Clip' || overflow === 'Ellipsis');
       const ellipsis = overflow === 'Ellipsis' || (overflow !== 'Clip' && !wraps);
       if (ellipsis && !wraps) surface.style.textOverflow = 'ellipsis';
-      if (limit < Infinity || overflow === 'Ellipsis' || overflow === 'Clip') {
+      if(surface.dataset.richText==='true'){
+        if(wraps&&limit<Infinity){surface.style.display='-webkit-box';surface.style.webkitBoxOrient='vertical';surface.style.webkitLineClamp=String(limit);}
+      } else if (limit < Infinity || overflow === 'Ellipsis' || overflow === 'Clip') {
         // Use the effective typography already resolved by the common renderer.
         // Each line of a plain Text has the same line-height.
         const leading = (parseFloat(surface.style.fontSize) || 16) * (parseFloat(surface.style.lineHeight) || 1.25);
@@ -1333,6 +1362,7 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       bindNumericPart(before,numericPartInteraction(after));
       bindRangePart(before,rangeInteraction(after));
       const hadPaintStack=before.hasAttribute('data-fill-stack');
+      const hadRichText=before.hasAttribute('data-rich-text');
       const assetChanged = before.dataset.assetId !== after.dataset.assetId;
       attributes(before, after, before.tagName === 'IMG' ? new Set(['src', 'data-loaded-asset']) : new Set());
       if (assetChanged && before.tagName === 'IMG') {
@@ -1352,6 +1382,8 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
           return element;
         });
         before.replaceChildren(...children);
+      } else if(hadRichText||after.hasAttribute('data-rich-text')){
+        before.replaceChildren(...after.childNodes);
       } else if (after.firstElementChild instanceof SVGElement || before.firstElementChild instanceof SVGElement) {
         if (!before.firstElementChild?.isEqualNode(after.firstElementChild)) before.replaceChildren(...after.childNodes);
       } else if (before.tagName !== 'IMG' && before.textContent !== after.textContent)

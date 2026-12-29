@@ -1,5 +1,11 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Fit to text": "Ajustar al texto",
+  "Invalid rich text run.": "Fragmento de texto no válido.",
+  "Add fragment": "Añadir fragmento",
+  "Format text": "Formatear texto",
+  "Plain text": "Texto sin formato",
+  "Font size": "Tamaño de fuente",
   "Повторите неподтверждённую команду": "Reintentar el comando sin confirmar",
   "Сохранено": "Guardado",
   "Интент": "Intención",

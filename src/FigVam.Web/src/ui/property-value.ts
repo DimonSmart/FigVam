@@ -89,7 +89,8 @@ export interface ReferenceSpec extends BaseSpec {
   kind:'reference';direct:ValueSpec;displayLabel:string;mode:string;theme:Theme;customDirect:boolean;
   getCompatible():DesignToken[];getToken(id:string):DesignToken|undefined;resolve(id:string):Resolution;validateChoices:boolean;
 }
-export type ValueSpec=ReturnType<typeof createAppearanceSpec>|ScalarSpec|ColorSpec|WeightSpec|ShadowSpec|TokenScalarSpec|CompositeSpec|ReferenceSpec|GradientSpec;
+export interface RichTextSpec extends BaseSpec { kind:"rich-text"; tokens:Choice[] }
+export type ValueSpec=RichTextSpec|ReturnType<typeof createAppearanceSpec>|ScalarSpec|ColorSpec|WeightSpec|ShadowSpec|TokenScalarSpec|CompositeSpec|ReferenceSpec|GradientSpec;
 const invalid=(error:string,index=0):ValueValidation=>({error,index});
 const finite=(raw:RawValue|undefined,min=-Infinity,max=Infinity,integer=false):number|null=>{
   if(raw==null||typeof raw==='boolean'||Array.isArray(raw)||!String(raw).trim())return null;
@@ -183,6 +184,17 @@ export function styleReferenceChoices(model:Pick<PropertyModel,'styles'>,styleTy
 }
 function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel,initial:NodePropertyValue|null|undefined,compactGeometry:boolean):ValueSpec {
   const label=propertyLabel(name);
+  if(definition.richTextAllowed){
+    const tokens:Choice[]=[...model.tokens.values()].filter(t=>compatibleToken(t,{type:'Color',tokenType:'Color'})).map(t=>[t.id,t.name]);
+    return {kind:'rich-text',label,count:1,tokens,initial:initial?.type==='richText'?initial.runs.map(r=>[r.text,r.bold??null,r.italic??null,r.underline??null,r.fontSize==null?'':String(r.fontSize),r.color??'',r.colorTokenId??'']):initial?.type==='string'?initial.value:'',
+      validate(raw){
+        if(!Array.isArray(raw))return {value:{type:'string',value:rawText(raw)}};
+        const runs=raw.map(row=>{const [text,bold,italic,underline,size,color,token]=rawArray(row);return {text:rawText(text),bold:bold===true?true:bold===false?false:null,italic:italic===true?true:italic===false?false:null,underline:underline===true?true:underline===false?false:null,fontSize:rawText(size)?Number(rawText(size)):null,color:rawText(color)||null,colorTokenId:rawText(token)||null};}).filter(r=>r.text.length);
+        if(!runs.length)return {value:{type:'string',value:''}};
+        if(runs.length>128||runs.some(r=>r.fontSize!==null&&(!Number.isFinite(r.fontSize)||r.fontSize<1||r.fontSize>512)||r.color&&!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(r.color)))return invalid(translate("Invalid rich text run."));
+        return {value:{type:'richText',runs}};
+      }};
+  }
   if(definition.numericFontWeight)return weightSpec(label,initial);
   const type=definition.type,assets=[...model.assets.values()].filter(a=>!a.contentType||a.contentType.startsWith('image/'));
   let choices:Choice[]|undefined,placeholder:string|undefined;

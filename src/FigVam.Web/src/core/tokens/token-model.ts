@@ -59,7 +59,9 @@ export interface EffectsValue {type:'effects';layers:EffectLayer[]}
 export interface PathPoint {x:number;y:number}
 export interface PathAnchor extends PathPoint {incoming?:PathPoint|null;outgoing?:PathPoint|null;smooth?:boolean}
 export interface PathValue {type:'path';closed:boolean;points:PathAnchor[]}
-export type NodePropertyValue = FillsValue | EffectsValue | TokenReference | ColorValue | ShadowValue | LinearGradientValue | PathValue
+export interface RichTextRun {text:string;bold?:boolean|null;italic?:boolean|null;underline?:boolean|null;fontSize?:number|null;color?:string|null;colorTokenId?:string|null}
+export interface RichTextValue {type:"richText";runs:RichTextRun[]}
+export type NodePropertyValue = RichTextValue | FillsValue | EffectsValue | TokenReference | ColorValue | ShadowValue | LinearGradientValue | PathValue
   | { type: 'string' | 'enum'; value: string }
   | { type: 'number'; value: number }
   | { type: 'boolean'; value: boolean }
@@ -82,6 +84,7 @@ export interface PropertyDefinition {
   maximum?: number | null;
   maxLength?: number | null;
   numericFontWeight?: boolean;
+  richTextAllowed?:boolean;
   defaultValue?: NodePropertyValue | null;
 }
 export interface Resolution<T = ResolvableValue> {

@@ -73,8 +73,8 @@ const auditReason = (issue: InspectionIssue) => ({
   LOW_TEXT_CONTRAST: translate("Низкая контрастность текста.")
 } as Record<string,string>)[issue.code] ?? issue.message;
 
-function DesignInspectorPanel({context, read, openLayer, openDataset}: {context:AuditContext|null;read:AuditRead;
-  openLayer(id:string):void;openDataset(id:string):void}) {
+function DesignInspectorPanel({context, read, openLayer, openDataset, fitText}: {context:AuditContext|null;read:AuditRead;
+  openLayer(id:string):void;openDataset(id:string):void;fitText(issue:InspectionIssue,apply:boolean):boolean}) {
   const [report,setReport]=useState<InspectionReport|null>(null);
   const [reportKey,setReportKey]=useState(''), [busy,setBusy]=useState(false),[error,setError]=useState('');
   const [mode,setMode]=useState('layout'), [severity,setSeverity]=useState(''), [category,setCategory]=useState('');
@@ -138,6 +138,7 @@ function DesignInspectorPanel({context, read, openLayer, openDataset}: {context:
           {issue.evidence.affectedCount!=null&&' ×'+issue.evidence.affectedCount}
           {issue.evidence.contrastRatio!=null&&' '+Number(issue.evidence.contrastRatio).toFixed(2)+':1 / '+issue.evidence.contrastThreshold+':1'}
         </div>}
+        {issue.code==='TEXT_OVERFLOW'&&fitText(issue,false)&&<Button disabled={busy} onClick={()=>{if(fitText(issue,true))setReport(null);}}>{translate("Fit to text")}</Button>}
         {issue.datasetId&&<Button className="diagnostic-dataset-link" disabled={busy} onClick={()=>openDataset(issue.datasetId!)}>{translate("Открыть датасет")}</Button>}
         <details><summary>{translate("Технические подробности")}</summary><div>{issue.code} — {issue.message}</div>
           {issue.evidence?.candidateTokenIds?.map(id=><div key={id}>{id}</div>)}
@@ -153,9 +154,9 @@ function DesignInspectorPanel({context, read, openLayer, openDataset}: {context:
   </section>;
 }
 
-function Diagnostics({state, feedback, reload, openLayer, openDataset, auditContext, readAudit, openAuditLayer, openAuditDataset}: {
+function Diagnostics({state, feedback, reload, openLayer, openDataset, auditContext, readAudit, openAuditLayer, openAuditDataset, fitText}: {
   state: State; feedback: RenderFeedback; reload(): void; openLayer(id: string): void; openDataset(id: string): void;
-  auditContext: AuditContext|null; readAudit: AuditRead; openAuditLayer(id:string):void;openAuditDataset(id:string):void;
+  auditContext: AuditContext|null; readAudit: AuditRead; openAuditLayer(id:string):void;openAuditDataset(id:string):void;fitText(issue:InspectionIssue,apply:boolean):boolean;
 }) {
   const [open,setOpen]=useState(false);
   const render=useSyncExternalStore(feedback.subscribe,feedback.getSnapshot);
@@ -179,7 +180,7 @@ function Diagnostics({state, feedback, reload, openLayer, openDataset, auditCont
         <Popover.Positioner positionMethod="fixed" side="top" align="start" sideOffset={6} collisionPadding={8} className="diagnostic-positioner">
           <Popover.Popup className="diagnostic-popup" aria-label={translate("Ошибки экрана")}>
             <h2>{translate("Ошибки экрана")}</h2>
-            <DesignInspectorPanel context={auditContext} read={readAudit} openLayer={id=>go(openAuditLayer,id)} openDataset={id=>go(openAuditDataset,id)}/>
+            <DesignInspectorPanel context={auditContext} read={readAudit} openLayer={id=>go(openAuditLayer,id)} openDataset={id=>go(openAuditDataset,id)} fitText={fitText}/>
             <StatusMessage id="diagnostics-status">{ready&&other.length&&!state.total?translate("Проблемы отображения экрана."):state.status}</StatusMessage>
             <InlineError id="diagnostics-error">{state.error}</InlineError>
             {state.retry&&<Button id="diagnostics-retry" onClick={reload}>{translate("Повторить загрузку диагностики")}</Button>}
@@ -205,9 +206,10 @@ function Diagnostics({state, feedback, reload, openLayer, openDataset, auditCont
   </div>;
 }
 export function createScreenDiagnosticsModel(){return createViewModel(Diagnostics);}
-export function createScreenDiagnostics({model, request, getContext, pageSize, feedback, openLayer, openDataset, getAuditContext}: {
+export function createScreenDiagnostics({model, request, getContext, pageSize, feedback, openLayer, openDataset, getAuditContext, fitText}: {
   model:ReturnType<typeof createScreenDiagnosticsModel>; request: ApiClient; getContext(): Context; pageSize: number; feedback: RenderFeedback;
   getAuditContext?(): AuditContext|null;
+  fitText?(issue:InspectionIssue,apply:boolean):boolean;
   openLayer(id: string, current: () => boolean): void; openDataset(id: string, current: () => boolean): void;
 }) {
   let controller: AbortController | null = null, generation = 0, key: string | null = null;
@@ -238,7 +240,7 @@ export function createScreenDiagnostics({model, request, getContext, pageSize, f
     lastState=next;lastValid=current;
     const captured=auditKey(auditContext);
     const auditValid=()=>captured!==''&&captured===auditKey(getAuditContext?.()??null);
-    model.publish({state:next,feedback,auditContext,readAudit,
+    model.publish({state:next,feedback,auditContext,readAudit,fitText:(issue,apply)=>auditValid()&&!!fitText?.(issue,apply),
       openLayer:id=>{if(current())openLayer(id,current);},
       openDataset:id=>{if(current())openDataset(id,current);},
       openAuditLayer:id=>{if(auditValid())openLayer(id,auditValid);},

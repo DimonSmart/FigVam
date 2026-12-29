@@ -91,7 +91,7 @@ internal static class ImmutableDocumentStructure
         PrototypeBindings = node.PrototypeBindings.SetItems(node.PrototypeBindings.Select(binding =>
             new KeyValuePair<string, BehaviorExpression>(binding.Key, PrototypeBehavior.FreezeExpression(binding.Value)))),
         Properties = node.Properties.SetItems(node.Properties
-            .Where(item => item.Value is NodeLinearGradientValue or NodePathValue or NodeFillsValue or NodeEffectsValue)
+            .Where(item => item.Value is NodeLinearGradientValue or NodePathValue or NodeFillsValue or NodeEffectsValue or NodeRichTextValue)
             .Select(item => new KeyValuePair<string, NodePropertyValue>(item.Key, CopyProperty(item.Value)))),
         DataBindings = node.DataBindings.SetItems(node.DataBindings.Select(item =>
             new KeyValuePair<string, NodeDataBinding>(item.Key, item.Value with { Binding = CopyBinding(item.Value.Binding) }))),
@@ -130,6 +130,7 @@ internal static class ImmutableDocumentStructure
             NodeLinearGradientValue gradient => gradient with { Stops = gradient.Stops.ToImmutableList() },
             NodeFillsValue fills => fills with { Layers = fills.Layers.Select(layer => layer with
                 { Paint = CopyPaint(layer.Paint) }).ToImmutableList() },
+            NodeRichTextValue rich => rich with { Runs = rich.Runs.ToImmutableList() },
             NodeEffectsValue effects => effects with { Layers = effects.Layers.ToImmutableList() },
             NodePathValue path => path with { Points = path.Points.ToImmutableList() },
             _ => property

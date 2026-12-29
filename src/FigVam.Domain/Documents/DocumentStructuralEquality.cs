@@ -38,6 +38,7 @@ public static class DocumentStructuralEquality
             (NodeLinearGradientValue a, NodeLinearGradientValue b) => a.Angle == b.Angle && Seq(a.Stops, b.Stops),
             (NodeFillsValue a, NodeFillsValue b) => Seq(a.Layers, b.Layers),
             (NodeEffectsValue a, NodeEffectsValue b) => Seq(a.Layers, b.Layers),
+            (NodeRichTextValue a, NodeRichTextValue b) => Seq(a.Runs, b.Runs),
             (LiteralTokenValue a, LiteralTokenValue b) => Equal(a.Value, b.Value),
             (FillValue a, FillValue b) => Equal(a.Paint, b.Paint),
             (FillLayer a, FillLayer b) => a.Id == b.Id && a.Enabled == b.Enabled && a.TokenId == b.TokenId && Equal(a.Paint, b.Paint),

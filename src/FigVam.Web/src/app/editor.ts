@@ -170,6 +170,20 @@ const diagnostics: ReturnType<typeof createScreenDiagnostics> = createScreenDiag
     };
     if (scenarios.requestLeave(open)) open();
   },
+  fitText: (issue,apply) => {
+    const model=visualScreens.designModel, node=issue.nodeId&&model?.nodes.get(issue.nodeId);
+    const h=issue.evidence?.contentHeight,w=issue.evidence?.contentWidth;
+    if(!['Owner','Editor'].includes(getDocumentRole()??'')||!node||!model||node.kind!=='Text'||model.revision!==revisions.revision||screenVariants.selectedManualVariantId||screenVariants.selectedBreakpointId||typeof h!=='number'||typeof w!=='number'||!Number.isFinite(h)||!Number.isFinite(w)||h<1||w<1)return false;
+    const value=(key:string)=>node.properties[key]??model.kinds.get(node.kind)?.properties[key]?.defaultValue;
+    const fixed=(key:string)=>{const v=value(key);return v?.type==='enum'&&v.value==='Fixed';};
+    if(!fixed('widthMode')||!fixed('heightMode'))return false;
+    const wrap=value('wrap');
+    if(wrap?.type==='boolean'&&wrap.value&&Number(issue.evidence?.extraHeight??0)<=1)return false;
+    if(!apply)return true;
+    const properties:Record<string,{type:'number';value:number}>={height:{type:'number',value:Math.ceil(h)}};
+    if(wrap?.type==='boolean'&&!wrap.value)properties.width={type:'number',value:Math.ceil(w)};
+    return visualNodeEditor.editBatch([{action:'set',nodeId:node.id,expectedParentId:node.parentId,properties}],model.revision);
+  },
   getContext: () => ({ documentId: workspace.documentId, screen: selectionState.selectedScreen, revision: revisions.revision, token: sessionState.token, navigationEpoch: sessionState.navigationEpoch, isEditorVisible: isEditorVisible() }),
   getAuditContext: () => workspace.documentId&&selectionState.selectedScreen&&revisions.revision!==null&&isEditorVisible()&&
     !componentNavigation.root&&!previewChrome.getSnapshot().active ? {documentId:workspace.documentId,screenId:selectionState.selectedScreen,

@@ -69,6 +69,7 @@ function tokenValue(value:unknown):TokenValue {
 export function nodeProperty(value:unknown):NodePropertyValue {
   const v=requiredRecord(value);
   switch(v.type){
+    case 'richText':return {type:'richText',runs:array(v.runs,r=>{const x=requiredRecord(r);return {text:text(x.text),bold:x.bold==null?null:bool(x.bold),italic:x.italic==null?null:bool(x.italic),underline:x.underline==null?null:bool(x.underline),fontSize:x.fontSize==null?null:number(x.fontSize),color:x.color==null?null:text(x.color),colorTokenId:x.colorTokenId==null?null:text(x.colorTokenId)};})};
     case 'fills':return {type:'fills',layers:array(v.layers,item=>{const x=requiredRecord(item);return {id:text(x.id),enabled:x.enabled!==false,paint:x.paint==null?null:paint(x.paint),tokenId:x.tokenId==null?null:text(x.tokenId)};})};
     case 'effects':return {type:'effects',layers:array(v.layers,item=>{const x=requiredRecord(item);return {id:text(x.id),enabled:x.enabled!==false,effect:appearanceEffect(x.effect)};})};
     case 'path': return {type:'path',closed:bool(v.closed),points:array(v.points,item=>{
@@ -104,7 +105,7 @@ function definition(value:unknown):PropertyDefinition {
   return {type:text(v.type),dataBindingExpectedTypes:v.dataBindingExpectedTypes==null?undefined:array(v.dataBindingExpectedTypes,number),enumValues:v.enumValues==null?undefined:array(v.enumValues,text),required:v.required===true,pattern:v.pattern==null?null:text(v.pattern),styleType:v.styleType==null?null:typeof v.styleType==='number'?v.styleType:text(v.styleType),tokenType:normalizedTokenType(v.tokenType),tokenCategory:normalizedTokenCategory(v.tokenCategory),
     legacyTokenType:normalizedTokenType(v.legacyTokenType),minimum:v.minimum==null?null:number(v.minimum),
     maximum:v.maximum==null?null:number(v.maximum),maxLength:v.maxLength==null?null:number(v.maxLength),
-    numericFontWeight:v.numericFontWeight===true,defaultValue:v.defaultValue==null?null:nodeProperty(v.defaultValue)};
+    numericFontWeight:v.numericFontWeight===true,richTextAllowed:v.richTextAllowed===true,defaultValue:v.defaultValue==null?null:nodeProperty(v.defaultValue)};
 }
 export function kind(value:unknown):CanvasKind & {kind:string} {
   const v=requiredRecord(value);

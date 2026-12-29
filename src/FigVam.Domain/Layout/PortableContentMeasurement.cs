@@ -14,7 +14,7 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
     public static PortableContentMeasurement Create(string kind, Func<string, NodePropertyValue?> value,
         LayoutSize defaultSize, IReadOnlyDictionary<Guid, DocumentAsset> assets)
     {
-        string Str(string name) => (value(name) as NodeStringValue)?.Value ?? "";
+        string Str(string name) => value(name) switch { NodeStringValue s => s.Value, NodeRichTextValue rich => rich.PlainText, _ => "" };
         double Num(string name, double fallback = 0) => (value(name) as NodeNumberValue)?.Value ?? fallback;
         bool Flag(string name) => value(name) is NodeBooleanValue { Value: true };
         string Option(string name) => (value(name) as NodeEnumValue)?.Value ?? "";

@@ -86,7 +86,7 @@ public sealed class VisualNodeProfile : INodeProfile
         Kind("Group", NodeSemanticRole.Container, 0, 0, children: true, properties: []),
         Kind("Text", NodeSemanticRole.Text, 160, 36, properties:
         [
-            ("text", String("Text")),
+            ("text", String("Text") with { RichTextAllowed = true, DiscoveryHint = "String or rich runs: [{text:Hi,bold:true}]." }),
             ("textStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.TextStyle)),
             ("typography", new(NodePropertyType.TokenReference, TokenType: TokenType.Typography)),
             .. Typography(16, Ink),

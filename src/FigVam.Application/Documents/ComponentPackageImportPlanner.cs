@@ -155,6 +155,7 @@ public static class ComponentPackageImportPlanner
                 { TokenId = Optional(layer.TokenId), Paint = layer.Paint is { } paint ? Paint(paint) : null }).ToArray() },
             NodeEffectsValue effects => effects with { Layers = effects.Layers.Select(layer => layer with
                 { Effect = Effect(layer.Effect) }).ToArray() },
+            NodeRichTextValue rich => rich with { Runs = rich.Runs.Select(run => run with { ColorTokenId = Optional(run.ColorTokenId) }).ToArray() },
             NodeLinearGradientValue gradient => gradient with
             { Stops = gradient.Stops.Select(stop => stop with { TokenId = Optional(stop.TokenId) }).ToArray() },
             _ => value

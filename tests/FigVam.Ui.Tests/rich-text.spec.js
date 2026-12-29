@@ -1,0 +1,55 @@
+const {test, expect, bearer}=require('./fixtures');
+const {show}=require('./ui-panels');
+const {randomUUID}=require('node:crypto');
+
+test('native rich runs render, edit and revert to plain text',async({page,request})=>{
+ const doc=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),nodeId=randomUUID();
+ const headers={Authorization:'Bearer '+bearer};
+ const post=async(path,data)=>{const response=await request.post(path,{headers,data});expect(response.ok(),await response.text()).toBeTruthy();};
+ const base='/api/v1/documents/'+doc, cmd=(name,data)=>post(base+'/commands/'+name,{commandId:randomUUID(),...data});
+ await post('/api/v1/documents',{documentId:doc,name:'Rich text'});
+ await cmd('add-page',{pageId});
+ await cmd('add-screen',{pageId,screenId,dimensions:{width:640,height:480}});
+ await cmd('add-node',{nodeId,parentId:screenId,kind:'Text',properties:{width:{type:'number',value:240},height:{type:'number',value:90},underline:{type:'boolean',value:true},text:{type:'richText',runs:[{text:'Total '},{text:'€29',bold:true,fontSize:24,color:'#007700',underline:false}]}}});
+ await page.goto('/documents/'+doc);
+ await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+ await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+ await show(page,'layers');
+ await page.locator('#layers [data-id="'+nodeId+'"] .layer-label').click();
+ await show(page,'design');
+ const surface=page.locator('[data-visual-node="'+nodeId+'"] > .visual-surface');
+ await expect(surface.locator('span')).toHaveCount(2);
+ await expect(surface.locator('span').last()).toHaveCSS('font-size','24px');
+ await expect(surface.locator('span').last()).toHaveCSS('color','rgb(0, 119, 0)');
+ await expect(surface.locator('span').first()).toHaveCSS('text-decoration-line','underline');
+ await expect(surface.locator('span').last()).toHaveCSS('text-decoration-line','none');
+ await expect(surface).toHaveText('Total €29');
+ await page.getByRole('button',{name:'Обычный текст',exact:true}).click();
+ await expect(surface.locator('span')).toHaveCount(0);
+ await expect(surface).toHaveText('Total €29');
+});
+
+test('rendered rich text reports actual unclipped native size and explicit fit',async({page,request})=>{
+ const doc=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),nodeId=randomUUID();
+ const headers={Authorization:'Bearer '+bearer};
+ const post=async(path,data)=>{const response=await request.post(path,{headers,data});expect(response.ok(),await response.text()).toBeTruthy();};
+ const base='/api/v1/documents/'+doc, cmd=(name,data)=>post(base+'/commands/'+name,{commandId:randomUUID(),...data});
+ await post('/api/v1/documents',{documentId:doc,name:'Fit rich text'});
+ await cmd('add-page',{pageId});
+ await cmd('add-screen',{pageId,screenId,dimensions:{width:640,height:480}});
+ await cmd('add-node',{nodeId,parentId:screenId,kind:'Text',properties:{width:{type:'number',value:100},height:{type:'number',value:20},text:{type:'richText',runs:[{text:'Total '},{text:'€29\nwith taxes',bold:true,fontSize:24}]}}});
+ const response=await request.get(base+'/design-inspection?screenId='+screenId+'&nodeId='+nodeId+'&mode=rendered',{headers});
+ expect(response.ok(),await response.text()).toBeTruthy();
+ const result=await response.json();
+ expect(result.textMeasurement?.contentHeight).toBeGreaterThan(20);
+ expect(result.items).toEqual(expect.arrayContaining([expect.objectContaining({code:'TEXT_OVERFLOW',nodeId})]));
+ await page.goto('/documents/'+doc);
+ await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+ await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+ await expect(page.locator('#screens .screen-select')).toHaveCount(1);
+ await show(page,'diagnostics');
+ const inspector=page.locator('.design-inspector');
+ await inspector.getByRole('button',{name:'Проверить рендер',exact:true}).click();
+ await inspector.getByRole('button',{name:'Подогнать под текст',exact:true}).click();
+ await expect.poll(async()=>{const r=await (await request.get(base+'/nodes/'+nodeId+'?fields=properties',{headers})).json();return r.items[0].properties.height.value;}).toBe(Math.ceil(result.textMeasurement.contentHeight));
+});

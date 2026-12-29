@@ -20757,6 +20757,7 @@ export interface components {
             screenId: string;
             status: string;
             summary: components["schemas"]["DesignInspectionSummary"];
+            textMeasurement?: null | components["schemas"]["DesignTextMeasurement"];
             theme: string;
             /** Format: uuid */
             variantId: null | string;
@@ -20806,6 +20807,10 @@ export interface components {
             candidateTokenIds?: null | string[];
             color?: null | string;
             /** Format: double */
+            contentHeight?: null | number | string;
+            /** Format: double */
+            contentWidth?: null | number | string;
+            /** Format: double */
             contrastRatio?: null | number | string;
             /** Format: double */
             contrastThreshold?: null | number | string;
@@ -20848,6 +20853,20 @@ export interface components {
             type: components["schemas"]["DesignStyleType"];
         };
         DesignStyleType: number;
+        DesignTextMeasurement: {
+            /** Format: double */
+            contentHeight?: null | number | string;
+            /** Format: double */
+            contentWidth?: null | number | string;
+            /** Format: double */
+            extraHeight: number | string;
+            /** Format: double */
+            extraWidth: number | string;
+            intentional: boolean;
+            /** Format: uuid */
+            nodeId: string;
+            status: string;
+        };
         DesignToken: {
             category?: null | components["schemas"]["TokenCategory"];
             /** Format: uuid */
@@ -22282,6 +22301,7 @@ export interface components {
             numericFontWeight: boolean;
             pattern?: null | string;
             required?: boolean;
+            richTextAllowed?: boolean;
             styleType?: null | components["schemas"]["DesignStyleType"];
             tokenCategory?: null | components["schemas"]["TokenCategory"];
             tokenType?: null | components["schemas"]["TokenType"];
@@ -22289,7 +22309,7 @@ export interface components {
         };
         /** @enum {unknown} */
         NodePropertyType: "String" | "Number" | "Boolean" | "Asset" | "TokenReference" | "Enum" | "Color" | "StyleReference" | "Shadow" | "LinearGradient" | "Path" | "Fills" | "Effects";
-        NodePropertyValue: components["schemas"]["NodePropertyValueNodeStringValue"] | components["schemas"]["NodePropertyValueNodeNumberValue"] | components["schemas"]["NodePropertyValueNodeBooleanValue"] | components["schemas"]["NodePropertyValueNodeAssetValue"] | components["schemas"]["NodePropertyValueNodeTokenValue"] | components["schemas"]["NodePropertyValueNodeStyleValue"] | components["schemas"]["NodePropertyValueNodeTypographyValue"] | components["schemas"]["NodePropertyValueNodeEnumValue"] | components["schemas"]["NodePropertyValueNodeColorValue"] | components["schemas"]["NodePropertyValueNodeShadowValue"] | components["schemas"]["NodePropertyValueNodeLinearGradientValue"] | components["schemas"]["NodePropertyValueNodePathValue"] | components["schemas"]["NodePropertyValueNodeFillsValue"] | components["schemas"]["NodePropertyValueNodeEffectsValue"];
+        NodePropertyValue: components["schemas"]["NodePropertyValueNodeStringValue"] | components["schemas"]["NodePropertyValueNodeRichTextValue"] | components["schemas"]["NodePropertyValueNodeNumberValue"] | components["schemas"]["NodePropertyValueNodeBooleanValue"] | components["schemas"]["NodePropertyValueNodeAssetValue"] | components["schemas"]["NodePropertyValueNodeTokenValue"] | components["schemas"]["NodePropertyValueNodeStyleValue"] | components["schemas"]["NodePropertyValueNodeTypographyValue"] | components["schemas"]["NodePropertyValueNodeEnumValue"] | components["schemas"]["NodePropertyValueNodeColorValue"] | components["schemas"]["NodePropertyValueNodeShadowValue"] | components["schemas"]["NodePropertyValueNodeLinearGradientValue"] | components["schemas"]["NodePropertyValueNodePathValue"] | components["schemas"]["NodePropertyValueNodeFillsValue"] | components["schemas"]["NodePropertyValueNodeEffectsValue"];
         NodePropertyValueNodeAssetValue: {
             /** Format: uuid */
             assetId: string;
@@ -22349,6 +22369,11 @@ export interface components {
             points: components["schemas"]["PathAnchor"][];
             /** @enum {string} */
             type?: "path";
+        };
+        NodePropertyValueNodeRichTextValue: {
+            runs: components["schemas"]["RichTextRun"][];
+            /** @enum {string} */
+            type?: "richText";
         };
         NodePropertyValueNodeShadowValue: {
             /** Format: double */
@@ -23419,6 +23444,17 @@ export interface components {
             toRevision: number | string;
             /** Format: int32 */
             total: number | string;
+        };
+        RichTextRun: {
+            bold?: null | boolean;
+            color?: null | string;
+            /** Format: uuid */
+            colorTokenId?: null | string;
+            /** Format: double */
+            fontSize?: null | number | string;
+            italic?: null | boolean;
+            text: string;
+            underline?: null | boolean;
         };
         SaveDocumentRequest: {
             /** Format: uuid */

@@ -29,6 +29,7 @@ export function toApiNodeValue(value: NodePropertyValue): Schema['NodePropertyVa
     case 'typography': return {type:'typography',value:toApiTokenValue(value.value)};
     case 'path': return {...value,points:value.points.map(p=>({...p,smooth:p.smooth??false}))};
     case 'fills': return {...value,layers:value.layers.map(({paint,...layer})=>({...layer,...(paint?{paint}:{})}))};
+    case 'richText': return value;
     case 'effects': return {...value,layers:value.layers.map(layer=>{
       const effect=layer.effect;
       if(effect.kind!=='shadow'||!effect.shadow)return layer;
