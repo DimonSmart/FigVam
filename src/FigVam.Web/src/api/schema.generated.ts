@@ -13662,6 +13662,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/design-inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a screen at a confirmed revision without editing it */
+        get: {
+            parameters: {
+                query?: {
+                    breakpointId?: string;
+                    category?: string;
+                    designWidth?: number | string;
+                    limit?: number | string;
+                    mode?: string;
+                    nodeId?: string;
+                    offset?: number | string;
+                    revision?: number | string;
+                    screenId?: string;
+                    severity?: string;
+                    theme?: string;
+                    variantId?: string;
+                    viewportWidth?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DesignInspectionReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/diagnostics": {
         parameters: {
             query?: never;
@@ -20380,6 +20486,93 @@ export interface components {
             sourceNodeId: string;
             /** Format: uuid */
             templateNodeId: string;
+        };
+        DesignInspectionCoverage: {
+            reason: string;
+            rule: string;
+            status: string;
+        };
+        DesignInspectionReport: {
+            /** Format: uuid */
+            activeBreakpointId: null | string;
+            coverage: components["schemas"]["DesignInspectionCoverage"][];
+            /** Format: uuid */
+            documentId: string;
+            hasMore: boolean;
+            items: components["schemas"]["DesignIssue"][];
+            /** Format: int32 */
+            limit: number | string;
+            mode: string;
+            /** Format: int32 */
+            offset: number | string;
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: uuid */
+            screenId: string;
+            status: string;
+            summary: components["schemas"]["DesignInspectionSummary"];
+            theme: string;
+            /** Format: uuid */
+            variantId: null | string;
+            /** Format: double */
+            viewportHeight: number | string;
+            /** Format: double */
+            viewportWidth: number | string;
+        };
+        DesignInspectionSummary: {
+            /** Format: int32 */
+            errors: number | string;
+            /** Format: int32 */
+            matchedTotal: number | string;
+            /** Format: int32 */
+            suggestions: number | string;
+            /** Format: int32 */
+            warnings: number | string;
+        };
+        DesignIssue: {
+            bounds?: null | components["schemas"]["LayoutRect"];
+            category: string;
+            code: string;
+            dataPath?: null | string;
+            /** Format: uuid */
+            datasetId?: null | string;
+            evidence?: null | components["schemas"]["DesignIssueEvidence"];
+            itemKey?: null | string;
+            message: string;
+            /** Format: uuid */
+            nodeId?: null | string;
+            nodeName?: null | string;
+            /** Format: uuid */
+            occurrenceId?: null | string;
+            path?: null | string;
+            property?: null | string;
+            /** Format: uuid */
+            referenceId?: null | string;
+            severity: string;
+        };
+        DesignIssueEvidence: {
+            /** Format: int32 */
+            affectedCount?: null | number | string;
+            candidateTokenIds?: null | string[];
+            color?: null | string;
+            /** Format: double */
+            contrastRatio?: null | number | string;
+            /** Format: double */
+            contrastThreshold?: null | number | string;
+            exampleNodeIds?: null | string[];
+            /** Format: double */
+            extraHeight?: null | number | string;
+            /** Format: double */
+            extraWidth?: null | number | string;
+            fontFamily?: null | string;
+            /** Format: double */
+            outsideBottom?: null | number | string;
+            /** Format: double */
+            outsideLeft?: null | number | string;
+            /** Format: double */
+            outsideRight?: null | number | string;
+            /** Format: double */
+            outsideTop?: null | number | string;
         };
         DesignResourceUse: {
             chain: string[];

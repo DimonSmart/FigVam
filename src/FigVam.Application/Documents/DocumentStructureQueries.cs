@@ -197,12 +197,20 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
             return new(live.Code, live.Layout?.Page(documentId, state.Revision, query), live.StateDiagnostic);
         }
 
-        var result = await layoutCache.GetOrCalculate(documentId, state.Revision, query with { PreviewSession = null },
+        var result = await ReadCalculatedLayoutAsync(documentId, read, query, cancellationToken);
+        return new(result.Code, result.Layout?.Page(documentId, state.Revision, query), result.StateDiagnostic);
+    }
+
+    // The caller must authorize the document and pin an immutable read result first.
+    internal Task<ScreenLayoutCalculation> ReadCalculatedLayoutAsync(Guid documentId, DocumentStateReadResult read,
+        ScreenLayoutQuery query, CancellationToken cancellationToken)
+    {
+        var state = read.State!;
+        return layoutCache.GetOrCalculate(documentId, state.Revision, query with { PreviewSession = null },
             () => CalculateScreenLayout(state.Document, read.Model!.ScreensById.GetValueOrDefault(query.ScreenId), query, profile),
             id => read.Model!.NodesById.TryGetValue(id, out var owner)
                 ? ControlTemplateContracts.All.FirstOrDefault(c => c.ControlKind == owner.Kind)?.PrimaryVisualRole : null)
             .WaitAsync(cancellationToken);
-        return new(result.Code, result.Layout?.Page(documentId, state.Revision, query), result.StateDiagnostic);
     }
 
     internal static CalculatedScreenLayout CalculatePopupRows(ControlPopupLayoutProjection popup)
