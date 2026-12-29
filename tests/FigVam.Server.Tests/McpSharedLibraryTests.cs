@@ -54,7 +54,7 @@ public sealed class McpSharedLibraryTests
         Assert.Equal("1.0", Assert.Single(owned.GetProperty("items").EnumerateArray()).GetProperty("version").GetString());
         var blocked = await Call("execute_batch", new { targetDocumentId = target, expectedRevision = 1, operations = new[]
         {
-            new { id = "edit", command = "edit_component_contract", arguments = new { componentId = localComponent, action = "metadata", name = "Changed", description = "" } }
+            new { id = "edit", command = "edit_component_contract", arguments = new { definitionId = localComponent, action = "metadata", name = "Changed", description = "" } }
         } }, true);
         Assert.Equal("LIBRARY_READ_ONLY", blocked.GetProperty("code").GetString());
         Assert.Equal(1, (await Call("get_document", new { targetDocumentId = target })).GetProperty("revision").GetInt64());
