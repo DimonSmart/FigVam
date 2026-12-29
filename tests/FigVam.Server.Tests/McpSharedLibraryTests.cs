@@ -41,8 +41,7 @@ public sealed class McpSharedLibraryTests
         {
             new { id = "component", command = "create_component", arguments = new { componentId = component, rootNodeId = root, name = "Sample", description = "" } }
         } });
-        var package = new { formatVersion = 1, name = "Shared kit", rootComponentIds = new[] { component } };
-        await Call("publish_library_version", new { version = "1.0", revision = 4, package });
+        await Call("publish_library_version", new { version = "1.0", revision = 4, name = "Shared kit", rootComponentIds = new[] { component } });
         var target = Guid.NewGuid();
         await Call("create_document", new { newDocumentId = target, name = "Consumer" });
         var available = await Call("list_shared_libraries");

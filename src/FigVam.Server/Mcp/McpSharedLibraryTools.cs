@@ -13,7 +13,7 @@ public sealed class McpSharedLibraryTools(IHttpContextAccessor accessor, SharedL
     private bool SourceSelected(Guid source) => source == Grant.DocumentId || registry.Documents(Actor.Id).Contains(source);
 
     [McpServerTool(Name = "list_shared_libraries", ReadOnly = true),
-     Description("List immutable library versions from the account's selected editable source documents. Use sourceDocumentId and version to analyze or install into an explicit target.")]
+     Description("List published versions of selected editable source documents. Use sourceDocumentId and version for installation.")]
     public async Task<CallToolResult> List(int limit = 50, Guid? cursor = null, CancellationToken ct = default)
     {
         if (limit is < 1 or > 100 || cursor == Guid.Empty) return McpReadTools.Result("INVALID_QUERY", null);
@@ -22,7 +22,7 @@ public sealed class McpSharedLibraryTools(IHttpContextAccessor accessor, SharedL
     }
 
     [McpServerTool(Name = "list_installed_libraries", ReadOnly = true),
-     Description("List the current document's installed snapshots, versions and their owned local IDs. Rendering works without accessing the source.")]
+     Description("List installed library versions and owned local IDs.")]
     public async Task<CallToolResult> Installed(CancellationToken ct = default)
     {
         var result = await libraries.InstalledAsync(Grant.DocumentId, Actor, ct);
@@ -30,15 +30,15 @@ public sealed class McpSharedLibraryTools(IHttpContextAccessor accessor, SharedL
     }
 
     [McpServerTool(Name = "publish_library_version"),
-     Description("Explicitly publish selected root components and dependencies at a pinned source revision as an immutable version. Reusing the version label cannot overwrite earlier content.")]
-    public async Task<CallToolResult> Publish(string version, long revision, ComponentPackageMetadata package, CancellationToken ct = default)
+     Description("Publish an immutable version of selected root components and dependencies at a pinned source revision.")]
+    public async Task<CallToolResult> Publish(string version, long revision, string name, Guid[] rootComponentIds, string? description = null, CancellationToken ct = default)
     {
-        var result = await libraries.PublishAsync(Grant.DocumentId, new(version, revision, package), Actor, ct);
+        var result = await libraries.PublishAsync(Grant.DocumentId, new(version, revision, new(1, name, rootComponentIds, description)), Actor, ct);
         return McpReadTools.Result(result.Code, result.Release, result.Detail);
     }
 
     [McpServerTool(Name = "analyze_library_version", ReadOnly = true),
-     Description("Analyze installing or updating a library snapshot in the target document. Reports incompatible changes without mutation. The source must also be selected for MCP.")]
+     Description("Analyze installation or update without mutation. Source must be selected for MCP.")]
     public async Task<CallToolResult> Analyze(Guid sourceDocumentId, string version, CancellationToken ct = default)
     {
         if (!SourceSelected(sourceDocumentId)) return McpReadTools.Result("LIBRARY_VERSION_NOT_FOUND", null);
@@ -47,7 +47,7 @@ public sealed class McpSharedLibraryTools(IHttpContextAccessor accessor, SharedL
     }
 
     [McpServerTool(Name = "install_library_version"),
-     Description("Atomically install or explicitly update a selected library version in the target document. Keeps existing local IDs and compatible instance overrides. Requires source selected for MCP, expectedRevision, and commandId.")]
+     Description("Install or update a selected version atomically, retaining compatible local IDs and overrides. Requires source selected for MCP.")]
     public async Task<CallToolResult> Install(Guid sourceDocumentId, string version, long expectedRevision, Guid commandId, CancellationToken ct = default)
     {
         if (!SourceSelected(sourceDocumentId)) return McpReadTools.Result("LIBRARY_VERSION_NOT_FOUND", null);
@@ -56,7 +56,7 @@ public sealed class McpSharedLibraryTools(IHttpContextAccessor accessor, SharedL
     }
 
     [McpServerTool(Name = "detach_shared_library"),
-     Description("Convert the installed library snapshot into ordinary editable local resources, preserving every local ID and instance. Does not require source access.")]
+     Description("Detach installed library into editable local resources, preserving IDs and instances. No source access required.")]
     public async Task<CallToolResult> Detach(Guid sourceDocumentId, long expectedRevision, Guid commandId, CancellationToken ct = default)
     {
         var result = await libraries.DetachAsync(Grant.DocumentId, new(sourceDocumentId, commandId, expectedRevision), Actor, ct);
