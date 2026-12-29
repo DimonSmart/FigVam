@@ -261,11 +261,42 @@ public sealed class McpOAuthProtocolTests
             Assert.DoesNotContain("\"isError\":true",content);
             Assert.Contains(createdDocument.ToString(),content);
         }
+        using var mcpHttp = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            ServerCertificateCustomValidationCallback = HttpClientHandler.DangerousAcceptAnyServerCertificateValidator
+        });
+        await using var mcp = await ModelContextProtocol.Client.McpClient.CreateAsync(new ModelContextProtocol.Client.HttpClientTransport(
+            new ModelContextProtocol.Client.HttpClientTransportOptions
+            {
+                Endpoint = new Uri(resource),
+                TransportMode = ModelContextProtocol.Client.HttpTransportMode.StreamableHttp,
+                AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access }
+            }, mcpHttp));
+        var png = DocumentAssetTests.Png();
+        var assetId = Guid.NewGuid();
+        var uploaded = await mcp.CallToolAsync("upload_asset", new Dictionary<string, object?>
+        {
+            ["targetDocumentId"] = createdDocument, ["assetId"] = assetId, ["contentType"] = "image/png",
+            ["contentBase64"] = Convert.ToBase64String(png)
+        });
+        Assert.False(uploaded.IsError == true);
+        var original = await mcp.CallToolAsync("get_asset_info", new Dictionary<string, object?>
+        {
+            ["targetDocumentId"] = createdDocument, ["assetId"] = assetId, ["download"] = true
+        });
+        Assert.False(original.IsError == true);
+        var downloadUrl = original.StructuredContent!.Value.GetProperty("downloadUrl").GetString()!;
+        Assert.StartsWith(issuer!, downloadUrl);
+        Assert.Equal(png, await api.GetByteArrayAsync(downloadUrl));
+
         var rotated=await Token(("grant_type","refresh_token"),("client_id",clientId),("refresh_token",refresh),("resource",resource));
         var connections=(await browser.GetFromJsonAsync<JsonElement>(McpTestAccess.Path)).GetProperty("connections");
         Assert.Single(connections.EnumerateArray());
         var id=connections[0].GetProperty("id").GetGuid();
         (await browser.DeleteAsync(McpTestAccess.Path+"/connections/"+id)).EnsureSuccessStatusCode();
+        using (var removed = await api.GetAsync(downloadUrl))
+            Assert.Equal(HttpStatusCode.NotFound, removed.StatusCode);
         using(var denied=await Rpc(rotated.GetProperty("access_token").GetString()!,new{jsonrpc="2.0",id=2,method="tools/list"}))
             Assert.Equal(HttpStatusCode.Unauthorized,denied.StatusCode);
         using var refreshDenied=await api.PostAsync("/connect/token",new FormUrlEncodedContent(new Dictionary<string,string>{

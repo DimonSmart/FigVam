@@ -77,3 +77,4 @@ opened.
 | IDD-0046 | Spec | Inline rich text | Native text runs, browser measurement and explicit resizing. |
 | IDD-0047 | Spec | Копирование элементов | Copy/Paste/Duplicate, снимок ревизии и компактный MCP. |
 | IDD-0048 | Spec | Поиск и замена | Постраничный поиск узлов и атомарная замена авторского текста. |
+| IDD-0049 | Spec | MCP / исходные ресурсы | Короткоживущая ссылка на оригинальные изображения и шрифты без новых MCP-команд. |

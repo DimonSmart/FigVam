@@ -43,15 +43,19 @@ public sealed class McpAssetTools(IHttpContextAccessor accessor, IDocumentAssets
         } : null);
     }
 
-    [McpServerTool(Name = "get_asset_info", ReadOnly = true), Description("Read one resource's metadata at a document revision or saved version. No binary data is returned.")]
-    public async Task<CallToolResult> GetAssetInfo(Guid assetId, long? revision = null, Guid? versionId = null, CancellationToken ct = default)
+    [McpServerTool(Name = "get_asset_info", ReadOnly = true), Description("Read one image or uploaded font's metadata at a revision or saved version. Set download=true for a short-lived URL to download the exact original bytes (no Base64).")]
+    public async Task<CallToolResult> GetAssetInfo(Guid assetId, long? revision = null, Guid? versionId = null, bool download = false, CancellationToken ct = default)
     {
         if (assetId == Guid.Empty) return McpReadTools.Result("INVALID_ID", null);
         var result = await assets.ListAsync(Grant.DocumentId, Actor, revision, versionId, ct);
         if (result.Response is not { } response) return McpReadTools.Result(result.Code, null);
         var asset = response.Assets.FirstOrDefault(a => a.Id == assetId);
-        return asset is null ? McpReadTools.Result("ASSET_NOT_FOUND", null) :
-            McpReadTools.Result("OK", new { response.DocumentId, response.Revision, asset = DisplayAsset(asset) });
+        if (asset is null) return McpReadTools.Result("ASSET_NOT_FOUND", null);
+        var link = download ? McpAssetDownloads.Create(accessor.HttpContext!, Grant, asset, response.Revision, versionId) : null;
+        if (download && link is null)
+            return McpReadTools.Result("ASSET_DOWNLOAD_UNAVAILABLE", null, "The public MCP endpoint is not configured.");
+        return McpReadTools.Result("OK", new { response.DocumentId, response.Revision, asset = DisplayAsset(asset),
+            downloadUrl = link?.Url, downloadExpiresAt = link?.ExpiresAt });
     }
 
     [McpServerTool(Name = "upload_asset"), Description("Upload exactly one source: file (ChatGPT file reference with download_url and file_id), url (HTTP(S) image URL), svg (raw SVG), or contentBase64 (requires contentType and standard padded Base64 without whitespace or a data URI). Prefer file for images attached in ChatGPT; do not convert the file to text. Use list_assets for supported MIME types and size limits. Original bytes are preserved. Optional name is a slash-separated image path (e.g. Illustration/Coast house); invalid explicit names are rejected. Use commandId for retries; use returned assetId in Image.properties.asset. Fonts require Base64 and font metadata.")]
