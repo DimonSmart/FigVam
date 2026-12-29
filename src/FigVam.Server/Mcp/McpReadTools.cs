@@ -16,7 +16,7 @@ namespace FigVam.Server.Mcp;
 [McpServerToolType]
 public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructureQueries queries,
     IDocumentTokenQueries tokens, IDocumentScenarioQueries scenarios, IDocumentComponentQueries components,
-    PreviewSessionStore sessions)
+    PreviewSessionStore sessions, DocumentSearchQuery? search = null)
 {
     private McpDocumentGrant Grant => (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
     private DocumentActor Actor => new(Grant.UserId);
@@ -80,6 +80,15 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
             return StateError(new("INVALID_PART_STATE", invalid.NodeId, invalid.Role, invalid.TabId,
                 "Invalid address or state. Only Default, Hover, Pressed and Focused are accepted."));
         return Result("INVALID_PART_STATE", null, "Provide at most 128 valid semantic state entries.");
+    }
+
+    [McpServerTool(Name = "search_nodes", ReadOnly = true), Description("Search authored nodes across all screens. Literal query; field any, name, text, kind, tag or token. Returns compact matches, source screen/component, variant and whether replacement is safe. Text includes saved literal text, placeholders and alt text; dynamic/bound content is not changed.")]
+    public async Task<CallToolResult> SearchNodes(string query, string field = "any", bool caseSensitive = false, long? revision = null,
+        int offset = 0, int limit = 50, CancellationToken ct = default)
+    {
+        if (search is null) return Result("NOT_AVAILABLE", null);
+        var result = await search.SearchAsync(Grant.DocumentId, query, field, caseSensitive, revision, offset, limit, Actor, ct);
+        return Result(result.Code, result.Response, requestedLimit: limit);
     }
 
     [McpServerTool(Name = "list_design_intents", ReadOnly = true), Description("List only nonempty authored design-intent notes with target IDs and names. Omit screenId for the whole document, including reusable component roots. UserIntent is an explicitly stated user requirement; DesignRationale is a discretionary choice. No visual properties are returned.")]

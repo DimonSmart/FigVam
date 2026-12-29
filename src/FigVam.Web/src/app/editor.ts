@@ -1,3 +1,5 @@
+import { createDocumentCommand } from '../api/document-commands';
+import type { SearchActions, SearchResponse } from '../features/editor/document-search';
 import { initializeApplicationLanguage } from '../i18n/language';
 import { t as translate } from "../i18n/language";
 import { confirmation, requestConfirmation } from '../ui/confirmation';
@@ -69,7 +71,33 @@ const requestRunner = createRequestRunner(sessionState, {
 function run(...args: Parameters<typeof requestRunner.run>) { return requestRunner.run(...args); }
 
 const previewChrome=createPreviewChrome(),canvasChrome=createCanvasChrome();
-const editorShell = createEditorShell({ storage: {
+const documentSearch:SearchActions={
+  async search(options,signal){
+    const id=workspace.documentId;if(!id)throw new Error(translate('Документ не открыт'));
+    const query=new URLSearchParams({query:options.query,field:options.field,caseSensitive:String(options.caseSensitive),offset:String(options.offset),limit:'30'});
+    if(options.revision!==undefined)query.set('revision',String(options.revision));
+    const data=await request('/api/v1/documents/'+encodeURIComponent(id)+'/search?'+query,{},signal,()=>workspace.documentId===id&&!signal.aborted);
+    if(!data||typeof data!=='object'||!('items' in data)||!Array.isArray(data.items)||!('revision' in data)||!Number.isSafeInteger(data.revision))throw new Error(translate('Некорректный результат поиска'));
+    return data as SearchResponse;
+  },
+  async replace(options){
+    const id=workspace.documentId,epoch=sessionState.navigationEpoch;
+    if(!id||!canEditDocument(getDocumentRole())||visualNodeEditor.editPending||visualNodeEditor.hasDirtyDraft())throw new Error(translate('Сначала завершите редактирование.'));
+    const current=()=>workspace.documentId===id&&sessionState.navigationEpoch===epoch;
+    if(revisions.revision!==options.expectedRevision)throw new Error(translate('Результат устарел. Повторите поиск.'));
+    const mutation=createDocumentCommand(id,'replace-document-text',options);
+    const result=await mutation.execute({request,isCurrent:current,synchronize:ack=>synchronizeConfirmation(sessionState.navigationSignal,ack.revision,current,[],true)});
+    if(result.kind==='rejected'||result.kind==='conflict'||result.kind==='uncertain')throw result.error;
+    if(result.kind!=='confirmed'||result.synchronization!=='synced')throw new Error(translate('Изменение подтверждено, но документ не обновился.'));
+    return result.confirmation.affectedIds.length;
+  },
+  open(item){
+    if(visualNodeEditor.editPending)return;
+    void componentNavigation.navigateUsage({nodeId:item.nodeId,nodeName:item.name,kind:item.kind,pageId:item.pageId??null,pageName:item.pageName??null,
+      screenId:item.screenId??null,screenName:item.screenName??null,ownerComponentId:item.componentId??null,ownerComponentName:item.componentName??null});
+  }
+};
+const editorShell = createEditorShell({ documentSearch, storage: {
   read: async signal=>{
     const id=workspace.documentId;
     if(!id)throw new Error(translate("Документ не открыт"));

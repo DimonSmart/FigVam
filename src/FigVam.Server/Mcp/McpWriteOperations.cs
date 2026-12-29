@@ -9,7 +9,7 @@ namespace FigVam.Server.Mcp;
 
 internal sealed record McpWriteOutcome(string Code, Guid CommandId, long? Revision = null,
     string? Message = null, string? Property = null, string? Expected = null, string? Actual = null,
-    IReadOnlyDictionary<string, Guid>? ReferenceIds = null, TokenUsagesResponse? TokenUsages = null, string? PropertyPath = null, IReadOnlyList<Guid>? NodeIds = null)
+    IReadOnlyDictionary<string, Guid>? ReferenceIds = null, TokenUsagesResponse? TokenUsages = null, string? PropertyPath = null, IReadOnlyList<Guid>? NodeIds = null, int? AffectedCount = null)
 {
     public bool Accepted => Code == "ACCEPTED";
 }
@@ -87,6 +87,12 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             throw new McpContractException(error.Code, error.Message);
         return selected!;
     }
+
+    public Task<McpWriteOutcome> ReplaceDocumentText(string query, string replacement, long expectedRevision, string field, bool caseSensitive,
+        Guid? nodeId, Guid? commandId, CancellationToken ct) =>
+        Run<ReplaceDocumentTextCommand>(commandId, null, id => handler.HandleAsync(new ReplaceDocumentTextCommand(DocumentId, id, query,
+            replacement, field, caseSensitive, expectedRevision, nodeId), Actor, ct),
+            format: result => Task.FromResult(Result(result) with { AffectedCount = result.Accepted ? result.AffectedIds?.Count : null }));
 
     public Task<McpWriteOutcome> CopyNodes(Guid[] nodeIds, Guid targetParentId, long expectedRevision, long? sourceRevision, Guid? commandId, CancellationToken ct) =>
         Run<CopyNodesCommand>(commandId, null, id => handler.HandleAsync(new CopyNodesCommand(DocumentId, id, nodeIds,

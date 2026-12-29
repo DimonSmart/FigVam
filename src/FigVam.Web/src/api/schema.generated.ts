@@ -8820,6 +8820,131 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/commands/replace-document-text": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Atomically replace matching editable literal text or node names at a document revision */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ReplaceDocumentTextRequest"];
+                    "application/json": components["schemas"]["ReplaceDocumentTextRequest"];
+                    "text/json": components["schemas"]["ReplaceDocumentTextRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/commands/resize-screen": {
         parameters: {
             query?: never;
@@ -18304,6 +18429,105 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Search authored nodes throughout the document */
+        get: {
+            parameters: {
+                query?: {
+                    caseSensitive?: boolean;
+                    field?: string;
+                    limit?: number | string;
+                    offset?: number | string;
+                    query?: string;
+                    revision?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentSearchResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/storage-maintenance": {
         parameters: {
             query?: never;
@@ -21656,6 +21880,45 @@ export interface components {
             /** Format: uuid */
             referenceId?: null | string;
         };
+        DocumentSearchMatch: {
+            /** Format: uuid */
+            componentId: null | string;
+            componentName: null | string;
+            excerpt: string;
+            field: string;
+            kind: string;
+            /** Format: int32 */
+            matchCount: number | string;
+            name: string;
+            /** Format: uuid */
+            nodeId: string;
+            /** Format: uuid */
+            pageId: null | string;
+            pageName: null | string;
+            property: string;
+            replaceable: boolean;
+            /** Format: uuid */
+            screenId: null | string;
+            screenName: null | string;
+            /** Format: uuid */
+            variantId: null | string;
+            variantName: null | string;
+        };
+        DocumentSearchResponse: {
+            /** Format: uuid */
+            documentId: string;
+            items: components["schemas"]["DocumentSearchMatch"][];
+            /** Format: int32 */
+            limit: number | string;
+            /** Format: int32 */
+            offset: number | string;
+            /** Format: int32 */
+            replaceableTotal: number | string;
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: int32 */
+            total: number | string;
+        };
         DocumentState: {
             document: components["schemas"]["DocumentStructure"];
             /** Format: int64 */
@@ -23523,6 +23786,18 @@ export interface components {
             /** Format: int64 */
             expectedRevision: number | string;
             fixtureJson: string;
+        };
+        ReplaceDocumentTextRequest: {
+            caseSensitive?: boolean;
+            /** Format: uuid */
+            commandId: string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            field?: string;
+            /** Format: uuid */
+            nodeId?: null | string;
+            query: string;
+            replacement: string;
         };
         ResizeScreenRequest: {
             /** Format: uuid */

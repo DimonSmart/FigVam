@@ -492,7 +492,8 @@ test('application theme is global, follows the system only in System mode and pe
 test('document menu opens history and metadata; the breadcrumb returns to the catalog', async ({page})=>{
   await openEditor(page);
   await page.locator('#file-menu-trigger').click();
-  await expect(page.getByRole('menuitem')).toHaveCount(4);
+  await expect(page.getByRole('menuitem')).toHaveCount(5);
+  await expect(page.getByRole('menuitem',{name:'Поиск и замена',exact:true})).toBeVisible();
   await expect(page.getByLabel('Имя документа',{exact:true})).toBeHidden();
   await expect(page.locator('#version-history-panel')).toBeHidden();
   await expect(page.locator('.document-menu-status')).toContainText('ревизия');

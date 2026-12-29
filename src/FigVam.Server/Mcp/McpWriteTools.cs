@@ -41,12 +41,18 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
         if (outcome.ReferenceIds is { } references)
             foreach (var reference in references) data[reference.Key] = reference.Value;
         if (outcome.NodeIds is { } nodeIds) data["nodeIds"] = nodeIds;
+        if (outcome.AffectedCount is { } count) data["affectedCount"] = count;
         return McpReadTools.Result(outcome.Code, data);
     }
 
     [McpServerTool(Name = "set_design_intent"), Description("Replace the two optional rationale fields on an authored document, screen, node or component. Set userIntent only for an explicit user requirement; designRationale records discretionary design choices. Omitted or null fields clear that field; read existing intent before changing it. No visual properties change.")]
     public async Task<CallToolResult> SetDesignIntent(Guid targetId, string? userIntent = null, string? designRationale = null, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SetDesignIntent(targetId, userIntent, designRationale, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "replace_document_text"), Description("Replace literal text, placeholders, alt text or node names in one atomic edit. First call search_nodes with field text or name, review replaceable matches, pass that revision. Optional nodeId limits to one node. Bound and read-only library values are skipped; no regex.")]
+    public async Task<CallToolResult> ReplaceDocumentText(string query, string replacement, long expectedRevision, string field = "text",
+        bool caseSensitive = false, Guid? nodeId = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.ReplaceDocumentText(query, replacement, expectedRevision, field, caseSensitive, nodeId, commandId, ct));
 
     [McpServerTool(Name = "copy_nodes"), Description("Copy authored nodes and their descendants inside one document to a screen or container. Supply root node IDs only. Returns new root IDs in input order. Resources remain shared; internal references are remapped. Optional sourceRevision pins the copied content.")]
     public async Task<CallToolResult> CopyNodes(Guid[] nodeIds, Guid targetParentId, long expectedRevision, long? sourceRevision = null, Guid? commandId = null, CancellationToken ct = default) =>

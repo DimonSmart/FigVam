@@ -179,6 +179,17 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
             "SCREEN_NOT_FOUND" or "SCREEN_VARIANT_NOT_FOUND" or "DATASET_NOT_FOUND" => 404, _ => 400 };
         return StatusCode(status, ApiErrors.Create(status, result.Code));
     }
+    [HttpGet("search"), EndpointSummary("Search authored nodes throughout the document"), ProducesResponseType<DocumentSearchResponse>(200)]
+    public async Task<IActionResult> Search(Guid documentId, [FromServices] DocumentSearchQuery search, [FromQuery] string query,
+        CancellationToken ct, [FromQuery] string field = "any", [FromQuery] bool caseSensitive = false, [FromQuery] long? revision = null,
+        [FromQuery] int offset = 0, [FromQuery] int limit = 50)
+    {
+        var result = await search.SearchAsync(documentId, query, field, caseSensitive, revision, offset, limit, User.GetDocumentActor(), ct);
+        if (result.Response is { } response) return Ok(response);
+        var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" => 404, _ => 400 };
+        return StatusCode(status, ApiErrors.Create(status, result.Code));
+    }
+
     [HttpGet("intents"), EndpointSummary("List nonempty authored design intents in the document or one screen")]
     public Task<IActionResult> Intents(Guid documentId, [FromQuery] QueryOptions options, CancellationToken ct) => Read(documentId, "intents", null, options, ct);
     [HttpGet("nodes"), EndpointSummary("List document nodes")]

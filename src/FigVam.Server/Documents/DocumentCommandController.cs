@@ -207,6 +207,11 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
     public async Task<IActionResult> SetNodeProperties(Guid documentId, SetNodePropertiesRequest request, CancellationToken ct) =>
         Result(await handler.HandleAsync(new SetNodePropertiesCommand(documentId, request.CommandId, request.NodeId,
             request.Properties, request.ExpectedParentId, request.ExpectedRevision, request.HistoryGroupId), User.GetDocumentActor(), ct));
+    [HttpPost("replace-document-text"), EndpointSummary("Atomically replace matching editable literal text or node names at a document revision")]
+    public async Task<IActionResult> ReplaceDocumentText(Guid documentId, ReplaceDocumentTextRequest request, CancellationToken ct) =>
+        Result(await handler.HandleAsync(new ReplaceDocumentTextCommand(documentId, request.CommandId, request.Query, request.Replacement,
+            request.Field, request.CaseSensitive, request.ExpectedRevision, request.NodeId), User.GetDocumentActor(), ct));
+
     [HttpPost("copy-nodes"), EndpointSummary("Atomically copy authored node subtrees inside the document")]
     public async Task<IActionResult> CopyNodes(Guid documentId, CopyNodesRequest request, CancellationToken ct) =>
         Result(await handler.HandleAsync(new CopyNodesCommand(documentId, request.CommandId, request.NodeIds,
