@@ -18,6 +18,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<EntityChange<DesignToken>> Tokens { get; init; } = [];
     public IReadOnlyList<EntityChange<DesignStyle>> Styles { get; init; } = [];
+    public IReadOnlyList<EntityChange<InstalledLibrary>> InstalledLibraries { get; init; } = [];
 
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<EntityChange<ComponentDefinition>> ComponentDefinitions { get; init; } = [];
@@ -72,6 +73,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         Datasets = Diff(before.Datasets, after.Datasets, d => d.Id),
         Tokens = Diff(before.Tokens, after.Tokens, t => t.Id),
         Styles = Diff(before.Styles, after.Styles, s => s.Id),
+        InstalledLibraries = Diff(FigVam.Domain.Documents.InstalledLibraries.Of(before), FigVam.Domain.Documents.InstalledLibraries.Of(after), l => l.SourceDocumentId),
         ComponentInstances = Diff(before.ComponentInstances, after.ComponentInstances, i => i.NodeId),
         ComponentDefinitions = Diff(before.ComponentDefinitions, after.ComponentDefinitions, d => d.Id)
         };
@@ -132,6 +134,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         Datasets = Reverse(Datasets),
         Tokens = Reverse(Tokens),
         Styles = Reverse(Styles),
+        InstalledLibraries = Reverse(InstalledLibraries),
         ComponentInstances = Reverse(ComponentInstances),
         ComponentDefinitions = Reverse(ComponentDefinitions)
     };
@@ -174,9 +177,10 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         var datasets = Apply(current.Datasets, Datasets, d => d.Id);
         var tokens = Apply(current.Tokens, Tokens, t => t.Id);
         var styles = Apply(current.Styles, Styles, s => s.Id);
+        var libraries = Apply(FigVam.Domain.Documents.InstalledLibraries.Of(current), InstalledLibraries, l => l.SourceDocumentId);
         var instances = Apply(current.ComponentInstances, ComponentInstances, i => i.NodeId);
         var components = Apply(current.ComponentDefinitions, ComponentDefinitions, d => d.Id);
-        return guides is null || variables is null || fonts is null || assets is null || scenarios is null || datasets is null || instances is null || components is null || tokens is null || styles is null || pages is null || screens is null || nodes is null ? null : current with
+        return libraries is null || guides is null || variables is null || fonts is null || assets is null || scenarios is null || datasets is null || instances is null || components is null || tokens is null || styles is null || pages is null || screens is null || nodes is null ? null : current with
         {
             Name = Name?.After ?? current.Name,
             CoverAssetId = Cover is null ? current.CoverAssetId : Cover.After,
@@ -191,6 +195,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
             Nodes = nodes,
             Tokens = tokens,
             Styles = styles,
+            InstalledLibraries = libraries.Count == 0 ? null : libraries,
             ComponentDefinitions = components,
             ComponentInstances = instances
         };

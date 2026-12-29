@@ -1,0 +1,52 @@
+const { test, expect, bearer } = require('./fixtures');
+const { show } = require('./ui-panels');
+const { randomUUID } = require('node:crypto');
+
+test('publish and install immutable version from the real editor, then detach', async ({page,request}) => {
+  const source=randomUUID(),target=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),rootId=randomUUID(),definitionId=randomUUID();
+  const headers={Authorization:`Bearer ${bearer}`};
+  const base='/api/v1/documents/';
+  async function post(url,data){const res=await request.post(url,{headers,data});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
+  async function command(name,data){return post(base+source+'/commands/'+name,{commandId:randomUUID(),...data});}
+  await post(base.slice(0,-1),{documentId:source,name:'Published cards'});
+  await post(base.slice(0,-1),{documentId:target,name:'Consumer'});
+  await command('add-page',{pageId});
+  await command('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+  await command('add-node',{nodeId:rootId,parentId:screenId,kind:'Frame',name:'Card'});
+  await command('add-component-definition',{componentId:definitionId,rootNodeId:rootId,name:'Shared Card',description:''});
+  await page.goto('/documents/'+source);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'components');
+  await page.getByRole('button',{name:'Операции с каталогом компонентов'}).click();
+  await page.getByRole('menuitem',{name:'Опубликовать библиотеку',exact:true}).click();
+  const publish=page.getByRole('region',{name:'Опубликовать библиотеку'});
+  await publish.getByLabel('Имя пакета').fill('Cards kit');
+  await publish.getByLabel('Версия библиотеки').fill('1.0');
+  await publish.getByRole('checkbox',{name:'Shared Card'}).check();
+  await publish.getByRole('button',{name:'Анализировать',exact:true}).click();
+  await publish.getByRole('button',{name:'Опубликовать версию',exact:true}).click();
+  await expect(publish.getByText('Версия библиотеки опубликована.')).toBeVisible();
+  await page.goto('/documents/'+target);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await show(page,'components');
+  await page.getByRole('button',{name:'Операции с каталогом компонентов'}).click();
+  await page.getByRole('menuitem',{name:'Общие библиотеки',exact:true}).click();
+  const panel=page.getByRole('region',{name:'Общие библиотеки'});
+  await panel.getByLabel('Доступные версии').selectOption({label:'Cards kit · 1.0'});
+  await panel.getByRole('button',{name:'Анализировать',exact:true}).click();
+  await expect(panel.getByText('Версия совместима.')).toBeVisible();
+  await panel.getByRole('button',{name:'Подключить библиотеку'}).click();
+  await expect(panel.getByText('Cards kit · 1.0',{exact:false}).first()).toBeVisible();
+  await expect(panel.getByRole('button',{name:'Отсоединить библиотеку'})).toBeEnabled();
+  await panel.getByRole('button',{name:'Закрыть'}).click();
+  await expect(page.locator('#components-list')).toContainText('Только чтение');
+  await page.getByRole('button',{name:'Операции с каталогом компонентов'}).click();
+  await page.getByRole('menuitem',{name:'Общие библиотеки',exact:true}).click();
+  await panel.getByRole('button',{name:'Отсоединить библиотеку'}).click();
+  await expect(panel.getByText('Нет установленных библиотек.')).toBeVisible();
+  await panel.getByRole('button',{name:'Закрыть'}).click();
+  await expect(page.locator('#components-list')).toContainText('Shared Card');
+  await expect(page.locator('#components-list')).not.toContainText('Только чтение');
+});

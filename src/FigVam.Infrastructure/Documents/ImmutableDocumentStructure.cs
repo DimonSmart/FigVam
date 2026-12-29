@@ -33,6 +33,7 @@ internal static class ImmutableDocumentStructure
         {
             Fields = style.Fields.ToImmutableSortedDictionary(field => field.Key, field => CopyProperty(field.Value), StringComparer.Ordinal)
         }),
+        InstalledLibraries = document.InstalledLibraries is { } libraries ? libraries.Select(l => l with { IdentityMap = l.IdentityMap.ToImmutableSortedDictionary() }).ToImmutableList() : null,
         ComponentDefinitions = Freeze(document.ComponentDefinitions, previous?.ComponentDefinitions, CopyDefinition),
         ComponentInstances = Freeze(document.ComponentInstances, previous?.ComponentInstances, instance => instance with
         {

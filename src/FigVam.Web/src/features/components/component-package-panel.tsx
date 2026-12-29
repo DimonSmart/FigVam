@@ -20,12 +20,12 @@ function decode(raw:unknown):Analysis{
     assetReuseCandidates:array(v.assetReuseCandidates??[],item=>{const c=requiredRecord(item);return {sourceId:text(c.sourceId),targetId:text(c.targetId),contentType:text(c.contentType),byteLength:typeof c.byteLength==='number'?c.byteLength:0};}),
     estimatedBytes:typeof v.estimatedBytes==='number'?v.estimatedBytes:0};
 }
-type Props={mode:'export'|'import';initialRoot?:string;context:{documentId:string;revision:number};editable:boolean;
+type Props={mode:'export'|'import'|'publish';initialRoot?:string;context:{documentId:string;revision:number};editable:boolean;
   request:ApiClient;synchronize(revision:number):Promise<boolean>;close():void};
 export function ComponentPackagePanel(p:Props){
   const [catalog,setCatalog]=useState<Summary[]>([]),[loaded,setLoaded]=useState(false);
   const [selected,setSelected]=useState<string[]>(p.initialRoot?[p.initialRoot]:[]),[roots,setRoots]=useState<Entry[]>([]);
-  const [name,setName]=useState('Components'),[description,setDescription]=useState('');
+  const [name,setName]=useState('Components'),[description,setDescription]=useState(''),[version,setVersion]=useState('1.0');
   const [file,setFile]=useState<File|null>(null),[analysis,setAnalysis]=useState<Analysis|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState('');
   const [reuse,setReuse]=useState<Record<string,string>>({}),[reuseCandidates,setReuseCandidates]=useState<ReuseCandidate[]>([]);
@@ -33,7 +33,8 @@ export function ComponentPackagePanel(p:Props){
   const alive=useRef(true);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   const {documentId,revision}=p.context,base='/api/v1/documents/'+encodeURIComponent(documentId)+'/component-packages';
-  const exporting=p.mode==='export';
+  const publishing=p.mode==='publish',exporting=p.mode!=='import';
+  const heading=publishing?translate('Опубликовать библиотеку'):exporting?translate('Экспорт пакета'):translate('Импорт пакета');
   useEffect(()=>{
     if(!exporting)return;
     const controller=new AbortController(),active=()=>!controller.signal.aborted;
@@ -85,6 +86,15 @@ export function ComponentPackagePanel(p:Props){
     }catch(e){if(alive.current)setError(errorMessage(e));}
     finally{if(alive.current)setBusy(false);}
   }
+  async function publish(){
+    if(!currentAnalysis||busy||!p.editable||!version.trim())return;
+    setBusy(true);setError('');setStatus('');
+    try{
+      await p.request('/api/v1/documents/'+encodeURIComponent(documentId)+'/libraries/publish',{method:'POST',body:JSON.stringify({version:version.trim(),revision,package:JSON.parse(packageBody())})});
+      if(alive.current)setStatus(translate('Версия библиотеки опубликована.'));
+    }catch(e){if(alive.current)setError(errorMessage(e));}
+    finally{if(alive.current)setBusy(false);}
+  }
   async function submit(){
     if(busy||!p.editable||!file||(!operation&&!currentAnalysis))return;
     const op=operation??prepareComponentPackageImport(documentId,file,revision,selected,reuse);
@@ -100,10 +110,10 @@ export function ComponentPackagePanel(p:Props){
     finally{if(alive.current)setBusy(false);}
   }
   const categories=analysis?[...new Set(analysis.entries.map(e=>e.category))]:[];
-  return <section className="component-lifecycle" aria-label={exporting?translate("Экспорт пакета"):translate("Импорт пакета")}>
-    <h3>{exporting?translate("Экспорт пакета"):translate("Импорт пакета")}</h3>
+  return <section className="component-lifecycle" aria-label={heading}>
+    <h3>{heading}</h3>
     <fieldset disabled={busy||!p.editable||!!operation}>
-      {exporting?<><label>{translate("Имя пакета ")}<input value={name} maxLength={256} onChange={e=>{setName(e.target.value);setAnalysis(null);}}/></label><label>{translate("Описание ")}<textarea value={description} maxLength={4096} onChange={e=>{setDescription(e.target.value);setAnalysis(null);}}/></label></>:
+      {exporting?<>{publishing&&<label>{translate("Версия библиотеки")}<input value={version} maxLength={64} onChange={e=>setVersion(e.target.value)}/></label>}<label>{translate("Имя пакета ")}<input value={name} maxLength={256} onChange={e=>{setName(e.target.value);setAnalysis(null);}}/></label><label>{translate("Описание ")}<textarea value={description} maxLength={4096} onChange={e=>{setDescription(e.target.value);setAnalysis(null);}}/></label></>:
         <label>{translate("Файл .figvamlib ")}<input type="file" accept=".figvamlib,application/zip" onChange={e=>{setFile(e.target.files?.[0]??null);setRoots([]);setSelected([]);setReuse({});setReuseCandidates([]);setAnalysis(null);setStatus('');}}/></label>}
       {!exporting&&analysis?.name&&<p>{analysis.name}</p>}
       {available.length>0&&<fieldset><legend>{translate("Компоненты (")}{selected.length})</legend>
@@ -122,7 +132,7 @@ export function ComponentPackagePanel(p:Props){
       {analysis.diagnostics.length>0&&<ul>{analysis.diagnostics.map((d,i)=><li key={i}>{d}</li>)}</ul>}
     </div>}
     <InlineError>{error}</InlineError><StatusMessage>{status}</StatusMessage>
-    {exporting?<Button type="button" disabled={!currentAnalysis||busy||!p.request.readZip||!p.editable} onClick={()=>void download()}>{translate("Скачать пакет")}</Button>:
+    {publishing?<Button type="button" disabled={!currentAnalysis||busy||!p.editable||!version.trim()} onClick={()=>void publish()}>{translate("Опубликовать версию")}</Button>:exporting?<Button type="button" disabled={!currentAnalysis||busy||!p.request.readZip||!p.editable} onClick={()=>void download()}>{translate("Скачать пакет")}</Button>:
       <Button type="button" disabled={busy||!p.editable||(!currentAnalysis&&!operation)} onClick={()=>void submit()}>{operation?translate("Повторить исходную операцию"):translate("Импортировать копии")}</Button>}
     <Button type="button" disabled={busy||!!operation} onClick={p.close}>{translate("Закрыть")}</Button>
   </section>;

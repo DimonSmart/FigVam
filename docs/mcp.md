@@ -506,3 +506,13 @@ PNG/JPEG/WebP) или `contentBase64` с необязательным `contentTy
 `inspect_design(screenId, viewportWidth?, theme?, revision?, variantId?, nodeId?, mode?, severity?, category?, offset?, limit?)` — read-only. Returns severity, issue codes, authored node IDs, numeric evidence and coverage. Default mode `layout` does not start Chromium. `rendered` additionally checks external-font loading and supported plain-text native scroll metrics, without returning PNG. Native line clamp/transforms, complex compositing and generated/unmaterialized occurrences may be explicitly unmeasured. Use `get_node` or existing editing commands to correct a finding. Recheck at the new confirmed revision; use the same pinned revision for subsequent pages. Actual font resource availability may differ between rendered requests.
 
 Example: `{"screenId":"UUID","viewportWidth":390,"theme":"Light","limit":20}`. Filters: `severity` = Error, Warning, Suggestion; `category` = Structure, Layout, Typography, DesignSystem, Accessibility. `summary` counts all checked findings and filtered count; `coverage` reports skipped/partial checks. Partial is not a clean bill of health. The inspector does not change the document or Preview session.
+
+Shared libraries: `list_shared_libraries`, `list_installed_libraries`,
+`publish_library_version`, `analyze_library_version`,
+`install_library_version`, `detach_shared_library`. A release is immutable.
+Installation stores its complete dependency closure within the target document.
+Select the source and target documents for MCP access; document authorization
+still applies. Analyze first and use its revision as expectedRevision, together
+with a new commandId, for explicit install/update. Disconnecting the source
+does not invalidate the consumer. Detach retains local IDs and converts the
+entire snapshot into editable local resources.

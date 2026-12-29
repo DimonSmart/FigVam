@@ -140,6 +140,7 @@ public static class McpServiceRegistration
             .WithTools<McpAssetTools>()
             .WithTools<McpResourceFolderTools>()
             .WithTools<McpPackageTools>()
+            .WithTools<McpSharedLibraryTools>()
             .WithTools<McpHistoryTools>()
             .WithTools<McpDocumentTools>()
             .WithTools<McpAuthoringTools>()
@@ -277,7 +278,7 @@ public static class McpServiceRegistration
     internal static bool IsStaticDiscoveryTool(string name) => name is "list_commands" or "get_command_schema" or
         "get_tool_schema" or "get_behavior_schema" or "get_guided_scenario_schema" or "list_token_types" or "get_token_schema" or "list_icons";
     internal static bool IsAccountTool(string name) => IsStaticDiscoveryTool(name) ||
-        name is "list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors";
+        name is "list_documents" or "create_document" or "get_server_info" or "get_storage_usage" or "list_dataset_connectors" or "list_shared_libraries";
 
     internal static System.Text.Json.Nodes.JsonNode ResponseFormatSchema() =>
         System.Text.Json.Nodes.JsonNode.Parse("""{"type":"string","enum":["text","structured"],"default":"structured","description":"JSON format; images remain."}""")!;
