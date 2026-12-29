@@ -2508,8 +2508,6 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 }
 
 
-}
-
 .app-shell .design-intent-panel { border-top: 1px solid var(--ui-border); margin-top: 12px; padding-top: 10px; }
 .app-shell .design-intent-panel summary { cursor: pointer; font-weight: 600; }
 .app-shell .design-intent-panel label { display: block; margin: 8px 0; }
@@ -2517,3 +2515,5 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .app-shell .design-intent-panel textarea { resize: vertical; font: inherit; }
 .app-shell .design-intent-row { display: flex; flex-direction: column; align-items: flex-start; text-align: left; width: 100%; gap: 4px; padding: 8px; overflow-wrap: anywhere; }
 .app-shell .layer-intent-mark { color: #b68b32; flex: none; font-weight: 700; }
+
+}
