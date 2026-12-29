@@ -48,6 +48,13 @@ test('ordered fills in inspector preserve legacy paint and render atomically wit
  const effects=inspector.locator('.appearance-stack').filter({has:page.getByRole('button',{name:'Добавить эффект',exact:true})});
  await effects.getByRole('button',{name:'Добавить эффект'}).click();
  await expect(page.locator(`[data-visual-node="${nodeId}"]`)).toHaveCSS('box-shadow','rgba(0, 0, 0, 0.25) 0px 4px 8px 0px');
+ await page.locator(`#layers [data-id="${other}"] > .layer-label`).click({modifiers:['ControlOrMeta']});
+ const common=page.locator('#common-properties');
+ await expect(common).toBeVisible();
+ await expect(common.locator('#visual-common-opacity')).toBeVisible();
+ await expect(common.getByRole('button',{name:'Добавить заливку'})).toHaveCount(0);
+ await expect(common.locator('#visual-common-backgroundColor')).toHaveCount(0);
+ await page.locator(`#layers [data-id="${nodeId}"] > .layer-label`).click();
  await page.locator('#open-preview').click();
  const preview=page.locator(`#preview-viewport [data-visual-node="${nodeId}"]`);
  await expect(preview.locator('[data-fill-layer]')).toHaveCSS('background-color','rgb(10, 20, 30)');

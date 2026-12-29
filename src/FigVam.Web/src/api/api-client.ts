@@ -103,7 +103,7 @@ export class ApiError extends Error {
     super((code && Object.hasOwn(codes, code) ? codes[code] : undefined)
       ?? errors[status] ?? translate("Сервер не смог выполнить запрос. Повторите позже."));
     if ((code === 'SCREEN_IN_USE' || code === 'PAGE_IN_USE') && body.detail) this.message += ' ' + body.detail;
-    if (code === 'INVALID_GUIDED_MARKDOWN' && body.detail) this.message = body.detail;
+    if ((code === 'INVALID_GUIDED_MARKDOWN' || code?.startsWith('LIBRARY_') || code === 'INVALID_INSTALLED_LIBRARY' || code === 'INVALID_LIBRARY_VERSION') && body.detail) this.message = body.detail;
     this.name = 'ApiError';
     this.code = code;
     this.detail = body.detail;

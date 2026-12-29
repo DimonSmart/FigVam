@@ -76,7 +76,6 @@ builder.Services.AddOpenApi("v1", options => options.AddDocumentTransformer(asyn
     document.Info.Description = "Document access and typed command API. Identity cookie sessions are required in the deployed application. " +
         "This is not the complete design API or a verified portable profile. Errors: " +
         string.Join("; ", ApiErrors.Codes.Select(code => code + ": " + ApiErrors.Create(400, code).Detail));
-    document.Components ??= new OpenApiComponents();
     var browserAuth = (builder.Configuration["Authentication:Mode"] ?? "Google") == "Google";
     var schemeName = browserAuth ? "Session" : "Bearer";
     document.Components.SecuritySchemes = new Dictionary<string, IOpenApiSecurityScheme>

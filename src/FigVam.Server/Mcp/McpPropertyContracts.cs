@@ -187,6 +187,49 @@ internal static class McpPropertyContracts
         schema["oneOf"] = new JsonArray(Present(left), Present(right));
     }
 
+    // The .NET exporter emits root-relative references to repeated appearance
+    // fields. These schemas are embedded as alternatives in larger tool contracts,
+    // so expand the nonrecursive references while their original root is in scope.
+    private static JsonObject EmbeddedAppearanceSchema<T>()
+    {
+        var root = Schema<T>();
+        JsonNode Expand(JsonNode node, int depth = 0)
+        {
+            if (depth > 64) throw new InvalidOperationException("Recursive appearance schema reference.");
+            if (node is JsonArray array) return new JsonArray(array.Select(v => v is null ? null : Expand(v, depth + 1)).ToArray());
+            if (node is not JsonObject obj) return node.DeepClone();
+            if (obj["$ref"]?.GetValue<string>() is { } reference)
+            {
+                if (!reference.StartsWith("#/", StringComparison.Ordinal)) throw new InvalidOperationException("Nonlocal appearance schema reference.");
+                JsonNode? target = root;
+                foreach (var segment in reference[2..].Split('/').Select(s => s.Replace("~1", "/").Replace("~0", "~")))
+                    target = target is JsonArray items ? items[int.Parse(segment, System.Globalization.CultureInfo.InvariantCulture)] : target?[segment];
+                return Expand(target ?? throw new InvalidOperationException("Invalid appearance schema reference."), depth + 1);
+            }
+            var copy = new JsonObject(obj.Select(p => KeyValuePair.Create(p.Key, p.Value is null ? null : Expand(p.Value, depth + 1))));
+            if (copy["properties"] is not JsonObject fields) return copy;
+            void Range(string name, double minimum, double maximum)
+            {
+                if (fields[name] is JsonObject field) { field["minimum"] = minimum; field["maximum"] = maximum; }
+            }
+            if (fields.ContainsKey("paint") && fields.ContainsKey("tokenId")) ExactlyOne(copy, "paint", "tokenId");
+            if (fields.ContainsKey("color") && fields.ContainsKey("colorTokenId")) ExactlyOne(copy, "color", "colorTokenId");
+            if (fields.ContainsKey("position") && fields.ContainsKey("tokenId")) { ExactlyOne(copy, "color", "tokenId"); Range("position", 0, 1); }
+            if (fields.ContainsKey("shadow") && fields.ContainsKey("tokenId")) ExactlyOne(copy, "shadow", "tokenId");
+            if (fields.ContainsKey("radius") && fields.ContainsKey("tokenId")) { ExactlyOne(copy, "radius", "tokenId"); Range("radius", 0, 256); }
+            if (fields["layers"] is JsonObject layers) layers["maxItems"] = AppearanceValidation.MaxLayers;
+            if (fields["stops"] is JsonObject stops) { stops["minItems"] = 2; stops["maxItems"] = AppearanceValidation.MaxLayers; }
+            Range("centerX", 0, 1); Range("centerY", 0, 1); Range("focalX", 0, 1); Range("focalY", 0, 1);
+            Range("offsetX", -NodeShadowValue.MaxOffset, NodeShadowValue.MaxOffset);
+            Range("offsetY", -NodeShadowValue.MaxOffset, NodeShadowValue.MaxOffset);
+            Range("blurRadius", 0, NodeShadowValue.MaxBlurRadius);
+            Range("spreadRadius", -NodeShadowValue.MaxSpreadRadius, NodeShadowValue.MaxSpreadRadius);
+            if (fields["fit"] is JsonObject fit) fit["enum"] = new JsonArray("Cover", "Contain", "Stretch");
+            return copy;
+        }
+        return Expand(root).AsObject();
+    }
+
     private static JsonObject CompactPaintSchema()
     {
         var solid = KindSchema<McpSolidPaintInput>("solid");
@@ -275,7 +318,7 @@ internal static class McpPropertyContracts
     internal static JsonObject CanonicalTokenLiteral(TokenType type, TokenCategory? category = null)
     {
         if (type == TokenType.Fill)
-            return WithTag(Schema<FillValue>(), "fill", required: true);
+            return WithTag(EmbeddedAppearanceSchema<FillValue>(), "fill", required: true);
         if (type == TokenType.Color)
         {
             var schema = RgbaSchema(tagged: true);
@@ -419,8 +462,8 @@ internal static class McpPropertyContracts
             NodePropertyType.Shadow => ShadowSchema(),
             NodePropertyType.LinearGradient => GradientSchema(),
             NodePropertyType.Path => PathSchema(),
-            NodePropertyType.Fills => Choice(CompactFillsSchema(), WithTag(Schema<NodeFillsValue>(), "fills", required: true)),
-            NodePropertyType.Effects => Choice(CompactEffectsSchema(), WithTag(Schema<NodeEffectsValue>(), "effects", required: true)),
+            NodePropertyType.Fills => Choice(CompactFillsSchema(), WithTag(EmbeddedAppearanceSchema<NodeFillsValue>(), "fills", required: true)),
+            NodePropertyType.Effects => Choice(CompactEffectsSchema(), WithTag(EmbeddedAppearanceSchema<NodeEffectsValue>(), "effects", required: true)),
             _ => throw new ArgumentOutOfRangeException(nameof(definition))
         };
 

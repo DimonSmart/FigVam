@@ -22,7 +22,10 @@ public static class DocumentStructuralEquality
                 Seq(ResourceFolders.Explicit(a, ResourceFolders.Images), ResourceFolders.Explicit(b, ResourceFolders.Images)) &&
                 Seq(a.Guides, b.Guides) && Seq(a.Assets, b.Assets) && Seq(a.Fonts, b.Fonts) && Seq(a.Scenarios, b.Scenarios) && Seq(a.PrototypeVariables, b.PrototypeVariables) &&
                 Seq(a.Datasets, b.Datasets) && Seq(a.Tokens, b.Tokens) && Seq(a.Styles, b.Styles) &&
-                Seq(a.ComponentDefinitions, b.ComponentDefinitions) && Seq(a.ComponentInstances, b.ComponentInstances),
+                Seq(a.ComponentDefinitions, b.ComponentDefinitions) && Seq(a.ComponentInstances, b.ComponentInstances) &&
+                Seq(InstalledLibraries.Of(a), InstalledLibraries.Of(b)),
+            (InstalledLibrary a, InstalledLibrary b) => a.SourceDocumentId == b.SourceDocumentId && a.Name == b.Name &&
+                a.Version == b.Version && a.Sha256 == b.Sha256 && Map(a.IdentityMap, b.IdentityMap),
             (PageStructure a, PageStructure b) => a.Id == b.Id && a.Name == b.Name && Seq(a.ScreenIds, b.ScreenIds),
             (ScreenStructure a, ScreenStructure b) =>
                 a.Id == b.Id && a.Name == b.Name && a.Dimensions == b.Dimensions &&

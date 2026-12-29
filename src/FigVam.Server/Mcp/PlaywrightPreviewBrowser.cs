@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel;
 using Microsoft.Playwright;
 using FigVam.Domain.Documents;
@@ -62,8 +63,8 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
     public async Task<byte[]> ScreenshotAsync(string snapshot, int width, int height, CancellationToken ct)
         => (await ScreenshotWithFontsAsync(snapshot, width, height, [], ct)).Png;
 
-    internal async Task<(byte[] Png, IReadOnlyList<string> FontDiagnostics)> ScreenshotWithFontsAsync(
-        string snapshot, int width, int height, IReadOnlyCollection<string> externalFontUrls, CancellationToken ct)
+    internal async Task<(byte[] Png, IReadOnlyList<string> FontDiagnostics, IReadOnlyList<DesignTextMeasurement> TextMeasurements)> ScreenshotWithFontsAsync(
+        string snapshot, int width, int height, IReadOnlyCollection<string> externalFontUrls, CancellationToken ct, bool measureText = false)
     {
         var allowed = externalFontUrls.Where(ExternalFontSource.IsAllowed).ToHashSet(StringComparer.Ordinal);
         using var fontDownloader = new ExternalImageDownloader();
@@ -123,12 +124,49 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
             throw new InvalidOperationException("Render page preparation failed.");
         }
         var diagnostics = await page.EvaluateAsync<string[]>("() => JSON.parse(document.documentElement.dataset.fontDiagnostics || '[]')").WaitAsync(ct);
+        if (measureText)
+        {
+            // Read native scroll metrics of the actual plain Text surface after fonts
+            // and layout are ready. Clamp/transform cases are explicitly unsupported.
+            // No text content or computed HTML leaves the browser.
+            // Keep the Playwright boundary string-valued and deserialize the
+            // typed, text-free measurements explicitly on the server.
+            var json = await page.EvaluateAsync<string>("""
+                () => JSON.stringify(Array.from(document.querySelectorAll('[data-visual-node][data-semantic-role="Text"]')).map(wrapper => {
+                  const surface = wrapper.querySelector(':scope > .visual-surface');
+                  const id = wrapper.dataset.visualNode;
+                  if (!surface || !id || !surface.getClientRects().length) return null;
+                  for (let element = surface; element; element = element.parentElement) {
+                    const css = getComputedStyle(element);
+                    if (css.visibility === 'hidden' || css.display === 'none' || Number(css.opacity) === 0) return null;
+                    if (css.transform !== 'none') return {NodeId:id, Status:'NotEvaluated', ExtraWidth:0, ExtraHeight:0, Intentional:false};
+                  }
+                  const css = getComputedStyle(surface);
+                  if (css.webkitLineClamp !== 'none' && css.webkitLineClamp !== '') return {NodeId:id, Status:'NotEvaluated', ExtraWidth:0, ExtraHeight:0, Intentional:false};
+                  const extraWidth = Math.max(0, surface.scrollWidth - surface.clientWidth);
+                  const extraHeight = Math.max(0, surface.scrollHeight - surface.clientHeight);
+                  return {NodeId:id, Status:'Measured', ExtraWidth:extraWidth, ExtraHeight:extraHeight,
+                    Intentional: surface.dataset.intentionalTextLimit === 'true'};
+                }).filter(Boolean))
+                """).WaitAsync(ct);
+            DesignTextMeasurement[] measurements;
+            try
+            {
+                measurements = JsonSerializer.Deserialize<DesignTextMeasurement[]>(json)
+                    ?? throw new InvalidOperationException("Text measurement is missing.");
+            }
+            catch (JsonException)
+            {
+                throw new InvalidOperationException("Text measurement has an invalid shape.");
+            }
+            return ([], diagnostics, measurements);
+        }
         var png = await page.ScreenshotAsync(new()
         {
             Type = ScreenshotType.Png, Scale = ScreenshotScale.Css,
             Animations = ScreenshotAnimations.Disabled, Caret = ScreenshotCaret.Hide
         }).WaitAsync(ct);
-        return (png, diagnostics);
+        return (png, diagnostics, []);
     }
 
     internal async Task<byte[]> ScreenshotAssetAsync(byte[] content, string contentType, int width, int height, CancellationToken ct)

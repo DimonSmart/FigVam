@@ -901,10 +901,15 @@ export function createVisualNodeEditor({
       if(first&&nodes.length===ids.length){
         const eligible=nodes.map(n=>{
           const defs=data.kinds.get(n.kind)?.properties??{},parent=data.nodes.get(n.parentId),parentLayout=parent&&(parent.properties.layout??data.kinds.get(parent.kind)?.properties.layout?.defaultValue);
-          const value=(name:string)=>{const v=n.properties[name]??defs[name]?.defaultValue;return v&&'value' in v?v.value:undefined;};
+          const value=(name:string)=>{const v=n.properties[name]??defs[name]?.defaultValue;
+            if(name==='fills'||name==='effects')return v?.type===name?true:undefined;
+            return v&&'value' in v?v.value:undefined;};
           return new Set(inspectorGroups({kind:n.kind,hasChildren:!!n.childCount,instance:commonInstances?.restricted,gridChild:parentLayout?.type==='enum'&&parentLayout.value==='Grid'&&value('positionMode')!=='Absolute',splitChild:parentLayout?.type==='enum'&&parentLayout.value==='Split',templateSlot:!!context.authoringRoot||parent?.kind==='Button'||parent?.kind==='TextInput'||!!n.properties.controlSlot,value},new Set(Object.keys(defs))).flatMap(s=>s.groups.flatMap(g=>g.fields)));
         });
         for(const name of inspectorSections.flatMap(s=>s.groups.flatMap(g=>g.fields))){
+          // Stack migration and editing are deliberately per node. A bulk edit
+          // must not replace several distinct legacy paints with one empty stack.
+          if(name==='fills'||name==='effects')continue;
           const def=data.kinds.get(first.kind)?.properties[name];
           if(!def?.type||!eligible.every(set=>set.has(name))||!nodes.every(n=>commonPropertyEligible(data,n,name)))continue;
           const signature=(d:typeof def)=>{const {defaultValue,required,...rest}=d;return JSON.stringify(rest);};

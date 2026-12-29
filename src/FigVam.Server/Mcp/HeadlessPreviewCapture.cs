@@ -145,7 +145,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
             var surfaces = new List<object>();
             var captureNodes = new List<ScreenCaptureNode>();
             var referenced = new HashSet<Guid>();
-            var fillPaints = new Dictionary<Guid, FillPaint?>();
+            var fillPaints = DesignTokenValidator.ResolveValues(tokenItems, theme, TokenType.Fill);
             foreach (var (id, index) in (overlaySurfaces?.Select(s => s.ScreenId) ?? (session is null ? new[] { screen } : session.Overlays.Prepend(screen))).Select((id, index) => (id, index)))
             {
                 var surfaceLayout = overlaySurfaces?[index];
@@ -227,10 +227,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                     {
                         var paint = layer.Paint;
                         if (layer.TokenId is { } tokenId)
-                        {
-                            if (!fillPaints.TryGetValue(tokenId, out paint))
-                                fillPaints[tokenId] = paint = (DesignTokenValidator.Resolve(tokenItems, tokenId, theme).Value as FillValue)?.Paint;
-                        }
+                            paint = (fillPaints.GetValueOrDefault(tokenId) as FillValue)?.Paint;
                         if (paint is ImagePaint image) referenced.Add(image.AssetId);
                     }
                 }
@@ -249,8 +246,11 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 fonts = manifest.Response.Fonts,
                 kinds = profile.Response.Kinds, tokens = tokenItems, assets = manifest.Response.Assets, assetData, values, designDataPreview }, Json);
             var urls = manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.ExternalUrl).OfType<string>().ToArray();
-            var (png, fontDiagnostics) = await browser.ScreenshotWithFontsAsync(snapshot, width, height, urls, token);
+            var (png, fontDiagnostics, measurements) = await browser.ScreenshotWithFontsAsync(snapshot, width, height, urls, token, runtimeOverrides?.MeasureText == true);
             token.ThrowIfCancellationRequested();
+            if (runtimeOverrides?.MeasureText == true)
+                return new ScreenCaptureResult("OK", Width: width, Height: height, Theme: theme.ToString())
+                { FontDiagnostics = fontDiagnostics, TextMeasurements = measurements };
             var result = ScreenCaptureResult.FromPng(png) with { Theme = theme.ToString(), FontDiagnostics = fontDiagnostics, LayoutNodes = captureNodes };
             if (result.Png is null) return result;
             return result.Width == width && result.Height == height ? result : new("CAPTURE_FAILED");

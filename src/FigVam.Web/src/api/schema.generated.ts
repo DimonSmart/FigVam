@@ -13662,6 +13662,112 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{documentId}/design-inspection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Inspect a screen at a confirmed revision without editing it */
+        get: {
+            parameters: {
+                query?: {
+                    breakpointId?: string;
+                    category?: string;
+                    designWidth?: number | string;
+                    limit?: number | string;
+                    mode?: string;
+                    nodeId?: string;
+                    offset?: number | string;
+                    revision?: number | string;
+                    screenId?: string;
+                    severity?: string;
+                    theme?: string;
+                    variantId?: string;
+                    viewportWidth?: number | string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DesignInspectionReport"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{documentId}/diagnostics": {
         parameters: {
             query?: never;
@@ -14099,6 +14205,612 @@ export interface paths {
                     };
                     content: {
                         "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List versions and resource ownership of libraries installed in the current document */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["InstalledLibraryResponse"];
+                        "text/json": components["schemas"]["InstalledLibraryResponse"];
+                        "text/plain": components["schemas"]["InstalledLibraryResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/libraries/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Analyze explicit installation or update of a library version without changing the document */
+        get: {
+            parameters: {
+                query?: {
+                    sourceDocumentId?: string;
+                    version?: string;
+                };
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LibraryUpdateAnalysis"];
+                        "text/json": components["schemas"]["LibraryUpdateAnalysis"];
+                        "text/plain": components["schemas"]["LibraryUpdateAnalysis"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/libraries/detach": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Detach an installed library to ordinary editable local resources without changing identities */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["LibraryDetachRequest"];
+                    "application/json": components["schemas"]["LibraryDetachRequest"];
+                    "text/json": components["schemas"]["LibraryDetachRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                        "text/json": components["schemas"]["CommandResponse"];
+                        "text/plain": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/libraries/install": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Install or explicitly update a complete local library snapshot at the expected document revision */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["LibraryInstallRequest"];
+                    "application/json": components["schemas"]["LibraryInstallRequest"];
+                    "text/json": components["schemas"]["LibraryInstallRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                        "text/json": components["schemas"]["CommandResponse"];
+                        "text/plain": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/libraries/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Publish the selected components from a pinned source revision as an immutable version */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["LibraryPublicationRequest"];
+                    "application/json": components["schemas"]["LibraryPublicationRequest"];
+                    "text/json": components["schemas"]["LibraryPublicationRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LibraryPublicationResult"];
+                        "text/json": components["schemas"]["LibraryPublicationResult"];
+                        "text/plain": components["schemas"]["LibraryPublicationResult"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
                     };
                 };
             };
@@ -18482,6 +19194,124 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/libraries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List published releases of accessible editable documents */
+        get: {
+            parameters: {
+                query?: {
+                    cursor?: string;
+                    limit?: number | string;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["LibraryCatalogResponse"];
+                        "text/json": components["schemas"]["LibraryCatalogResponse"];
+                        "text/plain": components["schemas"]["LibraryCatalogResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                        "text/json": components["schemas"]["ApiError"];
+                        "text/plain": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -18898,6 +19728,8 @@ export interface components {
         ComponentCatalogItem: {
             /** Format: uuid */
             id: string;
+            libraryName?: null | string;
+            libraryVersion?: null | string;
             name: string;
             templateKind: null | string;
             visualKey: string;
@@ -19673,6 +20505,93 @@ export interface components {
             /** Format: uuid */
             templateNodeId: string;
         };
+        DesignInspectionCoverage: {
+            reason: string;
+            rule: string;
+            status: string;
+        };
+        DesignInspectionReport: {
+            /** Format: uuid */
+            activeBreakpointId: null | string;
+            coverage: components["schemas"]["DesignInspectionCoverage"][];
+            /** Format: uuid */
+            documentId: string;
+            hasMore: boolean;
+            items: components["schemas"]["DesignIssue"][];
+            /** Format: int32 */
+            limit: number | string;
+            mode: string;
+            /** Format: int32 */
+            offset: number | string;
+            /** Format: int64 */
+            revision: number | string;
+            /** Format: uuid */
+            screenId: string;
+            status: string;
+            summary: components["schemas"]["DesignInspectionSummary"];
+            theme: string;
+            /** Format: uuid */
+            variantId: null | string;
+            /** Format: double */
+            viewportHeight: number | string;
+            /** Format: double */
+            viewportWidth: number | string;
+        };
+        DesignInspectionSummary: {
+            /** Format: int32 */
+            errors: number | string;
+            /** Format: int32 */
+            matchedTotal: number | string;
+            /** Format: int32 */
+            suggestions: number | string;
+            /** Format: int32 */
+            warnings: number | string;
+        };
+        DesignIssue: {
+            bounds?: null | components["schemas"]["LayoutRect"];
+            category: string;
+            code: string;
+            dataPath?: null | string;
+            /** Format: uuid */
+            datasetId?: null | string;
+            evidence?: null | components["schemas"]["DesignIssueEvidence"];
+            itemKey?: null | string;
+            message: string;
+            /** Format: uuid */
+            nodeId?: null | string;
+            nodeName?: null | string;
+            /** Format: uuid */
+            occurrenceId?: null | string;
+            path?: null | string;
+            property?: null | string;
+            /** Format: uuid */
+            referenceId?: null | string;
+            severity: string;
+        };
+        DesignIssueEvidence: {
+            /** Format: int32 */
+            affectedCount?: null | number | string;
+            candidateTokenIds?: null | string[];
+            color?: null | string;
+            /** Format: double */
+            contrastRatio?: null | number | string;
+            /** Format: double */
+            contrastThreshold?: null | number | string;
+            exampleNodeIds?: null | string[];
+            /** Format: double */
+            extraHeight?: null | number | string;
+            /** Format: double */
+            extraWidth?: null | number | string;
+            fontFamily?: null | string;
+            /** Format: double */
+            outsideBottom?: null | number | string;
+            /** Format: double */
+            outsideLeft?: null | number | string;
+            /** Format: double */
+            outsideRight?: null | number | string;
+            /** Format: double */
+            outsideTop?: null | number | string;
+        };
         DesignResourceUse: {
             chain: string[];
             indirect: boolean;
@@ -20298,6 +21217,7 @@ export interface components {
             folderChanges?: null | components["schemas"]["FolderChange"][];
             fonts?: components["schemas"]["EntityChangeOfDocumentFontFamily"][];
             guides?: components["schemas"]["EntityChangeOfDocumentGuide"][];
+            installedLibraries?: components["schemas"]["EntityChangeOfInstalledLibrary"][];
             name: null | components["schemas"]["NameChange"];
             nodes: components["schemas"]["EntityChangeOfNodeStructure"][];
             pages: components["schemas"]["EntityChangeOfPageStructure"][];
@@ -20393,6 +21313,7 @@ export interface components {
             guides?: components["schemas"]["DocumentGuide"][];
             /** Format: uuid */
             id: string;
+            installedLibraries?: null | components["schemas"]["InstalledLibrary"][];
             name: string;
             nodes: components["schemas"]["NodeStructure"][];
             pages: components["schemas"]["PageStructure"][];
@@ -20577,6 +21498,18 @@ export interface components {
             /** Format: int32 */
             afterIndex: number | string;
             before: null | components["schemas"]["DocumentGuide"];
+            /** Format: int32 */
+            beforeIndex: number | string;
+            /** Format: uuid */
+            id: string;
+            /** @default false */
+            reorder: boolean;
+        };
+        EntityChangeOfInstalledLibrary: {
+            after: null | components["schemas"]["InstalledLibrary"];
+            /** Format: int32 */
+            afterIndex: number | string;
+            before: null | components["schemas"]["InstalledLibrary"];
             /** Format: int32 */
             beforeIndex: number | string;
             /** Format: uuid */
@@ -20824,6 +21757,29 @@ export interface components {
             /** Format: int32 */
             position: number | string;
         };
+        InstalledLibrary: {
+            identityMap: {
+                [key: string]: string;
+            };
+            name: string;
+            sha256: string;
+            /** Format: uuid */
+            sourceDocumentId: string;
+            version: string;
+        };
+        InstalledLibraryInfo: {
+            name: string;
+            ownedIds: string[];
+            sha256: string;
+            /** Format: uuid */
+            sourceDocumentId: string;
+            version: string;
+        };
+        InstalledLibraryResponse: {
+            items: components["schemas"]["InstalledLibraryInfo"][];
+            /** Format: int64 */
+            revision: number | string;
+        };
         InvitationListResponse: {
             enabled: boolean;
             invitations: components["schemas"]["InvitationSummary"][];
@@ -20896,6 +21852,68 @@ export interface components {
             y?: number | string;
         };
         LayoutSizeMode: number;
+        LibraryCatalogEntry: {
+            documentName: string;
+            /** Format: uuid */
+            sourceDocumentId: string;
+            versions: components["schemas"]["LibraryRelease"][];
+        };
+        LibraryCatalogResponse: {
+            items: components["schemas"]["LibraryCatalogEntry"][];
+            /** Format: uuid */
+            nextCursor: null | string;
+        };
+        LibraryDetachRequest: {
+            /** Format: uuid */
+            commandId: string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            /** Format: uuid */
+            sourceDocumentId: string;
+        };
+        LibraryInstallRequest: {
+            /** Format: uuid */
+            commandId: string;
+            /** Format: int64 */
+            expectedRevision: number | string;
+            /** Format: uuid */
+            sourceDocumentId: string;
+            version: string;
+        };
+        LibraryPublicationRequest: {
+            package: components["schemas"]["ComponentPackageMetadata"];
+            /** Format: int64 */
+            revision: number | string;
+            version: string;
+        };
+        LibraryPublicationResult: {
+            code: string;
+            detail?: null | string;
+            release?: null | components["schemas"]["LibraryRelease"];
+        };
+        LibraryRelease: {
+            /** Format: int32 */
+            byteCount: number | string;
+            description: null | string;
+            name: string;
+            /** Format: date-time */
+            publishedAt: string;
+            sha256: string;
+            /** Format: uuid */
+            sourceDocumentId: string;
+            /** Format: int64 */
+            sourceRevision: number | string;
+            version: string;
+        };
+        LibraryUpdateAnalysis: {
+            code: string;
+            conflicts: components["schemas"]["ComponentPackageConflict"][];
+            currentVersion: null | string;
+            diagnostics: components["schemas"]["DocumentReadDiagnostic"][];
+            release: null | components["schemas"]["LibraryRelease"];
+            /** Format: int64 */
+            revision: number | string;
+        };
         McpAccountStatus: {
             connections: components["schemas"]["McpConnectionInfo"][];
             documentIds: string[];

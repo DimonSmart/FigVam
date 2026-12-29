@@ -35,3 +35,29 @@ The example uses the real MCP and REST APIs, not a mock renderer:
 The Component Packages Coffee UI Kit Playwright test creates a source, exports two roots, checks dependency inventory and deterministic bytes, analyzes a subset, imports into a separate document through the editor, inspects new identity, opens Authoring Workspace and Playground, re-exports via the browser, inspects the imported instance via document-scoped MCP, and assigns the imported template to a working NumericInput. Screenshots are saved in Playwright test results.
 
 Focused verification: `dotnet test tests/FigVam.Server.Tests --filter FullyQualifiedName~ComponentPackageTests` and `npx playwright test components.spec.js --grep "Component Packages Coffee UI Kit"` (from tests/FigVam.Ui.Tests). The example and tests are not a completed acceptance report until the actual executions succeed.
+
+## Shared libraries
+
+An ordinary `.figvamlib` import creates editable independent copies. A shared
+library instead uses explicit **Publish library** in the component catalog.
+Select the root components, inspect their dependency closure and give the
+release a version label (for example `1.0`). Published versions cannot be
+overwritten; changing the source document does not publish another version.
+Font files must be uploaded locally before publication if selected components
+use an external web font: shared snapshots must not depend on a remote CDN.
+
+In a consumer document, open **Shared libraries**, choose an accessible
+published version, analyze, and install it. All selected components, dependent
+tokens, styles, assets, fonts and other package data are stored inside the
+consumer. The local snapshot is read-only, while instances' public parameters
+remain editable. The source can be deleted or become inaccessible without
+breaking the installed document or its portable export. The source's release
+catalog is not part of a portable consumer export.
+
+Choose a new version and analyze before explicitly updating. Compatible
+entities retain their existing local IDs, and consumer overrides are not
+discarded. An incompatible update is rejected atomically; for example, if
+a parameter used by an instance disappears. A removed or renamed installed
+font family is treated conservatively as a conflict. Undo/redo apply to
+installation, update and detach. **Detach library** converts the entire local
+snapshot into normal editable independent resources, retaining IDs and usages.

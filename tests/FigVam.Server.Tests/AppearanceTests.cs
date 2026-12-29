@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using ModelContextProtocol.Client;
@@ -72,7 +73,36 @@ public sealed class AppearanceTests
         Assert.NotEmpty(McpPropertyContracts.InputSchema(new(NodePropertyType.Fills)).ToJsonString());
         Assert.NotEmpty(McpPropertyContracts.InputSchema(new(NodePropertyType.Effects)).ToJsonString());
         Assert.NotEmpty(McpPropertyContracts.TokenInputSchema(TokenType.Fill).ToJsonString());
+        var invalid = Assert.Throws<McpContractException>(() => McpPropertyAdapter.ConvertProperties(new VisualNodeProfile(), "Frame",
+            new Dictionary<string, JsonElement> { ["fills"] = Parse("""[{"kind":"solid","color":"#FFFFFF"},{"kind":"radial","centerX":2,"stops":[{"position":0,"color":"#000000"},{"position":1,"color":"#FFFFFF"}]}]""") }));
+        Assert.Equal("fills[1].centerX", invalid.Property);
     }
+    [Fact]
+    public void AppearanceDiscoveryReferencesResolveInsideTheirPublishedSchema()
+    {
+        static void Validate(JsonNode root, JsonNode node)
+        {
+            if (node is JsonObject obj)
+            {
+                if (obj["$ref"]?.GetValue<string>() is { } reference)
+                {
+                    Assert.StartsWith("#/", reference);
+                    JsonNode? target = root;
+                    foreach (var segment in reference[2..].Split('/').Select(s => s.Replace("~1", "/").Replace("~0", "~")))
+                        target = target is JsonArray array && int.TryParse(segment, out var index) && index < array.Count
+                            ? array[index] : target is JsonObject fields ? fields[segment] : null;
+                    Assert.True(target is not null, reference);
+                }
+                foreach (var value in obj.Select(p => p.Value).OfType<JsonNode>()) Validate(root, value);
+            }
+            else if (node is JsonArray list)
+                foreach (var item in list.OfType<JsonNode>()) Validate(root, item);
+        }
+        foreach (var schema in new[] { McpPropertyContracts.InputSchema(new(NodePropertyType.Fills)),
+            McpPropertyContracts.InputSchema(new(NodePropertyType.Effects)), McpPropertyContracts.TokenInputSchema(TokenType.Fill) })
+            Validate(schema, schema);
+    }
+
     [Fact]
     public async Task FillTokensAndLayersAreValidatedAndRoundTripThroughRealMcp()
     {
