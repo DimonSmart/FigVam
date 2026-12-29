@@ -1,3 +1,4 @@
+using FigVam.Domain.Layout;
 using System.Text.Json;
 using System.ComponentModel;
 using Microsoft.Playwright;
@@ -63,7 +64,7 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
     public async Task<byte[]> ScreenshotAsync(string snapshot, int width, int height, CancellationToken ct)
         => (await ScreenshotWithFontsAsync(snapshot, width, height, [], ct)).Png;
 
-    internal async Task<(byte[] Png, IReadOnlyList<string> FontDiagnostics, IReadOnlyList<DesignTextMeasurement> TextMeasurements)> ScreenshotWithFontsAsync(
+    internal async Task<(byte[] Png, IReadOnlyList<string> FontDiagnostics, IReadOnlyList<DesignTextMeasurement> TextMeasurements, IReadOnlyList<LayoutDiagnostic> RenderDiagnostics)> ScreenshotWithFontsAsync(
         string snapshot, int width, int height, IReadOnlyCollection<string> externalFontUrls, CancellationToken ct, bool measureText = false)
     {
         var allowed = externalFontUrls.Where(ExternalFontSource.IsAllowed).ToHashSet(StringComparer.Ordinal);
@@ -124,6 +125,8 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
             throw new InvalidOperationException("Render page preparation failed.");
         }
         var diagnostics = await page.EvaluateAsync<string[]>("() => JSON.parse(document.documentElement.dataset.fontDiagnostics || '[]')").WaitAsync(ct);
+        var renderJson = await page.EvaluateAsync<string>("() => document.documentElement.dataset.renderDiagnostics || '[]'").WaitAsync(ct);
+        var renderDiagnostics = JsonSerializer.Deserialize<LayoutDiagnostic[]>(renderJson, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
         if (measureText)
         {
             // Read native scroll metrics of the actual plain Text surface after fonts
@@ -168,14 +171,14 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
             {
                 throw new InvalidOperationException("Text measurement has an invalid shape.");
             }
-            return ([], diagnostics, measurements);
+            return ([], diagnostics, measurements, renderDiagnostics);
         }
         var png = await page.ScreenshotAsync(new()
         {
             Type = ScreenshotType.Png, Scale = ScreenshotScale.Css,
             Animations = ScreenshotAnimations.Disabled, Caret = ScreenshotCaret.Hide
         }).WaitAsync(ct);
-        return (png, diagnostics, []);
+        return (png, diagnostics, [], renderDiagnostics);
     }
 
     internal async Task<byte[]> ScreenshotAssetAsync(byte[] content, string contentType, int width, int height, CancellationToken ct)

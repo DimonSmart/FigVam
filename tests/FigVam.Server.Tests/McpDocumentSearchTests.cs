@@ -53,6 +53,14 @@ public sealed class McpDocumentSearchTests
         var other = await Call("search_nodes", new { query = "HELLO", field = "text", limit = 1, offset = 2, revision });
         Assert.NotEqual(search.GetProperty("items")[0].GetProperty("screenId"), other.GetProperty("items")[0].GetProperty("screenId"));
         Assert.Equal(0, (await Call("search_nodes", new { query = "HELLO", field = "text", caseSensitive = true })).GetProperty("total").GetInt32());
+        // An identical literal replacement is not an edit, even across formatted runs.
+        var unchanged = await Call("replace_document_text", new { query = "Hello", replacement = "Hello", expectedRevision = revision }, rejected: true);
+        Assert.Equal("NO_MATCHES", unchanged.GetProperty("code").GetString());
+        Assert.Equal(revision, (await Call("search_nodes", new { query = "Hello", field = "text" })).GetProperty("revision").GetInt64());
+        var unchangedRuns = (await Call("get_node", new { nodeId = second, fields = "properties" })).GetProperty("items")[0].GetProperty("properties").GetProperty("text").GetProperty("runs");
+        Assert.Equal(3, unchangedRuns.GetArrayLength());
+        Assert.Equal("He", unchangedRuns[0].GetProperty("text").GetString());
+        Assert.True(unchangedRuns[1].GetProperty("italic").GetBoolean());
         var replaced = await Call("replace_document_text", new { query = "HELLO", replacement = "Hi", expectedRevision = revision });
         Assert.Equal(revision + 1, replaced.GetProperty("revision").GetInt64());
         Assert.Equal(2, replaced.GetProperty("affectedCount").GetInt32());
@@ -67,5 +75,16 @@ public sealed class McpDocumentSearchTests
         (await user.PostAsJsonAsync($"/api/v1/documents/{doc}/commands/undo", new { commandId = Guid.NewGuid() })).EnsureSuccessStatusCode();
         Assert.Equal(3, (await Call("search_nodes", new { query = "Hello", field = "text" })).GetProperty("total").GetInt32());
         Assert.Equal("Hello world", (await Call("get_node", new { nodeId = first, fields = "properties" })).GetProperty("items")[0].GetProperty("properties").GetProperty("text").GetProperty("value").GetString());
+        // Case-insensitive replacement may change one occurrence while leaving another unchanged.
+        var mixed = await Call("set_node_properties", new { nodeId = second, properties = new { text = new object[] { new { text = "He", bold = true }, new { text = "llo", italic = true }, new { text = " hello", underline = true } } } });
+        var mixedReplacement = await Call("replace_document_text", new { query = "Hello", replacement = "Hello", expectedRevision = mixed.GetProperty("revision").GetInt64() });
+        Assert.Equal(1, mixedReplacement.GetProperty("affectedCount").GetInt32());
+        var mixedRuns = (await Call("get_node", new { nodeId = second, fields = "properties" })).GetProperty("items")[0].GetProperty("properties").GetProperty("text").GetProperty("runs");
+        Assert.Equal(3, mixedRuns.GetArrayLength());
+        Assert.Equal("He", mixedRuns[0].GetProperty("text").GetString());
+        Assert.Equal("llo", mixedRuns[1].GetProperty("text").GetString());
+        Assert.True(mixedRuns[1].GetProperty("italic").GetBoolean());
+        Assert.Equal(" Hello", mixedRuns[2].GetProperty("text").GetString());
+
     }
 }

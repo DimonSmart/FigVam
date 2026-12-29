@@ -87,6 +87,7 @@ const documentSearch:SearchActions={
     if(revisions.revision!==options.expectedRevision)throw new Error(translate('Результат устарел. Повторите поиск.'));
     const mutation=createDocumentCommand(id,'replace-document-text',options);
     const result=await mutation.execute({request,isCurrent:current,synchronize:ack=>synchronizeConfirmation(sessionState.navigationSignal,ack.revision,current,[],true)});
+    if(result.kind==='rejected'&&result.error instanceof ApiError&&result.error.code==='NO_MATCHES')return 0;
     if(result.kind==='rejected'||result.kind==='conflict'||result.kind==='uncertain')throw result.error;
     if(result.kind!=='confirmed'||result.synchronization!=='synced')throw new Error(translate('Изменение подтверждено, но документ не обновился.'));
     return result.confirmation.affectedIds.length;
@@ -94,7 +95,7 @@ const documentSearch:SearchActions={
   open(item){
     if(visualNodeEditor.editPending)return;
     void componentNavigation.navigateUsage({nodeId:item.nodeId,nodeName:item.name,kind:item.kind,pageId:item.pageId??null,pageName:item.pageName??null,
-      screenId:item.screenId??null,screenName:item.screenName??null,ownerComponentId:item.componentId??null,ownerComponentName:item.componentName??null});
+      screenId:item.screenId??null,screenName:item.screenName??null,ownerComponentId:item.componentId??null,ownerComponentName:item.componentName??null},item.variantId??undefined);
   }
 };
 const editorShell = createEditorShell({ documentSearch, storage: {
@@ -235,7 +236,7 @@ const componentNavigation=createComponentNavigation({request,queries:documentQue
   refreshWorkspace:(...args)=>documentSync.refreshForegroundWorkspace(...args),documentId:()=>workspace.documentId,
   revision:()=>revisions.revision,editPending:()=>visualNodeEditor.editPending,requestLeave:next=>scenarios.requestLeave(next),
   resetPanels:()=>{diagnostics.reset();scenarios.reset();screenVariants.reset();},refreshComponents:()=>components.refreshView(),
-  bumpSelection:()=>{selectionIntent++;},renderCanvas});
+  bumpSelection:()=>{selectionIntent++;},renderCanvas,selectScreenVariant:(id,signal,current)=>screenVariants.selectFromSearch(id,signal,current)});
 const guideDocuments=createGuidedDocumentController({request,queries:documentQueries,
   context:()=>({documentId:workspace.documentId,revision:revisions.revision,epoch:sessionState.navigationEpoch,editable:canEditDocument(getDocumentRole())}),
   synchronize:synchronizeConfirmation,authoring:()=>!!componentNavigation.root,editPending:()=>visualNodeEditor.editPending,

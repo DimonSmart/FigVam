@@ -246,12 +246,12 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 fonts = manifest.Response.Fonts,
                 kinds = profile.Response.Kinds, tokens = tokenItems, assets = manifest.Response.Assets, assetData, values, designDataPreview }, Json);
             var urls = manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.ExternalUrl).OfType<string>().ToArray();
-            var (png, fontDiagnostics, measurements) = await browser.ScreenshotWithFontsAsync(snapshot, width, height, urls, token, runtimeOverrides?.MeasureText == true);
+            var (png, fontDiagnostics, measurements, renderDiagnostics) = await browser.ScreenshotWithFontsAsync(snapshot, width, height, urls, token, runtimeOverrides?.MeasureText == true);
             token.ThrowIfCancellationRequested();
             if (runtimeOverrides?.MeasureText == true)
                 return new ScreenCaptureResult("OK", Width: width, Height: height, Theme: theme.ToString())
-                { FontDiagnostics = fontDiagnostics, TextMeasurements = measurements };
-            var result = ScreenCaptureResult.FromPng(png) with { Theme = theme.ToString(), FontDiagnostics = fontDiagnostics, LayoutNodes = captureNodes };
+                { FontDiagnostics = fontDiagnostics, TextMeasurements = measurements, RenderDiagnostics = renderDiagnostics };
+            var result = ScreenCaptureResult.FromPng(png) with { Theme = theme.ToString(), FontDiagnostics = fontDiagnostics, LayoutNodes = captureNodes, RenderDiagnostics = renderDiagnostics };
             if (result.Png is null) return result;
             return result.Width == width && result.Height == height ? result : new("CAPTURE_FAILED");
         }

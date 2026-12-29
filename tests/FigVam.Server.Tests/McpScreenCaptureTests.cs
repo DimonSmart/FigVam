@@ -25,6 +25,35 @@ public sealed class McpScreenCaptureTests
     }
 
     [Fact]
+    public async Task BrowserReturnsPropertyDiagnosticsWithoutRejectingThePng()
+    {
+        await using var renderer = new PlaywrightPreviewBrowser(NullLogger<PlaywrightPreviewBrowser>.Instance);
+        var screen = Guid.NewGuid();
+        var icon = Guid.NewGuid();
+        // Deliberately simulate a renderer/catalog mismatch after model projection.
+        // The screenshot is still useful, but the missing icon must not be silent.
+        var snapshot = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            documentId = Guid.NewGuid(), fonts = Array.Empty<object>(), assets = Array.Empty<object>(), tokens = Array.Empty<object>(),
+            assetData = new { }, values = new { },
+            kinds = new[] { new { kind = "Icon", semanticRole = "Icon", canContainChildren = false, previewEvents = Array.Empty<int>(),
+                properties = new { iconName = new { type = "string" } } } },
+            surfaces = new[] { new { screen, theme = "Light",
+                nodes = new[] { new { id = icon, parentId = screen, kind = "Icon", properties = new { iconName = new { type = "string", value = "not-a-real-icon" } } } },
+                boxes = new[] { new { objectId = screen, bounds = new { x = 0, y = 0, width = 32, height = 32 } },
+                    new { objectId = icon, bounds = new { x = 1, y = 1, width = 24, height = 24 } } } } }
+        });
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var result = await renderer.ScreenshotWithFontsAsync(snapshot, 32, 32, [], cancellation.Token);
+        Assert.Equal("OK", ScreenCaptureResult.FromPng(result.Png).Code);
+        var diagnostic = Assert.Single(result.RenderDiagnostics);
+        Assert.Equal("RENDER_PROPERTY_ISSUE", diagnostic.Code);
+        Assert.Equal(icon, diagnostic.ObjectId);
+        Assert.Equal("iconName", diagnostic.Property);
+        Assert.DoesNotContain("not-a-real-icon", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task BrowserIsReusedAndRecreatedAfterDisconnect()
     {
         await using var renderer = new PlaywrightPreviewBrowser(NullLogger<PlaywrightPreviewBrowser>.Instance);

@@ -11,6 +11,7 @@ public sealed record ScreenCaptureResult(string Code, byte[]? Png = null, int Wi
     internal IReadOnlyList<ScreenCaptureNode> LayoutNodes { get; init; } = [];
     internal IReadOnlyList<DesignTextMeasurement> TextMeasurements { get; init; } = [];
     public IReadOnlyList<string> FontDiagnostics { get; init; } = [];
+    public IReadOnlyList<LayoutDiagnostic> RenderDiagnostics { get; init; } = [];
     public const int MaxPngBytes = DocumentAssetValidator.MaxAssetBytes;
 
     public static ScreenCaptureResult FromPng(byte[] bytes)

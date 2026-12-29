@@ -135,6 +135,7 @@ export function PreviewComparison({shell,active}:{shell:EditorShellController;ac
           </div>}
           {c.motionAnalysisLimited&&<p role="status">{translate('Слишком много деталей для поиска смещений; показана обычная разница.')}</p>}
           {c.fontDiagnostics.length>0&&<p role="status">{translate('Обнаружены проблемы со шрифтами при рендеринге.')}</p>}
+          {!!c.renderDiagnostics?.length&&<p role="status">{translate('Проблемные свойства при рендеринге: {0}',c.renderDiagnostics.map(d=>d.property).join(', '))}</p>}
           {c.motions.length>0&&<ul className="preview-compare-motions">{c.motions.map((m,i)=><li key={i}>
             <strong>{translate("Δx {0}, Δy {1} px",pixel(m.dx),pixel(m.dy))}</strong> · ({m.bounds.x}, {m.bounds.y})
             {m.previewNodes.length>0&&<small>{translate('Возможные узлы Preview: {0}',m.previewNodes.map(n=>n.name||n.nodeId).join(', '))}</small>}

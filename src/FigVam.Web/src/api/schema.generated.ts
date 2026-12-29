@@ -23942,6 +23942,7 @@ export interface components {
             /** Format: int64 */
             previewSessionVersion: null | number | string;
             referenceSide: string;
+            renderDiagnostics?: components["schemas"]["LayoutDiagnostic"][];
             /** Format: int32 */
             residualPixels: number | string;
             residuals: components["schemas"]["ComparisonResidual"][];
