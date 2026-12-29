@@ -85,8 +85,17 @@ public sealed class SharedLibraryTests
             Assert.Equal("1.0", Assert.Single((await Read()).Document.InstalledLibraries!).Version);
             Assert.True((await handler.HandleAsync(new RedoDocumentCommand(target.Id, Guid.NewGuid()), owner)).Accepted);
             Assert.Equal("2.0", Assert.Single((await Read()).Document.InstalledLibraries!).Version);
-            Assert.True((await handler.HandleAsync(new EditComponentContractCommand(source.Id, Guid.NewGuid(),
-                new() { DefinitionId = definition.Id, Action = "delete-parameter", TargetId = parameter }), owner)).Accepted);
+            var batches = new DocumentBatchExecutor(journal, journal, profile);
+            var remove = await batches.ExecuteAsync(source.Id, Guid.NewGuid(), 1, owner, async scope =>
+            {
+                var unbind = await scope.Handler.HandleAsync(new EditComponentContractCommand(source.Id, Guid.NewGuid(),
+                    new() { DefinitionId = definition.Id, Action = "remove-binding", TargetId = parameter, NodeId = text, Property = "text" }), owner);
+                Assert.True(unbind.Accepted, unbind.Code);
+                var step = await scope.Handler.HandleAsync(new EditComponentContractCommand(source.Id, Guid.NewGuid(),
+                    new() { DefinitionId = definition.Id, Action = "delete-parameter", TargetId = parameter }), owner);
+                return new(step.Code, new(BatchResultKind.CommandSequence));
+            });
+            Assert.True(remove.Accepted, remove.Code);
             Assert.Equal("OK", (await Publish("3.0", 2)).Code);
             var before = (await Read()).Revision;
             Assert.Equal("LIBRARY_UPDATE_CONFLICT", (await service.AnalyzeAsync(target.Id, source.Id, "3.0", owner)).Code);

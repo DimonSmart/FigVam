@@ -500,3 +500,13 @@ PNG/JPEG/WebP) или `contentBase64` с необязательным `contentTy
 читаемости. Численные смещения имеют приоритет. Если ограничение сложности
 не позволяет искать смещения, `motionAnalysisLimited` сообщает об этом;
 пиксельная разница остаётся доступной.
+
+Shared libraries: `list_shared_libraries`, `list_installed_libraries`,
+`publish_library_version`, `analyze_library_version`,
+`install_library_version`, `detach_shared_library`. A release is immutable.
+Installation stores its complete dependency closure within the target document.
+Select the source and target documents for MCP access; document authorization
+still applies. Analyze first and use its revision as expectedRevision, together
+with a new commandId, for explicit install/update. Disconnecting the source
+does not invalidate the consumer. Detach retains local IDs and converts the
+entire snapshot into editable local resources.
