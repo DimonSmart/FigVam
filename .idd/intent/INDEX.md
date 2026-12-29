@@ -74,3 +74,4 @@ opened.
 | IDD-0043 | Spec | Общие библиотеки | Неизменяемые публикации, локальные снимки и явное обновление версий |
 | IDD-0044 | Spec | Scenario transition overview | Read-only application graph with screen previews, conditional routes, layout presets and printing. |
 | IDD-0045 | Spec | Visual Intent / объяснения | Необязательные UserIntent и DesignRationale, Inspector, компактный MCP и совместимость старых документов. |
+| IDD-0046 | Spec | Inline rich text | Native text runs, browser measurement and explicit resizing. |
