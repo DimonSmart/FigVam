@@ -69,3 +69,5 @@ opened.
 | IDD-0037 | ADR | Папки ресурсов | Виртуальные пути и атомарные операции |
 | IDD-0039 | Spec | Прототип / Демонстрации | Вкладка «Сценарии», независимый запуск и пошаговый показ в Preview |
 | IDD-0040 | Spec | Preview / Visual Compare | Сравнение подтверждённого Preview и внешнего снимка в обоих направлениях, карта смещений и MCP. |
+
+| [IDD-0043](IDD-0043.spec-versioned-shared-libraries.md) | Versioned shared libraries, local snapshots and explicit updates |

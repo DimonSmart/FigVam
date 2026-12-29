@@ -20,7 +20,8 @@ public sealed record ComponentPackageImportPlan(DocumentStructure? Document, IRe
 public static class ComponentPackageImportPlanner
 {
     public static ComponentPackageImportPlan Plan(DocumentStructure target, DocumentReadResult read,
-        IReadOnlyList<Guid> selectedRoots, IReadOnlyDictionary<Guid, Guid> reuseAssets, INodeProfile profile)
+        IReadOnlyList<Guid> selectedRoots, IReadOnlyDictionary<Guid, Guid> reuseAssets, INodeProfile profile,
+        IReadOnlyDictionary<Guid, Guid>? stableIdentity = null)
     {
         var ids = new Dictionary<Guid, Guid>();
         var diagnostics = new List<DocumentReadDiagnostic>();
@@ -51,14 +52,22 @@ public static class ComponentPackageImportPlanner
         }
 
         // All incoming entities receive fresh identity except explicitly reused assets.
-        var reserved = ObjectIds(target).Concat(ObjectIds(source)).ToHashSet();
+        var reserved = new[] { target.Id, source.Id }.Concat(InstalledLibraries.EntityIds(target)).Concat(InstalledLibraries.EntityIds(source)).ToHashSet();
         Guid Allocate()
         {
             Guid id;
             do id = Guid.NewGuid(); while (!reserved.Add(id));
             return id;
         }
-        foreach (var id in ObjectIds(source).Where(id => id != source.Id).Distinct()) ids[id] = Allocate();
+        foreach (var id in InstalledLibraries.EntityIds(source).Distinct())
+        {
+            if (stableIdentity?.TryGetValue(id, out var pinned) == true)
+            {
+                if (!reserved.Add(pinned)) Error("LIBRARY_ID_CONFLICT", id, "An installed resource identity is no longer available.");
+                else ids[id] = pinned;
+            }
+            else ids[id] = Allocate();
+        }
         foreach (var (from, to) in reuseAssets)
         {
             var a = source.Assets.FirstOrDefault(x => x.Id == from);
@@ -312,13 +321,4 @@ public static class ComponentPackageImportPlanner
         }
     }
 
-    private static IEnumerable<Guid> ObjectIds(DocumentStructure d) =>
-        new[] { d.Id }.Concat(d.Pages.Select(p => p.Id)).Concat(d.Screens.Select(s => s.Id))
-        .Concat(d.Screens.SelectMany(s => s.Variants.Select(v => v.Id)))
-        .Concat(d.Nodes.Select(n => n.Id)).Concat(d.Assets.Select(a => a.Id))
-        .Concat(d.Fonts.Select(f => f.Id)).Concat(d.Fonts.SelectMany(f => f.Faces.Select(face => face.Id)))
-        .Concat(d.Tokens.Select(t => t.Id)).Concat(d.Styles.Select(s => s.Id))
-        .Concat(d.Datasets.Select(x => x.Id)).Concat(d.PrototypeVariables.Select(v => v.Id)).Concat(d.Scenarios.Select(s => s.Id))
-        .Concat(d.ComponentDefinitions.SelectMany(c => new[] { c.Id }.Concat(c.Parameters.Select(p => p.Id))
-            .Concat(c.Slots.Select(s => s.Id)).Concat(c.Variants.Select(v => v.Id)).Concat((c.InteractionPoints ?? []).Select(p => p.Id))));
 }
