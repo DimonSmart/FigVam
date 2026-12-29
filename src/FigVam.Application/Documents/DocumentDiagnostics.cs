@@ -77,6 +77,17 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
         if (offset < 0 || limit is < 1 or > 100) return new("INVALID_QUERY");
         var read = await reader.ReadAsync(documentId, revision, cancellationToken);
         if (read.State is not { } state) return new(read.Code);
+        var result = await ReadSnapshotAsync(read, screenId, cancellationToken, offset, limit);
+        if (result.Items is null) return new(result.Code);
+        return new("OK", new(documentId, state.Revision, screenId, result.Items,
+            offset, limit, result.Total));
+    }
+
+    // Shared with Design Inspector after authorization and pinning the same snapshot.
+    internal async Task<(string Code, IReadOnlyList<StructureDiagnostic>? Items, int Total)> ReadSnapshotAsync(
+        DocumentStateReadResult read, Guid? screenId, CancellationToken cancellationToken, int offset = 0, int limit = int.MaxValue)
+    {
+        if (read.State is not { } state) return (read.Code, null, 0);
         var model = read.IsValidatedImmutableRevision ? read.Model : null;
         ScreenStructure? screen = null;
         if (screenId is { } id)
@@ -84,7 +95,7 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
             screen = model is null
                 ? state.Document.Screens.FirstOrDefault(s => s.Id == id)
                 : model.ScreensById.GetValueOrDefault(id);
-            if (screen is null) return new("SCREEN_NOT_FOUND");
+            if (screen is null) return ("SCREEN_NOT_FOUND", null, 0);
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -97,9 +108,7 @@ public sealed class DocumentDiagnostics(IDocumentAuthorization authorization, ID
             var scope = ScreenScope(state.Document, screen, model);
             diagnostics = diagnostics.Where(error => scope.Contains(error.Error.ObjectId)).ToArray();
         }
-        var items = diagnostics.Skip(offset).Take(limit)
-            .Select(entry => Describe(state.Document, model, entry)).ToArray();
-        return new("OK", new(documentId, state.Revision, screenId, items, offset, limit, diagnostics.Length));
+        return ("OK", diagnostics.Skip(offset).Take(limit).Select(entry => Describe(state.Document, model, entry)).ToArray(), diagnostics.Length);
     }
 
     private static HashSet<Guid> ScreenScope(DocumentStructure document, ScreenStructure screen, DocumentReadModel? model)

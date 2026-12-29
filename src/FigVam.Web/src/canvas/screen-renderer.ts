@@ -844,6 +844,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       const overflow = value('textOverflow');
       const maxLines = value('maxLines');
       const limit = finite(maxLines) && maxLines > 0 ? maxLines : Infinity;
+      surface.dataset.intentionalTextLimit = String(limit < Infinity || overflow === 'Clip' || overflow === 'Ellipsis');
       const ellipsis = overflow === 'Ellipsis' || (overflow !== 'Clip' && !wraps);
       if (ellipsis && !wraps) surface.style.textOverflow = 'ellipsis';
       if (limit < Infinity || overflow === 'Ellipsis' || overflow === 'Clip') {

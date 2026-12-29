@@ -230,6 +230,17 @@ public static class DesignTokenValidator
         return new DesignTokenResolver(tokens).Resolve(tokenId, theme);
     }
 
+    // Resolve matching token values with one memoized resolver instead of
+    // walking the entire catalog independently for each matching token.
+    public static IReadOnlyDictionary<Guid, TokenValue> ResolveValues(IReadOnlyList<DesignToken> tokens, TokenTheme theme, params TokenType[] types)
+    {
+        var resolver = new DesignTokenResolver(tokens);
+        return tokens.Where(token => types.Contains(token.Type))
+            .Select(token => (token.Id, Result: resolver.Resolve(token.Id, theme)))
+            .Where(item => item.Result.IsSuccess && item.Result.Value is not null)
+            .ToDictionary(item => item.Id, item => item.Result.Value!);
+    }
+
     public static bool Compatible(DesignToken left, DesignToken right) =>
         left.Type == right.Type && left.Category == right.Category;
 
