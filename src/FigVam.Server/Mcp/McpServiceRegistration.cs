@@ -4,6 +4,7 @@ using FigVam.Application.Documents;
 using FigVam.Domain.Components;
 using FigVam.Server.Authentication;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.Extensions.Options;
 using ModelContextProtocol.AspNetCore;
@@ -32,6 +33,7 @@ public static class McpServiceRegistration
         builder.Services.AddSingleton<IScreenCaptureService>(sp => sp.GetRequiredService<HeadlessPreviewCapture>());
         builder.Services.AddSingleton(McpTunnelCredential.Create(builder.Configuration, builder.Environment));
         builder.Services.AddHttpContextAccessor();
+        builder.Services.AddDataProtection();
         builder.Services.AddAuthentication()
             .AddScheme<AuthenticationSchemeOptions, McpBearerHandler>(Scheme, _ => { });
         builder.Services.AddMcpServer()
@@ -303,6 +305,7 @@ public static class McpServiceRegistration
     {
         app.MapMcp("/mcp").RequireAuthorization(policy =>
             policy.AddAuthenticationSchemes(Scheme).RequireAuthenticatedUser());
+        app.MapGet(McpAssetDownloads.Route, McpAssetDownloads.ReadAsync).AllowAnonymous().ExcludeFromDescription();
     }
 
     public static void UseDocumentMcpAuthentication(this WebApplication app)

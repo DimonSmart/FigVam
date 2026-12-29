@@ -26,6 +26,9 @@ public sealed class McpDocumentGrant(Guid documentId, string userId)
         documents.TryGetValue(id, out var grant) ? grant :
         documents[id] = new(id, UserId) { SelectionId = SelectionId };
 
+    internal bool HasDocumentScope(Guid documentId, Guid scope) =>
+        documents.TryGetValue(documentId, out var grant) && grant.PreviewScope == scope && !grant.CaptureRevoked.IsCancellationRequested;
+
     internal void ReleaseDocument(Guid id, PreviewSessionStore? sessions)
     {
         if (documents.Remove(id, out var grant)) grant.Release(sessions);
@@ -238,6 +241,21 @@ public sealed class McpAccessRegistry
         }
         lease.Dispose();
         return null;
+    }
+
+    // Call while holding the account lease. A removed/re-added document or
+    // revoked connection never reactivates tickets from its previous scope.
+    internal bool CanDownloadAsset(string userId, Guid connectionId, Guid documentId, Guid scope)
+    {
+        lock (sync)
+        {
+            var account = Get(userId);
+            if (!account.State.Enabled || !account.State.Documents.Contains(documentId)) return false;
+            var grant = tunnel?.UserId == userId && tunnel.SelectionId == connectionId ? tunnel :
+                account.State.Connections.Any(c => c.Info.Id == connectionId && Active(c))
+                    ? account.Grants.GetValueOrDefault(connectionId) : null;
+            return grant?.HasDocumentScope(documentId, scope) == true;
+        }
     }
 
     public async Task RevokeConnectionAsync(string userId, Guid id, CancellationToken ct)
