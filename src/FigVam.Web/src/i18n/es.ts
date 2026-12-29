@@ -132,6 +132,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Синий — смещение; оранжевый — остаточная разница. Стрелки увеличены для читаемости.": "Azul: desplazamiento; naranja: diferencia residual. Las flechas se amplían para facilitar la lectura.",
   "Слишком много деталей для поиска смещений; показана обычная разница.": "Demasiados detalles para buscar desplazamientos; se muestran diferencias simples.",
   "Обнаружены проблемы со шрифтами при рендеринге.": "Se detectaron problemas de fuentes al renderizar.",
+  "Проблемные свойства при рендеринге: {0}": "Propiedades con problemas durante el renderizado: {0}",
   "Возможные узлы Preview: {0}": "Nodos candidatos de la vista previa: {0}",
   "Выберите один внешний снимок и состояние Preview.": "Seleccione una captura externa y un estado de vista previa.",
   "Для сравнения нужен статический снимок PNG, JPEG или WebP.": "La comparación requiere una captura estática PNG, JPEG o WebP.",

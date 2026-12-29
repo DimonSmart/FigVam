@@ -46,6 +46,7 @@ public sealed class McpScreenComparisonProtocolTests
         await Call("upload_asset", new { assetId = externalAssetId, contentType = "image/png", contentBase64 = reference, name = "References/Initial" });
         var equal = Data(await Call("compare_screen", new { screenId, externalAssetId }));
         Assert.Equal(0, equal.GetProperty("exactChangedPixels").GetInt32());
+        Assert.Equal(0, equal.GetProperty("renderDiagnostics").GetArrayLength());
         await Call("set_node_properties", new { nodeId, properties = new { y = 57 } });
         var documentRevision = Data(await Call("get_document")).GetProperty("revision").GetInt64();
         var preview = Data(await Call("simulate_preview", new { screenId, events = Array.Empty<object>() }));

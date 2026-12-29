@@ -107,6 +107,7 @@ public sealed class McpScreenCaptureProtocolTests
         Assert.Equal("image/png", block.MimeType);
         Assert.Equal("OK", FigVam.Server.Mcp.ScreenCaptureResult.FromPng(block.DecodedData.ToArray()).Code);
         Assert.Equal(2, rendered.StructuredContent!.Value.GetProperty("width").GetInt32());
+        Assert.Equal(0, rendered.StructuredContent!.Value.GetProperty("renderDiagnostics").GetArrayLength());
         Assert.Equal(1, rendered.StructuredContent!.Value.GetProperty("height").GetInt32());
         Assert.Equal("Dark", rendered.StructuredContent!.Value.GetProperty("theme").GetString());
         Assert.Equal(revision, rendered.StructuredContent!.Value.GetProperty("revision").GetInt64());

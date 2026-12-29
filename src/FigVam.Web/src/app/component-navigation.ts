@@ -27,6 +27,7 @@ interface Options {
   documentId():string|null;revision():number|null;editPending():boolean;
   requestLeave(next:()=>void):boolean;
   resetPanels():void;refreshComponents():void;bumpSelection():void;renderCanvas():void;
+  selectScreenVariant(id:string,signal:AbortSignal,isCurrent:()=>boolean):Promise<void>;
 }
 
 /** Owns component authoring navigation and the reversible jump to a usage. */
@@ -71,14 +72,14 @@ export function createComponentNavigation(options:Options) {
       options.layers().selectCommandResult(previous.selection);options.renderCanvas();options.viewport().restore(previous.viewport);
     });
   }
-  async function navigateToComponentUsage(usage:Usage|DatasetUsage):Promise<void>{
+  async function navigateToComponentUsage(usage:Usage|DatasetUsage,screenVariantId?:string):Promise<void>{
     if(!usage.pageId||!usage.screenId||options.editPending())return;
-    if(!options.requestLeave(()=>{void navigateToComponentUsage(usage);}))return;
+    if(!options.requestLeave(()=>{void navigateToComponentUsage(usage,screenVariantId);}))return;
     const id=options.documentId(),revision=options.revision(),page=usage.pageId,screen=usage.screenId;
     if(!id||revision===null)return;
     const previous={root:authoringRoot,variant:authoringVariant,variantName:options.chrome.getSnapshot().authoring?.variantName,page:options.selection.selectedPage,screen:options.selection.selectedScreen,selection:[...options.layers().selectedIds],viewport:options.viewport().capture()};
     options.bumpSelection();
-    await options.run(()=>navigateToComponentUsage(usage),async(signal,current)=>{
+    await options.run(()=>navigateToComponentUsage(usage,screenVariantId),async(signal,current)=>{
       const original=options.selection.navigationSignal;
       const valid=()=>current()&&!original.aborted&&options.documentId()===id&&options.revision()===revision;
       const base='/api/v1/documents/'+encodeURIComponent(id);
@@ -107,6 +108,7 @@ export function createComponentNavigation(options:Options) {
       const nav=options.selection.navigationSignal,active=()=>current()&&!nav.aborted&&options.documentId()===id;
       const synced=await options.refreshWorkspace(signal,0,active,ancestors);
       if(!synced||!active()||!options.layers().findLayer(usage.nodeId))return;
+      if(screenVariantId){await options.selectScreenVariant(screenVariantId,signal,active);if(!active())return;}
       usageReturn='usageKey' in usage?previous:null;
       if(root&&options.layers().findLayer(root)){
         authoringRoot=root;options.layers().setAuthoringRoot(root);

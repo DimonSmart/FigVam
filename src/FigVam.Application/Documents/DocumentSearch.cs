@@ -44,9 +44,9 @@ internal sealed partial class DocumentCommandOperations
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT", state.Revision), null);
             if (PortableUiProfileResolver.Resolve(state.Document.Profile, profile, out var selected) is { } invalid) return new(Result(invalid.Code), null);
-            var matches = DocumentTextSearch.Find(state.Document, command.Query, command.Field, command.CaseSensitive)
+            var matches = DocumentTextSearch.Find(state.Document, command.Query, command.Field, command.CaseSensitive, command.Replacement)
                 .Where(m => m.Replaceable && (command.NodeId is null || command.NodeId == m.NodeId)).ToArray();
-            if (matches.Length == 0) return new(Result("NO_MATCHES", state.Revision), null);
+            if (matches.Length == 0) return new(Result("NO_MATCHES", state.Revision, "No editable matches require replacement."), null);
             var updated = DocumentTextSearch.Replace(state.Document, matches, command.Query, command.Replacement, command.CaseSensitive);
             if (DocumentStructureValidator.Validate(updated, selected!).FirstOrDefault() is { } error)
                 return new(Result(error.Code, state.Revision, error.Message), null);
@@ -74,7 +74,7 @@ internal static class DocumentTextSearch
             position = index + query.Length;
         }
     }
-    public static IEnumerable<DocumentSearchMatch> Find(DocumentStructure document, string query, string field, bool caseSensitive)
+    public static IEnumerable<DocumentSearchMatch> Find(DocumentStructure document, string query, string field, bool caseSensitive, string? replacement = null)
     {
         var comparison = Comparison(caseSensitive);
         bool Has(string type) => field == "any" || field == type;
@@ -121,7 +121,8 @@ internal static class DocumentTextSearch
                 var end = Math.Min(value.Length, start + 320);
                 var excerpt = (start > 0 ? "…" : "") + value[start..end] + (end < value.Length ? "…" : "");
                 return new(n.Id, n.Name ?? n.Kind, n.Kind, page?.Id, page?.Name, screen?.Id, screen?.Name,
-                    definition?.Id, definition?.Name, type, property, variant?.Id, variant?.Name, excerpt, positions.Length, replaceable);
+                    definition?.Id, definition?.Name, type, property, variant?.Id, variant?.Name, excerpt, positions.Length,
+                    replaceable && (replacement is null || positions.Any(index => !value.AsSpan(index, query.Length).SequenceEqual(replacement.AsSpan()))));
             }
             if (Match("name", "name", n.Name, !owned.Contains(n.Id)) is { } name) yield return name;
             if (Match("kind", "kind", n.Kind) is { } kind) yield return kind;
@@ -166,6 +167,8 @@ internal static class DocumentTextSearch
     }
     private static NodePropertyValue ReplaceRich(NodeRichTextValue rich, string query, string replacement, StringComparison comparison)
     {
+        var plain = rich.PlainText;
+        if (plain.Replace(query, replacement, comparison) == plain) return rich;
         var output = new List<RichTextRun>();
         var offsets = new List<(int Start, int End, RichTextRun Run)>();
         var end = 0;
@@ -186,10 +189,13 @@ internal static class DocumentTextSearch
             }
         }
         var position = 0;
-        foreach (var match in Occurrences(rich.PlainText, query, comparison))
+        foreach (var match in Occurrences(plain, query, comparison))
         {
             Range(position, match);
-            Append(offsets.First(o => o.Start <= match && match < o.End).Run, replacement);
+            if (plain.AsSpan(match, query.Length).SequenceEqual(replacement.AsSpan()))
+                Range(match, match + query.Length);
+            else
+                Append(offsets.First(o => o.Start <= match && match < o.End).Run, replacement);
             position = match + query.Length;
         }
         Range(position, end);

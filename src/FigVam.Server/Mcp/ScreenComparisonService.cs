@@ -19,7 +19,10 @@ public sealed record ScreenComparisonReceipt(Guid ScreenId, long Revision, strin
     Guid? PreviewSessionId, long? PreviewSessionVersion, string ReferenceSide, Guid? ExternalAssetId,
     string ExternalSha256, int ExactChangedPixels, int ChangedPixels, int MotionExplainedPixels, int ResidualPixels,
     int TotalMotionRegions, int TotalResidualRegions, bool MotionAnalysisLimited,
-    IReadOnlyList<ComparisonMotion> Motions, IReadOnlyList<ComparisonResidual> Residuals, IReadOnlyList<string> FontDiagnostics);
+    IReadOnlyList<ComparisonMotion> Motions, IReadOnlyList<ComparisonResidual> Residuals, IReadOnlyList<string> FontDiagnostics)
+{
+    public IReadOnlyList<LayoutDiagnostic> RenderDiagnostics { get; init; } = [];
+}
 public sealed record PreviewComparisonResponse(ScreenComparisonReceipt Comparison, string PreviewPngBase64,
     string ExternalPngBase64, string MotionPngBase64);
 
@@ -154,7 +157,7 @@ public sealed class ScreenComparisonService(IDocumentStructureQueries queries, I
                 request.PreviewSessionVersion, request.ReferenceSide, request.ExternalAssetId, external.Sha256,
                 summary.ExactChangedPixels, summary.ChangedPixels, summary.MotionExplainedPixels, summary.ResidualPixels,
                 summary.TotalMotionRegions, summary.TotalResidualRegions, summary.MotionAnalysisLimited,
-                motions, summary.Residuals.Select(r => new ComparisonResidual(r.Bounds, r.Pixels)).ToArray(), rendered.FontDiagnostics);
+                motions, summary.Residuals.Select(r => new ComparisonResidual(r.Bounds, r.Pixels)).ToArray(), rendered.FontDiagnostics) { RenderDiagnostics = rendered.RenderDiagnostics };
             var map = includeMap ? ComparisonMap.Draw(width, height, actualRgb, result, token) : null;
             var externalPng = includeBoth ? SafeRasterImage.EncodeRgbaPng(width, height, OpaqueRgba(externalRgb), token) : null;
             token.ThrowIfCancellationRequested();

@@ -24,11 +24,17 @@ try {
     Uint8Array.from(atob(text(data[face.assetId])), c => c.charCodeAt(0)).buffer, (name,error,external) => {if(!external)throw error;fontDiagnostics.push(name);});
   status.fontDiagnostics=JSON.stringify(fontDiagnostics);
   phase = 'DOM';
+  // Report only bounded, text-free property diagnostics. Rendering can still succeed.
+  const renderDiagnostics=new Map<string,{code:string;objectId:string;property:string;message:string}>();
   for (const [index, surface] of surfaces.entries()) {
     const model = readRenderModel({ ...surface, assets: snapshot.assets, tokens: snapshot.tokens, kinds: snapshot.kinds });
     const surfaceValues = surface.values == null ? values : requiredRecord(surface.values);
     const drawing = renderScreen({ ...model, fontFamilies }, {
-      preview: snapshot.designDataPreview !== true, staticPresentation: snapshot.designDataPreview === true, report() {},
+      preview: snapshot.designDataPreview !== true, staticPresentation: snapshot.designDataPreview === true,
+      report(node,property) {
+        const key=node.id+':'+property;
+        if(renderDiagnostics.size<32&&!renderDiagnostics.has(key))renderDiagnostics.set(key,{code:'RENDER_PROPERTY_ISSUE',objectId:node.id,property,message:'Browser renderer reported a property issue.'});
+      },
       getDemo: (id, fallback) => Object.hasOwn(surfaceValues, id) ? (surfaceValues[id] == null ? null : text(surfaceValues[id])) : fallback
     });
     const presentation = surface.surfaceLayout == null ? undefined : readSurfacePresentation(surface.surfaceLayout);
@@ -48,6 +54,7 @@ try {
   await document.fonts.ready;
   phase = 'LAYOUT';
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  status.renderDiagnostics=JSON.stringify([...renderDiagnostics.values()]);
   status.renderStatus = 'ready';
 } catch {
   // A fixed diagnostic code is safe to return; do not expose document values.

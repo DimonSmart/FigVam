@@ -85,7 +85,7 @@ public sealed class McpRenderTools(IHttpContextAccessor accessor, IDocumentStruc
         });
         if (result.Width != width || result.Height != height || result.Theme is not ("Light" or "Dark") ||
             (theme is not null && result.Theme != theme)) return Error("RENDER_FAILED");
-        var metadata = JsonSerializer.SerializeToElement(new { screenId, revision = target, theme = result.Theme, width = result.Width, height = result.Height, fontDiagnostics = result.FontDiagnostics });
+        var metadata = JsonSerializer.SerializeToElement(new { screenId, revision = target, theme = result.Theme, width = result.Width, height = result.Height, fontDiagnostics = result.FontDiagnostics, renderDiagnostics = result.RenderDiagnostics });
         return new CallToolResult
         {
             Content = [ImageContentBlock.FromBytes(result.Png, "image/png")],

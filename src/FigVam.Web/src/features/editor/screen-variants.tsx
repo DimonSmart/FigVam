@@ -17,6 +17,11 @@ interface Variant {id:string;name:string;empty:boolean;widthRange?:WidthRange}
 const widthLabel = (range:WidthRange) => (range.minWidth??0)+' ≤ W'+(range.maxWidth===null?'':' < '+range.maxWidth);
 const sampleWidth = (range:WidthRange) => range.maxWidth===null
   ? Math.max(390,range.minWidth??0) : Math.max(Number.EPSILON,((range.minWidth??0)+range.maxWidth)/2);
+function decodeVariant(value:unknown):Variant {
+  const item=requiredRecord(value),range=item.widthRange==null?null:requiredRecord(item.widthRange);
+  return {id:text(item.id),name:text(item.name),empty:Array.isArray(item.overrides)&&item.overrides.length===0,
+    ...(range?{widthRange:{minWidth:typeof range.minWidth==='number'?range.minWidth:null,maxWidth:typeof range.maxWidth==='number'?range.maxWidth:null}}:{})};
+}
 function parseRange(form:HTMLFormElement):WidthRange {
   const values=new FormData(form), min=String(values.get('minWidth')??''),max=String(values.get('maxWidth')??'');
   return {minWidth:min===''?null:Number(min),maxWidth:max===''?null:Number(max)};
@@ -37,8 +42,8 @@ function View({state,selected,selectedName,breakpoint,designWidth,editable,enabl
   const choose=(id:string|null)=>{select(id);setOpen(false);};
   return <div className={'screen-variant-bar'+(management?'':' compact-variant')}>
     <Popover.Root open={open} onOpenChange={setOpen}>
-      <Popover.Trigger id="screen-variants-trigger" type="button" aria-label={translate("Вариант экрана: ")+displayed} data-variant-active={!!selected||!!breakpoint}>
-        {management?translate("Вариант: "):''}{displayed}{management&&breakpoint?' · '+breakpoint.name:''} <ChevronDown size={management?14:11} aria-hidden="true"/>
+      <Popover.Trigger id="screen-variants-trigger" type="button" aria-label={translate("Вариант экрана: ")+displayed+(breakpoint?' · '+breakpoint.name:'')} data-variant-active={!!selected||!!breakpoint}>
+        {management?translate("Вариант: "):''}{displayed}{breakpoint?' · '+breakpoint.name:''} <ChevronDown size={management?14:11} aria-hidden="true"/>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner align={management?'start':'end'} side={management?'bottom':'top'} sideOffset={6} className="screen-variants-positioner">
@@ -121,8 +126,7 @@ export function createScreenVariants({model,request,refreshPages,onSelectionChan
       const response=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(doc)+'/screens/'+encodeURIComponent(screen)+'/variants?revision='+revision+'&offset='+state.offset+'&limit='+pageSize,{},controller.signal,valid));
       if(!valid())return;
       if(response.revision!==revision||text(response.screenId).toLowerCase()!==screen.toLowerCase()||text(response.documentId).toLowerCase()!==doc.toLowerCase())throw new TypeError(translate("Некорректный ответ"));
-      const result=page(response,v=>{const item=requiredRecord(v);const range=item.widthRange==null?null:requiredRecord(item.widthRange);return{id:text(item.id),name:text(item.name),empty:Array.isArray(item.overrides)&&item.overrides.length===0,
-        ...(range?{widthRange:{minWidth:typeof range.minWidth==='number'?range.minWidth:null,maxWidth:typeof range.maxWidth==='number'?range.maxWidth:null}}:{})};});
+      const result=page(response,decodeVariant);
       if(state.offset&&!result.items.length){state.offset=Math.max(0,state.offset-pageSize);return load();}
       if(breakpoint){
         const updated=result.items.find(item=>item.id===breakpoint!.id);
@@ -134,6 +138,22 @@ export function createScreenVariants({model,request,refreshPages,onSelectionChan
       render({items:result.items,total:result.total,hasBase:true,status:translate("Сохранённых вариантов: ")+result.total+translate(" · ревизия ")+revision});
       onStructureAvailabilityChanged?.();
     }catch(error){if(valid()&&!aborted(error))render({status:'',error:errorMessage(error),retry:true});}
+  }
+  async function selectFromSearch(id:string,signal:AbortSignal,isCurrent:()=>boolean){
+    const doc=workspace.documentId,screen=workspace.selectedScreen,revision=workspace.revision;
+    if(!doc||!screen||revision===null||!isCurrent())return;
+    // Resolve the exact variant, including breakpoints and entries off the current catalog page.
+    if(screenId!==screen)void load();
+    const epoch=selectionEpoch;
+    const valid=()=>!signal.aborted&&isCurrent()&&doc===workspace.documentId&&screen===workspace.selectedScreen&&revision===workspace.revision&&epoch===selectionEpoch;
+    const response=requiredRecord(await request('/api/v1/documents/'+encodeURIComponent(doc)+'/screens/'+encodeURIComponent(screen)+'/variants?variantId='+encodeURIComponent(id)+'&revision='+revision,{},signal,valid));
+    if(!valid())return;
+    const item=page(response,decodeVariant).items[0];
+    if(response.revision!==revision||text(response.documentId).toLowerCase()!==doc.toLowerCase()||text(response.screenId).toLowerCase()!==screen.toLowerCase()||item?.id.toLowerCase()!==id.toLowerCase())throw new TypeError(translate("Некорректный ответ"));
+    selectionEpoch++;
+    selected=item.widthRange?null:item.id;selectedName=item.widthRange?'':item.name;
+    breakpoint=item.widthRange?item:null;designWidth=item.widthRange?sampleWidth(item.widthRange):null;
+    render();onSelectionChanged?.();
   }
   async function send(doc:string,screen:string,op:Operation){
     const k=key(doc,screen),token=workspace.token,epoch=workspace.navigationEpoch;
@@ -178,5 +198,5 @@ export function createScreenVariants({model,request,refreshPages,onSelectionChan
     const op:Operation={body,kind:range?'edit':'delete',mutation:prepareDocumentCommand(doc,'edit-screen-breakpoint',body),selectionEpoch,state:'ready'};
     operations.set(k,op);await send(doc,screen,op);
   }
-  render();return{reset,load,clearCommands:()=>operations.clear(),discardDocument(doc:string){for(const id of operations.keys())if(id.startsWith(doc+'/'))operations.delete(id);},get selectedVariantId(){return breakpoint?.id??selected;},get selectedManualVariantId(){return selected;},get selectedBreakpointId(){return breakpoint?.id??null;},get designWidth(){return designWidth;},get canChangeStructure(){return state.hasBase&&screenId===workspace.selectedScreen&&checkedRevision===workspace.revision&&structureSafe;}};
+  render();return{reset,load,selectFromSearch,clearCommands:()=>operations.clear(),discardDocument(doc:string){for(const id of operations.keys())if(id.startsWith(doc+'/'))operations.delete(id);},get selectedVariantId(){return breakpoint?.id??selected;},get selectedManualVariantId(){return selected;},get selectedBreakpointId(){return breakpoint?.id??null;},get designWidth(){return designWidth;},get canChangeStructure(){return state.hasBase&&screenId===workspace.selectedScreen&&checkedRevision===workspace.revision&&structureSafe;}};
 }
