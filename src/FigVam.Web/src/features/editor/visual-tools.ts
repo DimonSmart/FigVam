@@ -7,7 +7,7 @@ import { positioned, translateOffsets } from '../../canvas/parent-constraints';
 import { inheritedLock, selectionRoots, proportionalSize } from '../../canvas/visual-geometry';
 import type { NodeEdit } from './node-command';
 export type AlignAction='left'|'right'|'top'|'bottom'|'centerX'|'centerY'|'distributeX'|'distributeY';
-export type VisualAction=AlignAction|'group'|'ungroup'|'copy'|'paste'|'duplicate-group'|'convert-group'|'convert-path'|'copy-group'|'paste-group';
+export type VisualAction=AlignAction|'group'|'ungroup'|'copy'|'paste'|'duplicate-nodes'|'convert-group'|'convert-path'|'copy-nodes'|'paste-nodes';
 const num=(value:number)=>({type:'number' as const,value});
 const scalar=(model:CanvasModel,node:CanvasNode,name:string)=>{const v=node.properties[name]??model.kinds.get(node.kind)?.properties[name]?.defaultValue;return v&&'value' in v?v.value:undefined;};
 function rotation(model:CanvasModel,node:CanvasNode){return Number(scalar(model,node,'rotation')??0)*Math.PI/180;}

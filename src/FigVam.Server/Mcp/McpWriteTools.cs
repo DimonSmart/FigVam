@@ -40,12 +40,17 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
         var data = new Dictionary<string, object?> { ["status"] = outcome.Code, ["revision"] = outcome.Revision, ["commandId"] = outcome.CommandId };
         if (outcome.ReferenceIds is { } references)
             foreach (var reference in references) data[reference.Key] = reference.Value;
+        if (outcome.NodeIds is { } nodeIds) data["nodeIds"] = nodeIds;
         return McpReadTools.Result(outcome.Code, data);
     }
 
     [McpServerTool(Name = "set_design_intent"), Description("Replace the two optional rationale fields on an authored document, screen, node or component. Set userIntent only for an explicit user requirement; designRationale records discretionary design choices. Omitted or null fields clear that field; read existing intent before changing it. No visual properties change.")]
     public async Task<CallToolResult> SetDesignIntent(Guid targetId, string? userIntent = null, string? designRationale = null, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SetDesignIntent(targetId, userIntent, designRationale, expectedRevision, commandId, ct));
+
+    [McpServerTool(Name = "copy_nodes"), Description("Copy authored nodes and their descendants inside one document to a screen or container. Supply root node IDs only. Returns new root IDs in input order. Resources remain shared; internal references are remapped. Optional sourceRevision pins the copied content.")]
+    public async Task<CallToolResult> CopyNodes(Guid[] nodeIds, Guid targetParentId, long expectedRevision, long? sourceRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.CopyNodes(nodeIds, targetParentId, expectedRevision, sourceRevision, commandId, ct));
 
     [McpServerTool(Name = "create_page"), Description("Create a page with an optional display name.")]
     public async Task<CallToolResult> CreatePage(Guid? commandId = null, Guid? pageId = null, string? name = null, CancellationToken ct = default) =>

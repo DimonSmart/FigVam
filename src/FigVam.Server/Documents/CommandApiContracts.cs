@@ -64,6 +64,17 @@ public sealed class SetNodePropertiesRequest
     public long? ExpectedRevision { get; init; }
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class CopyNodesRequest
+{
+    public required Guid CommandId { get; init; }
+    [Required, MinLength(1), MaxLength(128)] public required Guid[] NodeIds { get; init; }
+    public required Guid TargetParentId { get; init; }
+    [Required, MinLength(1), MaxLength(128)] public required Guid[] NewNodeIds { get; init; }
+    public required long ExpectedRevision { get; init; }
+    public long? SourceRevision { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class EditNodesRequest
 {
     public required Guid CommandId { get; init; }

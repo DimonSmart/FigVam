@@ -1,5 +1,9 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Дублировать элементы": "Duplicate elements",
+  "Копировать элементы": "Copy elements",
+  "Вставить элементы": "Paste elements",
+
   "Повторите неподтверждённую команду": "Retry the unconfirmed command",
   "Сохранено": "Saved",
   "Интент": "Intent",

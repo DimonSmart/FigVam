@@ -432,6 +432,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<RemoveDatasetConnectorCommand, RemoveDatasetConnectorArguments>("remove_dataset_connector", "Dataset", "Remove a connector while preserving the fixture.", true, StandaloneRevision.Required, [], ["get_dataset"]);
         RegisterStandalone<SetDocumentCoverCommand, SetDocumentCoverArguments>("set_document_cover", "Document", "Set or replace the document cover with an existing image asset; explicit null clears it.", true, StandaloneRevision.Required, [], ["list_assets"]);
         RegisterStandalone<SaveDocumentCommand, SaveVersionArguments>("save_version", "Document", "Save a named immutable version of the document.", true, StandaloneRevision.None, ["versionId"], []);
+        RegisterStandalone<CopyNodesCommand, CopyNodesArguments>("copy_nodes", "Layout", "Copy authored node subtrees inside one document, optionally from a saved revision.", true, StandaloneRevision.Required, ["nodeId"], ["get_node"]);
         RegisterStandalone<GroupEditCommand, GroupNodesArguments>("group_nodes", "Layout", "Atomically group sibling nodes into a structural Group in all screen variants. The new node ID may be supplied or generated. Supply an optional name to name the group in the same operation; omit it or pass null for the default Group name.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, UngroupNodesArguments>("ungroup_nodes", "Layout", "Atomically remove one Group level and preserve its children's transforms.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, ConvertFrameToGroupArguments>("convert_frame_to_group", "Layout", "Convert a neutral nonempty Frame to a structural Group in all screen variants. The command rejects conversions that would lose properties or move layers.", true, StandaloneRevision.Required, ["nodeId"], []);
@@ -547,6 +548,14 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public RenameNodeArguments() { }
         public required Guid NodeId { get; init; }
         public required string Name { get; init; }
+    }
+
+    private sealed class CopyNodesArguments
+    {
+        public CopyNodesArguments() { }
+        public required Guid[] NodeIds { get; init; }
+        public required Guid TargetParentId { get; init; }
+        public long? SourceRevision { get; init; }
     }
 
     private sealed class SetDesignIntentArguments

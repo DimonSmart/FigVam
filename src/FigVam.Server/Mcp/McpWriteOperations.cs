@@ -9,7 +9,7 @@ namespace FigVam.Server.Mcp;
 
 internal sealed record McpWriteOutcome(string Code, Guid CommandId, long? Revision = null,
     string? Message = null, string? Property = null, string? Expected = null, string? Actual = null,
-    IReadOnlyDictionary<string, Guid>? ReferenceIds = null, TokenUsagesResponse? TokenUsages = null, string? PropertyPath = null)
+    IReadOnlyDictionary<string, Guid>? ReferenceIds = null, TokenUsagesResponse? TokenUsages = null, string? PropertyPath = null, IReadOnlyList<Guid>? NodeIds = null)
 {
     public bool Accepted => Code == "ACCEPTED";
 }
@@ -87,6 +87,11 @@ internal sealed class McpWriteOperations(Guid DocumentId, DocumentActor Actor, I
             throw new McpContractException(error.Code, error.Message);
         return selected!;
     }
+
+    public Task<McpWriteOutcome> CopyNodes(Guid[] nodeIds, Guid targetParentId, long expectedRevision, long? sourceRevision, Guid? commandId, CancellationToken ct) =>
+        Run<CopyNodesCommand>(commandId, null, id => handler.HandleAsync(new CopyNodesCommand(DocumentId, id, nodeIds,
+            targetParentId, nodeIds?.Select(_ => Guid.NewGuid()).ToArray() ?? [], expectedRevision, sourceRevision), Actor, ct),
+            format: result => Task.FromResult(Result(result) with { NodeIds = result.Accepted ? result.AffectedIds : null }));
 
     public Task<McpWriteOutcome> CreatePage(Guid? commandId = null, Guid? pageId = null, string? name = null, CancellationToken ct = default) =>
         Run<AddPageCommand>(commandId, "ADD_PAGE", id => handler.HandleAsync(new AddPageCommand(DocumentId, id, pageId ?? Guid.NewGuid(), name), Actor, ct));
