@@ -47,6 +47,7 @@ function isValidValue(value: unknown, type: TokenType, category: TokenCategory |
       return value.type === 'shadow' && range(value.offsetX, -1024, 1024) && range(value.offsetY, -1024, 1024) &&
         range(value.blurRadius, 0, 256) && range(value.spreadRadius, -256, 256) &&
         record(value.color) && isValidValue({ ...value.color, type: 'color' }, 'Color', null);
+    case 'Fill':return value.type==='fill'&&record(value.paint)&&(['solid','linear','radial','image'].includes(String(value.paint.kind)));
     case 'Color':
       return value.type === 'color' && [value.red, value.green, value.blue, value.alpha].every(channel);
     case 'Spacing':
@@ -183,6 +184,7 @@ export function tokenValueText(value: ResolvableValue | null | undefined): strin
     case 'fontFamily': return value.value;
     case 'typography': if('value' in value)return tokenValueText(value.value); return [value.fontFamily, value.fontSize + ' px', value.fontWeight,
       value.lineHeight, (value.letterSpacing ?? 0) + ' px tracking'].join(' · ');
+    case 'fill':return value.paint.kind;
     case 'shadow': return [value.offsetX, value.offsetY, value.blurRadius, value.spreadRadius]
       .map(v => v + ' px').join(' · ') + ' · ' + tokenValueText({ ...value.color, type: 'color' });
     case 'color': return '#' + [value.red, value.green, value.blue, value.alpha].map(hex).join('').toUpperCase();

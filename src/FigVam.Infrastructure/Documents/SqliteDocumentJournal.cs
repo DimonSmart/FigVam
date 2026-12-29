@@ -551,6 +551,13 @@ public sealed partial class SqliteDocumentJournal
             }, actorId => ReadHistory(connection, transaction, actorId));
             if (change.Result.DocumentId != documentId || change.Result.CommandId != commandId)
                 throw new InvalidOperationException("Command result identity mismatch.");
+            if (previous is not null && change.State is { } proposed && !change.IsLibraryMutation &&
+                change.Event is not (HistoryCompensated or VersionRestored or DocumentDeleted) &&
+                !InstalledLibraries.AllowsOrdinaryEdit(previous.Document, proposed.Document))
+                change = new(new(documentId, commandId, "LIBRARY_READ_ONLY", previous.Revision,
+                    change.Result.ActorId, null, change.Result.Timestamp,
+                    Explanation: "Installed library definitions and resources are read-only. Detach the library to edit them.")
+                    { Source = change.Result.Source, CommandKind = change.Result.CommandKind }, null);
             if (change.State is { } next)
             {
                 if (!change.Result.Accepted || previous is null || next.Revision != checked(previous.Revision + 1) ||

@@ -2444,6 +2444,18 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .design-inspector-severity.warning { color:var(--ui-muted); }
 .design-inspector-severity.suggestion { color:var(--ui-accent); }
 
+
+/* Compact, collapsible appearance layer fields in the existing inspector. */
+.app-shell .appearance-stack, .app-shell .appearance-stack fieldset { display:grid; gap:6px; min-width:0; max-width:100%; margin:0; padding:6px; border:1px solid var(--ui-border); border-radius:4px; }
+.app-shell .appearance-stack details { min-width:0; border-top:1px solid var(--ui-border); padding:4px 0; }
+.app-shell .appearance-stack details > summary { cursor:pointer; padding:3px 0; }
+.app-shell .appearance-stack details[open] > :not(summary) { margin-top:5px; }
+.app-shell .appearance-stack label { display:grid; gap:3px; min-width:0; }
+.app-shell .appearance-stack label:has(> input[type=checkbox]) { display:flex; align-items:center; }
+.app-shell .appearance-stack label > :is(select,input:not([type=checkbox])) { width:100%; min-width:0; }
+.app-shell .appearance-layer-actions { display:flex; gap:4px; }
+.app-shell .appearance-layer-actions button { min-width:24px; padding:2px 6px; }
+
 /* Scenario map chrome. Authored screen DOM remains isolated from these rules. */
 .guided-catalog-layout.with-transition-graph { display:grid; grid-template-columns:minmax(190px, 260px) minmax(0, 1fr); gap:18px; align-items:start; }
 .guided-catalog-pane { min-width:0; }
@@ -2494,6 +2506,7 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
   .transition-graph-card,.transition-edge-label { break-inside:avoid; }
   .transition-graph-card[data-selected=true],.app-shell button.transition-edge-label[aria-pressed=true] { outline:0; }
 }
+
 
 }
 

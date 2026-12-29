@@ -303,8 +303,9 @@ test('type menu filters tree and table together, retains navigation, and reveals
   const all = menu.getByRole('checkbox',{name:'Все типы',exact:true});
   const check = name => menu.getByRole('checkbox',{name,exact:true});
   await expect(all).toBeChecked();
-  await expect(menu.getByRole('checkbox')).toHaveCount(10);
+  await expect(menu.getByRole('checkbox')).toHaveCount(11);
   await expect(check('Тень')).toBeChecked();
+  await expect(check('Заполнение')).toBeChecked();
   await all.uncheck();
   await expect(table).toContainText('Не выбраны типы');
   await expect(tree.getByRole('button',{name:'Все токены',exact:true})).toHaveAttribute('aria-pressed','true');
@@ -346,6 +347,7 @@ test('type menu filters tree and table together, retains navigation, and reveals
   await expect(check('Цвет')).toBeChecked();
   await expect(check('Геометрия')).toBeChecked();
   await expect(check('Отступ')).not.toBeChecked();
+  await expect(check('Заполнение')).not.toBeChecked();
   await expect(menu).toBeVisible();
 });
 

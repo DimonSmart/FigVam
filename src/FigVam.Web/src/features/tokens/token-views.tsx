@@ -173,6 +173,7 @@ function TokenPanel(p:TokenPanelProps){
               <option value="Number">{translate("Number")}</option>
               <option value="FontFamily">{translate("FontFamily")}</option>
               <option value="FontWeight">{translate("FontWeight")}</option>
+              <option value="Fill">{translate("Fill")}</option>
               <option value="Shadow">{translate("Shadow")}</option>
               <option value="Spacing">{translate("Spacing (legacy)")}</option>
               <option value="Geometry">{translate("Geometry (legacy)")}</option>

@@ -40,7 +40,7 @@ const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
 function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefined{
   if(!value)return undefined;
-  switch(value.type){case 'color':case 'shadow':case 'linearGradient':case 'path':case 'string':case 'enum':case 'boolean':case 'asset':case 'style':case 'token':return value;case 'number':return {type:'number',value:value.value};case 'typography':if('value' in value)return value;}
+  switch(value.type){case 'fills':case 'effects':case 'color':case 'shadow':case 'linearGradient':case 'path':case 'string':case 'enum':case 'boolean':case 'asset':case 'style':case 'token':return value;case 'number':return {type:'number',value:value.value};case 'typography':if('value' in value)return value;}
   return undefined;
 }
 function definitionValue(value:unknown):unknown{return value&&typeof value==='object'&&'value' in value?value.value:undefined;}
@@ -354,13 +354,16 @@ export function createVisualNodeEditor({
       const controlDefinition:ControlDefinition={...definition,type:definition.type};
       const choices=definition.type==='Asset'?[...model.assets.values()]:
         definition.type==='StyleReference'?styleReferenceChoices(model,definition.styleType):
-        definition.type==='TokenReference'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
+        definition.type==='TokenReference'||definition.type==='Fills'||definition.type==='Effects'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
       const canClearBorderStyle=prefix==='visual-property'&&name==='borderStyle'&&definition.type==='StyleReference'&&
         !definition.required&&!context.variantId&&!context.authoringRoot;
       const canClearImage=prefix==='visual-property'&&definition.type==='Asset'&&!definition.required&&
         !context.variantId&&!context.authoringVariant&&!boundParameter(node?.id,name);
       const canClearReference=canClearBorderStyle||canClearImage;
-      const signature=JSON.stringify([definition,choices,Boolean(state),context.theme,canClearReference]);
+      const legacyNames=name==='fills'?['linearGradient','backgroundColor']:name==='effects'?['shadow','innerShadow','layerBlur','backgroundBlur']:[];
+      const legacy=(property:string)=>values?.[property]??definitions?.[property]?.defaultValue;
+      const signature=JSON.stringify([definition,choices,Boolean(state),context.theme,canClearReference,legacyNames.map(legacy),
+        name==='fills'?[...model.assets.values()]:null]);
       const visual=prefix==='visual-property'&&node?getCanvasModel()?.nodes.get(node.id):undefined;
       const componentPlacement=visual&&visual.designComponentOwnerId===node?.id&&instanceInspectorFields.has(name)?visual?.properties[name]:undefined;
       const inherited=inheritedValue(name),initial=inherited??values?.[name]??componentPlacement;
@@ -368,7 +371,7 @@ export function createVisualNodeEditor({
       const previous=existing.get(name);
       let field:Field;
       if(!previous||previous.signature!==signature){
-        const spec=createNodeValueSpec(name,controlDefinition,model,initial,prefix);
+        const spec=createNodeValueSpec(name,controlDefinition,model,initial,prefix,legacy);
         if(prefix==='visual-property'&&definition.type==='StyleReference'&&spec.kind==='scalar')spec.manageStyle=true;
         if(canClearBorderStyle&&spec.kind==='scalar'&&spec.choices?.length)spec.placeholder=translate("Без стиля");
         if(prefix==='visual-property'&&definition.type==='Asset'&&spec.kind==='scalar'&&!canClearImage)spec.required=true;
@@ -490,7 +493,7 @@ export function createVisualNodeEditor({
           begin('remove-node-properties',{nodeId:node.id,properties:[name],expectedRevision:current.revision},inspector);
         };
         if(!context.variantId&&state&&node&&node.properties[name]!==undefined&&!localOverride&&
-          (['radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'].includes(name) ||
+          (['fills','effects','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'].includes(name) ||
             node.kind==='TextInput'&&['paddingTop','paddingRight','paddingBottom','paddingLeft','placeholderColor','focusBorderColor','focusBorderWidth','lineHeight'].includes(name)))entry.resetLocal=()=>{
           const current=getContext();if(current.variantId||!node||!canEdit(current.documentRole))return;
           begin('remove-node-properties',{nodeId:node.id,properties:[name],expectedRevision:current.revision},inspector);
@@ -898,10 +901,15 @@ export function createVisualNodeEditor({
       if(first&&nodes.length===ids.length){
         const eligible=nodes.map(n=>{
           const defs=data.kinds.get(n.kind)?.properties??{},parent=data.nodes.get(n.parentId),parentLayout=parent&&(parent.properties.layout??data.kinds.get(parent.kind)?.properties.layout?.defaultValue);
-          const value=(name:string)=>{const v=n.properties[name]??defs[name]?.defaultValue;return v&&'value' in v?v.value:undefined;};
+          const value=(name:string)=>{const v=n.properties[name]??defs[name]?.defaultValue;
+            if(name==='fills'||name==='effects')return v?.type===name?true:undefined;
+            return v&&'value' in v?v.value:undefined;};
           return new Set(inspectorGroups({kind:n.kind,hasChildren:!!n.childCount,instance:commonInstances?.restricted,gridChild:parentLayout?.type==='enum'&&parentLayout.value==='Grid'&&value('positionMode')!=='Absolute',splitChild:parentLayout?.type==='enum'&&parentLayout.value==='Split',templateSlot:!!context.authoringRoot||parent?.kind==='Button'||parent?.kind==='TextInput'||!!n.properties.controlSlot,value},new Set(Object.keys(defs))).flatMap(s=>s.groups.flatMap(g=>g.fields)));
         });
         for(const name of inspectorSections.flatMap(s=>s.groups.flatMap(g=>g.fields))){
+          // Stack migration and editing are deliberately per node. A bulk edit
+          // must not replace several distinct legacy paints with one empty stack.
+          if(name==='fills'||name==='effects')continue;
           const def=data.kinds.get(first.kind)?.properties[name];
           if(!def?.type||!eligible.every(set=>set.has(name))||!nodes.every(n=>commonPropertyEligible(data,n,name)))continue;
           const signature=(d:typeof def)=>{const {defaultValue,required,...rest}=d;return JSON.stringify(rest);};

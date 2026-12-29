@@ -73,6 +73,12 @@ public static class ComponentPackageDependencies
 
         }
 
+        void Paint(FillPaint paint)
+        {
+            foreach (var id in paint.ColorTokenIds()) Token(id);
+            if (paint is ImagePaint image) Asset(image.AssetId);
+        }
+
         void TokenValueDependencies(TokenValue value)
         {
             switch (value)
@@ -83,6 +89,7 @@ public static class ComponentPackageDependencies
                     Expression(fields.FontFamily); Expression(fields.FontSize); Expression(fields.FontWeight);
                     Expression(fields.LineHeight); Expression(fields.LetterSpacing); break;
                 case ShadowFieldsValue shadow: Expression(shadow.Color); break;
+                case FillValue fill: Paint(fill.Paint); break;
             }
         }
         void Expression(TokenExpression? expression)
@@ -98,6 +105,20 @@ public static class ComponentPackageDependencies
                 case NodeStyleValue style: Style(style.StyleId); break;
                 case NodeAssetValue asset: Asset(asset.AssetId); break;
                 case NodeTypographyValue typography: TokenValueDependencies(typography.Value); break;
+                case NodeFillsValue fills:
+                    foreach (var layer in fills.Layers)
+                    {
+                        if (layer.TokenId is Guid fill) Token(fill);
+                        if (layer.Paint is { } paint) Paint(paint);
+                    }
+                    break;
+                case NodeEffectsValue effects:
+                    foreach (var layer in effects.Layers)
+                    {
+                        var reference = layer.Effect switch { ShadowEffect shadow => shadow.TokenId, BlurEffect blur => blur.TokenId, _ => null };
+                        if (reference is Guid id) Token(id);
+                    }
+                    break;
                 case NodeLinearGradientValue gradient:
                     foreach (var stop in gradient.Stops)
                         if (stop.TokenId is Guid id) Token(id);

@@ -38,6 +38,7 @@ internal sealed class ComponentCatalogIndex
         var dependencies = new DesignResourceDependencies(document);
         foreach (var token in document.Tokens) Register("token", token.Id, Hash(token));
         foreach (var style in document.Styles) Register("style", style.Id, Hash(style));
+        foreach (var asset in document.Assets) Register("asset", asset.Id, assetHashes[asset.Id]);
 
         void Register(string kind, Guid resourceId, string hash)
         {

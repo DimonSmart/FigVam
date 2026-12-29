@@ -50,6 +50,8 @@ public sealed record DocumentStructure(Guid Id, IReadOnlyList<PageStructure> Pag
     public IReadOnlyList<ComponentDefinition> ComponentDefinitions { get; init; } = [];
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<ComponentInstance> ComponentInstances { get; init; } = [];
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<InstalledLibrary>? InstalledLibraries { get; init; }
 }
 
 public sealed record PageStructure(Guid Id, IReadOnlyList<Guid> ScreenIds)
@@ -411,7 +413,9 @@ public static class DocumentStructureValidator
             return [new("invalid-components", document.Id, null, "Component definitions, instances and their contracts are required.")];
         var componentErrors = ComponentValidator.ValidateValidatedStructure(new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray()), profile)
             .Select(e => new StructureError(e.Code, e.ObjectId, e.ReferenceId, e.Message, e.Property)).ToArray();
-        return componentErrors.Length != 0 ? componentErrors : DocumentBehaviorValidator.Validate(document, profile);
+        if (componentErrors.Length != 0) return componentErrors;
+        if (!InstalledLibraries.IsValid(document)) return [new("INVALID_INSTALLED_LIBRARY", document.Id, null, "Installed library ownership or provenance is invalid.")];
+        return DocumentBehaviorValidator.Validate(document, profile);
     }
 
     internal static IReadOnlyList<StructureError> ValidateStructure(DocumentStructure document, INodeProfile profile, bool validateRepeaters = true)
@@ -462,6 +466,11 @@ public static class DocumentStructureValidator
         errors.AddRange(DesignTokenValidator.Validate(document.Tokens).Select(e =>
             new StructureError(e.Code, e.TokenId, e.ReferenceId, e.Message, e.Field)
                 { TokenTheme = e.Theme, Expected = e.Expected, Actual = e.Actual }));
+        foreach (var token in document.Tokens)
+        foreach (var (theme, expression) in token.Values ?? new Dictionary<TokenTheme, TokenExpression>())
+            if (expression is LiteralTokenValue { Value: FillValue { Paint: ImagePaint image } } &&
+                !document.Assets.Any(a => a.Id == image.AssetId && DocumentAssetValidator.IsImageContentType(a.ContentType)))
+                errors.Add(new("missing-reference", token.Id, image.AssetId, "Fill image does not exist in this document.", "paint.assetId") { TokenTheme = theme });
         errors.AddRange(DesignStyleValidator.Validate(document, profile));
         Register(document.Id, "document");
         foreach (var page in document.Pages) Register(page.Id, "page");

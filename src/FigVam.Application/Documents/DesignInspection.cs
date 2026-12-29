@@ -155,6 +155,7 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
         var simplePaint = new Dictionary<Guid, bool>();
         var contrastChecked = 0;
         var contrastSkipped = 0;
+        var paintSuggestionsSkipped = 0;
         var transformedSkipped = 0;
         var visibilitySkipped = 0;
         NodeColorValue? ResolvedColor(NodePropertyValue? value) => value switch
@@ -202,6 +203,9 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
                 : authored.GetValueOrDefault(parentId)?.ChildIds.Count == 1;
             var cleanPaint = simplePaint[node.Id] = simplePaint.GetValueOrDefault(parentId, parentId == screen.Id) &&
                 parentSole && !transformed && opacity == 1 &&
+                // The new explicit stack overrides legacy scalar values, even if empty.
+                Effective(node, "fills") is not NodeFillsValue &&
+                Effective(node, "effects") is not NodeEffectsValue &&
                 Effective(node, "blendMode") is null or NodeEnumValue { Value: "Normal" } &&
                 Effective(node, "layerBlur") is null or NodeNumberValue { Value: 0 } &&
                 Effective(node, "backgroundBlur") is null or NodeNumberValue { Value: 0 } &&
@@ -209,11 +213,13 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
             if (!visible || row is null || !Included(node.Id) || row.RenderNode?.TemplateVisual == true ||
                 row.RenderNode?.DesignComponentOwnerId is Guid componentOwner && componentOwner != node.Id)
                 continue;
+            if (Effective(node, "fills") is NodeFillsValue) paintSuggestionsSkipped++;
             // Color suggestions operate on explicit authored values or explicit
             // variant overrides only, never on a resolved token/style/binding.
             foreach (var (property, value) in node.Properties.SetItems(changes.GetValueOrDefault(node.Id) ?? []))
             {
-                if (value is not NodeColorValue color || color.Alpha == 0 || node.DataBindings.ContainsKey(property) ||
+                if (property == "backgroundColor" && Effective(node, "fills") is NodeFillsValue ||
+                    value is not NodeColorValue color || color.Alpha == 0 || node.DataBindings.ContainsKey(property) ||
                     profile.GetProperty(node.Kind, property) is not { Type: NodePropertyType.Color, TokenType: TokenType.Color } ||
                     Effective(node, property) is not NodeColorValue actual || actual != color)
                     continue;
@@ -304,6 +310,11 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
 
         }
 
+        if (paintSuggestionsSkipped > 0)
+        {
+            coverage.Add(new("LITERAL_COLOR_HAS_TOKEN", "Partial", "Appearance fill collections are excluded from scalar color suggestions."));
+            coverage.Add(new("REPEATED_LITERAL_COLOR", "Partial", "Appearance fill collections are excluded from scalar color suggestions."));
+        }
         if (transformedSkipped > 0) coverage.Add(new("TRANSFORMED_GEOMETRY", "Partial", "Axis-aligned bounds do not prove clipping of transformed content."));
         if (visibilitySkipped > 0) coverage.Add(new("VISIBILITY", "Partial", "Some visibility values could not be resolved."));
         var textChecked = false;

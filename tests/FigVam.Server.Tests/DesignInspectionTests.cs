@@ -74,6 +74,33 @@ public sealed class DesignInspectionTests
     }
 
     [Fact]
+    public async Task ExplicitAppearanceCollectionsDoNotReportInactiveLegacyContrastOrColors()
+    {
+        var text = new NodeStructure(Guid.NewGuid(), "Text", []) { Properties = new Dictionary<string, NodePropertyValue>
+        {
+            ["text"] = new NodeStringValue("White text on black"), ["textColor"] = new NodeColorValue(240,240,240),
+            ["width"] = new NodeNumberValue(200), ["height"] = new NodeNumberValue(32)
+        }.ToImmutableSortedDictionary() };
+        var frame = new NodeStructure(Guid.NewGuid(), "Frame", [text.Id]) { Properties = new Dictionary<string, NodePropertyValue>
+        {
+            ["backgroundColor"] = new NodeColorValue(255,255,255), ["width"] = new NodeNumberValue(240), ["height"] = new NodeNumberValue(80),
+            ["fills"] = new NodeFillsValue([new(Guid.NewGuid(), new SolidPaint(new(0,0,0)))])
+        }.ToImmutableSortedDictionary() };
+        var doc = Guid.NewGuid(); var page = Guid.NewGuid(); var screen = Guid.NewGuid();
+        var document = new DocumentStructure(doc, [new(page, [screen])], [new(screen, [frame.Id], new(400,300))], [frame,text]);
+        var profile = new VisualNodeProfile();
+        Assert.Empty(DocumentStructureValidator.Validate(document, profile));
+        var read = DocumentStateReadResult.FromValidatedImmutableRevision(new(document, 1));
+        var authorization = new AllowRead(); var reader = new Reader(read);
+        var service = new DesignInspectionService(authorization, reader, profile,
+            new DocumentStructureQueries(authorization, reader, profile), new DocumentDiagnostics(authorization, reader, profile), new NoRender());
+        var report = (await service.InspectAsync(doc, new(screen), new("reader"))).Report!;
+        Assert.DoesNotContain(report.Items, i => i.Code == "LOW_TEXT_CONTRAST");
+        Assert.Contains(report.Coverage, c => c.Rule == "LOW_TEXT_CONTRAST" && c.Status == "NotEvaluated");
+        Assert.Contains(report.Coverage, c => c.Rule == "LITERAL_COLOR_HAS_TOKEN" && c.Status == "Partial");
+    }
+
+    [Fact]
     public async Task InspectRealScreenThroughMcpAndHttpAndFixFindings()
     {
         using var key = RSA.Create(2048);

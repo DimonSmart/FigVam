@@ -54,7 +54,7 @@ internal static class McpPropertyDiagnostics
         return Type(schema) switch
         {
             "number" => "Number", "integer" => "Integer", "string" => "String",
-            "boolean" => "Boolean", "object" => "Object", _ => "Declared value"
+            "boolean" => "Boolean", "object" => "Object", "array" => "Array", _ => "Declared value"
         };
     }
 
@@ -64,6 +64,7 @@ internal static class McpPropertyDiagnostics
         "string" => value.ValueKind == JsonValueKind.String,
         "boolean" => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
         "object" => value.ValueKind == JsonValueKind.Object,
+        "array" => value.ValueKind == JsonValueKind.Array,
         "null" => value.ValueKind == JsonValueKind.Null,
         _ => true
     };
@@ -80,12 +81,13 @@ internal static class McpPropertyDiagnostics
                 return Error(Expected(schema), Actual(value));
             if (value.ValueKind == JsonValueKind.Object)
             {
-                foreach (var key in new[] { "expression", "type" })
+                foreach (var key in new[] { "expression", "type", "kind" })
                     if (value.TryGetProperty(key, out var discriminator) && discriminator.ValueKind == JsonValueKind.String)
                     {
-                        var tagged = matching.FirstOrDefault(s => s["properties"] is JsonObject p &&
-                            p[key] is JsonObject field && field["const"]?.GetValue<string>() == discriminator.GetString());
-                        if (tagged is not null) return Find(path, value, tagged, strictIntegers);
+                        var tagged = matching.Where(s => s["properties"] is JsonObject p &&
+                            p[key] is JsonObject field && field["const"]?.GetValue<string>() == discriminator.GetString()).ToArray();
+                        if (tagged.Length == 1) return Find(path, value, tagged[0], strictIntegers);
+                        if (tagged.Length > 1) matching = tagged;
                     }
                 var reference = matching.FirstOrDefault(s => s["properties"] is JsonObject p &&
                     new[] { "tokenId", "assetId", "styleId" }.Any(k => p.ContainsKey(k) && value.TryGetProperty(k, out _)));
@@ -124,6 +126,20 @@ internal static class McpPropertyDiagnostics
                 if (fields[field.Name] is JsonObject fieldSchema &&
                     Find(SafePath(path + "." + field.Name), field.Value, fieldSchema, strictIntegers) is { } error)
                     return error;
+        }
+        if (value.ValueKind == JsonValueKind.Array)
+        {
+            var length = value.GetArrayLength();
+            if (schema["minItems"] is JsonValue lower && length < lower.GetValue<int>())
+                return Error($"Array with at least {lower} items", $"Array with {length} items");
+            if (schema["maxItems"] is JsonValue upper && length > upper.GetValue<int>())
+                return Error($"Array with at most {upper} items", $"Array with {length} items");
+            if (schema["items"] is JsonObject item)
+            {
+                var index = 0;
+                foreach (var element in value.EnumerateArray())
+                    if (Find(SafePath($"{path}[{index++}]"), element, item, strictIntegers) is { } itemError) return itemError;
+            }
         }
         if (value.ValueKind == JsonValueKind.String)
         {

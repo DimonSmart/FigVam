@@ -11,6 +11,7 @@ import { token as readToken } from '../../canvas/render-model';
 import type { DesignToken, TokenType, TokenCategory, Theme, TokenValue, TokenExpression, TypographyFieldsValue, ResolvableValue } from '../../core/tokens/token-model';
 import {findResourceFolder,selectResource,type FolderEdit} from '../../core/resource-folders';
 import {readResourceFolders} from '../../api/resource-folders';
+import { createAppearanceSpec } from '../../ui/appearance-value';
 import { createShadowSpec,shadowPreset,createReferenceSpec,createValueField,type ValueSpec,type ValueField,type EditKind,type CompositeSpec,type ReferenceSpec } from '../../ui/property-value';
 import { rawArray, rawText } from '../../ui/property-control-contract';
 import type { components } from '../../api/schema.generated';
@@ -40,7 +41,7 @@ interface Context {documentId:string|null;documentRole:string|null;revision:numb
 interface Options {models:ReturnType<typeof createTokenModels>;selectLayer(id:string):void;showEditor():void;request:ApiClient;getContext():Context;startRequest():{signal:AbortSignal;current:number};readPages(signal:AbortSignal, revision?:number):Promise<unknown>}
 interface Usage {label?:string;kind:string;property?:string|null;theme?:number|string|null;indirect:boolean;ownerId:string;chain:string[]}
 interface UsageSnapshot {selection:string|null;usages:Usage[]}
-interface Snapshot extends UsageSnapshot {items:DesignToken[];folders:string[]}
+interface Snapshot extends UsageSnapshot {items:DesignToken[];folders:string[];assets:{id:string;width:number;height:number;contentType?:string}[]}
 interface ThemeSave {tokenId:string;theme:Theme;index:number;value:TokenExpression;documentId:string|null}
 function usage(value:unknown):Usage{const v=requiredRecord(value);return{kind:text(v.kind),ownerId:text(v.ownerId),label:v.label==null?undefined:text(v.label),property:v.property==null?null:text(v.property),theme:v.theme==null?null:typeof v.theme==='number'?v.theme:text(v.theme),indirect:v.indirect===true,chain:array(v.chain??[],text)};}
 import { splitTokenBundle } from '../../core/tokens/token-exchange';
@@ -48,6 +49,7 @@ import { tokenSegments, buildTokenGroups, tokenNameError, tokenNameDiagnostics, 
 import { normalizedTokenType, normalizedTokenCategory, resolveTokenValue, tokenValueText } from '../../core/tokens/token-resolution';
 
 export function createTokens({ models, selectLayer, showEditor, request, getContext, startRequest, readPages }:Options) {
+  const appearanceAssets=new Map<string,{id:string;width:number;height:number;contentType?:string}>();
   let tokenItems:DesignToken[]=[],selectedToken:string|null=null,tokenUsages:Usage[]=[],tokenLoad=0,rendered=false;
   const editable=()=>['Owner','Editor'].includes(getContext().documentRole??'');
   let folderPaths:string[]=[],selectedIds=new Set<string>(),anchor:string|null=null;
@@ -176,7 +178,8 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
   function makeTokenSpec(prefix:string,label:string,type:TokenType,category:TokenCategory|null,theme:Theme,expression?:TokenExpression|null,ownerId?:string,initialText=''):ValueSpec {
     const literal=expression?.expression==='literal'?expression.value:null;
     let direct:ValueSpec;
-    if(type==='Shadow'){
+    if(type==='Fill')direct=createAppearanceSpec('fill',{tokens:tokenIndex(),assets:appearanceAssets,theme},literal);
+    else if(type==='Shadow'){
       const color:TokenExpression=literal?.type==='shadowFields'?literal.color:{expression:'literal',value:{type:'color',...(literal?.type==='shadow'?literal.color:shadowPreset.color)}};
       const colorEditor=makeTokenSpec(prefix+'-color-value','Color','Color',null,theme,color,ownerId) as ReferenceSpec;
       const geometry=literal?.type==='shadowFields'?{...literal,color:undefined}:literal?.type==='shadow'?literal:null;
@@ -274,7 +277,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
   function beginRename(){const item=selected();if(!item||!editable()||busy())return;renaming=true;renameOriginal=renameName=item.name;publishPanel();}
   function resetTokens() {
     usageController?.abort();usageController=null;
-    tokenLoad++;importEpoch++;tokenItems=[];tokenUsages=[];selectedToken=null;selectedIds.clear();anchor=null;folderPaths=[];rendered=false;
+    tokenLoad++;importEpoch++;appearanceAssets.clear();tokenItems=[];tokenUsages=[];selectedToken=null;selectedIds.clear();anchor=null;folderPaths=[];rendered=false;
     pendingThemeValues.clear();activeThemeSave=null;group=[];collapsed=new Set();creating=false;usagesReady=false;
     search='';selectedTypes=new Set(types);models.groups.clear();resetImport();syncTypeFilter(false);
     showEditor();commandBusy=false;detailBusy=false;models.table.clear();models.usage.clear();error='';status='';diagnostic='';
@@ -293,11 +296,12 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
     return items;
   }
   async function readTokens(base:string,revision:number,signal:AbortSignal,isCurrent:()=>boolean):Promise<Snapshot> {
-    const [items,folders]=await Promise.all([readAllTokenPages(`${base}/tokens`,revision,readToken,signal,isCurrent),readResourceFolders(request,base,revision,'tokens',signal,isCurrent)]);
+    const [items,folders,assets]=await Promise.all([readAllTokenPages(`${base}/tokens`,revision,readToken,signal,isCurrent),readResourceFolders(request,base,revision,'tokens',signal,isCurrent),
+      request(`${base}/assets?revision=${revision}`,{},signal,isCurrent).then(raw=>{const manifest=requiredRecord(raw);if(Number(manifest.revision)!==revision||!Array.isArray(manifest.assets))throw Error(translate("Некорректный каталог ресурсов."));return manifest.assets.map(value=>{const a=requiredRecord(value);return {id:text(a.id),width:Number(a.width),height:Number(a.height),contentType:text(a.contentType)};});})]);
     const selection = selectedToken;
     const usages = selection && items.some(item => item.id === selection)
       ? await readAllTokenPages(`${base}/tokens/${encodeURIComponent(selection)}/usages`, revision,usage,signal,isCurrent) : [];
-    return { items, folders, selection, usages };
+    return { items, folders, assets, selection, usages };
   }
   async function readSelectedUsages(base:string,revision:number,signal:AbortSignal,isCurrent:()=>boolean):Promise<UsageSnapshot> {
     const selection = selectedToken;
@@ -311,6 +315,7 @@ export function createTokens({ models, selectLayer, showEditor, request, getCont
   }
   function applyTokens(snapshot:Snapshot) {
     const before = JSON.stringify([tokenItems, folderPaths, tokenUsages, selectedToken]), previousItem = JSON.stringify(selected());
+    appearanceAssets.clear();for(const asset of snapshot.assets)appearanceAssets.set(asset.id,asset);
     tokenItems = snapshot.items;folderPaths=snapshot.folders;selectedIds=new Set([...selectedIds].filter(id=>tokenItems.some(item=>item.id===id)));
     createControls.forEach(control => control.refresh?.());
     detailControls.forEach(control => control.refresh?.());

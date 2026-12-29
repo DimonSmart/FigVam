@@ -1,6 +1,6 @@
 import { requiredRecord, text, array } from '../api/decode';
 import { normalizedTokenType, normalizedTokenCategory } from '../core/tokens/token-resolution';
-import type { ColorChannels, DesignToken, NodePropertyValue, PropertyDefinition, ShadowValue, Theme, TokenExpression, TokenValue } from '../core/tokens/token-model';
+import type { AppearanceEffect, FillPaint, GradientStop, ColorChannels, DesignToken, NodePropertyValue, PropertyDefinition, ShadowValue, Theme, TokenExpression, TokenValue } from '../core/tokens/token-model';
 import type { Bounds, CanvasNode, CanvasKind, LayoutBox, NodeProperties, DisclosureOwner, DisclosurePart, DisclosureVisualPart } from './canvas-model';
 import type { RenderModel } from './screen-renderer';
 
@@ -28,10 +28,34 @@ function expression(value:unknown):TokenExpression {
   if(v.expression==='literal')return {expression:'literal',value:tokenValue(v.value)};
   throw new TypeError('Invalid token expression');
 }
+function stop(value:unknown):GradientStop{
+  const v=requiredRecord(value);
+  return {position:number(v.position),color:v.color==null?null:color(v.color),tokenId:v.tokenId==null?null:text(v.tokenId)};
+}
+export function paint(value:unknown):FillPaint{
+  const p=requiredRecord(value);
+  switch(p.kind){
+    case 'solid':return {kind:'solid',color:p.color==null?null:color(p.color),colorTokenId:p.colorTokenId==null?null:text(p.colorTokenId)};
+    case 'linear':return {kind:'linear',angle:number(p.angle),stops:array(p.stops,stop)};
+    case 'radial':return {kind:'radial',centerX:number(p.centerX??.5),centerY:number(p.centerY??.5),stops:array(p.stops,stop)};
+    case 'image':{
+      const fit=p.fit??'Cover';if(fit!=='Cover'&&fit!=='Contain'&&fit!=='Stretch')throw new TypeError('Invalid image fit');
+      return {kind:'image',assetId:text(p.assetId),fit,focalX:number(p.focalX??.5),focalY:number(p.focalY??.5)};
+    }
+    default:throw new TypeError('Invalid fill paint');
+  }
+}
+function appearanceEffect(value:unknown):AppearanceEffect{
+ const v=requiredRecord(value),tokenId=v.tokenId==null?null:text(v.tokenId);
+ if(v.kind==='shadow')return {kind:'shadow',inner:bool(v.inner),shadow:v.shadow==null?null:shadow(requiredRecord(v.shadow)),tokenId};
+ if(v.kind==='blur')return {kind:'blur',background:bool(v.background),radius:v.radius==null?null:number(v.radius),tokenId};
+ throw new TypeError('Invalid effect');
+}
 function tokenValue(value:unknown):TokenValue {
   const v=requiredRecord(value);
   switch(v.type){
     case 'color':return {type:'color',...color(v)};
+    case 'fill':return {type:'fill',paint:paint(v.paint)};
     case 'shadow':return shadow(v);
     case 'shadowFields':return {type:'shadowFields',offsetX:number(v.offsetX),offsetY:number(v.offsetY),blurRadius:number(v.blurRadius),spreadRadius:number(v.spreadRadius),color:expression(v.color)};
     case 'spacing':case 'dimension':case 'number':case 'fontWeight':return {type:v.type,value:number(v.value)};
@@ -45,6 +69,8 @@ function tokenValue(value:unknown):TokenValue {
 export function nodeProperty(value:unknown):NodePropertyValue {
   const v=requiredRecord(value);
   switch(v.type){
+    case 'fills':return {type:'fills',layers:array(v.layers,item=>{const x=requiredRecord(item);return {id:text(x.id),enabled:x.enabled!==false,paint:x.paint==null?null:paint(x.paint),tokenId:x.tokenId==null?null:text(x.tokenId)};})};
+    case 'effects':return {type:'effects',layers:array(v.layers,item=>{const x=requiredRecord(item);return {id:text(x.id),enabled:x.enabled!==false,effect:appearanceEffect(x.effect)};})};
     case 'path': return {type:'path',closed:bool(v.closed),points:array(v.points,item=>{
       const p=requiredRecord(item),point=(value:unknown)=>{const a=requiredRecord(value);return {x:number(a.x),y:number(a.y)};};
       return {...point(p),incoming:p.incoming==null?null:point(p.incoming),outgoing:p.outgoing==null?null:point(p.outgoing),smooth:p.smooth===true};

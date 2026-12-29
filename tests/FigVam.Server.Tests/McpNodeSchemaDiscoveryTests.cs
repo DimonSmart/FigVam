@@ -138,14 +138,24 @@ public sealed class McpNodeSchemaDiscoveryTests
         var summaryProperties = Bytes(Describe(kinds, "summary", ["properties"]));
         var compactProperties = Bytes(Describe(kinds, "compact", ["properties"]));
         var sizes = $"summary={summaryBytes} (properties={summaryProperties}) compact={compactBytes} (properties={compactProperties}) full={exactBytes} UTF-8 bytes";
+        Console.WriteLine(sizes);
         // Keep separate absolute budgets for property discovery and total metadata.
         // Text typography and native effects add bounded schema metadata.
         // Measured: summary=15223 (properties=9958), compact=20728 (properties=15463).
-        // Preserve the relative budgets and a narrow absolute allowance.
-        Assert.True(summaryProperties <= 10100, sizes);
-        Assert.True(compactProperties <= 16500, sizes);
-        Assert.True(summaryBytes <= 15500 && summaryBytes <= exactBytes * .30, sizes);
-        Assert.True(compactBytes <= 21000 && compactBytes <= exactBytes * .50, sizes);
+        // Appearance adds two short hints and compact property entries. The exact
+        // paint/effect union is exposed only through a targeted property query.
+        // Preserve the previous relative budgets and narrow absolute allowance.
+        Assert.True(summaryProperties <= 11000, sizes);
+        Assert.True(compactProperties <= 17350, sizes);
+        Assert.True(summaryBytes <= 16200 && summaryBytes <= exactBytes * .30, sizes);
+        Assert.True(compactBytes <= 21850 && compactBytes <= exactBytes * .50, sizes);
+        var broad = Describe(kinds, "compact");
+        Assert.Contains("properties: {fills:", Expand(broad, "Frame")["fills"]["hint"]!.GetValue<string>());
+        Assert.False(broad["formats"]!.AsObject().ContainsKey("Fills"));
+        Assert.False(broad["formats"]!.AsObject().ContainsKey("Effects"));
+        var focused = Describe(kinds, "compact", ["properties"], ["fills", "effects"]);
+        Assert.True(focused["formats"]!.AsObject().ContainsKey("Fills"));
+        Assert.True(focused["formats"]!.AsObject().ContainsKey("Effects"));
     }
 
     [Fact]

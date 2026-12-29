@@ -53,7 +53,7 @@ internal static class McpNodeSchemaDiscovery
     }
 
     private static bool Complex(NodePropertyDefinition property) =>
-        property.Type is NodePropertyType.Color or NodePropertyType.Shadow or NodePropertyType.LinearGradient or NodePropertyType.Path;
+        property.Type is NodePropertyType.Color or NodePropertyType.Shadow or NodePropertyType.LinearGradient or NodePropertyType.Path or NodePropertyType.Fills or NodePropertyType.Effects;
 
     internal static JsonObject Describe(IReadOnlyList<NodeKindDefinition> definitions,
         IReadOnlyList<ControlTemplateContract>? templates, string detail, string[]? fields,
@@ -154,7 +154,11 @@ internal static class McpNodeSchemaDiscovery
             }
             if (defaultGroups.Count > 0) result["defaultGroups"] = defaultGroups;
             var formats = new JsonObject();
-            foreach (var entry in entries.Where(e => Complex(e.Property)).OrderBy(e => e.Property.Type))
+            // Full appearance unions cost more than the rest of the compact schema.
+            // Broad discovery already includes short runnable examples in the property hints.
+            // Return literal detail when the caller specifically requests the property.
+            foreach (var entry in entries.Where(e => Complex(e.Property) &&
+                (propertyNames is not null || e.Property.Type is not (NodePropertyType.Fills or NodePropertyType.Effects))).OrderBy(e => e.Property.Type))
             {
                 var key = entry.Property.Type.ToString();
                 if (!formats.ContainsKey(key)) formats[key] = McpPropertyContracts.CompactLiteralSchema(entry.Property);

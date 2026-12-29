@@ -2,6 +2,7 @@ using System.Collections.Immutable;
 using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
 
 namespace FigVam.Infrastructure.Documents;
 
@@ -28,11 +29,12 @@ internal static class ImmutableDocumentStructure
         Scenarios = Freeze(document.Scenarios, previous?.Scenarios, scenario => scenario with { Actions = PrototypeBehavior.FreezeActions(scenario.Actions) }),
         PrototypeVariables = document.PrototypeVariables.ToImmutableList(),
         Datasets = document.Datasets.ToImmutableList(),
-        Tokens = Freeze(document.Tokens, previous?.Tokens, token => token with { Values = token.Values.ToImmutableSortedDictionary() }),
+        Tokens = Freeze(document.Tokens, previous?.Tokens, token => token with { Values = token.Values.ToImmutableSortedDictionary(pair => pair.Key, pair => CopyTokenExpression(pair.Value)) }),
         Styles = Freeze(document.Styles, previous?.Styles, style => style with
         {
             Fields = style.Fields.ToImmutableSortedDictionary(field => field.Key, field => CopyProperty(field.Value), StringComparer.Ordinal)
         }),
+        InstalledLibraries = document.InstalledLibraries is { } libraries ? libraries.Select(l => l with { IdentityMap = l.IdentityMap.ToImmutableSortedDictionary() }).ToImmutableList() : null,
         ComponentDefinitions = Freeze(document.ComponentDefinitions, previous?.ComponentDefinitions, CopyDefinition),
         ComponentInstances = Freeze(document.ComponentInstances, previous?.ComponentInstances, instance => instance with
         {
@@ -89,7 +91,7 @@ internal static class ImmutableDocumentStructure
         PrototypeBindings = node.PrototypeBindings.SetItems(node.PrototypeBindings.Select(binding =>
             new KeyValuePair<string, BehaviorExpression>(binding.Key, PrototypeBehavior.FreezeExpression(binding.Value)))),
         Properties = node.Properties.SetItems(node.Properties
-            .Where(item => item.Value is NodeLinearGradientValue or NodePathValue)
+            .Where(item => item.Value is NodeLinearGradientValue or NodePathValue or NodeFillsValue or NodeEffectsValue)
             .Select(item => new KeyValuePair<string, NodePropertyValue>(item.Key, CopyProperty(item.Value)))),
         DataBindings = node.DataBindings.SetItems(node.DataBindings.Select(item =>
             new KeyValuePair<string, NodeDataBinding>(item.Key, item.Value with { Binding = CopyBinding(item.Value.Binding) }))),
@@ -126,9 +128,23 @@ internal static class ImmutableDocumentStructure
         property switch
         {
             NodeLinearGradientValue gradient => gradient with { Stops = gradient.Stops.ToImmutableList() },
+            NodeFillsValue fills => fills with { Layers = fills.Layers.Select(layer => layer with
+                { Paint = CopyPaint(layer.Paint) }).ToImmutableList() },
+            NodeEffectsValue effects => effects with { Layers = effects.Layers.ToImmutableList() },
             NodePathValue path => path with { Points = path.Points.ToImmutableList() },
             _ => property
         };
+
+    private static FillPaint? CopyPaint(FillPaint? paint) => paint switch
+    {
+        LinearPaint linear => linear with { Stops = linear.Stops.ToImmutableList() },
+        RadialPaint radial => radial with { Stops = radial.Stops.ToImmutableList() },
+        _ => paint
+    };
+
+    private static TokenExpression CopyTokenExpression(TokenExpression expression) =>
+        expression is LiteralTokenValue { Value: FillValue fill }
+            ? new LiteralTokenValue(fill with { Paint = CopyPaint(fill.Paint)! }) : expression;
 
     private static DataBinding CopyBinding(DataBinding binding) => binding with { Path = binding.Path.ToImmutableList() };
 

@@ -193,7 +193,7 @@ function place(wrapper: HTMLElement, { bounds, clip }: LayoutBox, parent: Bounds
   }
 }
 
-function color(property: ResolvableValue, tokens: TokenMap, theme: Theme) {
+function color(property: ResolvableValue | null, tokens: TokenMap, theme: Theme) {
   const result = resolveTokenValue(property, tokens, theme, 'Color');
   const value = result.value;
   if (result.error || value?.type !== 'color') return null;
@@ -216,6 +216,76 @@ const sizeStyles = [
   ['cornerRadius', 'borderRadius'],
   ['fontSize', 'fontSize'],
 ] as const;
+
+// Paint layers are presentation-only children of ordinary shape surfaces.
+// Image layers reuse the Image node loader in Design, Preview and capture.
+function renderFills(surface:HTMLElement, fills:Extract<NodePropertyValue,{type:'fills'}>,
+  model:RenderModel,images:RenderImage[],report:Reporter){
+  surface.style.backgroundColor='transparent';
+  surface.style.backgroundImage='none';
+  surface.dataset.fillStack='';
+  for(const layer of [...fills.layers].reverse()){
+    if(!layer.enabled)continue;
+    const token=layer.tokenId?resolveTokenValue({type:'token',tokenId:layer.tokenId},model.tokens,model.theme,'Fill'):null;
+    const paint=token?.value?.type==='fill'?token.value.paint:layer.paint;
+    if(!paint){report('fills',token?.error??translate("Не удалось разрешить заливку."));continue;}
+    const element=paint.kind==='image'?document.createElement('img'):document.createElement('div');
+    element.className='visual-fill-layer';
+    element.dataset.fillLayer=layer.id;
+    element.setAttribute('aria-hidden','true');
+    if(paint.kind==='image' && element instanceof HTMLImageElement){
+      if(!model.assets.has(paint.assetId)){report('fills',translate("Ассет отсутствует в документе."));continue;}
+      element.alt='';element.draggable=false;element.dataset.assetId=paint.assetId;
+      element.style.objectFit=enumStyles.fit[paint.fit]??'fill';
+      if(paint.fit==='Cover')element.style.objectPosition=`${paint.focalX*100}% ${paint.focalY*100}%`;
+      images.push({assetId:paint.assetId,surface:element,report});
+    }else if(paint.kind==='solid'){
+      const rgba=color(paint.colorTokenId?{type:'token',tokenId:paint.colorTokenId}:paint.color?{type:'color',...paint.color}:null,model.tokens,model.theme);
+      if(!rgba){report('fills',translate("Не удалось разрешить цветовой токен."));continue;}
+      element.style.backgroundColor=rgba;
+    }else if(paint.kind==='linear'||paint.kind==='radial'){
+      const stops=[...paint.stops].sort((a,b)=>a.position-b.position).map(stop=>{
+        const rgba=color(stop.tokenId?{type:'token',tokenId:stop.tokenId}:stop.color?{type:'color',...stop.color}:null,model.tokens,model.theme);
+        return rgba&&`${rgba} ${stop.position*100}%`;
+      });
+      if(stops.length<2||!stops.every(Boolean)){report('fills',translate("Не удалось разрешить цветовые точки градиента."));continue;}
+      element.style.backgroundImage=paint.kind==='linear'?
+        `linear-gradient(${paint.angle%360}deg, ${stops.join(', ')})`:
+        `radial-gradient(ellipse at ${paint.centerX*100}% ${paint.centerY*100}%, ${stops.join(', ')})`;
+    }
+    surface.append(element);
+  }
+}
+function renderEffects(wrapper:HTMLElement,surface:HTMLElement,effects:Extract<NodePropertyValue,{type:'effects'}>,
+  tokens:TokenMap,theme:Theme,report:Reporter){
+  const outer:string[]=[],inner:string[]=[],layer:string[]=[],background:string[]=[];
+  for(const {enabled,effect} of effects.layers){
+    if(!enabled)continue;
+    const token=effect.tokenId?resolveTokenValue({type:'token',tokenId:effect.tokenId},tokens,theme,
+      effect.kind==='shadow'?'Shadow':'Dimension',effect.kind==='shadow'?null:'Radius'):null;
+    if(token?.error){report('effects',token.error);continue;}
+    if(effect.kind==='shadow'){
+      const shadow=token?.value?.type==='shadow'?token.value:effect.shadow;
+      if(!shadow)continue;
+      const {offsetX,offsetY,blurRadius,spreadRadius,color:c}=shadow;
+      const css=[offsetX,offsetY,blurRadius,spreadRadius].map(px).join(' ')+
+        ' rgba('+[c.red,c.green,c.blue,c.alpha/255].join(', ')+')';
+      if(effect.inner)inner.push('inset '+css);else outer.push(css);
+    }else{
+      const radius=token?.value?scalar(token.value):effect.radius;
+      if(finite(radius)&&radius>0)(effect.background?background:layer).push(`blur(${px(radius)})`);
+    }
+  }
+  wrapper.style.borderRadius=surface.style.borderRadius;
+  wrapper.style.boxShadow=outer.join(', ');
+  wrapper.style.filter=layer.join(' ');
+  wrapper.style.backdropFilter=background.join(' ');
+  if(surface.hasAttribute('data-fill-stack')&&inner.length){
+    const overlay=document.createElement('div');overlay.className='visual-fill-layer';
+    overlay.dataset.innerShadow='';overlay.setAttribute('aria-hidden','true');overlay.style.boxShadow=inner.join(', ');
+    surface.append(overlay);
+  }else surface.style.boxShadow=inner.join(', ');
+}
 
 function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, theme: Theme, bounds: Bounds, report: Reporter, definitions: PropertyDefinitions, fontFamilies?: ReadonlyMap<string, string>) {
   function resolved(name: string) {
@@ -249,7 +319,7 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
     if (finite(value)) style[key] = px(value);
   }
   const gradient = property('linearGradient');
-  if (gradient?.type === 'linearGradient') {
+  if (property('fills')?.type!=='fills'&&gradient?.type === 'linearGradient') {
     const stops = [...gradient.stops].sort((a,b)=>a.position-b.position).map(stop => {
       const rgba = stop.tokenId ? color({type:'token',tokenId:stop.tokenId}, tokens, theme) :
         stop.color ? color({type:'color',...stop.color}, tokens, theme) : null;
@@ -476,7 +546,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       return result.value;
     }
     const layerBlur = scalar(effectValue('layerBlur'));
-    if (finite(layerBlur) && layerBlur > 0) wrapper.style.filter = `blur(${px(layerBlur)})`;
+    if (property('effects')?.type!=='effects'&&finite(layerBlur) && layerBlur > 0) wrapper.style.filter = `blur(${px(layerBlur)})`;
     const blend = blendModes[string(value('blendMode'))];
     if (blend) wrapper.style.mixBlendMode = blend;
     // Descendants must paint together with their parent, below later siblings in tree order.
@@ -898,6 +968,11 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       } else surface.append(renderLine(box.bounds, string(value('lineDirection')), stroke ?? 'currentColor', thickness,
         string(value('borderPattern')), string(value('startArrow')), string(value('endArrow'))));
     }
+    const fills=property('fills');
+    if(fills?.type==='fills')renderFills(surface,fills,model,images,report);
+    const effects=property('effects');
+    if(effects?.type==='effects')renderEffects(wrapper,surface,effects,tokens,theme,report);
+    else {
     const backgroundBlur = scalar(effectValue('backgroundBlur'));
     if (finite(backgroundBlur) && backgroundBlur > 0) {
       wrapper.style.borderRadius = surface.style.borderRadius;
@@ -915,6 +990,12 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         wrapper.style.borderRadius = surface.style.borderRadius;
         wrapper.style.boxShadow = css;
       }
+    }
+    // Keep an old inner shadow above the paint stack when only fills were upgraded.
+    if(fills?.type==='fills'&&surface.style.boxShadow){
+      const overlay=document.createElement('div');overlay.className='visual-fill-layer';overlay.dataset.innerShadow='';
+      overlay.setAttribute('aria-hidden','true');overlay.style.boxShadow=surface.style.boxShadow;surface.style.boxShadow='';surface.append(overlay);
+    }
     }
     if (node.disclosureOwner && (node.disclosureVisualPart?.role === 'Popup' || node.disclosureVisualPart?.role === 'CalendarPopup')) {
       const kind=node.disclosureOwner.kind;
@@ -1251,6 +1332,7 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       else disclosureInteractions.delete(before);
       bindNumericPart(before,numericPartInteraction(after));
       bindRangePart(before,rangeInteraction(after));
+      const hadPaintStack=before.hasAttribute('data-fill-stack');
       const assetChanged = before.dataset.assetId !== after.dataset.assetId;
       attributes(before, after, before.tagName === 'IMG' ? new Set(['src', 'data-loaded-asset']) : new Set());
       if (assetChanged && before.tagName === 'IMG') {
@@ -1259,6 +1341,17 @@ export function reconcileScreen(host: HTMLElement, next: DocumentFragment | HTML
       }
       if (isInput(before) && isInput(after)) {
         if (before.value !== after.value && !rangeInteraction(before)?.dragging) before.value = after.value;
+      } else if (hadPaintStack||after.hasAttribute('data-fill-stack')) {
+        const oldLayers=new Map([...before.children].filter((x):x is HTMLElement=>x instanceof HTMLElement&&x.dataset.fillLayer!==undefined).map(x=>[x.dataset.fillLayer,x]));
+        const children=[...after.children].map(element=>{
+          if(!(element instanceof HTMLElement))return element;
+          const previous=oldLayers.get(element.dataset.fillLayer);
+          if(previous instanceof HTMLImageElement&&element instanceof HTMLImageElement&&previous.dataset.assetId===element.dataset.assetId){
+            attributes(previous,element,new Set(['src','data-loaded-asset']));return previous;
+          }
+          return element;
+        });
+        before.replaceChildren(...children);
       } else if (after.firstElementChild instanceof SVGElement || before.firstElementChild instanceof SVGElement) {
         if (!before.firstElementChild?.isEqualNode(after.firstElementChild)) before.replaceChildren(...after.childNodes);
       } else if (before.tagName !== 'IMG' && before.textContent !== after.textContent)

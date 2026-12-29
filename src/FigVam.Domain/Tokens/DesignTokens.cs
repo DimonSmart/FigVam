@@ -1,10 +1,11 @@
 using System.Text.Json.Serialization;
+using FigVam.Domain.Documents;
 
 namespace FigVam.Domain.Tokens;
 
 // Explicit numbers preserve the wire values of documents created before v4.
 public enum TokenType { Color = 0, Spacing = 1, Typography = 2, Geometry = 3,
-    Dimension = 4, Number = 5, FontFamily = 6, FontWeight = 7, Shadow = 8 }
+    Dimension = 4, Number = 5, FontFamily = 6, FontWeight = 7, Shadow = 8, Fill = 9 }
 public enum TokenCategory { Spacing, FontSize, Radius, BorderWidth, Size, LineHeight, Opacity, LetterSpacing }
 public enum TokenTheme { Light, Dark }
 
@@ -20,6 +21,7 @@ public enum TokenTheme { Light, Dark }
 [JsonDerivedType(typeof(FontWeightValue), "fontWeight")]
 [JsonDerivedType(typeof(ShadowValue), "shadow")]
 [JsonDerivedType(typeof(ShadowFieldsValue), "shadowFields")]
+[JsonDerivedType(typeof(FillValue), "fill")]
 public abstract record TokenValue;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed record ColorValue([property: JsonRequired] byte Red, [property: JsonRequired] byte Green, [property: JsonRequired] byte Blue, byte Alpha = 255) : TokenValue;
@@ -60,6 +62,9 @@ public sealed record ShadowFieldsValue(
     [property: JsonRequired] double OffsetX, [property: JsonRequired] double OffsetY,
     [property: JsonRequired] double BlurRadius, [property: JsonRequired] double SpreadRadius,
     [property: JsonRequired] TokenExpression Color) : TokenValue;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed record FillValue([property: JsonRequired] FillPaint Paint) : TokenValue;
 
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "expression")]
 [JsonDerivedType(typeof(LiteralTokenValue), "literal")]
@@ -121,6 +126,13 @@ public static class DesignTokenValidator
                     ValidateTypographyFields(token, theme, fields, byId, errors);
                 else if (literal.Value is ShadowFieldsValue shadow && token.Type == TokenType.Shadow)
                     ValidateShadowFields(token, theme, shadow, byId, errors);
+                else if (literal.Value is FillValue fill && token.Type == TokenType.Fill && fill.Paint?.IsValid() == true)
+                {
+                    foreach (var colorId in fill.Paint.ColorTokenIds())
+                        if (!byId.TryGetValue(colorId, out var target) || target.Type != TokenType.Color || target.Category is not null)
+                            errors.Add(new(target is null ? "missing-reference" : "type-mismatch", token.Id, theme, colorId,
+                                "Fill colors must reference existing Color tokens.", "paint"));
+                }
                 else if (LiteralIssue(token, literal.Value) is { } issue)
                     errors.Add(new("type-mismatch", token.Id, theme, null, issue.Message, issue.Field)
                         { Expected = issue.Expected, Actual = issue.Actual });
@@ -318,6 +330,8 @@ public static class DesignTokenValidator
     private static ValueIssue? LiteralIssue(TokenType type, TokenValue? value) => (type, value) switch
     {
         (TokenType.Color, ColorValue) => null,
+        (TokenType.Fill, FillValue fill) => fill.Paint?.IsValid() == true
+            ? null : new("paint", "Invalid fill paint.", "Valid fill", "Invalid fill"),
         (TokenType.Shadow, ShadowValue shadow) => FigVam.Domain.Documents.NodePropertyValidator.IsValidShadow(shadow.ToNodeValue())
             ? null : new(null, "Invalid shadow geometry or color.", "Valid shadow", "Invalid shadow"),
         (TokenType.Spacing, SpacingValue spacing) => NumberIssue(spacing.Value),

@@ -54,7 +54,7 @@ interface Execution {
 
 /** Owns one intent and its serialized wire payload. A confirmed write is never resent,
  * including when subsequent read/synchronization fails. No automatic network retries. */
-function preparedOperation<C extends DocumentCommandName | 'upload-asset' | 'import-component-package' | 'edit-asset'>(documentId: string, command: C, commandId: string, path: string, options: () => RequestInit) {
+function preparedOperation<C extends DocumentCommandName | 'upload-asset' | 'import-component-package' | 'edit-asset' | 'shared-library'>(documentId: string, command: C, commandId: string, path: string, options: () => RequestInit) {
   let state: CommandState = {kind:'ready'};
   let running = false;
   async function execute(execution: Execution): Promise<CommandState> {
@@ -162,4 +162,10 @@ export function prepareAssetDeletion(documentId:string,expectedRevision:number,a
 export function prepareAssetReplacement(documentId:string,expectedRevision:number,assetId:string,file:Blob,commandId=crypto.randomUUID()){
   const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/assets/'+encodeURIComponent(assetId)+'?'+new URLSearchParams({commandId,expectedRevision:String(expectedRevision),replace:'true'});
   return preparedOperation(documentId,'edit-asset',commandId,path,()=>({method:'PUT',headers:{'Content-Type':file.type||'application/octet-stream'},body:file}));
+}
+
+export function prepareSharedLibraryMutation(documentId:string, action:'install'|'detach', sourceDocumentId:string, expectedRevision:number, version?:string, commandId=crypto.randomUUID()){
+  const body=JSON.stringify({commandId,expectedRevision,sourceDocumentId,...(action==='install'?{version}:{})});
+  const path='/api/v1/documents/'+encodeURIComponent(documentId)+'/libraries/'+action;
+  return preparedOperation(documentId,'shared-library',commandId,path,()=>({method:'POST',body}));
 }
