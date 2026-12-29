@@ -20,7 +20,7 @@ import type { TabInspectorProps } from './tab-inspector';
 import type { ControlTemplateInspectorProps } from './control-template-inspector';
 import type { ComponentInspectorProps } from './component-instance-inspector';
 import type { CommonField } from './visual-editor-views';
-import { proportionalSize, inheritedLock } from '../../canvas/visual-geometry';
+import { proportionalSize, inheritedLock, selectionRoots } from '../../canvas/visual-geometry';
 import type { CanvasModel, CanvasNode, CanvasKind, NodeProperties, PropertyDefinitions } from '../../canvas/canvas-model';
 import type { NodePropertyValue, ResolvableValue, Theme } from '../../core/tokens/token-model';
 import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/property-control-contract';
@@ -69,7 +69,7 @@ export function createVisualNodeEditor({
   const automatic=new Map<Draft,Automatic>();
   let commonFields:CommonField[]=[],commonKey='';
   let commonInstances:{key:string;restricted:boolean;controller:AbortController}|undefined;
-  let groupClipboard:{documentId:string;nodeId:string}|null=null;
+  let nodeClipboard:{documentId:string;nodeIds:string[];revision:number}|null=null;
   let appearanceClipboard:{documentId:string;properties:AppearanceClipboard}|null=null;
   let applyTimer:ReturnType<typeof setTimeout>|undefined;
 
@@ -739,7 +739,7 @@ export function createVisualNodeEditor({
     else if(inspectorRetry&&inspector){const entry=automatic.get(inspector);if(entry?.rejected){entry.rejected=false;finishApply(inspector);}}
   }
 
-  function begin(command:Operation['command'],body:Body,state:Draft|undefined,canvas:((confirmed:boolean)=>void)|null=null,mutation?:DocumentCommandOperation,selectCreated=false) {
+  function begin(command:Operation['command'],body:Body,state:Draft|undefined,canvas:((confirmed:boolean)=>void)|null=null,mutation?:DocumentCommandOperation,selectCreated=false, selectIds?:readonly string[]) {
     const current = getContext(), key = scopeKey(current);
     if(context.variantId!==current.variantId||current.variantId&&command!=='edit-nodes'&&
         command!=='set-screen-variant-properties'&&command!=='remove-screen-variant-override')return false;
@@ -750,7 +750,7 @@ export function createVisualNodeEditor({
     const group = body.operations?.find(item => item.action === 'group' || item.action === 'duplicate-group');
     const ungroup = body.operations?.find(item => item.action === 'ungroup');
     const pathCreated=body.operations?.find(item=>item.action==='add'&&item.kind==='Path');
-    let nodeIds = command === 'add-node' || selectCreated ? [body.nodeId] : group ? [group.nodeId] : pathCreated?[pathCreated.nodeId]:[];
+    let nodeIds = selectIds ? [...selectIds] : command === 'add-node' || selectCreated ? [body.nodeId] : group ? [group.nodeId] : pathCreated?[pathCreated.nodeId]:[];
     if (ungroup) {
       const drawing = getCanvasModel();
       if (drawing?.screen === current.screen && drawing.revision === current.revision)
@@ -947,12 +947,7 @@ export function createVisualNodeEditor({
   }
   const alignActions:AlignAction[]=['left','right','top','bottom','centerX','centerY','distributeX','distributeY'];
   function planAction(action:VisualAction,drawing:CanvasModel,ids:readonly string[]):NodeEdit[]{
-    if(action==='copy'||action==='copy-group')return [];
-    if(action==='duplicate-group'||action==='paste-group'){
-      const id=action==='paste-group'&&groupClipboard?.documentId===context.documentId?groupClipboard.nodeId:action==='duplicate-group'&&ids.length===1?ids[0]:undefined;
-      const source=id?drawing.nodes.get(id):undefined;
-      return source?.kind==='Group'&&!source.designComponentOwnerId&&!source.authoredParentId?[{action:'duplicate-group',nodeId:crypto.randomUUID(),nodeIds:[source.id],parentId:source.parentId}]:[];
-    }
+    if(action==='copy'||action==='copy-nodes'||action==='paste-nodes'||action==='duplicate-nodes')return [];
     if(action==='convert-path'){
       const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;
       return source&&['Frame','Ellipse','Line'].includes(source.kind)&&!source.designComponentOwnerId&&!source.authoredParentId&&!(source.childCount??drawing.orderedNodes.filter(n=>n.parentId===source.id).length)?[{action:'convert-path',nodeId:source.id,parentId:source.parentId}]:[];
@@ -971,16 +966,49 @@ export function createVisualNodeEditor({
     if(action==='ungroup')return ids.length!==1?[]:ungrouping(drawing,ids[0]??'');
     return alignment(drawing,ids,action);
   }
+  function copyableRoots(drawing:CanvasModel,ids:readonly string[]){
+    const roots=new Set(selectionRoots(drawing,ids));
+    return drawing.orderedNodes.filter(n=>roots.has(n.id)&&(!n.designComponentOwnerId||n.designComponentOwnerId===n.id)&&!n.designOccurrence&&!n.authoredParentId).map(n=>n.id);
+  }
+  function copySelection(drawing:CanvasModel,ids:readonly string[]){
+    const current=getContext();
+    const roots=copyableRoots(drawing,ids);
+    if(!current.documentId||current.authoringRoot||current.variantId||!roots.length)return;
+    nodeClipboard={documentId:current.documentId,nodeIds:roots,revision:drawing.revision};updateControls();
+  }
+  function copyTarget(drawing:CanvasModel,ids:readonly string[],duplicate:boolean){
+    const current=getContext();if(!current.screen)return null;
+    const selected=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;
+    const roots=ids.map(id=>drawing.nodes.get(id));
+    if(duplicate&&roots.length&&roots.every(n=>n?.parentId===roots[0]?.parentId))return roots[0]?.parentId??current.screen;
+    if(!duplicate&&selected&&!selected.designComponentOwnerId&&!selected.authoredParentId&&drawing.kinds.get(selected.kind)?.canContainChildren&&!inheritedLock(drawing,selected.id))return selected.id;
+    return current.screen;
+  }
+  function pasteNodes(drawing:CanvasModel,ids:readonly string[],duplicate:boolean){
+    const current=getContext(),key=scopeKey(current);
+    if(!key||!current.documentId||!canEdit(current.documentRole)||current.variantId||current.authoringRoot||current.revision!==drawing.revision||
+      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0))return;
+    const roots=duplicate?copyableRoots(drawing,ids):nodeClipboard?.documentId===current.documentId?nodeClipboard.nodeIds:[];
+    const parent=copyTarget(drawing,duplicate?roots:ids,duplicate);
+    if(!roots.length||!parent||inheritedLock(drawing,parent))return;
+    const newNodeIds=roots.map(()=>crypto.randomUUID());
+    const mutation=createDocumentCommand(current.documentId,'copy-nodes',{nodeIds:roots,targetParentId:parent,newNodeIds,
+      expectedRevision:drawing.revision,sourceRevision:duplicate?drawing.revision:nodeClipboard!.revision});
+    if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
+    begin('component-authoring',{nodeId:newNodeIds[0]!,expectedRevision:drawing.revision},canvasDrafts.get(key),()=>{},mutation,false,newNodeIds);
+  }
   function publishVisualActions(blocked:boolean){
     const ids=context.selectedIds??(context.selection?[context.selection.id]:[]),drawing=getCanvasModel(),available:VisualAction[]=[];
     if(drawing&&drawing.revision===context.revision&&ids.length){
-      if(ids.length===1&&!drawing.nodes.get(ids[0]??'')?.designComponentOwnerId){available.push('copy');if(drawing.nodes.get(ids[0]??'')?.kind==='Group')available.push('copy-group');}
-      if(!blocked&&!context.authoringVariant&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','duplicate-group','convert-group','convert-path','paste-group'] as VisualAction[]){
+      if(ids.length===1&&!drawing.nodes.get(ids[0]??'')?.designComponentOwnerId)available.push('copy');
+      if(!context.authoringRoot&&!context.variantId&&copyableRoots(drawing,ids).length){available.push('copy-nodes');if(!blocked&&!ids.some(id=>inheritedLock(drawing,id)))available.push('duplicate-nodes');}
+      if(!blocked&&!context.authoringVariant&&!ids.some(id=>inheritedLock(drawing,id)))for(const action of [...alignActions,'group','ungroup','paste','convert-group','convert-path'] as VisualAction[]){
         const changes=planAction(action,drawing,ids);
         if(changes.length&&(!context.variantId||changes.every(op=>op.action==='set'||op.action==='remove')))available.push(action);
       }
     }
-    models.visualActions.publish({visible:ids.length>0,available,selectedIds:ids,
+    if(drawing&&drawing.revision===context.revision&&!blocked&&!context.authoringRoot&&!context.variantId&&nodeClipboard?.documentId===context.documentId)available.push('paste-nodes');
+    models.visualActions.publish({visible:ids.length>0||available.includes('paste-nodes'),available,selectedIds:ids,
       canCreateComponent:!!createSelectionComponent&&!blocked&&!context.authoringRoot&&!context.variantId&&ids.length>0,createComponent:createSelectionComponent,
       variantVisibility:context.variantId&&context.screen&&node&&ids.length===1&&!blocked&&model&&!inheritedLock(model,node.id)
         ?{visible:definitionValue(node.properties.visible)!==false,toggle:()=>{
@@ -992,7 +1020,8 @@ export function createVisualNodeEditor({
       canDelete:!context.variantId&&Boolean(removeSelection)&&!blocked&&!context.authoringVariant&&ids.length>0&&!ids.includes(context.authoringRoot??'')&&(!drawing||!ids.some(id=>inheritedLock(drawing,id))),remove:()=>removeSelection?.(),run:action=>{
       const current=getContext(),drawing=getCanvasModel(),ids=current.selectedIds??[];
       if(!drawing||drawing.revision!==current.revision||current.documentId!==context.documentId)return;
-      if(action==='copy-group'){const source=ids.length===1?drawing.nodes.get(ids[0]??''):undefined;if(current.documentId&&source?.kind==='Group'){groupClipboard={documentId:current.documentId,nodeId:source.id};updateControls();}return;}
+      if(action==='copy-nodes'){copySelection(drawing,ids);return;}
+      if(action==='paste-nodes'||action==='duplicate-nodes'){pasteNodes(drawing,ids,action==='duplicate-nodes');return;}
       if(action==='copy'){if(ids.length===1&&current.documentId){appearanceClipboard={documentId:current.documentId,properties:copyAppearance(drawing,ids[0]??'')};updateControls();}return;}
       if(ids.some(id=>inheritedLock(drawing,id)))return;
       const ops=planAction(action,drawing,ids);
@@ -1127,10 +1156,10 @@ export function createVisualNodeEditor({
       for (const op of operations.values()) if (op.documentId === id) op.settlePreview = null;
       for(const [state,entry] of automatic)if(entry.target.documentId===id)automatic.delete(state);
       for(const map of [operations,paletteDrafts,inspectorDrafts,canvasDrafts])for(const key of map.keys())if(key.startsWith(id+':'))map.delete(key);
-      if(groupClipboard?.documentId===id)groupClipboard=null;
+      if(nodeClipboard?.documentId===id)nodeClipboard=null;
       if(appearanceClipboard?.documentId===id)appearanceClipboard=null;
       planApply();
     },
-    clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); groupClipboard=null; appearanceClipboard=null; }
+    clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); nodeClipboard=null; appearanceClipboard=null; }
   };
 }

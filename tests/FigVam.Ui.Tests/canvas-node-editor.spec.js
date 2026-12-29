@@ -461,7 +461,7 @@ test('group shortcuts require active editor focus and preserve selection across 
   await page.keyboard.press('Control+g');
   await expect(page.locator('#canvas-edit-status')).toHaveText('Геометрия сохранена.');
   const before=await layout(),writes=[];
-  page.on('request',r=>{if(r.url().endsWith('/commands/edit-nodes'))writes.push(r.postDataJSON());});
+  page.on('request',r=>{if(r.url().endsWith('/commands/edit-nodes')||r.url().endsWith('/commands/copy-nodes'))writes.push(r.postDataJSON());});
   await page.locator('#document-mode-library').click();
   await page.locator('#library-tokens').click();
   for(const key of ['Control+d','Control+g','Control+c','Control+v'])await page.keyboard.press(key);
@@ -475,7 +475,8 @@ test('group shortcuts require active editor focus and preserve selection across 
   await page.keyboard.press('Control+d');
   await expect.poll(async()=>(await layout()).revision).toBe(before.revision+1);
   expect(writes).toHaveLength(1);
-  expect(writes[0].operations[0].action).toBe('duplicate-group');
+  expect(writes[0].nodeIds).toHaveLength(1);
+  expect(writes[0].newNodeIds).toHaveLength(1);
 });
 
 test('scroll containers expose overflow in Design and keep nested native scrolling local to Preview', async ({ page, request }) => {

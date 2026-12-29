@@ -185,6 +185,8 @@ public static class DocumentCommandRegistry
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<AddScreenCommand>("AddScreen", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.None, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
+        Register<CopyNodesCommand>("CopyNodes", DocumentCommandChannel.Single,
+            CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<DuplicateScreenCommand>("DuplicateScreen", DocumentCommandChannel.Single | DocumentCommandChannel.InternalBatch | DocumentCommandChannel.McpBatch,
             CommandRevisionPolicy.Required, static (h, c, a, ct) => h.HandleAsync(c, a, ct));
         Register<ConvertShapeToPathCommand>("ConvertShapeToPath", DocumentCommandChannel.InternalBatch | DocumentCommandChannel.HttpBatch | DocumentCommandChannel.McpBatch,
@@ -229,6 +231,7 @@ internal interface IDocumentCommandExecutionContext
 internal sealed class JournalCommandExecutionContext(IDocumentCommandJournal journal, string? commandKind = null) : IDocumentCommandExecutionContext
 {
     public IDocumentDeletionJournal? DeletionJournal => journal as IDocumentDeletionJournal;
+    public IDocumentStateReader? StateReader => journal as IDocumentStateReader;
 
     public JournalCommandExecutionContext ForReceipt(string kind) => new(journal, kind);
 

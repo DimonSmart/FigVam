@@ -69,14 +69,14 @@ function CanvasFeedback(p:Feedback){return <>          <p id="canvas-edit-status
           <p id="canvas-edit-error" role="alert">{p.error}</p>
           <Button id="canvas-edit-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{translate("Повторить неподтверждённую команду")}</Button>
 </>;}
-const actionLabels:Record<VisualAction,string>={left:translate("По левому краю"),right:translate("По правому краю"),top:translate("По верхнему краю"),bottom:translate("По нижнему краю"),centerX:translate("По центру горизонтали"),centerY:translate("По центру вертикали"),distributeX:translate("Распределить горизонтально"),distributeY:translate("Распределить вертикально"),group:translate("Сгруппировать"),ungroup:translate("Разгруппировать"),copy:translate("Копировать оформление"),paste:translate("Вставить оформление"),'duplicate-group':translate("Дублировать группу"),'convert-group':translate("Преобразовать в группу"),'convert-path':translate("Преобразовать в контур"),'copy-group':translate("Копировать группу"),'paste-group':translate("Вставить группу")};
+const actionLabels:Record<VisualAction,string>={left:translate("По левому краю"),right:translate("По правому краю"),top:translate("По верхнему краю"),bottom:translate("По нижнему краю"),centerX:translate("По центру горизонтали"),centerY:translate("По центру вертикали"),distributeX:translate("Распределить горизонтально"),distributeY:translate("Распределить вертикально"),group:translate("Сгруппировать"),ungroup:translate("Разгруппировать"),copy:translate("Копировать оформление"),paste:translate("Вставить оформление"),'duplicate-nodes':translate("Дублировать элементы"),'convert-group':translate("Преобразовать в группу"),'convert-path':translate("Преобразовать в контур"),'copy-nodes':translate("Копировать элементы"),'paste-nodes':translate("Вставить элементы")};
 const alignmentActions:readonly {action:VisualAction;icon:LucideIcon}[]=[
   {action:'left',icon:AlignHorizontalJustifyStart},{action:'centerX',icon:AlignHorizontalJustifyCenter},{action:'right',icon:AlignHorizontalJustifyEnd},
   {action:'top',icon:AlignVerticalJustifyStart},{action:'centerY',icon:AlignVerticalJustifyCenter},{action:'bottom',icon:AlignVerticalJustifyEnd},
   {action:'distributeX',icon:AlignHorizontalSpaceBetween},{action:'distributeY',icon:AlignVerticalSpaceBetween}
 ];
-const contextActions:readonly VisualAction[]=['group','ungroup','duplicate-group','copy-group','paste-group','copy','paste','convert-group','convert-path'];
-const actionShortcuts:Partial<Record<VisualAction,string>>={group:'Ctrl+G',ungroup:'Ctrl+Shift+G','duplicate-group':'Ctrl+D','copy-group':'Ctrl+C','paste-group':'Ctrl+V'};
+const contextActions:readonly VisualAction[]=['group','ungroup','duplicate-nodes','copy-nodes','paste-nodes','copy','paste','convert-group','convert-path'];
+const actionShortcuts:Partial<Record<VisualAction,string>>={group:'Ctrl+G',ungroup:'Ctrl+Shift+G','duplicate-nodes':'Ctrl+D','copy-nodes':'Ctrl+C','paste-nodes':'Ctrl+V'};
 interface VisualActionsProps {
   visible:boolean;available:readonly VisualAction[];selectedIds:readonly string[];canDelete:boolean;canCreateComponent?:boolean;createComponent?():void;
   variantVisibility?:{visible:boolean;toggle():void};
@@ -127,7 +127,7 @@ function createSelectionActionsModel(){
           event.target.closest('[role=menu],[role=dialog],[role=alertdialog],dialog,[hidden]')||event.isComposing)return;
         if(!p?.visible||event.defaultPrevented||event.altKey||!(event.ctrlKey||event.metaKey)||(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]')))return;
         const letter=event.key.toLowerCase();
-        const action=letter==='g'?(event.shiftKey?'ungroup':'group'):letter==='d'?'duplicate-group':letter==='c'?'copy-group':letter==='v'?'paste-group':null;
+        const action=letter==='g'?(event.shiftKey?'ungroup':'group'):letter==='d'?'duplicate-nodes':letter==='c'?'copy-nodes':letter==='v'?'paste-nodes':null;
         if(action&&p.available.includes(action)){event.preventDefault();p.run(action);}
       };
       const context=(event:MouseEvent)=>{
