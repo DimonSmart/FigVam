@@ -260,3 +260,46 @@ test('explains duplicate repeater keys without changing the saved collection', a
   );
   await expect(page.locator('#revision')).toContainText('ревизия ' + revision);
 });
+
+test('Design Inspector identifies and navigates to a real layout issue', async ({page,request})=>{
+  const {id,screens,headers}=await setup(request),nodeId=randomUUID();
+  const cmd=async(name,data)=>{
+    const r=await request.post(`/api/v1/documents/${id}/commands/${name}`,{headers,data:{commandId:randomUUID(),...data}});
+    expect(r.ok(),await r.text()).toBeTruthy();
+  };
+  await cmd('add-node',{parentId:screens[0],nodeId,kind:'Button'});
+  await cmd('set-node-properties',{nodeId,properties:{x:{type:'number',value:580},y:{type:'number',value:30},width:{type:'number',value:44},height:{type:'number',value:30},text:{type:'string',value:'Outside'}}});
+  await open(page,id);
+  const inspector=page.locator('.design-inspector');
+  await inspector.getByRole('button',{name:'Анализ макета',exact:true}).click();
+  await expect(inspector.getByText('Элемент выходит за границы экрана.',{exact:true})).toBeVisible();
+  await expect(inspector.locator('.design-inspector-evidence')).toContainText('R: 24.0');
+  await inspector.getByText('Элемент выходит за границы экрана.',{exact:true}).click();
+  await expect(page.locator('#layers [data-id="'+nodeId+'"] > .layer-label')).toBeVisible();
+  await expect(page.locator('#diagnostics-trigger')).toHaveAttribute('aria-expanded','false');
+  await cmd('set-node-properties',{nodeId,properties:{x:{type:'number',value:20}}});
+  await page.getByRole('button',{name:'Обновить страницы'}).click();
+  await show(page,'diagnostics');
+  await inspector.getByRole('button',{name:'Анализ макета',exact:true}).click();
+  await expect(inspector.getByText('Нет замечаний среди выполненных проверок.')).toBeVisible();
+});
+
+test('Rendered Inspector measures actual plain text overflow and labels unsupported clamp', async ({page,request})=>{
+  const {id,screens,headers}=await setup(request),textId=randomUUID(),clampId=randomUUID();
+  const cmd=async(name,data)=>{
+    const r=await request.post(`/api/v1/documents/${id}/commands/${name}`,{headers,data:{commandId:randomUUID(),...data}});
+    expect(r.ok(),await r.text()).toBeTruthy();
+  };
+  const n=value=>({type:'number',value}),t=value=>({type:'string',value}),b=value=>({type:'boolean',value}),e=value=>({type:'enum',value});
+  await cmd('add-node',{parentId:screens[0],nodeId:textId,kind:'Text'});
+  await cmd('set-node-properties',{nodeId:textId,properties:{text:t('A very long heading that cannot fit into twenty units'),width:n(20),height:n(24),wrap:b(false),textOverflow:e('Auto')}});
+  await cmd('add-node',{parentId:screens[0],nodeId:clampId,kind:'Text'});
+  await cmd('set-node-properties',{nodeId:clampId,properties:{text:t('First line\nSecond line\nThird line'),width:n(150),height:n(40),y:n(60),wrap:b(true),maxLines:n(1),textOverflow:e('Ellipsis')}});
+  const response=await request.get(`/api/v1/documents/${id}/design-inspection?screenId=${screens[0]}&mode=rendered&limit=100`,{headers});
+  expect(response.ok(),await response.text()).toBeTruthy();
+  const result=await response.json();
+  expect(result.items,JSON.stringify(result)).toEqual(expect.arrayContaining([expect.objectContaining({code:'TEXT_OVERFLOW',nodeId:textId,evidence:expect.objectContaining({extraWidth:expect.any(Number)})})]));
+  expect(result.items.find(x=>x.nodeId===textId&&x.code==='TEXT_OVERFLOW').evidence.extraWidth).toBeGreaterThan(1);
+  expect(result.coverage).toEqual(expect.arrayContaining([expect.objectContaining({rule:'TEXT_TRUNCATED',status:'Partial'})]));
+  expect(result.items.some(x=>x.nodeId===clampId&&x.code==='TEXT_OVERFLOW')).toBeFalsy();
+});

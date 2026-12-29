@@ -2435,3 +2435,12 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 }
 
 }
+.design-inspector { padding:8px 0; border-bottom:1px solid var(--ui-border); }
+.design-inspector-actions { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
+.design-inspector-summary { display:grid; gap:3px; margin:6px 0; }
+.design-inspector-summary small,.design-inspector-evidence { color:var(--ui-muted); font-size:11px; }
+.design-inspector-list { list-style:none; padding:0; margin:4px 0; }
+.design-inspector-list li { padding:7px 0; border-top:1px solid var(--ui-border); overflow-wrap:anywhere; }
+.design-inspector-severity.error { color:var(--ui-base-error); }
+.design-inspector-severity.warning { color:var(--ui-muted); }
+.design-inspector-severity.suggestion { color:var(--ui-accent); }
