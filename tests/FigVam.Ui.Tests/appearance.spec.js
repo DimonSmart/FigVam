@@ -60,3 +60,28 @@ test('ordered fills in inspector preserve legacy paint and render atomically wit
  await expect(preview.locator('[data-fill-layer]')).toHaveCSS('background-color','rgb(10, 20, 30)');
  await expect(preview).toHaveCSS('box-shadow','rgba(0, 0, 0, 0.25) 0px 4px 8px 0px');
 });
+
+test('two shared Fill uses update from Color and Fill token edits',async({page,request})=>{
+ const doc=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),colorId=randomUUID(),fillId=randomUUID(),nodes=[randomUUID(),randomUUID()];const base=`/api/v1/documents/${doc}`;
+ const literal=value=>({expression:'literal',value});
+ const ink=(red,green,blue)=>({type:'color',...color(red,green,blue)});
+ const cmd=(name,data)=>post(request,`${base}/commands/${name}`,{commandId:randomUUID(),...data});
+ await post(request,'/api/v1/documents',{documentId:doc,name:'Fill token live update'});await cmd('add-page',{pageId});await cmd('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+ await cmd('add-token',{tokenId:colorId,name:'Brand ink',type:0,values:{Light:literal(ink(255,0,0)),Dark:literal(ink(0,0,255))}});
+ const paint={type:'fill',paint:{kind:'solid',colorTokenId:colorId}};
+ await cmd('add-token',{tokenId:fillId,name:'Shared paint',type:9,values:{Light:literal(paint),Dark:literal(paint)}});
+ for(let i=0;i<2;i++)await cmd('add-node',{nodeId:nodes[i],parentId:screenId,kind:'Frame',properties:{x:{type:'number',value:20+i*260},fills:{type:'fills',layers:[{id:randomUUID(),enabled:true,tokenId:fillId}]}}});
+ await page.goto(`/documents/${doc}`);await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);await page.getByRole('button',{name:'Продолжить',exact:true}).click();await page.locator('#screens button.screen-select').first().click();
+ const paints=nodes.map(id=>page.locator(`[data-visual-node="${id}"] [data-fill-layer]`));
+ for(const el of paints)await expect(el).toHaveCSS('background-color','rgb(255, 0, 0)');
+ await cmd('set-token-value',{tokenId:colorId,theme:0,value:literal(ink(0,255,0))});
+ for(const el of paints)await expect(el).toHaveCSS('background-color','rgb(0, 255, 0)');
+ await cmd('set-token-value',{tokenId:fillId,theme:0,value:literal({type:'fill',paint:{kind:'solid',color:{red:255,green:128,blue:0,alpha:255}}})});
+ for(const el of paints)await expect(el).toHaveCSS('background-color','rgb(255, 128, 0)');
+ await page.locator('#open-preview').click();
+ const previewPaints=nodes.map(id=>page.locator(`#preview-viewport [data-visual-node="${id}"] [data-fill-layer]`));
+ await page.locator('#preview-theme button[data-theme=Dark]').click();
+ for(const el of previewPaints)await expect(el).toHaveCSS('background-color','rgb(0, 0, 255)');
+ await page.locator('#preview-theme button[data-theme=Light]').click();
+ for(const el of previewPaints)await expect(el).toHaveCSS('background-color','rgb(255, 128, 0)');
+});
