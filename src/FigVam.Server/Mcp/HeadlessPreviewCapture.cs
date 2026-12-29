@@ -213,6 +213,23 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                 }
                 referenced.UnionWith(nodes.SelectMany(n => n.Properties?.Values ?? Enumerable.Empty<NodePropertyValue>())
                     .Concat(overrides.SelectMany(o => o.Properties.Values)).OfType<NodeAssetValue>().Select(v => v.AssetId));
+                // Resolve only the effective active fill list. Overrides may remove or
+                // replace the base list; disabled layers never need image bytes.
+                var appearanceOverrides = overrides.GroupBy(o => o.NodeId).ToDictionary(g => g.Key,
+                    g => g.SelectMany(o => o.Properties).GroupBy(p => p.Key).ToDictionary(p => p.Key, p => p.Last().Value));
+                foreach (var node in nodes)
+                {
+                    var value = appearanceOverrides.GetValueOrDefault(node.Id)?.GetValueOrDefault("fills")
+                        ?? node.Properties?.GetValueOrDefault("fills");
+                    if (value is not NodeFillsValue fills) continue;
+                    foreach (var layer in fills.Layers.Where(l => l.Enabled))
+                    {
+                        var paint = layer.Paint;
+                        if (layer.TokenId is { } tokenId)
+                            paint = (DesignTokenValidator.Resolve(tokenItems, tokenId, theme).Value as FillValue)?.Paint;
+                        if (paint is ImagePaint image) referenced.Add(image.AssetId);
+                    }
+                }
                 surfaces.Add(new { screen = id, theme = theme.ToString(), nodes, boxes, overrides, surfaceLayout, values = scoped is null ? values : scoped.PublicValues });
             }
             referenced.UnionWith(manifest.Response.Fonts.SelectMany(f => f.Faces).Select(f => f.AssetId).OfType<Guid>());

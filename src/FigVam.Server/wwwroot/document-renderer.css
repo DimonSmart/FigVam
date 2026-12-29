@@ -91,3 +91,6 @@
 .visual-node input[data-numeric-editor]::-webkit-inner-spin-button,
 .visual-node input[data-numeric-editor]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
 
+
+/* Presentation-only paint stack on ordinary shape surfaces. */
+.visual-fill-layer { position:absolute; inset:0; width:100%; height:100%; box-sizing:border-box; border-radius:inherit; pointer-events:none; }

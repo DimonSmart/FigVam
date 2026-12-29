@@ -40,7 +40,7 @@ const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
 function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefined{
   if(!value)return undefined;
-  switch(value.type){case 'color':case 'shadow':case 'linearGradient':case 'path':case 'string':case 'enum':case 'boolean':case 'asset':case 'style':case 'token':return value;case 'number':return {type:'number',value:value.value};case 'typography':if('value' in value)return value;}
+  switch(value.type){case 'fills':case 'effects':case 'color':case 'shadow':case 'linearGradient':case 'path':case 'string':case 'enum':case 'boolean':case 'asset':case 'style':case 'token':return value;case 'number':return {type:'number',value:value.value};case 'typography':if('value' in value)return value;}
   return undefined;
 }
 function definitionValue(value:unknown):unknown{return value&&typeof value==='object'&&'value' in value?value.value:undefined;}
@@ -354,7 +354,7 @@ export function createVisualNodeEditor({
       const controlDefinition:ControlDefinition={...definition,type:definition.type};
       const choices=definition.type==='Asset'?[...model.assets.values()]:
         definition.type==='StyleReference'?styleReferenceChoices(model,definition.styleType):
-        definition.type==='TokenReference'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
+        definition.type==='TokenReference'||definition.type==='Fills'||definition.type==='Effects'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
       const canClearBorderStyle=prefix==='visual-property'&&name==='borderStyle'&&definition.type==='StyleReference'&&
         !definition.required&&!context.variantId&&!context.authoringRoot;
       const canClearImage=prefix==='visual-property'&&definition.type==='Asset'&&!definition.required&&

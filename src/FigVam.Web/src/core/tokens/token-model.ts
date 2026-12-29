@@ -1,5 +1,5 @@
 // JSON discriminators mirror the server contracts in DesignTokens.cs and NodeProperties.cs.
-export const tokenTypes = ['Color', 'Spacing', 'Typography', 'Geometry', 'Dimension', 'Number', 'FontFamily', 'FontWeight', 'Shadow'] as const;
+export const tokenTypes = ['Color', 'Spacing', 'Typography', 'Geometry', 'Dimension', 'Number', 'FontFamily', 'FontWeight', 'Shadow', 'Fill'] as const;
 export const tokenCategories = ['Spacing', 'FontSize', 'Radius', 'BorderWidth', 'Size', 'LineHeight', 'Opacity', 'LetterSpacing'] as const;
 export type TokenType = typeof tokenTypes[number];
 export type TokenCategory = typeof tokenCategories[number];
@@ -27,7 +27,7 @@ export interface ShadowValue {
   color: ColorChannels;
 }
 export type ShadowFieldsValue = Omit<ShadowValue, "type" | "color"> & {type:"shadowFields";color:TokenExpression};
-export type TokenValue = ColorValue | TypographyValue | TypographyFieldsValue | ShadowValue | ShadowFieldsValue
+export type TokenValue = FillValue | ColorValue | TypographyValue | TypographyFieldsValue | ShadowValue | ShadowFieldsValue
   | { type: 'spacing' | 'dimension' | 'number' | 'fontWeight'; value: number }
   | { type: 'geometry'; radius: number }
   | { type: 'fontFamily'; value: string };
@@ -43,10 +43,23 @@ export interface DesignToken {
 export type TokenReference = { type: 'token'; tokenId: string };
 export interface GradientStop { position: number; color?: ColorChannels | null; tokenId?: string | null }
 export interface LinearGradientValue { type: 'linearGradient'; angle: number; stops: GradientStop[] }
+export type FillPaint =
+  | {kind:'solid';color?:ColorChannels|null;colorTokenId?:string|null}
+  | {kind:'linear';angle:number;stops:GradientStop[]}
+  | {kind:'radial';centerX:number;centerY:number;stops:GradientStop[]}
+  | {kind:'image';assetId:string;fit:'Cover'|'Contain'|'Stretch';focalX:number;focalY:number};
+export interface FillValue {type:'fill';paint:FillPaint}
+export interface FillLayer {id:string;enabled:boolean;paint?:FillPaint|null;tokenId?:string|null}
+export interface FillsValue {type:'fills';layers:FillLayer[]}
+export type AppearanceEffect =
+  | {kind:'shadow';inner:boolean;shadow?:ShadowValue|null;tokenId?:string|null}
+  | {kind:'blur';background:boolean;radius?:number|null;tokenId?:string|null};
+export interface EffectLayer {id:string;enabled:boolean;effect:AppearanceEffect}
+export interface EffectsValue {type:'effects';layers:EffectLayer[]}
 export interface PathPoint {x:number;y:number}
 export interface PathAnchor extends PathPoint {incoming?:PathPoint|null;outgoing?:PathPoint|null;smooth?:boolean}
 export interface PathValue {type:'path';closed:boolean;points:PathAnchor[]}
-export type NodePropertyValue = TokenReference | ColorValue | ShadowValue | LinearGradientValue | PathValue
+export type NodePropertyValue = FillsValue | EffectsValue | TokenReference | ColorValue | ShadowValue | LinearGradientValue | PathValue
   | { type: 'string' | 'enum'; value: string }
   | { type: 'number'; value: number }
   | { type: 'boolean'; value: boolean }

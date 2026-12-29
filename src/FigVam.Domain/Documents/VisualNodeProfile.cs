@@ -511,6 +511,10 @@ public sealed class VisualNodeProfile : INodeProfile
             ("controlSlot", String("") with { DefaultValue = null, MaxLength = 256 }),
             ("opacity", Number(1, 0, 1)),
             ("layerBlur", Number(0, 0, 256)),
+            .. (name is "Frame" or "Ellipse" ? new (string, NodePropertyDefinition)[] {
+                ("fills", new(NodePropertyType.Fills)),
+                ("effects", new(NodePropertyType.Effects))
+            } : Array.Empty<(string, NodePropertyDefinition)>()),
             ("blendMode", Options("Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
                 "SoftLight", "HardLight", "Difference", "Exclusion")),
             .. (name is "Frame" or "Ellipse" ? new (string, NodePropertyDefinition)[] { ("backgroundBlur", Number(0, 0, 256)) } :
