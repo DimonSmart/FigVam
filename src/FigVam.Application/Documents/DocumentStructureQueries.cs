@@ -69,7 +69,9 @@ public sealed record StructureItem(Guid Id, string Type,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DisclosureControlPartOccurrence? DisclosureOwner = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignCollectionInfo? DesignCollection = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignCollectionOccurrence? DesignOccurrence = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DesignComponentOwnerId = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid? DesignComponentOwnerId = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DesignIntent? Intent = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? HasUserIntent = null);
 public sealed record DesignCollectionInfo(Guid DatasetId, string DatasetName, Guid TemplateNodeId, int SourceCount, int VisibleCount, int DisplayedCount);
 public sealed record DesignCollectionOccurrence(Guid RepeaterId, Guid TemplateNodeId, Guid SourceNodeId, string? ItemKey, Guid OccurrenceId);
 public sealed record StructureResponse(Guid DocumentId, long Revision, IReadOnlyList<StructureItem> Items,
@@ -556,9 +558,9 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
         if (string.IsNullOrWhiteSpace(actor.Id) || !await authorization.CanReadAsync(actor, documentId, cancellationToken)) return new("FORBIDDEN");
         if (documentId == Guid.Empty || query.ObjectId == Guid.Empty || query.ScreenId == Guid.Empty) return new("INVALID_ID");
         var fields = query.Fields is null ? new HashSet<string>(["kind", "properties", "childCount", "name", "semanticKey", "dataBindings", "repeater", "dimensions", "tabControl", "controlTemplate"], StringComparer.Ordinal) : query.Fields.Split(',').ToHashSet(StringComparer.Ordinal);
-        if (!Enum.IsDefined(query.Theme) || query.Offset < 0 || query.Limit is < 1 or > 100 || query.Depth is < 0 or > 2 || query.MaxDepth is < 1 or > 100 || fields.Any(f => f is not ("kind" or "properties" or "childCount" or "name" or "semanticKey" or "dataBindings" or "repeater" or "dimensions" or "parentId" or "canContainChildren" or "guides" or "tabControl" or "controlTemplate")) || query.Kind?.Length > 256 || query.SemanticKey?.Length > 256 || query.NamePrefix?.Length > 256)
+        if (!Enum.IsDefined(query.Theme) || query.Offset < 0 || query.Limit is < 1 or > 100 || query.Depth is < 0 or > 2 || query.MaxDepth is < 1 or > 100 || fields.Any(f => f is not ("kind" or "properties" or "childCount" or "name" or "semanticKey" or "dataBindings" or "repeater" or "dimensions" or "parentId" or "canContainChildren" or "guides" or "tabControl" or "controlTemplate" or "intent" or "hasUserIntent")) || query.Kind?.Length > 256 || query.SemanticKey?.Length > 256 || query.NamePrefix?.Length > 256)
             return new("INVALID_QUERY");
-        if (query.ScreenId is not null && query.Resource != "nodes" || (query.Kind is not null || query.SemanticKey is not null || query.NamePrefix is not null) && query.Resource is not ("nodes" or "children")) return new("INVALID_QUERY");
+        if (query.ScreenId is not null && query.Resource is not ("nodes" or "intents") || (query.Kind is not null || query.SemanticKey is not null || query.NamePrefix is not null) && query.Resource is not ("nodes" or "children")) return new("INVALID_QUERY");
         if (query.PropertyNames is { } names && (names.Count is < 1 or > 128 ||
             names.Any(name => string.IsNullOrWhiteSpace(name) || name.Length > 256))) return new("INVALID_QUERY");
         if (query.Revision < 0) return new("INVALID_REVISION");
@@ -586,6 +588,16 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 items = page.ScreenIds.Select(id => (id, "screen")); break;
             case "screens": items = doc.Screens.Select(s => (s.Id, "screen")); break;
             case "screen": if (!screens.ContainsKey(query.ObjectId!.Value)) return new("SCREEN_NOT_FOUND"); items = [(query.ObjectId.Value, "screen")]; break;
+            case "intents":
+                // Only authored, annotated owners; no projected copies or empty rows.
+                if (query.ScreenId is { } intentScreen)
+                    items = (screens[intentScreen].Intent is null ? Enumerable.Empty<(Guid, string)>() : new[] { (intentScreen, "screen") })
+                        .Concat(model.NodesByScreenId[intentScreen].Where(row => row.Node.Intent is not null).Select(row => (row.Node.Id, "node")));
+                else
+                    items = (doc.Intent is null ? Enumerable.Empty<(Guid, string)>() : new[] { (doc.Id, "document") })
+                        .Concat(doc.Screens.Where(s => s.Intent is not null).Select(s => (s.Id, "screen")))
+                        .Concat(doc.Nodes.Where(n => n.Intent is not null).Select(n => (n.Id, "node")));
+                break;
             case "nodes":
                 IEnumerable<NodeStructure> candidates;
                 if (query.ScreenId is { } sid)
@@ -678,7 +690,12 @@ public sealed class DocumentStructureQueries(IDocumentAuthorization authorizatio
                 node is not null && fields.Contains("canContainChildren") ? selected!.CanContainChildren(node.Kind) : null, FilterProperties(resolved), resolutionDiagnostics,
                 fields.Contains("guides") && item.Type == "screen" ? screens[item.Id].Guides : null,
                 TabControl: fields.Contains("tabControl") ? node?.TabControl : null,
-                ControlTemplate: fields.Contains("controlTemplate") ? node?.ControlTemplate : null);
+                ControlTemplate: fields.Contains("controlTemplate") ? node?.ControlTemplate : null,
+                Intent: fields.Contains("intent") || query.Resource == "intents" ? item.Type switch
+                {
+                    "document" => doc.Intent, "screen" => screens[item.Id].Intent, "node" => node?.Intent, _ => null
+                } : null,
+                HasUserIntent: fields.Contains("hasUserIntent") && node?.Intent?.UserIntent is not null ? true : null);
         }
         return new("OK", new(documentId, state.Revision, resultPage.Select(x => Project(x, query.Depth)).ToArray(), query.Offset, query.Limit, total));
     }

@@ -393,7 +393,18 @@ export function createLayers({
     }
   }
 
+  function publishIntentContext() {
+    const doc=workspace.documentId,screen=workspace.selectedScreen,revision=workspace.revision,epoch=workspace.navigationEpoch,token=workspace.token;
+    if(!doc||revision===null){model.intent.clear();return;}
+    const current=()=>workspace.documentId===doc&&workspace.navigationEpoch===epoch&&workspace.token===token&&workspace.isEditorVisible();
+    model.intent.publish({documentId:doc,screenId:screen,revision,selected:layerSelection&&selectedIds.size===1?
+      {id:layerSelection.id,type:'node',name:layerSelection.name??''}:null,
+      editable:['Owner','Editor'].includes(workspace.documentRole??''),request,current,
+      synchronize:async ack=>{let synced=false;await runPageRefresh(async signal=>{synced=await readCurrentPages(signal,current,undefined,ack)===true;});return synced;},
+      selectNode:id=>selectFromCanvas(id,'replace')});
+  }
   function renderLayers(focusId?:string) {
+    publishIntentContext();
     renderNodeDeletion();
     const focusedId = document.activeElement?.closest<HTMLElement>('[role=treeitem]')?.dataset.id;
     const visible: string[] = [];
@@ -508,6 +519,7 @@ export function createLayers({
     // The synchronizer checked the previous revision, identity and selection.
     // Retaining the tree also retains expansion, selection and local edit state.
     snapshot = next;
+    publishIntentContext();
   }
   function applySnapshot(next:Snapshot,selection:{id:string}|null|undefined) {
     drag.cancel();

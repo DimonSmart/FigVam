@@ -111,6 +111,16 @@ public sealed class SetNodeSemanticKeyRequest {
  public required Guid CommandId { get; init; } public required Guid NodeId { get; init; } [StringLength(256, MinimumLength = 1)] public required string? SemanticKey { get; init; } }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class SetDesignIntentRequest
+{
+    public required Guid CommandId { get; init; }
+    public required Guid TargetId { get; init; }
+    [StringLength(1024)] public string? UserIntent { get; init; }
+    [StringLength(1024)] public string? DesignRationale { get; init; }
+    public long? ExpectedRevision { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class AddComponentDefinitionRequest
 {
     public required Guid CommandId { get; init; }

@@ -20,7 +20,7 @@ public static class ApiErrors
         "COMPONENT_IN_USE", "INVALID_COMPONENT_REPLACEMENT", "REVISION_CONFLICT", "NOT_COMPONENT_INSTANCE", "COMPONENT_NOT_FOUND", "DOCUMENT_NOT_FOUND", "TOKEN_NOT_FOUND", "PAGE_NOT_FOUND", "NODE_NOT_FOUND", "PARENT_NOT_FOUND", "VERSION_NOT_FOUND",
         "DUPLICATE_ID", "INVALID_LAYOUT_CONTEXT", "PATH_CONVERSION_INCOMPATIBLE", "FRAME_CONVERSION_EMPTY", "FRAME_CONVERSION_INCOMPATIBLE", "FRAME_CONVERSION_CHANGES_LAYOUT", "INVALID_NODE_TYPE", "INVALID_PARENT_TYPE", "CHILDREN_NOT_ALLOWED",
         "CYCLE_NOT_ALLOWED", "INVALID_POSITION", "UNSUPPORTED_NODE_KIND", "UNSUPPORTED_PROPERTY", "INVALID_PROPERTY_TYPE",
-        "INVALID_COMPONENT", "INVALID_TOKEN", "INVALID_NODE_METADATA", "INVALID_PROPERTY_VALUE", "INVALID_VERSION_NAME", "INVALID_DOCUMENT", "INVALID_VERSION", "UNDO_NOT_APPLICABLE", "REDO_NOT_APPLICABLE"
+        "INVALID_COMPONENT", "INVALID_TOKEN", "INVALID_DESIGN_INTENT", "TARGET_NOT_FOUND", "INVALID_NODE_METADATA", "INVALID_PROPERTY_VALUE", "INVALID_VERSION_NAME", "INVALID_DOCUMENT", "INVALID_VERSION", "UNDO_NOT_APPLICABLE", "REDO_NOT_APPLICABLE"
     });
     public static ApiError Create(int status, string? code = null)
     {
@@ -156,6 +156,8 @@ public static class ApiErrors
             "UNSUPPORTED_PROPERTY" => "The property is not supported by the current profile.",
             "INVALID_PROPERTY_TYPE" => "The property value has an invalid type.",
             "INVALID_TOKEN" => "Token name, type, theme values or alias references are invalid; aliases must be acyclic and include Light and Dark.",
+            "INVALID_DESIGN_INTENT" => "Intent notes must contain at most 1024 characters each. Use null to clear a field.",
+            "TARGET_NOT_FOUND" => "The authored intent target does not exist.",
             "INVALID_NODE_METADATA" => "Names must be at most 256 characters without control characters; semantic keys must also be nonblank or null to clear them.",
             "INVALID_PROPERTY_VALUE" => "The property value is invalid for the current profile.",
             "INVALID_VERSION_NAME" => "The version name must be nonblank and no longer than 256 characters.",

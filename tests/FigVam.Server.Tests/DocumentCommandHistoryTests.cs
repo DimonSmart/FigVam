@@ -37,6 +37,43 @@ public sealed class DocumentCommandHistoryTests : IDisposable
     private async Task<DocumentStructure> Document() => (await Journal().ReadAsync(id))!.Document;
 
     [Fact]
+    public async Task DesignIntentsAreOptionalAndJournalHistoryReplaysThemWithoutChangingGeometry()
+    {
+        await Seed();
+        var node = Guid.NewGuid();
+        Assert.True((await Add(node)).Accepted);
+        var legacy = await Document();
+        var oldBytes = DocumentJsonFormat.Serialize(new(1, 1, null, legacy));
+        Assert.DoesNotContain("\"intent\"", System.Text.Encoding.UTF8.GetString(oldBytes));
+        var parsed = JsonSerializer.Deserialize<DocumentJsonExport>(oldBytes, DocumentJsonFormat.CreateOptions())!;
+        Assert.True(DocumentStructuralEquality.Equal(legacy, parsed.Document));
+        Assert.Equal(oldBytes, DocumentJsonFormat.Serialize(parsed));
+        var first = await Handler().HandleAsync(new SetDesignIntentCommand(id, Guid.NewGuid(), id, "Emergency assistance", null), alice);
+        Assert.True(first.Accepted, first.Code);
+        Assert.True((await Handler().HandleAsync(new SetDesignIntentCommand(id, Guid.NewGuid(), screen, "One screen", null), alice)).Accepted);
+        var set = new SetDesignIntentCommand(id, Guid.NewGuid(), node, "Large red button", "High contrast");
+        var result = await Handler().HandleAsync(set, alice);
+        Assert.True(result.Accepted, result.Code);
+        Assert.Equal(result.Revision, (await Handler().HandleAsync(set, alice)).Revision);
+        var current = await Document();
+        Assert.Equal("Emergency assistance", current.Intent!.UserIntent);
+        Assert.Equal("One screen", current.Screens.Single().Intent!.UserIntent);
+        Assert.Equal(new DesignIntent("Large red button", "High contrast"), current.Nodes.Single().Intent);
+        Assert.Equal(legacy.Nodes.Single().Properties, current.Nodes.Single().Properties);
+        Assert.Equal(legacy.Screens.Single().Dimensions, current.Screens.Single().Dimensions);
+        Assert.True((await Undo()).Accepted);
+        Assert.Null((await Document()).Nodes.Single().Intent);
+        Assert.True((await Redo()).Accepted);
+        Assert.Equal("High contrast", (await Document()).Nodes.Single().Intent!.DesignRationale);
+        Assert.Equal("INVALID_DESIGN_INTENT", (await Handler().HandleAsync(set with { CommandId = Guid.NewGuid(), UserIntent = new string('a', 1025) }, alice)).Code);
+        Assert.Equal("FORBIDDEN", (await Handler(false).HandleAsync(set with { CommandId = Guid.NewGuid() }, bob)).Code);
+        Assert.Equal("REVISION_CONFLICT", (await Handler().HandleAsync(set with { CommandId = Guid.NewGuid(), ExpectedRevision = 0 }, alice)).Code);
+        Assert.True((await Handler().HandleAsync(set with { CommandId = Guid.NewGuid(), UserIntent = null, DesignRationale = null }, alice)).Accepted);
+        Assert.Null((await Document()).Nodes.Single().Intent);
+        Assert.Null((await Journal().ReadAsync(id, 1)).State!.Document.Intent);
+    }
+
+    [Fact]
     public void EventApplicationIsDeterministicAndRejectsMissingTargets()
     {
         var original = new DocumentStructure(id, [new(page, [screen])], [new(screen, [], new(800, 600))], []);

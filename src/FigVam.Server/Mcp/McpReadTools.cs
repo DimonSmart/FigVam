@@ -82,6 +82,10 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
         return Result("INVALID_PART_STATE", null, "Provide at most 128 valid semantic state entries.");
     }
 
+    [McpServerTool(Name = "list_design_intents", ReadOnly = true), Description("List only nonempty authored design-intent notes with target IDs and names. Omit screenId for the whole document, including reusable component roots. UserIntent is an explicitly stated user requirement; DesignRationale is a discretionary choice. No visual properties are returned.")]
+    public Task<CallToolResult> ListDesignIntents(Guid? screenId = null, int offset = 0, int limit = 25, long? revision = null, CancellationToken ct = default) =>
+        Read(new("intents", Offset: offset, Limit: limit, Fields: "name,kind,parentId,intent", ScreenId: screenId, Revision: revision), ct);
+
     private async Task<CallToolResult> Read(StructureQuery query, CancellationToken ct)
     {
         if (ValidatePage(query.Offset, query.Limit) is { } invalid) return invalid;
@@ -132,7 +136,7 @@ public sealed class McpReadTools(IHttpContextAccessor accessor, IDocumentStructu
     public Task<CallToolResult> GetScreen(Guid screenId, long? revision = null, CancellationToken ct = default) =>
         Read(new("screen", screenId, Depth: 1, Fields: "name,dimensions,kind,childCount,parentId", Revision: revision), ct);
 
-    [McpServerTool(Name = "get_node", ReadOnly = true), Description("Read node kind, semanticKey (guided scenario tag), explicitly assigned properties and child IDs. Use set_node_semantic_key to assign or clear the tag. Use depth=0 for one node, fields (comma-separated name, kind, properties, childCount, parentId, tabControl, controlTemplate, semanticKey, dataBindings, repeater) and propertyNames to narrow output. Set includeResolvedProperties for effective properties and defaults.")]
+    [McpServerTool(Name = "get_node", ReadOnly = true), Description("Read node kind, semanticKey (guided scenario tag), explicitly assigned properties and child IDs. Use set_node_semantic_key to assign or clear the tag. Use depth=0 for one node, fields (comma-separated name, kind, properties, childCount, parentId, tabControl, controlTemplate, semanticKey, dataBindings, repeater, intent) and propertyNames to narrow output. Set includeResolvedProperties for effective properties and defaults.")]
     public Task<CallToolResult> GetNode(Guid nodeId, long? revision = null, bool includeResolvedProperties = false, string theme = "Light", CancellationToken ct = default, int depth = 1, string? fields = null, string[]? propertyNames = null) =>
         ReadThemed(new("node", nodeId, Depth: depth, Fields: fields ?? "name,kind,properties,childCount,parentId,tabControl,controlTemplate,semanticKey", Revision: revision, IncludeResolvedProperties: includeResolvedProperties) { PropertyNames = propertyNames }, theme, ct);
 

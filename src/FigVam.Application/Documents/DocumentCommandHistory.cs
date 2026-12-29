@@ -51,6 +51,10 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public CoverChange? Cover { get; init; }
 
+    public sealed record IntentChange(DesignIntent? Before, DesignIntent? After);
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IntentChange? Intent { get; init; }
+
     public sealed record NameChange(string Before, string After);
     [System.Text.Json.Serialization.JsonRequired]
     public NameChange? Name { get; init; }
@@ -63,6 +67,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         Diff(before.Nodes, after.Nodes, n => n.Id))
     {
         FolderChanges = DiffFolders(before, after),
+        Intent = before.Intent == after.Intent ? null : new(before.Intent, after.Intent),
         Name = before.Name == after.Name ? null : new(before.Name, after.Name),
         Cover = before.CoverAssetId == after.CoverAssetId ? null : new(before.CoverAssetId, after.CoverAssetId),
         Assets = Diff(before.Assets, after.Assets, a => a.Id),
@@ -124,6 +129,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
     public DocumentPatch Reverse() => new(Reverse(Pages), Reverse(Screens), Reverse(Nodes))
     {
         FolderChanges = FolderChanges?.Select(change => new FolderChange(change.Kind, change.After, change.Before)).ToArray(),
+        Intent = Intent is null ? null : new(Intent.After, Intent.Before),
         Name = Name is null ? null : new(Name.After, Name.Before),
         Cover = Cover is null ? null : new(Cover.After, Cover.Before),
         Assets = Reverse(Assets),
@@ -143,6 +149,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
 
     public DocumentStructure? Apply(DocumentStructure current)
     {
+        if (Intent is not null && current.Intent != Intent.Before) return null;
         if (Name is not null && current.Name != Name.Before) return null;
         if (Cover is not null && current.CoverAssetId != Cover.Before) return null;
         foreach (var change in FolderChanges ?? [])
@@ -182,6 +189,7 @@ public sealed record DocumentPatch(IReadOnlyList<EntityChange<PageStructure>> Pa
         var components = Apply(current.ComponentDefinitions, ComponentDefinitions, d => d.Id);
         return libraries is null || guides is null || variables is null || fonts is null || assets is null || scenarios is null || datasets is null || instances is null || components is null || tokens is null || styles is null || pages is null || screens is null || nodes is null ? null : current with
         {
+            Intent = Intent is null ? current.Intent : Intent.After,
             Name = Name?.After ?? current.Name,
             CoverAssetId = Cover is null ? current.CoverAssetId : Cover.After,
             Assets = assets,

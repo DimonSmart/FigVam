@@ -543,6 +543,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
               <StyleNavigationContext.Provider value={openStyleLibrary}><views.propertyFields.inspectorPanel.Component/></StyleNavigationContext.Provider>
               <views.propertyFields.commonProperties.Component/>
               <views.layers.metadata.Component/>
+              <views.layers.intent.Component/>
               {!authoring&&<views.screenResize.Component/>}
             </div>
             <div className="prototype-page panel-page" id="shell-prototype" role="tabpanel" aria-labelledby="tab-prototype" hidden={rightTab!=="prototype"}>

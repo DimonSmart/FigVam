@@ -39,7 +39,7 @@ public sealed class SharedLibraryTests
             // included and remapped in the immutable shared-library dependency closure.
             var source = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])], [new(screen, [root], new(640, 480))],
                 [Node(root, "Frame", [text], ("fills", new NodeFillsValue([new(Guid.NewGuid(), TokenId: paintId), new(Guid.NewGuid(), TokenId: imagePaintId)]))),
-                 Node(text, "Text", [], ("text", new NodeStringValue("v1")))])
+                 Node(text, "Text", [], ("text", new NodeStringValue("v1"))) with { Intent = new("Expose readable label", null) }])
                 { Assets = [asset], ComponentDefinitions = [definition], Tokens =
                     [Token(colorId, "Brand color", TokenType.Color, new ColorValue(0,0,255,128)),
                      Token(paintId, "Brand fill", TokenType.Fill, new FillValue(new SolidPaint(ColorTokenId: colorId))),
@@ -66,6 +66,8 @@ public sealed class SharedLibraryTests
             var localPaint = owned.IdentityMap[paintId]; var localColor = owned.IdentityMap[colorId];
             var localImagePaint = owned.IdentityMap[imagePaintId];
             var installedDocument = (await Read()).Document;
+            Assert.Equal("Expose readable label", installedDocument.Nodes.Single(n => n.Id == owned.IdentityMap[text]).Intent!.UserIntent);
+            Assert.Equal("LIBRARY_READ_ONLY", (await handler.HandleAsync(new SetDesignIntentCommand(target.Id, Guid.NewGuid(), owned.IdentityMap[text], "Alter library note", null), owner)).Code);
             var rootFills = Assert.IsType<NodeFillsValue>(installedDocument.Nodes.Single(n => n.Id == owned.IdentityMap[root]).Properties["fills"]);
             Assert.Equal(new[] { localPaint, localImagePaint }, rootFills.Layers.Select(l => l.TokenId!.Value));
             Assert.Equal(localColor, Assert.IsType<SolidPaint>(Assert.IsType<FillValue>(Assert.IsType<LiteralTokenValue>(installedDocument.Tokens.Single(t => t.Id == localPaint).Values[TokenTheme.Light]).Value).Paint).ColorTokenId);

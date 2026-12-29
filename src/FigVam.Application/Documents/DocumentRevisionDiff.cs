@@ -38,7 +38,7 @@ public sealed class DocumentRevisionDiff(IDocumentAuthorization authorization, I
     private static Dictionary<(string Type, Guid Id), Dictionary<string, object?>> Flatten(DocumentStructure doc)
     {
         var result = new Dictionary<(string, Guid), Dictionary<string, object?>>();
-        result[("document", doc.Id)] = new() { ["name"] = doc.Name, ["resourceFolders.tokens"] = string.Join("\n", ResourceFolders.Explicit(doc, ResourceFolders.Tokens)), ["resourceFolders.images"] = string.Join("\n", ResourceFolders.Explicit(doc, ResourceFolders.Images)) };
+        result[("document", doc.Id)] = new() { ["name"] = doc.Name, ["intent"] = doc.Intent, ["resourceFolders.tokens"] = string.Join("\n", ResourceFolders.Explicit(doc, ResourceFolders.Tokens)), ["resourceFolders.images"] = string.Join("\n", ResourceFolders.Explicit(doc, ResourceFolders.Images)) };
         for (var i = 0; i < doc.Pages.Count; i++)
         {
             var page = doc.Pages[i];
@@ -47,7 +47,7 @@ public sealed class DocumentRevisionDiff(IDocumentAuthorization authorization, I
         for (var i = 0; i < doc.Screens.Count; i++)
         {
             var screen = doc.Screens[i];
-            result[("screen", screen.Id)] = new() { ["position"] = i, ["dimensions.width"] = screen.Dimensions.Width, ["dimensions.height"] = screen.Dimensions.Height };
+            result[("screen", screen.Id)] = new() { ["position"] = i, ["dimensions.width"] = screen.Dimensions.Width, ["dimensions.height"] = screen.Dimensions.Height, ["intent"] = screen.Intent };
             foreach (var variant in screen.Variants)
             {
                 var values = new Dictionary<string, object?> { ["screenId"] = screen.Id, ["name"] = variant.Name };
@@ -74,7 +74,7 @@ public sealed class DocumentRevisionDiff(IDocumentAuthorization authorization, I
             result[("dataset", dataset.Id)] = new() { ["name"] = dataset.Name, ["fixtureJson"] = dataset.FixtureJson, ["connectorId"] = dataset.ConnectorId };
         foreach (var node in doc.Nodes)
         {
-            var values = new Dictionary<string, object?> { ["kind"] = node.Kind, ["name"] = node.Name, ["semanticKey"] = node.SemanticKey };
+            var values = new Dictionary<string, object?> { ["kind"] = node.Kind, ["name"] = node.Name, ["semanticKey"] = node.SemanticKey, ["intent"] = node.Intent };
             foreach (var property in node.Properties) values["properties." + property.Key] = property.Value;
             values["repeater"] = System.Text.Json.JsonSerializer.Serialize(node.Repeater);
             foreach (var binding in node.DataBindings) values["dataBindings." + binding.Key] = System.Text.Json.JsonSerializer.Serialize(binding.Value);

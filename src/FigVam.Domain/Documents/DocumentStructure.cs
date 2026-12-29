@@ -25,6 +25,8 @@ public sealed record DocumentStructure(Guid Id, IReadOnlyList<PageStructure> Pag
     [System.Text.Json.Serialization.JsonRequired]
     public string Name { get; init; } = "Document";
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DesignIntent? Intent { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public Guid? CoverAssetId { get; init; }
     [System.Text.Json.Serialization.JsonRequired]
     public PortableUiProfileReference Profile { get; init; } = PortableUiProfileReference.Current;
@@ -64,6 +66,8 @@ public sealed record ScreenStructure(Guid Id, IReadOnlyList<Guid> ChildIds,
     // Legacy screens without a saved name retain their generated list label.
     [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     public string? Name { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DesignIntent? Intent { get; init; }
     [System.Text.Json.Serialization.JsonRequired]
     public IReadOnlyList<ScreenVariant> Variants { get; init; } = [];
     public IReadOnlyList<ScreenGuide> Guides { get; init; } = [];
@@ -99,6 +103,8 @@ public sealed record NodeStructure(Guid Id, string Kind, IReadOnlyList<Guid> Chi
     public string Name { get; init; } = "";
     [System.Text.Json.Serialization.JsonRequired]
     public string? SemanticKey { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public DesignIntent? Intent { get; init; }
 
     private readonly ImmutableSortedDictionary<string, NodeDataBinding> dataBindings
         = ImmutableSortedDictionary<string, NodeDataBinding>.Empty.WithComparers(StringComparer.Ordinal);
@@ -524,9 +530,18 @@ public static class DocumentStructureValidator
                 parents[id] = parents.GetValueOrDefault(id) + 1;
             }
         }
-        foreach (var screen in document.Screens) Children(screen.Id, screen.ChildIds);
+        if (!DesignIntent.IsValid(document.Intent))
+            errors.Add(new("INVALID_DESIGN_INTENT", document.Id, null, "Invalid design intent."));
+        foreach (var screen in document.Screens)
+        {
+            if (!DesignIntent.IsValid(screen.Intent))
+                errors.Add(new("INVALID_DESIGN_INTENT", screen.Id, null, "Invalid design intent."));
+            Children(screen.Id, screen.ChildIds);
+        }
         foreach (var node in document.Nodes)
         {
+            if (!DesignIntent.IsValid(node.Intent))
+                errors.Add(new("INVALID_DESIGN_INTENT", node.Id, null, "Invalid design intent."));
             if (!NodeMetadataValidator.IsValidName(node.Name) || !NodeMetadataValidator.IsValidSemanticKey(node.SemanticKey))
                 errors.Add(new("INVALID_NODE_METADATA", node.Id, null, "Node metadata exceeds its limits or contains control characters."));
             if (!profile.IsKnownKind(node.Kind))
