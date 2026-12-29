@@ -145,6 +145,7 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
             var surfaces = new List<object>();
             var captureNodes = new List<ScreenCaptureNode>();
             var referenced = new HashSet<Guid>();
+            var fillPaints = new Dictionary<Guid, FillPaint?>();
             foreach (var (id, index) in (overlaySurfaces?.Select(s => s.ScreenId) ?? (session is null ? new[] { screen } : session.Overlays.Prepend(screen))).Select((id, index) => (id, index)))
             {
                 var surfaceLayout = overlaySurfaces?[index];
@@ -226,7 +227,10 @@ public sealed class HeadlessPreviewCapture(IConfiguration configuration,
                     {
                         var paint = layer.Paint;
                         if (layer.TokenId is { } tokenId)
-                            paint = (DesignTokenValidator.Resolve(tokenItems, tokenId, theme).Value as FillValue)?.Paint;
+                        {
+                            if (!fillPaints.TryGetValue(tokenId, out paint))
+                                fillPaints[tokenId] = paint = (DesignTokenValidator.Resolve(tokenItems, tokenId, theme).Value as FillValue)?.Paint;
+                        }
                         if (paint is ImagePaint image) referenced.Add(image.AssetId);
                     }
                 }

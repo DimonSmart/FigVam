@@ -4,6 +4,7 @@ using System.Security.Cryptography;
 using ModelContextProtocol.Client;
 using ModelContextProtocol.Protocol;
 using FigVam.Domain.Documents;
+using FigVam.Application.Documents;
 using FigVam.Domain.Tokens;
 using FigVam.Server.Mcp;
 
@@ -121,5 +122,29 @@ public sealed class AppearanceTests
         Assert.Empty((await Read()).GetProperty("fills").GetProperty("layers").EnumerateArray());
         await Call("undo_document", new { documentId = doc, commandId = Guid.NewGuid() });
         Assert.Equal(first.GetRawText(), (await Read()).GetProperty("fills").GetRawText());
+
+        // Render a themed image Fill token through the real headless renderer;
+        // the second theme needs different image bytes, not the previously cached image.
+        var lightAsset = Guid.NewGuid();
+        var darkAsset = Guid.NewGuid();
+        string Svg(string color) => $"<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"20\" height=\"20\"><rect width=\"20\" height=\"20\" fill=\"{color}\"/></svg>";
+        await Call("upload_asset", new { assetId = lightAsset, svg = Svg("#0000FF") });
+        await Call("upload_asset", new { assetId = darkAsset, svg = Svg("#00FF00") });
+        var images = (await Call("create_token", new { name = "image.themed", type = "Fill",
+            light = new { kind = "image", assetId = lightAsset }, dark = new { kind = "image", assetId = darkAsset } })).GetProperty("tokenId").GetGuid();
+        await Call("set_node_properties", new { nodeId = node, properties = new { x = 20, y = 20, width = 100, height = 100,
+            fills = new object[] { new { kind = "radial", centerX = .5, centerY = .5, stops = new[] { new { position = 0, color = "#00000000" }, new { position = 1, color = "#00000000" } } }, new { tokenId = images } },
+            effects = new object[] { new { kind = "shadow", inner = true, offsetX = 0, offsetY = 2, blurRadius = 4, spreadRadius = 0, color = "#00000040" } } } });
+        foreach (var (theme, expected) in new[] { ("Light", new byte[] { 0, 0, 255, 255 }), ("Dark", new byte[] { 0, 255, 0, 255 }) })
+        {
+            var capture = await mcp.CallToolAsync("render_screen", new Dictionary<string, object?> { ["screenId"] = screen, ["theme"] = theme });
+            Assert.True(capture.IsError != true, capture.StructuredContent?.GetRawText());
+            var png = Assert.Single(capture.Content.OfType<ImageContentBlock>()).DecodedData.ToArray();
+            var image = SafeRasterImage.InspectCapture(png);
+            Assert.NotNull(image);
+            var pixels = SafeRasterImage.DecodeRgba(image, png, CancellationToken.None);
+            Assert.NotNull(pixels);
+            Assert.Equal(expected, pixels.AsSpan((70 * image.Width + 70) * 4, 4).ToArray());
+        }
     }
 }

@@ -1,6 +1,7 @@
 import {t} from '../i18n/language';
 import {Button} from './Button';
 import {ColorPicker} from './ColorPicker';
+import {ImagePicker} from '../features/assets/image-picker';
 import type {ReactNode} from 'react';
 import {blankPaint,blankShadow,newFill,readAppearance,upgradeAppearance,type AppearanceValue, type createAppearanceSpec} from './appearance-value';
 import type {AppearanceEffect,ColorChannels,FillPaint,GradientStop} from '../core/tokens/token-model';
@@ -46,7 +47,7 @@ function PaintFields({paint,spec,change,disabled}:{paint:FillPaint;spec:Spec;cha
    <Select label={t("Color source")} options={colorChoices} value={paint.colorTokenId??''} change={id=>change(id?{kind:'solid',colorTokenId:id}:{kind:'solid',color:black})}/>
    {!paint.colorTokenId&&<ColorField label={t("Fill color")} value={paint.color??black} change={color=>change({kind:'solid',color})} disabled={disabled}/>}
  </>:paint.kind==='image'?<>
-   <Select label={t("Image asset")} options={images} value={paint.assetId} change={assetId=>change({...paint,assetId})}/>
+   <ImagePicker label={t("Image asset")} choices={images} value={paint.assetId} disabled={disabled} change={assetId=>change({...paint,assetId})}/>
    <Select label={t("Fit")} options={['Cover','Contain','Stretch'].map(v=>[v,v] as const)} value={paint.fit} change={fit=>change({...paint,fit:fit as 'Cover'|'Contain'|'Stretch'})}/>
    {paint.fit==='Cover'&&<><NumberField label={t("Focal X (0\u20131)")} value={paint.focalX} min={0} max={1} change={focalX=>change({...paint,focalX})}/>
    <NumberField label={t("Focal Y (0\u20131)")} value={paint.focalY} min={0} max={1} change={focalY=>change({...paint,focalY})}/></>}

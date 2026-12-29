@@ -32,7 +32,7 @@ schema=call('get_node_schema',{'kind':'Frame','properties':['fills','effects'],'
 for task,name,prompt,judge in fixtures:
  t=tools[name]; hint=schema['properties']['effects' if task=='effect' else 'fills']
  # Only a single actual registered tool is presented, with the exact discovered relevant property contract.
- system='You are a FigVam editor assistant. Call the exposed tool exactly once. Use compact property values. Replace only the named property. Here is the live property schema: '+json.dumps(hint,separators=(',',':'))
+ system='You are a FigVam editor assistant. Call the exposed tool exactly once. Use compact property values. Replace only the named property. '+(hint['hint'] if os.environ.get('FIGVAM_EVAL_COMPACT')=='1' else 'Here is the live property schema: '+json.dumps(hint,separators=(',',':')))
  req={'model':'local','messages':[{'role':'system','content':system},{'role':'user','content':prompt}], 'tools':[{'type':'function','function':{'name':name,'description':t['description'],'parameters':t['inputSchema']}}], 'temperature':0,'max_tokens':500,'seed':123,'chat_template_kwargs':{'enable_thinking':False}}
  start=time.monotonic();data=json.loads(urllib.request.urlopen(urllib.request.Request('http://127.0.0.1:18088/v1/chat/completions',data=json.dumps(req).encode(),headers={'Content-Type':'application/json'}),timeout=180).read());msg=data['choices'][0]['message']
  result={'task':task,'message':msg,'usage':data.get('usage'),'seconds':round(time.monotonic()-start,2),'accepted':False,'correct':False}

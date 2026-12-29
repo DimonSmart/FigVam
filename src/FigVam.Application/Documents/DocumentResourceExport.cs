@@ -88,6 +88,8 @@ internal sealed class CssResourceWriter(DocumentStructure document)
     public string Write()
     {
         var output = new StringBuilder("/* FigVam portable-ui/4 resources. Explicit theme selection: data-figvam-theme. */\n");
+        if (document.Tokens.SelectMany(t => t.Values.Values).Any(v => v is LiteralTokenValue { Value: FillValue { Paint: ImagePaint } }))
+            output.Append("/* Image fills require --figvam-asset-<asset UUID without dashes>: url(...) supplied by the consumer. Use neutral paint metadata for fit and focal position. */\n");
         foreach (var theme in Enum.GetValues<TokenTheme>())
         {
             output.Append(theme == TokenTheme.Light ? ":root, [data-figvam-theme=\"Light\"] {\n"

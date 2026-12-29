@@ -44,4 +44,12 @@ test('ordered fills in inspector preserve legacy paint and render atomically wit
  await expect(surface.locator('[data-fill-layer]')).toHaveCount(1);
  await expect(surface.locator('[data-fill-layer]')).toHaveCSS('background-color','rgb(10, 20, 30)');
  await expect(page.locator(`[data-visual-node="${other}"] [data-fill-layer]`)).toHaveCSS('background-color','rgb(255, 0, 0)');
+ await inspector.getByRole('button',{name:'Использовать слои эффектов'}).click();
+ const effects=inspector.locator('.appearance-stack').filter({has:page.getByRole('button',{name:'Добавить эффект',exact:true})});
+ await effects.getByRole('button',{name:'Добавить эффект'}).click();
+ await expect(page.locator(`[data-visual-node="${nodeId}"]`)).toHaveCSS('box-shadow','rgba(0, 0, 0, 0.25) 0px 4px 8px 0px');
+ await page.locator('#open-preview').click();
+ const preview=page.locator(`#preview-viewport [data-visual-node="${nodeId}"]`);
+ await expect(preview.locator('[data-fill-layer]')).toHaveCSS('background-color','rgb(10, 20, 30)');
+ await expect(preview).toHaveCSS('box-shadow','rgba(0, 0, 0, 0.25) 0px 4px 8px 0px');
 });
