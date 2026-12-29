@@ -877,7 +877,7 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
             const span=document.createElement('span');span.textContent=run.text;
             if(run.bold!=null)span.style.fontWeight=run.bold?'700':'400';
             if(run.italic!=null)span.style.fontStyle=run.italic?'italic':'normal';
-            if(run.underline!=null)span.style.textDecoration=run.underline?'underline':'none';
+            if(run.underline!=null)span.dataset.runUnderline=String(run.underline);
             if(run.fontSize!=null)span.style.fontSize=px(run.fontSize);
             const c=run.colorTokenId?color({type:'token',tokenId:run.colorTokenId},tokens,theme):run.color;
             if(c)span.style.color=c;
@@ -919,6 +919,18 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
     }
     appearance(surface, property, tokens, theme, box.bounds, report, kind.properties, model.fontFamilies);
     if (role === 'Text') {
+      // CSS text-decoration on a parent propagates even through a child with
+      // decoration:none. Move the resolved block decoration to runs so an
+      // explicit false is honored and an omitted flag inherits.
+      if(surface.dataset.richText==='true'){
+        const inherited=surface.style.textDecorationLine.split(' ');
+        surface.style.textDecorationLine='none';
+        for(const child of surface.children){
+          if(!(child instanceof HTMLElement))continue;
+          const underline=child.dataset.runUnderline===undefined?inherited.includes('underline'):child.dataset.runUnderline==='true';
+          child.style.textDecorationLine=[underline?'underline':'',inherited.includes('line-through')?'line-through':''].filter(Boolean).join(' ')||'none';
+        }
+      }
       const direction = value('textDirection');
       surface.dir = direction === 'Auto' ? 'auto' : direction === 'RTL' ? 'rtl' : 'ltr';
       const digits = value('digitWidth');

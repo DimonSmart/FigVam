@@ -10,7 +10,7 @@ test('native rich runs render, edit and revert to plain text',async({page,reques
  await post('/api/v1/documents',{documentId:doc,name:'Rich text'});
  await cmd('add-page',{pageId});
  await cmd('add-screen',{pageId,screenId,dimensions:{width:640,height:480}});
- await cmd('add-node',{nodeId,parentId:screenId,kind:'Text',properties:{width:{type:'number',value:240},height:{type:'number',value:90},text:{type:'richText',runs:[{text:'Total '},{text:'€29',bold:true,fontSize:24,color:'#007700'}]}}});
+ await cmd('add-node',{nodeId,parentId:screenId,kind:'Text',properties:{width:{type:'number',value:240},height:{type:'number',value:90},underline:{type:'boolean',value:true},text:{type:'richText',runs:[{text:'Total '},{text:'€29',bold:true,fontSize:24,color:'#007700',underline:false}]}}});
  await page.goto('/documents/'+doc);
  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
@@ -21,6 +21,8 @@ test('native rich runs render, edit and revert to plain text',async({page,reques
  await expect(surface.locator('span')).toHaveCount(2);
  await expect(surface.locator('span').last()).toHaveCSS('font-size','24px');
  await expect(surface.locator('span').last()).toHaveCSS('color','rgb(0, 119, 0)');
+ await expect(surface.locator('span').first()).toHaveCSS('text-decoration-line','underline');
+ await expect(surface.locator('span').last()).toHaveCSS('text-decoration-line','none');
  await expect(surface).toHaveText('Total €29');
  await page.getByRole('button',{name:'Обычный текст',exact:true}).click();
  await expect(surface.locator('span')).toHaveCount(0);
