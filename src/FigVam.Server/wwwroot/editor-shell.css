@@ -2434,7 +2434,6 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
   .dataset-dialog { max-height:calc(100dvh - 24px); box-sizing:border-box; overflow:auto; }
 }
 
-}
 .design-inspector { padding:8px 0; border-bottom:1px solid var(--ui-border); }
 .design-inspector-actions { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0; }
 .design-inspector-summary { display:grid; gap:3px; margin:6px 0; }
@@ -2444,3 +2443,5 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .design-inspector-severity.error { color:var(--ui-base-error); }
 .design-inspector-severity.warning { color:var(--ui-muted); }
 .design-inspector-severity.suggestion { color:var(--ui-accent); }
+
+}

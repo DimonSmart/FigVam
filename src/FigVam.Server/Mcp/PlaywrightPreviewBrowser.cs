@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.ComponentModel;
 using Microsoft.Playwright;
 using FigVam.Domain.Documents;
@@ -128,8 +129,10 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
             // Read native scroll metrics of the actual plain Text surface after fonts
             // and layout are ready. Clamp/transform cases are explicitly unsupported.
             // No text content or computed HTML leaves the browser.
-            var measurements = await page.EvaluateAsync<DesignTextMeasurement[]>("""
-                () => Array.from(document.querySelectorAll('[data-visual-node][data-semantic-role="Text"]')).map(wrapper => {
+            // Keep the Playwright boundary string-valued and deserialize the
+            // typed, text-free measurements explicitly on the server.
+            var json = await page.EvaluateAsync<string>("""
+                () => JSON.stringify(Array.from(document.querySelectorAll('[data-visual-node][data-semantic-role="Text"]')).map(wrapper => {
                   const surface = wrapper.querySelector(':scope > .visual-surface');
                   const id = wrapper.dataset.visualNode;
                   if (!surface || !id || !surface.getClientRects().length) return null;
@@ -144,8 +147,18 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
                   const extraHeight = Math.max(0, surface.scrollHeight - surface.clientHeight);
                   return {NodeId:id, Status:'Measured', ExtraWidth:extraWidth, ExtraHeight:extraHeight,
                     Intentional: surface.dataset.intentionalTextLimit === 'true'};
-                }).filter(Boolean)
+                }).filter(Boolean))
                 """).WaitAsync(ct);
+            DesignTextMeasurement[] measurements;
+            try
+            {
+                measurements = JsonSerializer.Deserialize<DesignTextMeasurement[]>(json)
+                    ?? throw new InvalidOperationException("Text measurement is missing.");
+            }
+            catch (JsonException)
+            {
+                throw new InvalidOperationException("Text measurement has an invalid shape.");
+            }
             return ([], diagnostics, measurements);
         }
         var png = await page.ScreenshotAsync(new()
