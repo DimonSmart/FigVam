@@ -27,6 +27,8 @@ public sealed class DesignResourceDependencies
                 Add("token", alias.TokenId, "tokenAlias", token.Id, null, theme, null, "token", token.Id);
             if (expression is LiteralTokenValue { Value: ShadowFieldsValue { Color: TokenAlias color } })
                 Add("token", color.TokenId, "tokenShadowField", token.Id, "shadow.color", theme, null, "token", token.Id);
+            if (expression is LiteralTokenValue { Value: FillValue fill })
+                Paint(fill.Paint, "tokenFillField", token.Id, "paint", theme, null, "token", token.Id);
             if (expression is LiteralTokenValue { Value: TypographyFieldsValue fields })
                 Fields(fields, "tokenTypographyField", token.Id, "typography", theme, null, "token", token.Id);
         }
@@ -112,6 +114,13 @@ public sealed class DesignResourceDependencies
         Field("letterSpacing", fields.LetterSpacing);
     }
 
+    private void Paint(FillPaint paint, string kind, Guid ownerId, string property,
+        TokenTheme? theme = null, Guid? parameter = null, string? nextKind = null, Guid? nextId = null)
+    {
+        foreach (var id in paint.ColorTokenIds()) Add("token", id, kind, ownerId, property, theme, parameter, nextKind, nextId);
+        if (paint is ImagePaint image) Add("asset", image.AssetId, kind, ownerId, property, theme, parameter, nextKind, nextId);
+    }
+
     private void Property(string kind, Guid ownerId, string property, NodePropertyValue value,
         TokenTheme? theme = null, Guid? parameter = null, string? nextKind = null, Guid? nextId = null)
     {
@@ -121,6 +130,19 @@ public sealed class DesignResourceDependencies
             Add("token", token.TokenId, kind, ownerId, property, theme, parameter, nextKind, nextId);
         if (value is NodeStyleValue style)
             Add("style", style.StyleId, kind, ownerId, property, theme, parameter, nextKind, nextId);
+        if (value is NodeFillsValue fills)
+            foreach (var layer in fills.Layers)
+            {
+                var path = property + "." + layer.Id;
+                if (layer.TokenId is Guid id) Add("token", id, kind, ownerId, path, theme, parameter, nextKind, nextId);
+                if (layer.Paint is { } paint) Paint(paint, kind, ownerId, path, theme, parameter, nextKind, nextId);
+            }
+        if (value is NodeEffectsValue effects)
+            foreach (var layer in effects.Layers)
+            {
+                var reference = layer.Effect switch { ShadowEffect shadow => shadow.TokenId, BlurEffect blur => blur.TokenId, _ => null };
+                if (reference is Guid id) Add("token", id, kind, ownerId, property + "." + layer.Id, theme, parameter, nextKind, nextId);
+            }
         if (value is NodeLinearGradientValue gradient)
             for (var i = 0; i < gradient.Stops.Count; i++)
                 if (gradient.Stops[i].TokenId is { } id)

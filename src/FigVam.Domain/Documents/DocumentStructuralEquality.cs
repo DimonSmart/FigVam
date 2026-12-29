@@ -33,6 +33,13 @@ public static class DocumentStructuralEquality
                 Equal(a.Repeater, b.Repeater) && Equal(a.TabControl, b.TabControl) && Equal(a.ControlTemplate, b.ControlTemplate),
             (NodePathValue a, NodePathValue b) => a.Closed == b.Closed && Seq(a.Points, b.Points),
             (NodeLinearGradientValue a, NodeLinearGradientValue b) => a.Angle == b.Angle && Seq(a.Stops, b.Stops),
+            (NodeFillsValue a, NodeFillsValue b) => Seq(a.Layers, b.Layers),
+            (NodeEffectsValue a, NodeEffectsValue b) => Seq(a.Layers, b.Layers),
+            (LiteralTokenValue a, LiteralTokenValue b) => Equal(a.Value, b.Value),
+            (FillValue a, FillValue b) => Equal(a.Paint, b.Paint),
+            (FillLayer a, FillLayer b) => a.Id == b.Id && a.Enabled == b.Enabled && a.TokenId == b.TokenId && Equal(a.Paint, b.Paint),
+            (LinearPaint a, LinearPaint b) => a.Angle == b.Angle && Seq(a.Stops, b.Stops),
+            (RadialPaint a, RadialPaint b) => a.CenterX == b.CenterX && a.CenterY == b.CenterY && Seq(a.Stops, b.Stops),
             (NodeDataBinding a, NodeDataBinding b) => a.DatasetId == b.DatasetId && Equal(a.Binding, b.Binding) && Equal(a.Match, b.Match),
             (DataBinding a, DataBinding b) =>
                 a.Operation == b.Operation && a.ExpectedType == b.ExpectedType && Seq(a.Path, b.Path),
