@@ -706,11 +706,12 @@ test('scenario transition graph uses authored events and real previews, and prin
   await graph.locator('.transition-card-title').filter({hasText:'Каталог'}).click();
   await expect(graph.locator('.transition-action-details')).toContainText('Город засыпает');
   await graph.locator('.transition-edge-label').filter({hasText:'Сохранить заказ'}).click();
-  await expect(graph.locator('.transition-action-details')).toContainText('If');
+  await expect(graph.locator('.transition-action-details')).toContainText('Если');
   await graph.getByLabel('Баланс').selectOption('transitions');
   await expect(graph.locator('.transition-graph-card')).toHaveCount(3);
   await page.emulateMedia({media:'print'});
-  await page.pdf({path:testInfo.outputPath('transition-graph.pdf'),printBackground:true,preferCSSPageSize:true});
+  const pdf=await page.pdf({path:testInfo.outputPath('transition-graph.pdf'),printBackground:true,preferCSSPageSize:true});
+  expect((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)??[]).length).toBe(1);
   await page.screenshot({path:testInfo.outputPath('transition-graph-print.png'),fullPage:true});
   await page.emulateMedia({media:'screen'});
   await page.screenshot({path:testInfo.outputPath('transition-graph.png'),fullPage:true});

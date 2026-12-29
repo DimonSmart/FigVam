@@ -40,18 +40,18 @@ export interface GraphLayout {
   edges:{id:string;paths:string[];label:{x:number;y:number;width:number;height:number;lines:string[]}}[];
 }
 let layoutEngine:Promise<ELK>|undefined;
-export async function layoutTransitionGraph(graph:TransitionGraph,preset:GraphPreset,measure:(value:string)=>number):Promise<GraphLayout>{
+export async function layoutTransitionGraph(graph:TransitionGraph,preset:GraphPreset,measure:(value:string)=>number,entryId?:string):Promise<GraphLayout>{
   const style=graphPresets[preset],padding=10;
   const nodes=graph.nodes.map(({screen})=>{
     const pw=style.previewWidth, ph=style.previewHeight;
     const scale=Math.min(pw/Math.max(1,screen.dimensions.width),ph/Math.max(1,screen.dimensions.height));
     const previewWidth=Math.max(1,screen.dimensions.width*scale),previewHeight=Math.max(1,screen.dimensions.height*scale);
-    const width=pw+padding*2, title=wrapGraphText(screen.label,width-padding*2,measure,2);
+    const width=pw+padding*2, title=wrapGraphText((screen.id===entryId?'▶ ':'')+(screen.name||screen.label),width-padding*2,measure,3);
     return {id:screen.id,width,height:padding*2+previewHeight+title.length*graphLineHeight+24,previewWidth,previewHeight,title};
   });
   const labels=new Map(graph.edges.map(edge=>{
     const lines=wrapGraphText(graphEdgeText(edge),style.labelWidth,measure);
-    return [edge.id,{lines,width:Math.max(36,...lines.map(measure))+16,height:lines.length*graphLineHeight+12}];
+    return [edge.id,{lines,width:Math.ceil(Math.max(36,...lines.map(measure)))+20,height:lines.length*graphLineHeight+14}];
   }));
   const edges:ElkExtendedEdge[]=graph.edges.map(edge=>({id:edge.id,sources:[edge.source],targets:[edge.target],labels:[{id:edge.id+':label',text:labels.get(edge.id)!.lines.join('\n'),width:labels.get(edge.id)!.width,height:labels.get(edge.id)!.height}]}));
   const elk=await (layoutEngine??=import('elkjs/lib/elk.bundled.js').then(module=>new module.default()));
@@ -61,7 +61,7 @@ export async function layoutTransitionGraph(graph:TransitionGraph,preset:GraphPr
     'elk.spacing.edgeLabel':'12','elk.spacing.labelNode':'12','elk.layered.spacing.edgeNodeBetweenLayers':'24',
     'elk.layered.edgeLabels.sideSelection':'SMART_DOWN','elk.padding':'[top=20,left=20,bottom=20,right=20]',
     'elk.separateConnectedComponents':'true'
-  },children:nodes.map(({id,width,height})=>({id,width,height})),edges};
+  },children:nodes.map(({id,width,height})=>({id,width,height,...(id===entryId?{layoutOptions:{'elk.layered.layering.layerConstraint':'FIRST'}}:{})})),edges};
   const result=await elk.layout(input);
     return {
       width:result.width??0,height:result.height??0,

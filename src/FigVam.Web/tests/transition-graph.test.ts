@@ -38,9 +38,10 @@ describe('authored transition graph',()=>{
     scenarios.push(scenario('S0','self',navigate('S0')),scenario('S0','overlay',{type:'openOverlay',screenId:'S1'}));
     const graph=projectTransitionGraph(screens,scenarios,new Map(scenarios.map(s=>[s.nodeId,'Click long label for '+s.nodeId])));
     for(const preset of ['screens','balanced','transitions'] as const){
-      const layout=await layoutTransitionGraph(graph,preset,measure);
+      const layout=await layoutTransitionGraph(graph,preset,measure,'S0');
       expect(layout.edges).toHaveLength(graph.edges.length);
       expect(layout.nodes).toHaveLength(screens.length);
+      expect(layout.nodes.find(node=>node.id==='S0')!.x).toBe(Math.min(...layout.nodes.map(node=>node.x)));
       for(const edge of layout.edges){
         expect(edge.paths.length).toBeGreaterThan(0);
         const box=edge.label;
@@ -48,6 +49,11 @@ describe('authored transition graph',()=>{
         for(const node of layout.nodes){
           expect(box.x+box.width<=node.x+1||node.x+node.width<=box.x+1||
             box.y+box.height<=node.y+1||node.y+node.height<=box.y+1).toBe(true);
+        }
+        for(const other of layout.edges.filter(item=>item.id!==edge.id)){
+          const label=other.label;
+          expect(box.x+box.width<=label.x+1||label.x+label.width<=box.x+1||
+            box.y+box.height<=label.y+1||label.y+label.height<=box.y+1).toBe(true);
         }
       }
     }

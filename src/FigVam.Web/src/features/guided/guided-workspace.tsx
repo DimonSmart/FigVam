@@ -148,7 +148,7 @@ function StepEditor({step,index,screens,replace,remove,move,first,last,actions,r
   </tr>;
 }
 
-export function GuidedWorkspace({documentId,revision,active,editable,actions}:{documentId:string;revision:number;active:boolean;editable:boolean;actions:GuidedActions}){
+export function GuidedWorkspace({documentId,revision,active,editable,actions,title}:{documentId:string;revision:number;active:boolean;editable:boolean;actions:GuidedActions;title?:string}){
   const [showGraph,setShowGraph]=useState(false);
   const playbackKey=settingsKey(documentId);
   const [settings,setSettings]=useState(()=>readPlayback(playbackKey));
@@ -315,7 +315,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions}:{d
         </table>}
       {editable&&<div className="guided-list-toolbar"><Button disabled={checking||loading||!screens.length} onClick={newScenario}>
         <Plus size={16} aria-hidden="true"/>{translate(" Новый сценарий")}</Button></div>}
-      </div>{showGraph&&active&&<TransitionGraphView actions={actions} revision={revision}/>}</div>
+      </div>{showGraph&&active&&<TransitionGraphView actions={actions} revision={revision} title={title} startScreenId={items[0]?.startScreenId}/>}</div>
     </>}
     {draft&&<section className="guided-form guided-open" aria-label={translate("Редактор сценария")}>
       <header className="guided-open-heading">

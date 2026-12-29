@@ -616,4 +616,6 @@ export const messages: Readonly<Record<string,string>> = {
   "No local actions": "Нет локальных действий",
   "Select a screen or transition to inspect actions.": "Выберите экран или переход для просмотра действий.",
   "Open in editor": "Открыть в редакторе",
+  "Demonstration start": "Начало демонстрации",
+  "First screen": "Первый экран",
 };

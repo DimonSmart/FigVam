@@ -2697,4 +2697,6 @@ export const messages: Readonly<Record<string,string>> = {
   "Select a screen or transition to inspect actions.": "Select a screen or transition to inspect actions.",
   "Else": "Else",
   "Open in editor": "Open in editor",
+  "Demonstration start": "Demonstration start",
+  "First screen": "First screen",
 };

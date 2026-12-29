@@ -7,6 +7,7 @@ import { createCommandRetrySlot } from '../../app/command-retry-slot';
 import type { ApiClient } from '../../api/api-client';
 import type { createDocumentQueries } from '../../api/document-queries';
 import { requiredRecord, array, page } from '../../api/decode';
+import { layerDisplayName } from '../../core/layer-caption';
 import { readScenario } from '../interactions/scenario-codec';
 import { projectTransitionGraph } from './transition-graph-model';
 import { createComponentVisualLoader, mountStaticScreen } from '../../canvas/component-visual';
@@ -74,7 +75,7 @@ export function createGuidedDocumentController(options:Options):GuidedActions&{d
     const sources=[...new Set(scenarios.map(scenario=>scenario.screenId))];
     for(let i=0;i<sources.length;i+=3){
       const nodes=await Promise.all(sources.slice(i,i+3).map(screen=>readGuideNodes(screen,signal)));
-      for(const node of nodes.flat())names.set(node.id,node.name||node.kind);
+      for(const node of nodes.flat()){const caption=layerDisplayName(node);names.set(node.id,caption.source==='missing'?node.kind:caption.text);}
     }
     return projectTransitionGraph(screens,scenarios,names);
   }

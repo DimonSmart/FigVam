@@ -3171,4 +3171,6 @@ export const messages: Readonly<Record<string,string>> = {
   "No local actions": "No hay acciones locales",
   "Select a screen or transition to inspect actions.": "Seleccione una pantalla o transición para inspeccionar las acciones.",
   "Open in editor": "Abrir en el editor",
+  "Demonstration start": "Inicio de la demostración",
+  "First screen": "Primera pantalla",
 };

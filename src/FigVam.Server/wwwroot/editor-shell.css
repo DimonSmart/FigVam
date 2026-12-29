@@ -2445,7 +2445,7 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .design-inspector-severity.suggestion { color:var(--ui-accent); }
 
 /* Scenario map chrome. Authored screen DOM remains isolated from these rules. */
-.guided-catalog-layout.with-transition-graph { display:grid; grid-template-columns:minmax(200px, 1fr) minmax(0, 3fr); gap:18px; align-items:start; }
+.guided-catalog-layout.with-transition-graph { display:grid; grid-template-columns:minmax(190px, 260px) minmax(0, 1fr); gap:18px; align-items:start; }
 .guided-catalog-pane { min-width:0; }
 .transition-graph { min-width:0; --graph-stroke:var(--ui-muted); --graph-overlay:#8a63bf; font:12px/16px system-ui,sans-serif; }
 .transition-graph-toolbar { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-bottom:8px; }
@@ -2453,7 +2453,7 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .transition-graph-toolbar label { display:flex; align-items:center; gap:4px; }
 .transition-zoom { display:flex; gap:4px; align-items:center; }
 .transition-graph-description { margin:5px 0; color:var(--ui-muted); }
-.transition-graph-scroll { width:100%; min-width:0; height:clamp(280px,56dvh,780px); overflow:auto; background:var(--ui-muted-surface); border:1px solid var(--ui-border); border-radius:6px; }
+.transition-graph-scroll { width:100%; min-width:0; height:clamp(280px,66dvh,900px); overflow:auto; background:var(--ui-muted-surface); border:1px solid var(--ui-border); border-radius:6px; }
 .transition-graph-size { position:relative; }
 .transition-graph-world { position:absolute; top:0; left:0; transform-origin:top left; }
 .transition-graph-routes { position:absolute; top:0; left:0; overflow:visible; pointer-events:none; }
@@ -2462,14 +2462,15 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .transition-graph-routes g[data-selected=true] { stroke:var(--ui-accent); stroke-width:3; }
 .transition-graph-card { position:absolute; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; gap:4px; padding:10px; background:var(--ui-surface); border:1px solid var(--ui-border); border-radius:6px; }
 .transition-graph-card[data-overlay=true] { border-color:var(--graph-overlay); }
+.transition-graph-card[data-entry=true] { border-color:var(--ui-accent); }
 .transition-graph-card[data-selected=true] { outline:2px solid var(--ui-accent); }
-.app-shell button.transition-card-title { border:0; padding:0; background:transparent; color:inherit; font:12px/16px system-ui,sans-serif; white-space:pre-line; text-align:center; }
+.app-shell button.transition-card-title { min-height:0; border:0; padding:0; background:transparent; color:inherit; font:12px/16px system-ui,sans-serif; white-space:pre; text-align:center; }
 .transition-card-meta { display:flex; gap:6px; justify-content:center; align-items:center; color:var(--ui-muted); white-space:nowrap; font-size:10px; line-height:16px; }
 .transition-thumbnail { position:relative; overflow:hidden; background:white; outline:1px solid var(--ui-border); flex:none; }
 .transition-thumbnail-host { position:absolute; top:0; left:0; transform-origin:top left; }
 .transition-thumbnail > small { position:absolute; inset:auto 0 0; background:#fff; color:#333; text-align:center; padding:2px; }
 .transition-thumbnail > .transition-preview-warning { inset:2px 2px auto auto; border-radius:50%; width:14px; background:#feca58; }
-.app-shell button.transition-edge-label { position:absolute; box-sizing:border-box; padding:6px 8px; white-space:pre-line; font:12px/16px system-ui,sans-serif; text-align:center; border:1px solid var(--ui-border); border-radius:5px; background:var(--ui-surface); color:var(--ui-text); }
+.app-shell button.transition-edge-label { min-height:0; position:absolute; box-sizing:border-box; padding:6px 8px; white-space:pre; font:12px/16px system-ui,sans-serif; text-align:center; border:1px solid var(--ui-border); border-radius:5px; background:var(--ui-surface); color:var(--ui-text); }
 .app-shell button.transition-edge-label[data-overlay=true] { border-color:var(--graph-overlay); }
 .app-shell button.transition-edge-label[aria-pressed=true] { outline:2px solid var(--ui-accent); }
 .transition-graph-details { max-height:220px; overflow:auto; margin:8px 0; padding:8px; border:1px solid var(--ui-border); border-radius:6px; }
@@ -2479,8 +2480,11 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .transition-print-title { display:none; }
 @media (max-width:900px) { .guided-catalog-layout.with-transition-graph { display:flex; flex-direction:column; } .guided-catalog-layout.with-transition-graph > * { width:100%; } }
 @media print {
+  :root:has(.transition-graph),body:has(.transition-graph) { background:white!important; height:auto!important; min-height:0!important; max-height:none!important; overflow:visible!important; margin:0!important; padding:0!important; }
+  body:has(.transition-graph[data-paper=A4]) { page:graphA4; }
+  body:has(.transition-graph[data-paper=A3]) { page:graphA3; }
   body:has(.transition-graph) :is(.transition-graph-toolbar,.transition-graph-description,.transition-graph-details) { display:none!important; }
-  body:has(.transition-graph) :has(.transition-graph) { display:block!important; overflow:visible!important; height:auto!important; min-height:0!important; max-height:none!important; padding:0!important; margin:0!important; border:0!important; }
+  body:has(.transition-graph) :has(.transition-graph) { display:block!important; overflow:visible!important; height:auto!important; min-height:0!important; max-height:none!important; padding:0!important; margin:0!important; border:0!important; background:white!important; }
   body:has(.transition-graph) :has(.transition-graph) > :not(:has(.transition-graph)):not(.transition-graph) { display:none!important; }
   .transition-graph { --ui-surface:white; --ui-text:#161b22; --ui-muted:#444; --ui-border:#bbc2cb; --graph-overlay:#6d459d; color:#161b22; background:white; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
   .transition-print-title { display:block; font-size:14px; margin:0 0 8px; }
@@ -2492,3 +2496,6 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 }
 
 }
+
+@page graphA4 { size:A4 landscape; margin:10mm; }
+@page graphA3 { size:A3 landscape; margin:10mm; }

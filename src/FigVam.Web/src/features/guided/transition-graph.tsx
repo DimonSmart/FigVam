@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { t } from '../../i18n/language';
+import { clearComponentVisual } from '../../canvas/component-visual';
 import { Button } from '../../ui/Button';
 import type { GuideScreen, GuidedActions } from './guided-workspace';
 import { graphEdgeText, graphFont, layoutTransitionGraph, type GraphLayout, type GraphPreset } from './transition-graph-layout';
@@ -32,9 +33,9 @@ function ScreenThumbnail({screen,width,height,actions,force,onState}:{screen:Gui
         setState(next);onState(screen.id,next);
       }
     }).catch(()=>{
-      if(!controller.signal.aborted){host.replaceChildren();setState('error');onState(screen.id,'error');}
+      if(!controller.signal.aborted){clearComponentVisual(host);setState('error');onState(screen.id,'error');}
     });
-    return()=>{controller.abort();host.replaceChildren();};
+    return()=>{controller.abort();clearComponentVisual(host);};
   },[load,screen,actions,onState]);
   const scale=Math.min(width/screen.dimensions.width,height/screen.dimensions.height);
   return <div className="transition-thumbnail" style={{width,height}} data-preview-state={state}>
@@ -51,7 +52,7 @@ function ActionDetails({items}:{items:GraphAction[]}){
     <small>{t('Action')} {item.path}</small>
   </li>)}</ul>;
 }
-export function TransitionGraphView({actions,revision}:{actions:GuidedActions;revision:number}){
+export function TransitionGraphView({actions,revision,title,startScreenId}:{actions:GuidedActions;revision:number;title?:string;startScreenId?:string}){
   const [graph,setGraph]=useState<TransitionGraph|null>(null),[layout,setLayout]=useState<GraphLayout|null>(null);
   const [preset,setPreset]=useState<GraphPreset>('balanced'),[zoom,setZoom]=useState(1),[error,setError]=useState('');
   const [selection,setSelection]=useState<Selection|null>(null),[printAll,setPrintAll]=useState(false),[paper,setPaper]=useState<'A4'|'A3'>('A4');
@@ -66,17 +67,19 @@ export function TransitionGraphView({actions,revision}:{actions:GuidedActions;re
     });
     return()=>{abort.abort();actions.disposeGraph();};
   },[actions,revision]);
+  const guideEntry=graph?.nodes.some(node=>node.screen.id===startScreenId)?startScreenId:undefined;
+  const entryId=guideEntry??graph?.nodes[0]?.screen.id;
   useEffect(()=>{
     let current=true;
     if(!graph?.nodes.length)return;
     setError('');
     const context=document.createElement('canvas').getContext('2d');
     if(context)context.font=graphFont;
-    void layoutTransitionGraph(graph,preset,value=>context?.measureText(value).width??value.length*7).then(result=>{
+    void layoutTransitionGraph(graph,preset,value=>context?.measureText(value).width??value.length*7,entryId).then(result=>{
       if(current)setLayout(result);
     }).catch(()=>{if(current)setError(t('Could not lay out transitions'));});
     return()=>{current=false;};
-  },[graph,preset]);
+  },[graph,preset,entryId]);
   function fit(){
     if(!scroll.current||!layout)return;
     const width=scroll.current.clientWidth-16,height=scroll.current.clientHeight-16;
@@ -96,8 +99,7 @@ export function TransitionGraphView({actions,revision}:{actions:GuidedActions;re
   const chosenNode=selection?.kind==='screen'?graph?.nodes.find(node=>node.screen.id===selection.id):undefined;
   const chosenEdge=selection?.kind==='edge'?graph?.edges.find(edge=>edge.id===selection.id):undefined;
   const graphStyle={'--graph-print-scale':printScale} as CSSProperties;
-  return <section className="transition-graph" aria-label={t('Transition graph')} style={graphStyle}>
-    <style>{'@media print { @page { size: '+paper+' landscape; margin: 10mm; }}'}</style>
+  return <section className="transition-graph" aria-label={t('Transition graph')} style={graphStyle} data-paper={paper}>
     <div className="transition-graph-toolbar">
       <strong>{t('Transition graph')}</strong>
       <label>{t('Balance')} <select value={preset} onChange={event=>setPreset(event.currentTarget.value as GraphPreset)}>
@@ -111,13 +113,13 @@ export function TransitionGraphView({actions,revision}:{actions:GuidedActions;re
       <label>{t('Paper')} <select value={paper} onChange={event=>setPaper(event.currentTarget.value==='A3'?'A3':'A4')}>{(['A4','A3'] as const).map(size=><option key={size}>{size}</option>)}</select></label>
       <Button disabled={!layout||!!error||printAll&&!finished} onClick={print}>{!finished&&printAll?t('Preparing previews…'):t('Print')}</Button>
     </div>
-    <p className="transition-graph-description">{t('Authored navigation and overlays. Demonstration steps are not routes.')}</p>
+    <p className="transition-graph-description">{t('Authored navigation and overlays. Demonstration steps are not routes.')} {entryId&&' ▶ '+t(guideEntry?'Demonstration start':'First screen')}</p>
     {printAll&&finished&&<p role="status" className="transition-graph-description">{failed?t('{0} previews unavailable; print includes marked placeholders.',failed):t('Previews prepared. Select Print to open print preview.')}</p>}
     {layout&&printScale<.6&&<p role="status" className="transition-graph-description">{t('Print fit {0}%: choose larger paper or a more compact balance for legibility.',Math.round(printScale*100))}</p>}
     {error&&<p role="alert">{error}</p>}
     {!graph&&!error&&<p>{t('Loading transition graph…')}</p>}
     {graph&&!graph.nodes.length&&<p>{t('No screens')}</p>}
-    {graph&&layout&&<><h2 className="transition-print-title">{t('Transition graph')} · {graph.nodes.length} {t('Screens')} · {graph.edges.length} {t('Routes')}</h2>
+    {graph&&layout&&<><h2 className="transition-print-title">{title?title+' · ':''}{t('Transition graph')} · {graph.nodes.length} {t('Screens')} · {graph.edges.length} {t('Routes')}{entryId&&' · ▶ '+t(guideEntry?'Demonstration start':'First screen')}</h2>
       <div ref={scroll} className="transition-graph-scroll" tabIndex={0} aria-label={t('Transition graph canvas')}>
         <div className="transition-graph-size" style={{width:layout.width*zoom,height:layout.height*zoom}}>
           <div className="transition-graph-world" style={{width:layout.width,height:layout.height,transform:'scale('+zoom+')'}}>
@@ -133,8 +135,8 @@ export function TransitionGraphView({actions,revision}:{actions:GuidedActions;re
             {layout.nodes.map(node=>{
               const data=graph.nodes.find(item=>item.screen.id===node.id)!;
               return <article className="transition-graph-card" key={node.id} data-screen-id={node.id} data-overlay={data.overlay}
-                data-selected={selection?.id===node.id} style={{left:node.x,top:node.y,width:node.width,height:node.height}}>
-                <button className="transition-card-title" aria-pressed={selection?.id===node.id} title={data.screen.label}
+                data-selected={selection?.id===node.id} data-entry={node.id===entryId} style={{left:node.x,top:node.y,width:node.width,height:node.height}}>
+                <button className="transition-card-title" aria-pressed={selection?.id===node.id} title={data.screen.label+(node.id===entryId?' · '+t(guideEntry?'Demonstration start':'First screen'):'')}
                   onClick={()=>setSelection({kind:'screen',id:node.id})}>{node.title.join('\n')}</button>
                 <ScreenThumbnail screen={data.screen} actions={actions} width={node.previewWidth} height={node.previewHeight} force={printAll} onState={onState}/>
                 <div className="transition-card-meta">{data.overlay&&<span>{t('Overlay')}</span>}<span>{t('{0} local actions',data.local.length)}</span></div>

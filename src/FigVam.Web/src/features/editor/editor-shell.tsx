@@ -575,7 +575,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
         </div>
       </section>
       {assetContext&&<GuidedWorkspace key={assetContext.scope} documentId={assetContext.documentId} revision={assetContext.revision}
-        actions={shell.guided} active={mode==='guided'} editable={canEdit}/>}
+        actions={shell.guided} active={mode==='guided'} editable={canEdit} title={state.title}/>}
       <section id="dataset-workspace" className="dataset-workspace" role="tabpanel" aria-labelledby="document-mode-datasets" hidden={mode!=='datasets'}><views.datasets.Component/></section>
       <SettingsWorkspace active={mode==='settings'} selected={settingsSection} select={shell.settingsSection.publish} views={views}
         assetContext={assetContext} canEdit={canEdit}/>
