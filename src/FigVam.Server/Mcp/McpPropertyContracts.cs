@@ -165,6 +165,63 @@ internal static class McpPropertyContracts
         return schema;
     }
 
+    private static JsonObject KindSchema<T>(string kind)
+    {
+        var schema = Schema<T>();
+        var properties = schema["properties"]!.AsObject();
+        properties["kind"] = new JsonObject { ["const"] = kind };
+        if (!schema["required"]!.AsArray().Any(v => v!.GetValue<string>() == "kind"))
+            schema["required"]!.AsArray().Add("kind");
+        return schema;
+    }
+
+    private static JsonObject CompactPaintSchema()
+    {
+        var solid = KindSchema<McpSolidPaintInput>("solid");
+        solid["properties"]!["color"] = Choice(ColorSchema(), new JsonObject { ["type"] = "null" });
+        var linear = KindSchema<McpLinearPaintInput>("linear");
+        var radial = KindSchema<McpRadialPaintInput>("radial");
+        var image = KindSchema<McpImagePaintInput>("image");
+        var stop = Schema<McpPaintStopInput>();
+        stop["properties"]!["color"] = Choice(ColorSchema(), new JsonObject { ["type"] = "null" });
+        stop["properties"]!["position"]!["minimum"] = 0;
+        stop["properties"]!["position"]!["maximum"] = 1;
+        foreach (var paint in new[] { linear, radial })
+            paint["properties"]!["stops"] = new JsonObject { ["type"] = "array", ["minItems"] = 2,
+                ["maxItems"] = AppearanceValidation.MaxLayers, ["items"] = stop.DeepClone() };
+        image["properties"]!["fit"] = new JsonObject { ["type"] = "string", ["enum"] =
+            new JsonArray("Cover", "Contain", "Stretch"), ["default"] = "Cover" };
+        foreach (var (paint, names) in new[] { (radial, new[] { "centerX", "centerY" }), (image, new[] { "focalX", "focalY" }) })
+            foreach (var name in names)
+            {
+                paint["properties"]![name]!["minimum"] = 0;
+                paint["properties"]![name]!["maximum"] = 1;
+            }
+        return Choice(solid, linear, radial, image);
+    }
+
+    private static JsonObject LayersSchema(JsonObject[] alternatives)
+    {
+        foreach (var item in alternatives)
+        {
+            item["properties"]!["id"] = Schema<Guid>();
+            item["properties"]!["enabled"] = new JsonObject { ["type"] = "boolean", ["default"] = true };
+        }
+        return new JsonObject { ["type"] = "array", ["maxItems"] = AppearanceValidation.MaxLayers, ["items"] = Choice(alternatives) };
+    }
+
+    private static JsonObject CompactFillsSchema() => LayersSchema(
+        [.. CompactPaintSchema()["anyOf"]!.AsArray().Select(p => p!.DeepClone().AsObject()), ReferenceSchema<McpTokenReferenceInput>()]);
+
+    private static JsonObject CompactEffectsSchema()
+    {
+        var shadow = KindSchema<McpShadowEffectInput>("shadow");
+        shadow["properties"]!["color"] = ColorSchema();
+        var reference = KindSchema<McpShadowEffectReferenceInput>("shadow");
+        var blur = KindSchema<McpBlurEffectInput>("blur");
+        return LayersSchema([shadow, reference, blur]);
+    }
+
     internal static JsonObject CompactTokenLiteral(TokenType type, TokenCategory? category = null)
     {
         var schema = type switch
@@ -175,6 +232,7 @@ internal static class McpPropertyContracts
             TokenType.FontWeight => Schema<int>(),
             TokenType.Typography => FlatTypography(),
             TokenType.Shadow => ShadowTokenSchema(),
+            TokenType.Fill => CompactPaintSchema(),
             _ => throw new ArgumentOutOfRangeException(nameof(type))
         };
         if (type == TokenType.FontFamily)
@@ -188,6 +246,8 @@ internal static class McpPropertyContracts
 
     internal static JsonObject CanonicalTokenLiteral(TokenType type, TokenCategory? category = null)
     {
+        if (type == TokenType.Fill)
+            return WithTag(Schema<FillValue>(), "fill", required: true);
         if (type == TokenType.Color)
         {
             var schema = RgbaSchema(tagged: true);
@@ -307,6 +367,8 @@ internal static class McpPropertyContracts
         NodePropertyType.Shadow => ShadowSchema(),
         NodePropertyType.LinearGradient => GradientSchema(),
             NodePropertyType.Path => PathSchema(),
+            NodePropertyType.Fills => CompactFillsSchema(),
+            NodePropertyType.Effects => CompactEffectsSchema(),
         _ => throw new ArgumentOutOfRangeException(nameof(definition))
     };
 
@@ -329,6 +391,8 @@ internal static class McpPropertyContracts
             NodePropertyType.Shadow => ShadowSchema(),
             NodePropertyType.LinearGradient => GradientSchema(),
             NodePropertyType.Path => PathSchema(),
+            NodePropertyType.Fills => Choice(CompactFillsSchema(), WithTag(Schema<NodeFillsValue>(), "fills", required: true)),
+            NodePropertyType.Effects => Choice(CompactEffectsSchema(), WithTag(Schema<NodeEffectsValue>(), "effects", required: true)),
             _ => throw new ArgumentOutOfRangeException(nameof(definition))
         };
 

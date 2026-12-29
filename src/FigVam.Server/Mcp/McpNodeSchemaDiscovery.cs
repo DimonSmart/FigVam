@@ -53,7 +53,7 @@ internal static class McpNodeSchemaDiscovery
     }
 
     private static bool Complex(NodePropertyDefinition property) =>
-        property.Type is NodePropertyType.Color or NodePropertyType.Shadow or NodePropertyType.LinearGradient or NodePropertyType.Path;
+        property.Type is NodePropertyType.Color or NodePropertyType.Shadow or NodePropertyType.LinearGradient or NodePropertyType.Path or NodePropertyType.Fills or NodePropertyType.Effects;
 
     internal static JsonObject Describe(IReadOnlyList<NodeKindDefinition> definitions,
         IReadOnlyList<ControlTemplateContract>? templates, string detail, string[]? fields,

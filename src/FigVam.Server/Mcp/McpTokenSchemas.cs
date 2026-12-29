@@ -17,6 +17,7 @@ internal static class McpTokenSchemas
         object example = type switch
         {
             TokenType.Color => "#2563EB",
+            TokenType.Fill => new { kind = "solid", color = "#2563EB" },
             TokenType.Shadow => new { offsetX = 0, offsetY = 4, blurRadius = 8, spreadRadius = 0, color = "#00000026" },
             TokenType.Spacing => new { expression = "literal", value = new { type = "spacing", value = 8 } },
             TokenType.Geometry => 8,
@@ -33,6 +34,7 @@ internal static class McpTokenSchemas
             description = type switch
             {
                 TokenType.Color => "Reusable RGBA color.",
+                TokenType.Fill => "Reusable themed paint: solid color, linear or radial gradient, or image asset.",
                 TokenType.Shadow => "Reusable single drop shadow with themed geometry and literal RGBA color or nested Color token reference.",
                 TokenType.Spacing => "Legacy spacing token; prefer Dimension with category Spacing.",
                 TokenType.Geometry => "Legacy nonnegative corner radius.",
@@ -107,7 +109,7 @@ internal static class McpTokenSchemas
                 if (name == "letterSpacing") field["default"] = 0;
             }
         }
-        else if (type is TokenType.Color or TokenType.Shadow)
+        else if (type is TokenType.Color or TokenType.Shadow or TokenType.Fill)
             response["canonicalValueSchema"] = McpPropertyContracts.CanonicalTokenLiteral(type);
         else
         {
