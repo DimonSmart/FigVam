@@ -143,7 +143,7 @@ function ValueEditor(p:EditorProps){
     case 'rich-text':{
       const rows=rawArray(raw);
       const update=(i:number,j:number,next:RawValue,kind:EditKind)=>onEdit(replace(raw,i,replace(rows[i]??null,j,next)),kind);
-      if(!Array.isArray(raw))return <div><label>{spec.label}<textarea {...propsFor(p)} value={rawText(raw)} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/></label>
+      if(!Array.isArray(raw))return <div><label>{spec.label}<textarea {...propsFor(p)} aria-label={spec.label} value={rawText(raw)} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/></label>
         <Button disabled={p.disabled} onClick={()=>onEdit([[rawText(raw),null,null,null,'','','']],'discrete')}>{translate("Format text")}</Button></div>;
       return <div>{rows.map((row,i)=>{const [content,bold,italic,underline,size,color,token]=rawArray(row);return <fieldset key={i} disabled={p.disabled}>
         <textarea aria-label={spec.label+' '+(i+1)} value={rawText(content)} onChange={e=>update(i,0,e.currentTarget.value,'input')} onBlur={e=>update(i,0,e.currentTarget.value,'commit')}/>
