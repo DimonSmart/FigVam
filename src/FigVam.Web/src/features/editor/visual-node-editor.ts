@@ -5,8 +5,9 @@ import { borderNumber, isBorderProperty } from '../../ui/border-editor';
 import { resolveStyleSample, resolveStyleField, expandStyleFields, type DesignStyle } from '../styles/style-values';
 import { anchor, automaticParent, positioned, planConstraintChange, type ConstraintField } from '../../canvas/parent-constraints';
 import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
-import { prepareNodeOperation, type Command, type Body, type NodeEdit } from './node-command';
-import { createDocumentCommand, classifyCommandFailure, type DocumentCommandOperation } from '../../api/document-commands';
+import type { Body, NodeEdit } from './node-command';
+import { createNodeEditQueue, canEdit, sameRaw, draft, scopeKey, retryable, operationStatus, type Context, type Target, type Draft, type Automatic, type Operation } from './node-edit-queue';
+import { createDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 import { toApiNodeProperties } from '../../api/command-value-contracts';
 import type { components } from '../../api/schema.generated';
 type ComponentDefinition=components['schemas']['ComponentDefinition'];
@@ -22,21 +23,13 @@ import type { ComponentInspectorProps } from './component-instance-inspector';
 import type { CommonField } from './visual-editor-views';
 import { proportionalSize, inheritedLock, selectionRoots } from '../../canvas/visual-geometry';
 import type { CanvasModel, CanvasNode, CanvasKind, NodeProperties, PropertyDefinitions } from '../../canvas/canvas-model';
-import type { NodePropertyValue, ResolvableValue, Theme } from '../../core/tokens/token-model';
+import type { NodePropertyValue, ResolvableValue } from '../../core/tokens/token-model';
 import type { RawValue, PropertyModel, ControlDefinition } from '../../ui/property-control-contract';
 
-interface Context {usageTarget?:import('../components/catalog').Usage|null;authoringRoot?:string|null;authoringVariant?:string|null;documentId:string|null;documentRole:string|null;revision:number|null;screen:string|null;variantId:string|null;selection?:{id:string;name?:string|null;kind:string}|null;selectedIds?:readonly string[];selectionIntent:number;navigationEpoch:number;token:string|null;theme:Theme}
-interface Target extends Context {documentId:string;screen:string;revision:number;nodeId:string}
 interface Model extends PropertyModel {baseProperties?:ReadonlyMap<string,NodeProperties>;styles?:ReadonlyMap<string,DesignStyle>;authoringDefinition?:ComponentDefinition;nodes:ReadonlyMap<string,CanvasNode>;kinds:ReadonlyMap<string,CanvasKind & {kind:string}>;overridden?:ReadonlyMap<string,ReadonlySet<string>>}
-interface CommandSelection {intent:number;nodeIds:readonly string[]}
 interface Options {openDataset?(id:string):void;openPlayground?:ComponentInspectorProps['openPlayground'];findComponentUsages?(id:string,mode?:import('../components/catalog').UsageMode):void;createSelectionComponent?():void;decorateAuthoring?(ids:readonly string[],slots:readonly {id:string;name:string}[]):void;decorateInstanceSlot?(nodeId:string|null,name:string|null,regions:readonly {left:number;top:number;width:number;height:number}[]):void;selectAuthoringVariant?(id:string|null,name:string):void;models:ReturnType<typeof createPropertyFieldModels>;request:ApiClient;getContext():Context;readModel():Promise<Model>;getCanvasModel():CanvasModel|null;canGroup?():boolean;synchronize(revision:number,isCurrent:()=>boolean):Promise<boolean>;selectCommandResult(nodeIds:readonly string[]):void;closeInaccessibleDocument(status:number):void;previewProperties?(target:Target,properties:NodeProperties):void;onDrawingToolsChanged?(kinds:readonly string[]):void;removeSelection?():void;openTemplate?(rootId:string,sample?:number):void}
-interface Draft {linkedSize?:boolean;values:Map<string,RawValue>;error:string;status:string;coordinateParentId?:string}
 interface Palette extends Draft {kind:string;parent:string|null|undefined;selectionId?:string}
 interface Field extends ValueField {signature:string;valueSignature?:string;hasValue?:boolean;lastRaw?:RawValue}
-interface EditValue {raw:RawValue;value:NodePropertyValue;changes?:NodeEdit[]}
-interface Automatic {common:boolean;target:Target;fields:Map<string,EditValue>;due:number;rejected:boolean}
-interface Operation {completion?:Promise<void>;key:string;command:Command|'component-authoring';state:'ready'|'pending'|'uncertain'|'sync';mutation?:DocumentCommandOperation;draft:Draft;documentId:string;screen:string;selection?:CommandSelection;body:Body & {commandId:string};auto?:boolean;sent:Map<string,EditValue>;canvas?:boolean;settlePreview?:((confirmed:boolean)=>void)|null}
-const retryable=(op:Operation|undefined)=>op?.state==='uncertain'||op?.state==='sync';
 interface GeometryCommand {nodeId:string;expectedParentId:string;expectedRevision:number;properties:NodeProperties}
 function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefined{
   if(!value)return undefined;
@@ -44,34 +37,29 @@ function propertyValue(value:ResolvableValue|undefined):NodePropertyValue|undefi
   return undefined;
 }
 function definitionValue(value:unknown):unknown{return value&&typeof value==='object'&&'value' in value?value.value:undefined;}
-import { createNodeValueSpec, createValueField, styleReferenceChoices, propertyLabel, shadowPreset, gradientPreset, type ValueField, type EditKind } from '../../ui/property-value';
+import { createNodeValueSpec, createValueField, styleReferenceChoices, shadowPreset, gradientPreset, type ValueField, type EditKind } from '../../ui/property-value';
 import { inspectorGroups, inspectorSections, instanceInspectorFields } from '../../ui/inspector-schema';
 import { createPropertyFieldModels, type FieldPresentation } from '../../ui/property-layout';
 
-const canEdit = (role:string|null) => role === 'Owner' || role === 'Editor';
-const sameRaw = (left:RawValue|undefined, right:RawValue|undefined) => JSON.stringify(left) === JSON.stringify(right);
-const draft=():Draft=>({values:new Map<string,RawValue>(),error:'',status:''});
 const paletteDraft=():Palette=>({...draft(),kind:'',parent:null});
-const scopeKey = (context:Context) => context.documentId && context.screen && Number.isSafeInteger(context.revision) ?
-  `${context.documentId}:${context.screen}` : null;
-
 export function createVisualNodeEditor({
   models, request, getContext, readModel, getCanvasModel, synchronize, selectCommandResult, closeInaccessibleDocument, previewProperties = () => {}, onDrawingToolsChanged = () => {}, removeSelection, openTemplate, selectAuthoringVariant, decorateAuthoring, decorateInstanceSlot, createSelectionComponent, findComponentUsages, openPlayground, openDataset
 }:Options) {
   let optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   const textStyledFields = new Set<string>(typographyProperties);
   const borderStyledFields = new Set(['borderColor', 'borderWidth', 'cornerRadius', 'borderPattern', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft']);
-  const operations=new Map<string,Operation>(),paletteDrafts=new Map<string,Palette>(),inspectorDrafts=new Map<string,Draft>(),canvasDrafts=new Map<string,Draft>();
+  const paletteDrafts=new Map<string,Palette>(),inspectorDrafts=new Map<string,Draft>(),canvasDrafts=new Map<string,Draft>();
   let context:Context=getContext(),model:Model|null=null,modelKey:string|null=null,resolvedModelKey:string|null=null,modelScope:string|null=null,loadedKey:string|undefined,loadError='',queued=false;
   let palette:Palette|undefined,inspector:Draft|undefined,node:CanvasNode|undefined,paletteFields=new Map<string,Field>(),paletteOptionalFields=new Map<string,Field>(),inspectorFields=new Map<string,Field>();
   let paletteControlKey:string|null=null,inspectorControlKey:string|null|undefined=null;
   let loadingFocus:{id:string;key:string|undefined}|null=null;
-  const automatic=new Map<Draft,Automatic>();
   let commonFields:CommonField[]=[],commonKey='';
   let commonInstances:{key:string;restricted:boolean;controller:AbortController}|undefined;
   let nodeClipboard:{documentId:string;nodeIds:string[];revision:number}|null=null;
   let appearanceClipboard:{documentId:string;properties:AppearanceClipboard}|null=null;
-  let applyTimer:ReturnType<typeof setTimeout>|undefined;
+  const queue=createNodeEditQueue({request,getContext,prepareAutomatic,synchronize,selectCommandResult,closeInaccessibleDocument,
+    previewProperties,isModelReady:()=>resolvedModelKey===modelKey,updateControls,render,refresh});
+  const { finishApply, cancelField, planApply }=queue;
 
   // Each entry owns a captured target and validated snapshots, not DOM references.
   // New input remains editable while a previous snapshot awaits acknowledgement.
@@ -87,35 +75,17 @@ export function createVisualNodeEditor({
   }
   function scheduleApply(state:Draft,name:string,field:ValueField|undefined,immediate=false,previewOnly=false) {
     if(!node)return;
-    let entry=automatic.get(state);
-    if (!entry) {
-      const current = getContext();
+    let target=queue.getAutomatic(state)?.target;
+    if(!target){
+      const current=getContext();
       if(!current.documentId||!current.screen||current.revision===null)return;
-      entry={common:(current.selectedIds?.length??0)>1,target:{...current,documentId:current.documentId,screen:current.screen,revision:current.revision,nodeId:node.id},fields:new Map(),due:0,rejected:false};
-      automatic.set(state, entry);
+      target={...current,documentId:current.documentId,screen:current.screen,revision:current.revision,nodeId:node.id};
     }
-    const result = field?.validate(false);
-    const value=propertyValue(result?.value);
-    if(field&&state.values.has(name)&&value!==undefined&&!result?.error){
-      const changes=entry.common&&model?commonPropertyEdit(model,entry.target.selectedIds??[],name,value):undefined;
-      entry.fields.set(name,{raw:field.read(),value,changes});
-    }else entry.fields.delete(name);
-    entry.rejected = false;
-    if(!entry.common)previewProperties(entry.target, Object.fromEntries([...entry.fields].map(([key, item]) => [key, item.value])));
-    entry.due = previewOnly ? Infinity : Date.now() + (immediate ? 0 : 500);
-    planApply();
-  }
-
-  function planApply() {
-    clearTimeout(applyTimer);
-    const current = getContext();
-    if (!current.documentId || !canEdit(current.documentRole)) return;
-    const ready = [...automatic.entries()].filter(([, entry]) =>
-      entry.fields.size && Number.isFinite(entry.due) && !entry.rejected && entry.target.token === current.token &&
-      entry.target.documentId === current.documentId &&
-      ![...operations.values()].some(op => op.documentId === entry.target.documentId));
-    if (!ready.length) return;
-    applyTimer = setTimeout(pumpApply, Math.max(0, Math.min(...ready.map(([, entry]) => entry.due)) - Date.now()));
+    const result=field?.validate(false),value=propertyValue(result?.value);
+    const edit=field&&state.values.has(name)&&value!==undefined&&!result?.error
+      ? {raw:field.read(),value,changes:(target.selectedIds?.length??0)>1&&model?commonPropertyEdit(model,target.selectedIds??[],name,value):undefined}
+      : undefined;
+    queue.schedule(state,target,name,edit,immediate,previewOnly);
   }
 
   function commonEdits(entry:Automatic):NodeEdit[] {
@@ -132,67 +102,35 @@ export function createVisualNodeEditor({
     return [...merged.values()];
   }
 
-  function pumpApply() {
-    const current = getContext();
-    if (!current.documentId || !canEdit(current.documentRole)) return;
-    for (const [state, entry] of automatic) {
-      const target = entry.target;
-      if (!entry.fields.size || entry.rejected || entry.due > Date.now() || target.token !== current.token ||
-          [...operations.values()].some(op => op.documentId === target.documentId)) continue;
-      if (current.documentId !== target.documentId) continue;
-      const sent = new Map(entry.fields);
-      const properties = Object.fromEntries([...sent].map(([name, item]) => [name, item.value]));
-      if(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].some(name=>Object.hasOwn(properties,name))){
-        const drawing=gridEditModel(),selected=drawing?.nodes.get(target.nodeId);
-        if(current.documentId!==target.documentId||!drawing||drawing.revision!==current.revision||!selected||!gridPlacementFits(drawing,selected,properties)){
-          entry.rejected=true;state.error=translate("Недопустимая область Grid или устаревшая геометрия.");updateControls();continue;
-        }
+  function prepareAutomatic(state:Draft,entry:Automatic,current:Context):Operation|{error:string}|null {
+    const target=entry.target;
+    const sent = new Map(entry.fields);
+    const properties = Object.fromEntries([...sent].map(([name, item]) => [name, item.value]));
+    if(['gridRow','gridColumn','gridRowSpan','gridColumnSpan'].some(name=>Object.hasOwn(properties,name))){
+      const drawing=gridEditModel(),selected=drawing?.nodes.get(target.nodeId);
+      if(current.documentId!==target.documentId||!drawing||drawing.revision!==current.revision||!selected||!gridPlacementFits(drawing,selected,properties)){
+        return { error: translate("Недопустимая область Grid или устаревшая геометрия.") };
       }
-      const expectedRevision = Number.isSafeInteger(current.revision)
-        ? current.revision : target.revision;
-      const body = target.variantId
-        ? { screenId: target.screen, variantId: target.variantId, nodeId: target.nodeId, expectedRevision, properties }
-        : { nodeId: target.nodeId, properties, expectedParentId: Object.hasOwn(properties, 'x') || Object.hasOwn(properties, 'y') ? state.coordinateParentId : undefined };
-      const key=scopeKey(target);if(!key)continue;
-      const changes:NodeEdit[]=entry.common?commonEdits(entry):[{action:'set',nodeId:target.nodeId,properties}];
-      if(!changes.length||changes.length>128){
-        entry.rejected=true;state.error=translate("Изменение несовместимо с ограничениями выбранных элементов.");updateControls();continue;
-      }
-      let translated:NodeEdit[]|null=entry.common?changes:null;
-      if(target.authoringRoot){
-        const sameComponent=current.authoringRoot===target.authoringRoot&&current.authoringVariant===target.authoringVariant;
-        translated=sameComponent?authoringEdits(changes,current):null;
-      }
-      if(target.authoringRoot&&!translated){entry.rejected=true;state.error=translate("Изменение не разрешено в этом варианте или контекст компонента изменился.");updateControls();continue;}
-      const op:Operation= { key, command: translated?'edit-nodes':target.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
-        state: 'ready', draft: state, documentId: target.documentId, screen: target.screen,
-        body: { commandId: crypto.randomUUID(), ...body,...(translated?{expectedRevision,operations:translated}:{}) }, auto: true, sent };
-      operations.set(key, op);
-      send(op);
     }
-    // A new edit or completed operation will wake blocked entries; do not spin.
-  }
-
-  function cancelField(state:Draft,name:string,baseline:RawValue):RawValue {
-    const sent=[...operations.values()].find(op=>op.auto&&op.draft===state)?.sent.get(name);
-    const queued=automatic.get(state)?.fields;
-    if(sent){
-      state.values.set(name,sent.raw);
-      queued?.set(name,sent);
-      return sent.raw;
+    const expectedRevision = Number.isSafeInteger(current.revision)
+      ? current.revision : target.revision;
+    const body = target.variantId
+      ? { screenId: target.screen, variantId: target.variantId, nodeId: target.nodeId, expectedRevision, properties }
+      : { nodeId: target.nodeId, properties, expectedParentId: Object.hasOwn(properties, 'x') || Object.hasOwn(properties, 'y') ? state.coordinateParentId : undefined };
+    const key=scopeKey(target);if(!key)return null;
+    const changes:NodeEdit[]=entry.common?commonEdits(entry):[{action:'set',nodeId:target.nodeId,properties}];
+    if(!changes.length||changes.length>128){
+      return { error: translate("Изменение несовместимо с ограничениями выбранных элементов.") };
     }
-    state.values.delete(name);
-    queued?.delete(name);
-    return baseline;
-  }
-
-  function finishApply(state:Draft|undefined){
-    if(!state)return;
-    const entry=automatic.get(state);
-    if (!entry || entry.rejected) return;
-    if (entry.due === Infinity) return;
-    entry.due = 0;
-    planApply();
+    let translated:NodeEdit[]|null=entry.common?changes:null;
+    if(target.authoringRoot){
+      const sameComponent=current.authoringRoot===target.authoringRoot&&current.authoringVariant===target.authoringVariant;
+      translated=sameComponent?authoringEdits(changes,current):null;
+    }
+    if(target.authoringRoot&&!translated){return { error: translate("Изменение не разрешено в этом варианте или контекст компонента изменился.") };}
+    return { key, command: translated?'edit-nodes':target.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
+      state: 'ready', draft: state, documentId: target.documentId, screen: target.screen,
+      body: { commandId: crypto.randomUUID(), ...body,...(translated?{expectedRevision,operations:translated}:{}) }, auto: true, sent };
   }
 
   function refresh() {
@@ -388,7 +326,7 @@ export function createVisualNodeEditor({
             if(canEdit(current.documentRole)&&begin('remove-node-properties',{
               nodeId:node.id,properties:[name],expectedRevision:current.revision
             },state)){
-              automatic.get(state)?.fields.delete(name);
+              queue.dropFields(state,name);
               state.values.delete(name);
               field.write(field.readBaseline());
               field.lastRaw=field.read();
@@ -399,14 +337,11 @@ export function createVisualNodeEditor({
           // Browsers emit both input and change, including a delayed change on blur.
           // A no-op must not clear the last acknowledgement or requeue saved values.
           if (automaticField && sameRaw(field.lastRaw, raw)) {
-            const entry=automatic.get(state);
-            if(discrete&&entry?.fields.has(name)){
-              entry.due=0;planApply();
-            }
+            if(discrete)queue.commitField(state,name);
             return;
           }
           field.lastRaw = raw;
-          const inFlight = [...operations.values()].find(op => op.auto && op.draft === state)?.sent.has(name);
+          const inFlight = queue.findAutomatic(state)?.sent.has(name);
           if (sameRaw(field.readBaseline(), raw) && !inFlight && !((name === 'shadow' || name === 'innerShadow' || name === 'linearGradient') && !field.hasValue && state.values.has(name))) state.values.delete(name);
           else state.values.set(name, raw);
           if (state === inspector && (name === 'x' || name === 'y')) {
@@ -422,8 +357,7 @@ export function createVisualNodeEditor({
             }
             if((name==='width'||name==='height')&&isFixedAxis('width')&&isFixedAxis('height')&&node?.properties.aspectRatioLocked?.type==='boolean'&&node.properties.aspectRatioLocked.value&&model){
               state.linkedSize=true;
-              const pending=automatic.get(state);
-              pending?.fields.delete('width');pending?.fields.delete('height');
+              queue.dropFields(state,'width','height');
               const otherName=name==='width'?'height':'width',other=inspectorFields.get(otherName),defs=model.kinds.get(node.kind)?.properties;
               const visual=getCanvasModel()?.nodes.get(node.id);
               const width=node.properties.width??visual?.properties.width??defs?.width?.defaultValue,height=node.properties.height??visual?.properties.height??defs?.height?.defaultValue;
@@ -465,7 +399,7 @@ export function createVisualNodeEditor({
           if(event.nativeEvent.isComposing||!(event.target instanceof Element))return;
           if(event.key==='Enter'&&event.target.matches('input:not([type=search])')){event.preventDefault();finishApply(state);}
           if(event.key==='Escape'&&event.target.matches('input, textarea')&&!event.target.closest('.token-value-popover, .editor-color-popup')){
-            const op=[...operations.values()].find(item=>item.auto&&item.draft===state);
+            const op=queue.findAutomatic(state);
             const names=state.linkedSize&&(name==='width'||name==='height')?['width','height']:[name];
             if(names.every(key=>sameRaw(state.values.get(key),op?.sent.get(key)?.raw)))return;
             for(const key of names){
@@ -476,7 +410,7 @@ export function createVisualNodeEditor({
               control.validate();
             }
             if(names.length===2&&!op?.sent.has(name))state.linkedSize=false;
-            const pending=automatic.get(state);if(pending)previewProperties(pending.target,Object.fromEntries([...pending.fields].map(([key,item])=>[key,item.value])));
+            queue.previewDraft(state);
             state.error='';updateControls();planApply();
           }
         };
@@ -507,7 +441,7 @@ export function createVisualNodeEditor({
           const inherited=active&&context.variantId&&values?.[name]!==undefined&&!overridden&&!state?.values.has(name);
           entry[name==='linearGradient'?'gradient':'shadow']={active,toggle:!state||inherited?undefined:()=>{
             const current=getContext();
-            if(!node||!model||!canEdit(current.documentRole)||operations.has(scopeKey(current)??'')||resolvedModelKey!==modelKey)return;
+            if(!node||!model||!canEdit(current.documentRole)||Boolean(queue.getOperation(scopeKey(current)??''))||resolvedModelKey!==modelKey)return;
             if(!active){
               const preset=createNodeValueSpec(name,controlDefinition,model,name==='linearGradient'?gradientPreset:shadowPreset,prefix).initial;
               state.values.set(name,preset);render();scheduleApply(state,name,inspectorFields.get(name),true);
@@ -592,7 +526,7 @@ export function createVisualNodeEditor({
 
   function updateControls() {
     if (!context) return;
-    const op = operations.get(scopeKey(context)??'');
+    const op = queue.getOperation(scopeKey(context)??'');
     const adding = op?.command === 'add-node',
       editing = ['set-node-properties', 'set-screen-variant-properties', 'remove-screen-variant-override', 'remove-node-properties', 'component-authoring','edit-nodes'].includes(op?.command??'') && !op?.canvas;
     const canvas = canvasDrafts.get(scopeKey(context)??'');
@@ -609,7 +543,7 @@ export function createVisualNodeEditor({
     const optionalReady = [...paletteOptionalFields].every(([name, field]) =>
       !palette?.values.has(name) || field.validate(false).value !== undefined);
     addDisabled=paletteBlocked||!validParent||!requiredReady||!optionalReady;
-    const autoEntry = inspector?automatic.get(inspector):undefined;
+    const autoEntry = inspector?queue.getAutomatic(inspector):undefined;
     models.canvasFeedback.publish({error:canvas?.error||'',status:op?.canvas?operationStatus(op,translate("Сохранение геометрии…")):canvas?.status||'',retryHidden:!editable||!op?.canvas||!retryable(op),retry:()=>retryOperation(false)});
     const defaults = model?.kinds.get(palette?.kind??'')?.properties;
     const geometry = ['width', 'height', 'x', 'y'].map(name => definitionValue(defaults?.[name]?.defaultValue));
@@ -642,7 +576,7 @@ export function createVisualNodeEditor({
       node:componentNode,instanceOnly:!!context.variantId,openDefinition:openTemplate,openPlayground,findUsages:findComponentUsages,authoringRoot:context.authoringRoot,authoringVariant:context.authoringVariant,selectVariant:selectAuthoringVariant,decorate:decorateAuthoring,decorateInstanceSlot,selectLayer:id=>selectCommandResult([id]),nodes:model.nodes,kinds:model.kinds,properties:model.kinds.get(componentNode.kind)?.properties??{},tokens:model.tokens,assets:model.assets,styles:model.styles,theme:context.theme,
       documentId:context.documentId,revision:context.revision,request,blocked:blocked||!!context.variantId||inheritedLock(model,componentNode.id),
       apply:operations=>editBatch(operations,context.revision!),
-      submit:mutation=>{if([...automatic.values()].some(entry=>entry.target.documentId===context.documentId&&entry.fields.size))return false;
+      submit:mutation=>{if(queue.hasAutomatic(context.documentId))return false;
         const target=inspector??(context.authoringRoot?draft():undefined);
         return begin('component-authoring',{nodeId:componentNode.id,expectedRevision:context.revision},target,null,mutation);}
     }:undefined;
@@ -658,10 +592,6 @@ export function createVisualNodeEditor({
     publishCommonProperties(!editable||Boolean(op&&!op.auto));
     publishVisualActions(blocked);
     onDrawingToolsChanged(!hidden&&!formHidden&&!paletteBlocked?kinds:[]);
-  }
-
-  function operationStatus(op:Operation|undefined,pending:string) {
-    return op?.state==='sync'?translate("Команда подтверждена. Повторите обновление."):op?.state === 'uncertain' ? translate("Подтверждение не получено. Повторите ту же команду.") : pending;
   }
 
   function readProperties(fields:ReadonlyMap<string,Field>,names:Iterable<string>):NodeProperties|null{
@@ -720,10 +650,8 @@ export function createVisualNodeEditor({
     submitPalette();return true;
   }
   function resetInspector(){
-    if (!inspector || operations.has(scopeKey(getContext())??'') || !canEdit(getContext().documentRole)) return;
-    const entry = (inspector?automatic.get(inspector):undefined);
-    if (entry&&!entry.common) previewProperties(entry.target, {});
-    automatic.delete(inspector);
+    if (!inspector || Boolean(queue.getOperation(scopeKey(getContext())??'')) || !canEdit(getContext().documentRole)) return;
+    queue.resetDraft(inspector);
     inspector.values.clear();
     inspector.linkedSize=false;
     commonKey='';
@@ -733,11 +661,7 @@ export function createVisualNodeEditor({
     requestAnimationFrame(()=>document.getElementById('visual-properties')?.querySelector<HTMLElement>('input, select, textarea')?.focus());
   }
   function retryLoad(){load(modelKey);updateControls();}
-  function retryOperation(inspectorRetry:boolean){
-    const op=operations.get(scopeKey(getContext())??'');
-    if(op&&retryable(op)&&canEdit(getContext().documentRole))send(op);
-    else if(inspectorRetry&&inspector){const entry=automatic.get(inspector);if(entry?.rejected){entry.rejected=false;finishApply(inspector);}}
-  }
+  function retryOperation(inspectorRetry:boolean){queue.retry(inspectorRetry?inspector:undefined);}
 
   function begin(command:Operation['command'],body:Body,state:Draft|undefined,canvas:((confirmed:boolean)=>void)|null=null,mutation?:DocumentCommandOperation,selectCreated=false, selectIds?:readonly string[]) {
     const current = getContext(), key = scopeKey(current);
@@ -745,7 +669,7 @@ export function createVisualNodeEditor({
         command!=='set-screen-variant-properties'&&command!=='remove-screen-variant-override')return false;
     if(current.authoringRoot&&command==='remove-node-properties'&&Array.isArray(body.properties)&&(current.authoringVariant||body.properties.some(name=>!!boundParameter(body.nodeId,name))))return false;
     if(!state||!key||!current.documentId||!current.screen||scopeKey(context)!==key || context.revision !== current.revision ||
-      context.selection?.id !== current.selection?.id || context.authoringRoot!==current.authoringRoot || context.authoringVariant!==current.authoringVariant || operations.has(key) ||
+      context.selection?.id !== current.selection?.id || context.authoringRoot!==current.authoringRoot || context.authoringVariant!==current.authoringVariant || Boolean(queue.getOperation(key)) ||
       resolvedModelKey !== modelKey) return false;
     const group = body.operations?.find(item => item.action === 'group' || item.action === 'duplicate-group');
     const ungroup = body.operations?.find(item => item.action === 'ungroup');
@@ -760,99 +684,14 @@ export function createVisualNodeEditor({
       selection: nodeIds.length ? { intent: current.selectionIntent, nodeIds } : undefined,
       body: { commandId: mutation?.commandId??crypto.randomUUID(), ...body },
       canvas: Boolean(canvas), settlePreview: canvas };
-    operations.set(key, op);
-    send(op);
+    queue.enqueue(op);
     return true;
-  }
-
-  function send(op:Operation) {
-    if(op.state!=='pending')op.completion=executeOperation(op);
-  }
-  async function executeOperation(op:Operation) {
-    const { token, navigationEpoch } = getContext(), adding = op.command === 'add-node';
-    const visible = (view: Context) => view.documentId === op.documentId && view.navigationEpoch === navigationEpoch && view.token === token;
-    const current = () => {
-      const view = getContext();
-      return operations.get(op.key) === op && view.token === token &&
-        (op.auto || visible(view) && canEdit(view.documentRole));
-    };
-    op.state = 'pending';
-    op.draft.error = op.draft.status = '';
-    updateControls();
-    let confirmed = false;
-    try {
-      if(!op.mutation){
-        try{if(op.command==='component-authoring')throw new Error('Missing component command');op.mutation=prepareNodeOperation({...op,command:op.command});}
-        catch(error){operations.delete(op.key);op.draft.error=errorMessage(error);const entry=automatic.get(op.draft);if(entry)entry.rejected=true;return;}
-      }
-      const outcome=await op.mutation.execute({request,isCurrent:current,
-        validate:ack=>{if(op.command==='component-authoring')return;if(op.command==='edit-nodes' ? ack.revision!==Number(op.body.expectedRevision)+1 : ack.nodeId!==op.body.nodeId)throw new TypeError(translate("Некорректное подтверждение элемента"));},
-        synchronize:async ack=>{
-          const view=getContext();
-          const activeDocument=visible(view)&&canEdit(view.documentRole);
-          const activeSync=()=>current()&&visible(getContext());
-          return !op.auto||activeDocument?synchronize(ack.revision,op.auto?activeSync:current):true;
-        }});
-      if(operations.get(op.key)!==op)return;
-      if(outcome.kind==='rejected'||outcome.kind==='conflict')throw outcome.error;
-      if(outcome.kind!=='confirmed'){op.state='uncertain';return;}
-      confirmed=true;
-      if(outcome.synchronization!=='synced'){op.state='sync';return;}
-      const result=outcome.confirmation;
-      const selection = current() ? op.selection : undefined;
-      operations.delete(op.key);
-      const view = getContext();
-      if (selection && view.screen === op.screen && view.selectionIntent === selection.intent)
-        selectCommandResult(selection.nodeIds);
-      if (op.command === 'remove-node-properties' || op.command === 'remove-screen-variant-override') {
-        const removed=Array.isArray(op.body.properties)?op.body.properties:op.body.property?[op.body.property]:[];
-        for(const property of removed)op.draft.values.delete(property);
-      } else if (op.auto) {
-        const entry = automatic.get(op.draft);
-        for (const [name, item] of op.sent) {
-          if (sameRaw(op.draft.values.get(name), item.raw)) op.draft.values.delete(name);
-          if (entry && sameRaw(entry.fields.get(name)?.raw, item.raw)) entry.fields.delete(name);
-        }
-        if (!op.draft.values.has('x') && !op.draft.values.has('y')) op.draft.coordinateParentId = undefined;
-        if (entry) {
-          if (!entry.common&&visible(view)) previewProperties(entry.target, Object.fromEntries([...entry.fields].map(([key, item]) => [key, item.value])));
-          entry.target.revision = result.revision;
-        }
-        if(!op.draft.values.has('width')&&!op.draft.values.has('height'))op.draft.linkedSize=false;
-        if (!op.draft.values.size) automatic.delete(op.draft);
-      } else {
-        op.draft.values.clear();
-        op.draft.coordinateParentId = undefined;
-      }
-      op.draft.status = adding ? translate("Элемент добавлен.") : op.canvas ? translate("Геометрия сохранена.") : translate("Свойства сохранены.");
-      if (visible(view) && scopeKey(view) === op.key && (!op.auto || resolvedModelKey === modelKey)) render();
-    } catch (error) {
-      if (!(error instanceof ApiError) || classifyCommandFailure(error,current())==='uncertain') op.state = 'uncertain';
-      else {
-        operations.delete(op.key);
-        if (error.code === 'DOCUMENT_NOT_FOUND') {
-          if(visible(getContext()))closeInaccessibleDocument(error.status);
-          return;
-        }
-        const property = error.property ? `${propertyLabel(error.property)} · ` : '';
-        const conversionError = error.code?.startsWith('FRAME_CONVERSION_');
-        op.draft.error = property + (conversionError ? error.message : error.detail || error.message);
-        if (op.auto && automatic.has(op.draft)) {
-          const entry=automatic.get(op.draft);if(entry){entry.rejected=true;if(!entry.common&&visible(getContext()))previewProperties(entry.target,{});}
-        }
-      }
-    } finally {
-      op.settlePreview?.(confirmed);
-      op.settlePreview = null;
-      refresh();
-      planApply();
-    }
   }
 
   function editGeometry(body:GeometryCommand,settlePreview:(confirmed:boolean)=>void) {
     const current = getContext(), key = scopeKey(current);
     if (!key || !canEdit(current.documentRole) || current.revision !== body.expectedRevision ||
-      current.selection?.id !== body.nodeId || operations.has(key)) return false;
+      current.selection?.id !== body.nodeId || Boolean(queue.getOperation(key))) return false;
     if(current.authoringRoot)return editBatch([{action:'set',nodeId:body.nodeId,expectedParentId:body.expectedParentId,properties:body.properties}],body.expectedRevision,settlePreview);
     if (!canvasDrafts.has(key)) canvasDrafts.set(key, draft());
     return begin(current.variantId ? 'set-screen-variant-properties' : 'set-node-properties',
@@ -926,7 +765,7 @@ export function createVisualNodeEditor({
               return;
             }
             lastRaw=raw;
-            const inFlight=[...operations.values()].some(op=>op.auto&&op.draft===state&&op.sent.has(name));
+            const inFlight=Boolean(queue.findAutomatic(state)?.sent.has(name));
             if(!mixed&&!inFlight&&sameRaw(raw,spec.initial))state.values.delete(name);
             else state.values.set(name,raw);
             state.error=state.status='';
@@ -987,7 +826,7 @@ export function createVisualNodeEditor({
   function pasteNodes(drawing:CanvasModel,ids:readonly string[],duplicate:boolean){
     const current=getContext(),key=scopeKey(current);
     if(!key||!current.documentId||!canEdit(current.documentRole)||current.variantId||current.authoringRoot||current.revision!==drawing.revision||
-      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0))return;
+      queue.hasAutomatic(current.documentId))return;
     const roots=duplicate?copyableRoots(drawing,ids):nodeClipboard?.documentId===current.documentId?nodeClipboard.nodeIds:[];
     const parent=copyTarget(drawing,duplicate?roots:ids,duplicate);
     if(!roots.length||!parent||inheritedLock(drawing,parent))return;
@@ -1087,7 +926,7 @@ export function createVisualNodeEditor({
     if(current.variantId!==context.variantId||current.variantId&&operations.some(op=>
       (op.action!=='set'&&op.action!=='remove')||op.screenId!==current.screen||op.variantId!==current.variantId))return false;
     const translated=authoringEdits(operations,current);if(!translated)return false;operations=translated;
-    if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||[...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0))return false;
+    if(!key||!canEdit(current.documentRole)||current.revision!==expectedRevision||operations.length===0||operations.length>128||!current.screen||queue.hasAutomatic(current.documentId))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
     return begin('edit-nodes',{nodeId:current.selection?.id??current.screen,expectedRevision,operations},canvasDrafts.get(key),settle);
   }
@@ -1095,7 +934,7 @@ export function createVisualNodeEditor({
   function editLibraryContract(edit:components['schemas']['ComponentContractEdit'],expectedRevision:number):boolean {
     const current=getContext(),key=scopeKey(current);
     if(!key||!current.documentId||!current.screen||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||current.authoringVariant||
-      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0))return false;
+      queue.hasAutomatic(current.documentId))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
     return begin('edit-nodes',{nodeId:current.selection?.id??current.screen,expectedRevision,operations:[{action:'edit-component-contract',nodeId:edit.definitionId,componentEdit:edit}]},canvasDrafts.get(key),()=>{});
   }
@@ -1103,7 +942,7 @@ export function createVisualNodeEditor({
   function insertComponent(definitionId:string,placement:ComponentPlacement,expectedRevision:number):boolean {
     const current=getContext(),key=scopeKey(current);
     if(!key||!current.documentId||!canEdit(current.documentRole)||current.revision!==expectedRevision||current.variantId||current.authoringVariant||
-      [...automatic.values()].some(entry=>entry.target.documentId===current.documentId&&entry.fields.size>0))return false;
+      queue.hasAutomatic(current.documentId))return false;
     if(!canvasDrafts.has(key))canvasDrafts.set(key,draft());
     if(current.authoringRoot){let n=model?.nodes.get(placement.parentId);const seen=new Set<string>();while(n&&n.id!==current.authoringRoot&&!seen.has(n.id)){seen.add(n.id);n=model?.nodes.get(n.parentId);}if(n?.id!==current.authoringRoot)return false;}
     const nodeId=crypto.randomUUID();
@@ -1114,38 +953,14 @@ export function createVisualNodeEditor({
   function hasDirtyDraft(){
     const {documentId}=getContext();
     return [...inspectorDrafts].some(([key,state])=>key.startsWith(documentId+':')&&state.values.size>0)||
-      [...operations.values()].some(op=>op.documentId===documentId&&op.auto);
-  }
-
-  async function flushDrafts(){
-    const origin=getContext();
-    while(hasDirtyDraft()){
-      const current=getContext();
-      if(current.documentId!==origin.documentId||current.navigationEpoch!==origin.navigationEpoch||
-        current.token!==origin.token||!canEdit(current.documentRole))return 'stale';
-      const operation=[...operations.values()].find(op=>op.documentId===current.documentId);
-      if(operation){
-        if(operation.state!=='pending'||!operation.completion)return operation.state;
-        await operation.completion;
-        continue;
-      }
-      const ready=[...automatic.values()].filter(entry=>entry.target.documentId===current.documentId&&
-        entry.target.token===current.token&&!entry.rejected&&entry.fields.size&&Number.isFinite(entry.due));
-      if(!ready.length)return 'unsaved';
-      for(const entry of ready)entry.due=0;
-      pumpApply();
-      if(![...operations.values()].some(op=>op.documentId===current.documentId))return 'unsaved';
-    }
-    return 'saved';
+      queue.hasDirtyOperation(documentId);
   }
 
   return {
-    hasDirtyDraft,flushDrafts,
+    hasDirtyDraft,flushDrafts:()=>queue.flushDrafts(hasDirtyDraft),
     refresh, editGeometry, editBatch, addFromToolbar, insertImage, insertComponent, editLibraryContract,
-    get editPending() { return operations.has(scopeKey(getContext())??''); },
+    get editPending() { return Boolean(queue.getOperation(scopeKey(getContext())??'')); },
     clearDocument(id:string) {
-      clearTimeout(applyTimer);
-      applyTimer = undefined;
       if (context.documentId === id) {
         model = null; modelKey = modelScope = resolvedModelKey = null; loadedKey = undefined;
         palette = undefined; inspector = undefined; node = undefined;
@@ -1153,13 +968,11 @@ export function createVisualNodeEditor({
         paletteControlKey = inspectorControlKey = null; commonFields = []; commonKey = '';
         optionalOpen = false; optionalHidden = true;
       }
-      for (const op of operations.values()) if (op.documentId === id) op.settlePreview = null;
-      for(const [state,entry] of automatic)if(entry.target.documentId===id)automatic.delete(state);
-      for(const map of [operations,paletteDrafts,inspectorDrafts,canvasDrafts])for(const key of map.keys())if(key.startsWith(id+':'))map.delete(key);
+      for(const map of [paletteDrafts,inspectorDrafts,canvasDrafts])for(const key of map.keys())if(key.startsWith(id+':'))map.delete(key);
       if(nodeClipboard?.documentId===id)nodeClipboard=null;
       if(appearanceClipboard?.documentId===id)appearanceClipboard=null;
-      planApply();
+      queue.clearDocument(id);
     },
-    clear() { clearTimeout(applyTimer); automatic.clear(); operations.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); nodeClipboard=null; appearanceClipboard=null; }
+    clear() { queue.clear(); paletteDrafts.clear(); inspectorDrafts.clear(); canvasDrafts.clear(); nodeClipboard=null; appearanceClipboard=null; }
   };
 }
