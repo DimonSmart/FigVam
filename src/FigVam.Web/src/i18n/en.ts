@@ -1,5 +1,19 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Поиск и замена": "Find and replace",
+  "Закрыть поиск": "Close search",
+  "Искать": "Find",
+  "Все поля": "All fields",
+  "Учитывать регистр": "Match case",
+  "Заменить на": "Replace with",
+  "Заменить все ({0})": "Replace all ({0})",
+  "Совпадений: {0} · Доступно для замены: {1}": "Matches: {0} · Replaceable: {1}",
+  "Заменить в элементе": "Replace in element",
+  "Изменено элементов: {0}": "Elements changed: {0}",
+  "Результат устарел. Повторите поиск.": "Results are stale. Search again.",
+  "Некорректный результат поиска": "Invalid search result",
+  "Сначала завершите редактирование.": "Finish editing first.",
+
   "Дублировать элементы": "Duplicate elements",
   "Копировать элементы": "Copy elements",
   "Вставить элементы": "Paste elements",

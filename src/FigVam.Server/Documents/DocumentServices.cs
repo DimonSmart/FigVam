@@ -48,6 +48,7 @@ public static class DocumentServices
         builder.Services.AddSingleton<IDocumentVersionReader, DocumentVersionReader>();
         builder.Services.AddSingleton<IDocumentPresence>(services => new DocumentPresence(
             services.GetRequiredService<IDocumentAuthorization>(), TimeProvider.System, TimeSpan.FromMinutes(1)));
+        builder.Services.AddSingleton<DocumentSearchQuery>();
         builder.Services.AddSingleton<DocumentStructureQueries>();
         builder.Services.AddSingleton<IDocumentStructureQueries>(services => services.GetRequiredService<DocumentStructureQueries>());
         builder.Services.AddSingleton<DocumentStyleQueries>();

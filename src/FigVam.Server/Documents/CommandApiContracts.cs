@@ -64,6 +64,18 @@ public sealed class SetNodePropertiesRequest
     public long? ExpectedRevision { get; init; }
 }
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class ReplaceDocumentTextRequest
+{
+    public required Guid CommandId { get; init; }
+    public required string Query { get; init; }
+    public required string Replacement { get; init; }
+    public string Field { get; init; } = "text";
+    public bool CaseSensitive { get; init; }
+    public Guid? NodeId { get; init; }
+    public required long ExpectedRevision { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class CopyNodesRequest
 {
     public required Guid CommandId { get; init; }

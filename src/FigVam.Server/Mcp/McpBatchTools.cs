@@ -432,6 +432,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         RegisterStandalone<RemoveDatasetConnectorCommand, RemoveDatasetConnectorArguments>("remove_dataset_connector", "Dataset", "Remove a connector while preserving the fixture.", true, StandaloneRevision.Required, [], ["get_dataset"]);
         RegisterStandalone<SetDocumentCoverCommand, SetDocumentCoverArguments>("set_document_cover", "Document", "Set or replace the document cover with an existing image asset; explicit null clears it.", true, StandaloneRevision.Required, [], ["list_assets"]);
         RegisterStandalone<SaveDocumentCommand, SaveVersionArguments>("save_version", "Document", "Save a named immutable version of the document.", true, StandaloneRevision.None, ["versionId"], []);
+        RegisterStandalone<ReplaceDocumentTextCommand, ReplaceDocumentTextArguments>("replace_document_text", "Document", "Replace literal text or node names after inspecting search results.", true, StandaloneRevision.Required, [], ["search_nodes"]);
         RegisterStandalone<CopyNodesCommand, CopyNodesArguments>("copy_nodes", "Layout", "Copy authored node subtrees inside one document, optionally from a saved revision.", true, StandaloneRevision.Required, ["nodeId"], ["get_node"]);
         RegisterStandalone<GroupEditCommand, GroupNodesArguments>("group_nodes", "Layout", "Atomically group sibling nodes into a structural Group in all screen variants. The new node ID may be supplied or generated. Supply an optional name to name the group in the same operation; omit it or pass null for the default Group name.", true, StandaloneRevision.Required, ["nodeId"], []);
         RegisterStandalone<GroupEditCommand, UngroupNodesArguments>("ungroup_nodes", "Layout", "Atomically remove one Group level and preserve its children's transforms.", true, StandaloneRevision.Required, ["nodeId"], []);
@@ -548,6 +549,16 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public RenameNodeArguments() { }
         public required Guid NodeId { get; init; }
         public required string Name { get; init; }
+    }
+
+    private sealed class ReplaceDocumentTextArguments
+    {
+        public ReplaceDocumentTextArguments() { }
+        public required string Query { get; init; }
+        public required string Replacement { get; init; }
+        public string Field { get; init; } = "text";
+        public bool CaseSensitive { get; init; }
+        public Guid? NodeId { get; init; }
     }
 
     private sealed class CopyNodesArguments

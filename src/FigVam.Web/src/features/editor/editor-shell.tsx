@@ -31,8 +31,9 @@ import { TextInput } from '../../ui/Inputs';
 import { SizeEditor, SizeNumberField, screenSizePresets, sizeSummary } from '../../ui/SizeEditor';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
+import { DocumentSearchPanel, type SearchActions } from './document-search';
 import { inlineRenameEvents } from '../../ui/inline-rename';
-import { History, Pencil, Download, Info, X, ChevronDown, ArrowLeft, CircleAlert, Check, Link2, Unlink2, Circle, Square, Trash2 } from 'lucide-react';
+import { History, Pencil, Download, Info, Search, X, ChevronDown, ArrowLeft, CircleAlert, Check, Link2, Unlink2, Circle, Square, Trash2 } from 'lucide-react';
 
 const libraryTabs=[['styles',translate("Стили")],['tokens',translate("Токены")],['images',translate("Изображения")],['fonts',translate("Шрифты")]] as const;
 type LibraryTab=typeof libraryTabs[number][0];
@@ -40,6 +41,7 @@ export type DocumentMode = 'editor' | 'library' | 'datasets' | 'guided' | 'setti
 const documentModes = [['editor',translate("Редактор")],['library',translate("Библиотека")],['datasets',translate("Датасеты")],['guided',translate("Сценарии")],['settings',translate("Настройки")]] as const;
 interface ShellActions {
   guided:GuidedActions;
+  documentSearch:SearchActions;
   previewChrome:PreviewChrome;
   canvasChrome:CanvasChrome;zoomIn():void;zoomOut():void;fitCanvas():void;actualSize():void;setGrid(next:Partial<GridSettings>):void;setShowDataPreview?(next:boolean):void;setShowPresenceCursors?(value:boolean):void;addGuide(axis:GuideAxis):void;
   previewComparisonSession?():import("./preview-comparison").ComparisonSession|null;
@@ -69,7 +71,7 @@ export function createEditorShell(actions:ShellActions) {
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
   const librarySection=createPanelStore<LibraryTab>('styles');
   const settingsSection=createPanelStore<SettingsSection>('collaboration');
-  const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|'details'|null>(null);
+  const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|'details'|'search'|null>(null);
   return {...actions, componentLibraryIntent, inspectorTarget, drawingTools, assetContext, librarySection, settingsSection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setDrawingTools(available:readonly string[]){
       const current=drawingTools.getSnapshot();
@@ -173,11 +175,11 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   const previewUnavailable=authoring?translate("Завершите редактирование компонента, чтобы открыть Preview.")
     : !preview.available?translate("Создайте или выберите экран, чтобы открыть Preview."):undefined;
   const documentPanel=useSyncExternalStore(shell.documentPanel.subscribe,shell.documentPanel.getSnapshot);
-  function openDocumentPanel(panel:'rename'|'history'|'details'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
+  function openDocumentPanel(panel:'rename'|'history'|'details'|'search'){shell.menu.publish(null);shell.documentPanel.publish(panel);}
   function closeDocumentPanel(){shell.documentPanel.publish(null);requestAnimationFrame(()=>document.getElementById('file-menu-trigger')?.focus());}
   function cancelRename(){const current=shell.document.getSnapshot();if(!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});closeDocumentPanel();}
   useLayoutEffect(()=>{
-    const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':documentPanel==='details'?'close-document-details':null;
+    const id=documentPanel==='rename'?'rename-document-name':documentPanel==='history'?'close-version-history':documentPanel==='details'?'close-document-details':documentPanel==='search'?'document-search-query':null;
     if(id)document.getElementById(id)?.focus();
   },[documentPanel]);
   useEffect(()=>{if(documentPanel==='rename'&&(!canEditDocument(state.role)||state.quotaReadOnly))shell.documentPanel.publish(null);},[documentPanel,state.role,state.quotaReadOnly,shell]);
@@ -308,6 +310,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
       if(clicked?.getAttribute('data-editor-menu')!==shell.menu.getSnapshot())shell.menu.publish(null);
     };
     const key=(event:KeyboardEvent)=>{
+      if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='f'&&active&&!shell.previewChrome.getSnapshot().active&&!(event.target instanceof Element&&event.target.closest('input,textarea,select,[contenteditable=true]'))){event.preventDefault();openDocumentPanel('search');return;}
       if(event.key!=='Escape'||event.defaultPrevented||(event.target instanceof Element&&event.target.closest('[role="menu"]')))return;
       const id=shell.menu.getSnapshot();if(id==='file')return;
       if(!id){const panel=shell.documentPanel.getSnapshot();if(!panel)return;const current=shell.document.getSnapshot();if(panel==='rename'&&!current.renameBusy&&!current.renameRetry)shell.document.patch({renameName:current.title,renameError:''});shell.documentPanel.publish(null);document.getElementById('file-menu-trigger')?.focus();event.preventDefault();return;}
@@ -315,7 +318,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
     };
     document.addEventListener('pointerdown',pointer);document.addEventListener('keydown',key);
     return()=>{observer.disconnect();window.removeEventListener('resize',resize);window.removeEventListener('scroll',positionNavigatorMenu,true);document.removeEventListener('pointerdown',pointer);document.removeEventListener('keydown',key);};
-  },[]);
+  },[active]);
   return (
     <div id="editor-design" className="app-shell" hidden={preview.active}>
       <header className="document-panel app-toolbar" aria-label={translate("Панель документа")}>
@@ -349,6 +352,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
                         </Menu.Positioner>
                       </Menu.Portal>
                     </Menu.SubmenuRoot>
+                    <Menu.Item onClick={()=>openDocumentPanel('search')}><Search size={15} aria-hidden="true"/>{translate('Поиск и замена')}</Menu.Item>
                     <Menu.Item id="open-version-history" onClick={()=>openDocumentPanel('history')}><History size={15} aria-hidden="true"/>{translate("История версий")}</Menu.Item>
                     <Menu.Item onClick={()=>openDocumentPanel('details')}><Info size={15} aria-hidden="true"/>{translate("Сведения о документе")}</Menu.Item>
                   </Menu.Popup>
@@ -356,6 +360,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
               </Menu.Portal>
             </Menu.Root>
           </div>
+          <IconButton icon={Search} label={translate('Поиск и замена')} onClick={()=>openDocumentPanel('search')}/>
           <span id="revision" className="visually-hidden">{state.revisionLabel}</span>
           <span id="connection-status" className="visually-hidden" role="status" aria-live="polite">{state.connectionStatus||connectionLabel}</span>
         </div>
@@ -365,6 +370,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
             onClick={()=>selectMode(id)}>{label}</Button>)}
         </div>
       </header>
+      {documentPanel==='search'&&<DocumentSearchPanel actions={shell.documentSearch} editable={canEdit} close={closeDocumentPanel}/>}
       <section id="document-rename-dialog" className="document-operation-panel rename-document-panel" role="dialog" aria-labelledby="rename-dialog-title" hidden={documentPanel!=='rename'||!canEdit}>
         <div className="operation-panel-header"><h2 id="rename-dialog-title">{translate("Переименовать документ")}</h2><IconButton icon={X} label={translate("Закрыть переименование")} onClick={closeDocumentPanel}/></div>
         <form id="document-rename" onSubmit={event=>{event.preventDefault();shell.renameDocument(state.renameRetry);}}>

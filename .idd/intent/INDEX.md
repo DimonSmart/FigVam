@@ -76,3 +76,4 @@ opened.
 | IDD-0045 | Spec | Visual Intent / объяснения | Необязательные UserIntent и DesignRationale, Inspector, компактный MCP и совместимость старых документов. |
 | IDD-0046 | Spec | Inline rich text | Native text runs, browser measurement and explicit resizing. |
 | IDD-0047 | Spec | Копирование элементов | Copy/Paste/Duplicate, снимок ревизии и компактный MCP. |
+| IDD-0048 | Spec | Поиск и замена | Постраничный поиск узлов и атомарная замена авторского текста. |
