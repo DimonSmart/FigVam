@@ -33,6 +33,7 @@ public static class EditorEndpoints
 
         MapFile("/editor.css", "editor.css", "text/css; charset=utf-8");
         MapFile("/editor-shell.css", "editor-shell.css", "text/css; charset=utf-8");
+        MapFile("/graph-print.css", "graph-print.css", "text/css; charset=utf-8");
         MapFile("/home.css", "home.css", "text/css; charset=utf-8");
         MapFile("/oauth-consent.css", "oauth-consent.css", "text/css; charset=utf-8");
         MapFile("/document-renderer.css", "document-renderer.css", "text/css; charset=utf-8");

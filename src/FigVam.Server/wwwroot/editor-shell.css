@@ -2509,6 +2509,3 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 
 
 }
-
-@page graphA4 { size:A4 landscape; margin:10mm; }
-@page graphA3 { size:A3 landscape; margin:10mm; }

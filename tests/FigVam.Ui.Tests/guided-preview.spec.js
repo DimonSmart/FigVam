@@ -712,6 +712,11 @@ test('scenario transition graph uses authored events and real previews, and prin
   await page.emulateMedia({media:'print'});
   const pdf=await page.pdf({path:testInfo.outputPath('transition-graph.pdf'),printBackground:true,preferCSSPageSize:true});
   expect((pdf.toString('latin1').match(/\/Type\s*\/Page\b/g)??[]).length).toBe(1);
+  const pageSize=pdf.toString('latin1').match(/\/MediaBox\s*\[0 0 ([\d.]+) ([\d.]+)\]/);
+  expect(pageSize).not.toBeNull();
+  expect(Number(pageSize[1])).toBeGreaterThan(Number(pageSize[2]));
+  const pageRules=await page.evaluate(()=>[...document.styleSheets].filter(sheet=>sheet.href?.endsWith('/graph-print.css')).flatMap(sheet=>[...sheet.cssRules].map(rule=>({type:rule.constructor.name,selector:rule.selectorText}))));
+  expect(pageRules).toEqual([{type:'CSSPageRule',selector:'graphA4'},{type:'CSSPageRule',selector:'graphA3'}]);
   await page.screenshot({path:testInfo.outputPath('transition-graph-print.png'),fullPage:true});
   await page.emulateMedia({media:'screen'});
   await page.screenshot({path:testInfo.outputPath('transition-graph.png'),fullPage:true});
