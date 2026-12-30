@@ -232,6 +232,43 @@ public sealed class ScreenVariantTests : IDisposable
     }
 
     [Fact]
+    public async Task EditingOnlyBreakpointWidthRangeSurvivesJournalUndoAndRedo()
+    {
+        var profile = new VisualNodeProfile();
+        var journal = new SqliteDocumentJournal(directory, profile);
+        var handler = new DocumentCommandHandler(new Authorization(), journal, profile);
+        var item = new NodeStructure(node, "Text", []) { Properties =
+            ImmutableSortedDictionary<string, NodePropertyValue>.Empty
+                .Add("width", new NodeNumberValue(300)).Add("height", new NodeNumberValue(30)) };
+        await journal.InitializeAsync(new(doc, [], [new(screen, [node], new(1000, 600))], [item]));
+        var mobile = Guid.NewGuid();
+        Assert.True((await handler.HandleAsync(Add(mobile) with { Name = "Mobile", WidthRange = new(null, 600) }, actor)).Accepted);
+        Assert.True((await handler.HandleAsync(Set(mobile) with { Property = "width", Value = new NodeNumberValue(100) }, actor)).Accepted);
+        var original = (await journal.ReadAsync(doc))!;
+        var edited = await handler.HandleAsync(new EditScreenBreakpointCommand(doc, Guid.NewGuid(), screen, mobile,
+            "Mobile", new(null, 500), original.Revision), actor);
+        Assert.True(edited.Accepted, edited.Code);
+
+        async Task AssertRangeAndLayout(double upperBound, double nodeWidth, long? revision = null)
+        {
+            var reopened = new SqliteDocumentJournal(directory, profile);
+            var state = revision is long historical ? (await reopened.ReadAsync(doc, historical)).State! : (await reopened.ReadAsync(doc))!;
+            Assert.Equal(new ViewportWidthRange(null, upperBound), state.Document.Screens.Single().Variants.Single().WidthRange);
+            var queries = new DocumentStructureQueries(new Authorization(), reopened, profile);
+            var result = await queries.ReadScreenLayoutAsync(doc, new(screen, state.Revision, Viewport: new(550, 600)), actor);
+            var layout = Assert.IsType<ScreenLayoutResponse>(result.Response);
+            Assert.Equal(nodeWidth, layout.Boxes.Single(b => b.ObjectId == node).Bounds.Width);
+        }
+
+        await AssertRangeAndLayout(500, 300);
+        Assert.True((await handler.HandleAsync(new UndoDocumentCommand(doc, Guid.NewGuid()), actor)).Accepted);
+        await AssertRangeAndLayout(600, 100);
+        Assert.True((await handler.HandleAsync(new RedoDocumentCommand(doc, Guid.NewGuid()), actor)).Accepted);
+        await AssertRangeAndLayout(500, 300);
+        await AssertRangeAndLayout(600, 100, original.Revision);
+    }
+
+    [Fact]
     public async Task PublicApiPublishesContractsAndAuthorizedHistoricalReads()
     {
         using var key = RSA.Create(2048); var config = ServerTestIdentity.Production(key); config["Storage__Directory"] = directory;
