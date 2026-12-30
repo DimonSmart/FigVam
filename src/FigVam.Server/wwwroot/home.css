@@ -300,7 +300,6 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
   #documents-view .document-card-menu-trigger { width:40px; height:40px; }
 }
 
-}
 
 /* MCP document quota follows the existing user administration layout. */
 .mcp-default-limit{border:1px solid var(--ui-border);border-radius:8px;padding:12px;margin-bottom:12px}
@@ -310,3 +309,5 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 .mcp-limit-editor label{display:flex;align-items:center;gap:8px}
 .mcp-limit-editor input{width:75px;min-width:0}
 .mcp-limit-editor span{flex-basis:100%;font-size:11px;color:var(--ui-muted)}
+
+}
