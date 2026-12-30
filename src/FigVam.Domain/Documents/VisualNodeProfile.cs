@@ -598,8 +598,8 @@ public sealed class VisualNodeProfile : INodeProfile
         {
             ("disabledOpacity", Number(0.55, 0, 1) with
             { DiscoveryHint = "Native disabled appearance; 1 preserves explicit colors. Does not enable the control." }),
-            ("focusBorderPlacement", Options("Outline", "Bottom") with
-            { DiscoveryHint = "Draw the focus stroke around the control or on its bottom edge." })
+            ("focusBorderPlacement", Options("Outline", "Top", "Right", "Bottom", "Left") with
+            { DiscoveryHint = "Draw the focus stroke around the control or on any single edge." })
         } : [])
     ];
 

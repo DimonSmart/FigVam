@@ -74,7 +74,8 @@ public sealed class InteractiveControlTests
             Assert.NotNull(NodePropertyValidator.Validate(profile, kind, "disabledOpacity", new NodeNumberValue(1.01)));
             var placement = profile.GetProperty(kind, "focusBorderPlacement")!;
             Assert.Equal("Outline", Assert.IsType<NodeEnumValue>(placement.DefaultValue).Value);
-            Assert.Null(NodePropertyValidator.Validate(profile, kind, "focusBorderPlacement", new NodeEnumValue("Bottom")));
+            foreach (var side in new[] { "Top", "Right", "Bottom", "Left" })
+                Assert.Null(NodePropertyValidator.Validate(profile, kind, "focusBorderPlacement", new NodeEnumValue(side)));
             Assert.NotNull(NodePropertyValidator.Validate(profile, kind, "focusBorderPlacement", new NodeEnumValue("Unknown")));
         }
         Assert.Null(profile.GetProperty("Frame", "disabledOpacity"));

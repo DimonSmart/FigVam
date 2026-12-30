@@ -380,7 +380,7 @@ public sealed class McpProtocolTests
         var disabledOpacitySchema = disabledOpacity.GetProperty("inputSchema").GetProperty("anyOf")[0];
         Assert.Equal(0, disabledOpacitySchema.GetProperty("minimum").GetDouble());
         Assert.Equal(1, disabledOpacitySchema.GetProperty("maximum").GetDouble());
-        Assert.Equal(new[] { "Outline", "Bottom" }, buttonSchema.GetProperty("focusBorderPlacement")
+        Assert.Equal(new[] { "Outline", "Top", "Right", "Bottom", "Left" }, buttonSchema.GetProperty("focusBorderPlacement")
             .GetProperty("inputSchema").GetProperty("anyOf")[0].GetProperty("enum").EnumerateArray().Select(v => v.GetString()).ToArray());
         var inputSchema = (await Call("get_node_schema", new { kind = "TextInput", detail = "full" })).GetProperty("properties")
             .GetProperty("inputType").GetProperty("inputSchema");

@@ -362,7 +362,8 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
   if (scalar(property('wrap')) === false) style.whiteSpace = 'pre';
   const disabledOpacity = scalar(resolved('disabledOpacity'));
   if (finite(disabledOpacity)) style.setProperty('--figvam-disabled-opacity', String(disabledOpacity));
-  if (scalar(property('focusBorderPlacement')) === 'Bottom') surface.dataset.focusBorderPlacement = 'Bottom';
+  const focusPlacement = string(scalar(property('focusBorderPlacement')));
+  if (['Top','Right','Bottom','Left'].includes(focusPlacement)) surface.dataset.focusBorderPlacement = focusPlacement;
   const focusWidth = scalar(resolved('focusBorderWidth'));
   if (finite(focusWidth)) style.setProperty('--figvam-focus-width', px(Math.min(focusWidth, bounds.width / 2, bounds.height / 2)));
   for (const [name, variable] of [

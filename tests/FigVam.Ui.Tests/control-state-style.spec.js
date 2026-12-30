@@ -167,10 +167,11 @@ test('Authored state appearances win over native fallback in Browser and MCP Pre
 });
 
 
-test('Native disabled colors and bottom focus stroke render consistently in Preview and capture', async ({ server, page, request }) => {
+test('Native disabled colors and directional focus strokes render consistently in Preview and capture', async ({ server, page, request }) => {
   test.setTimeout(180_000);
   const documentId = id(), pageId = id(), screenId = id();
-  const nativeButton = id(), oldButton = id(), input = id(), select = id(), focused = id();
+  const nativeButton = id(), oldButton = id(), input = id(), select = id();
+  const focused = Object.fromEntries(['Top','Right','Bottom','Left'].map(side=>[side,id()]));
   const headers = { Authorization: 'Bearer ' + bearer }, base = '/api/v1/documents/' + documentId;
   let revision = 0;
   async function post(url, data) {
@@ -185,7 +186,7 @@ test('Native disabled colors and bottom focus stroke render consistently in Prev
   const appearance = { borderWidth: n(1), borderColor: rgba([120,120,120]), cornerRadius: n(0) };
   await post('/api/v1/documents', { documentId, name: 'Native control colors' });
   await command('add-page', { pageId });
-  await command('add-screen', { pageId, screenId, dimensions: { width: 300, height: 300 } });
+  await command('add-screen', { pageId, screenId, dimensions: { width: 300, height: 420 } });
   const fill = id(), ink = id();
   for (const [tokenId, name, light, dark] of [
     [fill, 'Disabled fill', [230,230,230], [20,20,20]],
@@ -200,8 +201,8 @@ test('Native disabled colors and bottom focus stroke render consistently in Prev
     { action:'add', nodeId:oldButton, parentId:screenId, kind:'Button', properties:{ ...geo(60), ...disabled, text:s('Old') } },
     { action:'add', nodeId:input, parentId:screenId, kind:'TextInput', properties:{ ...geo(110), ...disabled, value:s('Disabled input') } },
     { action:'add', nodeId:select, parentId:screenId, kind:'Select', properties:{ ...geo(160), ...disabled, options:s('one=One'), value:s('one') } },
-    { action:'add', nodeId:focused, parentId:screenId, kind:'TextInput', properties:{ ...geo(210), ...appearance,
-      value:s('Focus'), focusBorderColor:rgba([0,100,200]), focusBorderWidth:n(3) } }
+    ...Object.entries(focused).map(([side,nodeId],i)=>({ action:'add', nodeId, parentId:screenId, kind:'TextInput', properties:{ ...geo(210+i*50), ...appearance,
+      value:s(side), focusBorderColor:rgba([0,100,200]), focusBorderWidth:n(3) } }))
   ] });
   await page.setViewportSize({ width:1400, height:900 });
   await page.goto('/documents/' + documentId);
@@ -218,9 +219,11 @@ test('Native disabled colors and bottom focus stroke render consistently in Prev
     expect(changed.isError).not.toBe(true);
     revision = changed.structuredContent.revision;
   }
-  const changed = await mcp.call('set_node_properties', { nodeId:focused, properties:{ focusBorderPlacement:'Bottom' } });
-  expect(changed.isError).not.toBe(true);
-  revision = changed.structuredContent.revision;
+  for (const [side,nodeId] of Object.entries(focused)) {
+    const changed = await mcp.call('set_node_properties', { nodeId, properties:{ focusBorderPlacement:side } });
+    expect(changed.isError).not.toBe(true);
+    revision = changed.structuredContent.revision;
+  }
   await page.reload();
   await page.getByLabel('Bearer-токен', { exact:true }).fill(bearer);
   await page.getByRole('button', { name:'Продолжить', exact:true }).click();
@@ -239,21 +242,25 @@ test('Native disabled colors and bottom focus stroke render consistently in Prev
     }
     await expect(surface(oldButton)).toBeDisabled();
     await expect(surface(oldButton)).toHaveCSS('opacity','0.55');
-    await surface(focused).focus();
-    await expect(surface(focused)).toHaveCSS('outline-style','none');
-    await expect(surface(focused)).toHaveCSS('border-bottom-color','rgb(0, 100, 200)');
-    await expect(surface(focused)).toHaveCSS('border-bottom-width','3px');
-    await expect(surface(focused)).toHaveCSS('border-top-width','1px');
-    await expect(surface(focused)).toHaveCSS('border-top-color','rgb(120, 120, 120)');
-    const result = await mcp.call('render_screen',{screenId,revision,theme,partStates:[{nodeId:focused,state:'Focused'}]});
+    for (const [side,nodeId] of Object.entries(focused)) {
+      await surface(nodeId).focus();
+      await expect(surface(nodeId)).toHaveCSS('outline-style','none');
+      for (const edge of Object.keys(focused)) {
+        await expect(surface(nodeId)).toHaveCSS('border-'+edge.toLowerCase()+'-color',side===edge?'rgb(0, 100, 200)':'rgb(120, 120, 120)');
+        await expect(surface(nodeId)).toHaveCSS('border-'+edge.toLowerCase()+'-width',side===edge?'3px':'1px');
+      }
+    }
+    const result = await mcp.call('render_screen',{screenId,revision,theme,partStates:Object.values(focused).map(nodeId=>({nodeId,state:'Focused'}))});
     const image = result.content.find(part=>part.type==='image');
     expect(image?.data).toBeTruthy();
     const pixels = await page.evaluate(async ({base64})=>{
       const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],{type:'image/png'}));
       const canvas=new OffscreenCanvas(bitmap.width,bitmap.height), context=canvas.getContext('2d');
       context.drawImage(bitmap,0,0);bitmap.close();
-      return [20,120,170,248,210].map(y=>Array.from(context.getImageData(30,y,1,1).data));
+      const points=[[30,20],[30,120],[30,170], [30,211],[238,270],[30,348],[21,370],
+        [30,249],[20,270],[30,310],[239,370]];
+      return points.map(([x,y])=>Array.from(context.getImageData(x,y,1,1).data));
     },{base64:image.data});
-    expect(pixels).toEqual([...Array(3).fill([...rgb,255]),[0,100,200,255],[120,120,120,255]]);
+    expect(pixels).toEqual([...Array(3).fill([...rgb,255]),...Array(4).fill([0,100,200,255]),...Array(4).fill([120,120,120,255])]);
   }
 });
