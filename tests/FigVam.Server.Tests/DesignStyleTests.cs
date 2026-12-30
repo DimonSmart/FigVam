@@ -187,6 +187,8 @@ public sealed class DesignStyleTests
             {
                 ["borderColor"] = new NodeColorValue(10, 20, 30),
                 ["borderWidth"] = new NodeNumberValue(2),
+                ["borderBottomWidth"] = new NodeNumberValue(3),
+                ["borderBottomColor"] = new NodeColorValue(97, 97, 97),
                 ["cornerRadius"] = new NodeNumberValue(8)
             });
         var doc = Document([border]);
@@ -196,6 +198,8 @@ public sealed class DesignStyleTests
             ("borderWidth", new NodeNumberValue(5)));
         var resolver = new DesignStyleResolver(doc, Profile);
         Assert.Equal(new NodeNumberValue(8), resolver.EffectiveNode(frame, TokenTheme.Light)["cornerRadius"]);
+        Assert.Equal(new NodeNumberValue(3), resolver.EffectiveNode(frame, TokenTheme.Light)["borderBottomWidth"]);
+        Assert.Equal(new NodeColorValue(97, 97, 97), resolver.EffectiveNode(button, TokenTheme.Light)["borderBottomColor"]);
         Assert.Equal(new NodeNumberValue(5), resolver.EffectiveNode(button, TokenTheme.Light)["borderWidth"]);
         var fields = border.Fields.ToDictionary(pair => pair.Key, pair => pair.Value);
         fields["cornerRadius"] = new NodeNumberValue(12);

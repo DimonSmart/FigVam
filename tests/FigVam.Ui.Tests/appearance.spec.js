@@ -85,3 +85,30 @@ test('two shared Fill uses update from Color and Fill token edits',async({page,r
  await page.locator('#preview-theme button[data-theme=Light]').click();
  for(const el of previewPaints)await expect(el).toHaveCSS('background-color','rgb(255, 128, 0)');
 });
+
+test('individual borders inherit uniform values and render in design and preview',async({page,request})=>{
+ const doc=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),nodeId=randomUUID();
+ const legacy=randomUUID();
+ const base=`/api/v1/documents/${doc}`,num=value=>({type:'number',value}),ink=(r,g,b)=>({type:'color',...color(r,g,b)});
+ const cmd=(name,data)=>post(request,`${base}/commands/${name}`,{commandId:randomUUID(),...data});
+ await post(request,'/api/v1/documents',{documentId:doc,name:'Side borders'});
+ await cmd('add-page',{pageId});await cmd('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+ await cmd('add-node',{nodeId:legacy,parentId:screenId,kind:'TextInput',properties:{x:num(300),borderWidth:num(1),borderColor:ink(209,209,209)}});
+ await cmd('add-node',{nodeId,parentId:screenId,kind:'TextInput',properties:{borderWidth:num(1),borderColor:ink(209,209,209),borderBottomWidth:num(3),borderBottomColor:ink(97,97,97),borderLeftWidth:num(0)}});
+ await page.goto(`/documents/${doc}`);await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+ await page.locator('#screens button.screen-select').first().click();await show(page,'layers');
+ await page.locator(`[role=treeitem][data-id="${legacy}"]`).press('Enter');
+ await expect(page.locator('#visual-inspector .border-sides-editor')).not.toHaveAttribute('open','');
+ await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
+ const surface=page.locator(`[data-visual-node="${nodeId}"] > .visual-surface`);
+ await expect(surface).toHaveCSS('border-bottom-width','3px');await expect(surface).toHaveCSS('border-bottom-color','rgb(97, 97, 97)');
+ await expect(surface).toHaveCSS('border-right-width','1px');await expect(surface).toHaveCSS('border-right-color','rgb(209, 209, 209)');await expect(surface).toHaveCSS('border-left-width','0px');
+ const inspector=page.locator('#visual-inspector');await expect(inspector.locator('.border-sides-editor')).toBeVisible();
+ const bottom=inspector.locator('#visual-property-borderBottomWidth');await expect(bottom).toBeVisible();await bottom.fill('5');await bottom.press('Tab');
+ await expect(surface).toHaveCSS('border-bottom-width','5px');
+ await inspector.getByRole('button',{name:'Сбросить свойство: Толщина нижней стороны',exact:true}).click();
+ await expect(surface).toHaveCSS('border-bottom-width','1px');await expect(surface).toHaveCSS('border-bottom-color','rgb(97, 97, 97)');
+ await page.locator('#open-preview').click();
+ const preview=page.locator(`#preview-viewport [data-visual-node="${nodeId}"] > .visual-surface`);
+ await expect(preview).toHaveCSS('border-bottom-width','1px');await expect(preview).toHaveCSS('border-bottom-color','rgb(97, 97, 97)');await expect(preview).toHaveCSS('border-left-width','0px');
+});

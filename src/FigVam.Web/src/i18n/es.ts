@@ -1,5 +1,20 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Верхняя сторона": "Superior",
+  "Правая сторона": "Derecha",
+  "Нижняя сторона": "Inferior",
+  "Левая сторона": "Izquierda",
+  "Границы по сторонам": "Bordes por lado",
+  "Общая граница": "Borde general",
+  "Толщина верхней стороны": "Grosor del borde superior",
+  "Цвет верхней стороны": "Color del borde superior",
+  "Толщина правой стороны": "Grosor del borde derecho",
+  "Цвет правой стороны": "Color del borde derecho",
+  "Толщина нижней стороны": "Grosor del borde inferior",
+  "Цвет нижней стороны": "Color del borde inferior",
+  "Толщина левой стороны": "Grosor del borde izquierdo",
+  "Цвет левой стороны": "Color del borde izquierdo",
+
   "Поиск и замена": "Buscar y reemplazar",
   "Закрыть поиск": "Cerrar búsqueda",
   "Искать": "Buscar",

@@ -70,7 +70,7 @@ public static class ControlTemplateResolver
             return false;
         return definition.Bindings.Any(binding => binding.NodeId == nodeId &&
             (binding.Property is "backgroundColor" or "textColor" or "borderColor" or "borderWidth" or
-                "opacity" or "shadow" or "linearGradient") &&
+                "opacity" or "shadow" or "linearGradient" || VisualNodeProfile.BorderSidePropertyNames.Contains(binding.Property)) &&
             resolved.ParameterSources.GetValueOrDefault(binding.ParameterId)?.Source == "variant");
     }
 

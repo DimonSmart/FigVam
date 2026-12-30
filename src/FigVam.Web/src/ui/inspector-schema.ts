@@ -56,7 +56,7 @@ export const inspectorSections:readonly InspectorSection[]=[
   {id:'border',title:translate("Граница"),groups:[
     {id:'borderStyle',fields:['borderStyle']},
     {id:'stroke',fields:['strokeColor','strokeWidth']},
-    {id:'border',fields:['borderColor','borderWidth','borderPattern','pathStrokeAlignment','cornerRadius','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'],when:corners}
+    {id:'border',fields:['borderColor','borderWidth','borderPattern','pathStrokeAlignment','cornerRadius','borderTopWidth','borderTopColor','borderRightWidth','borderRightColor','borderBottomWidth','borderBottomColor','borderLeftWidth','borderLeftColor','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'],when:corners}
   ]},
   {id:'effects',title:translate("Эффекты"),groups:[
     {id:'effects',fields:['effects','opacity','blendMode','shadow','innerShadow','layerBlur','backgroundBlur']}

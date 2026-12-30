@@ -85,6 +85,25 @@ public sealed class McpNodeSchemaDiscoveryTests
     }
 
     [Fact]
+    public void RectangularBordersAcceptCompactSideOverridesWithoutChangingDefaults()
+    {
+        var input = new Dictionary<string, JsonElement>
+        {
+            ["borderWidth"] = JsonSerializer.SerializeToElement(1),
+            ["borderBottomWidth"] = JsonSerializer.SerializeToElement(3),
+            ["borderLeftWidth"] = JsonSerializer.SerializeToElement(0),
+            ["borderBottomColor"] = JsonSerializer.SerializeToElement("#616161")
+        };
+        var actual = McpPropertyAdapter.ConvertProperties(Profile, "TextInput", input);
+        Assert.Equal(new NodeNumberValue(3), actual["borderBottomWidth"]);
+        Assert.Equal(new NodeNumberValue(0), actual["borderLeftWidth"]);
+        Assert.Equal(new NodeColorValue(97, 97, 97), actual["borderBottomColor"]);
+        Assert.Null(Profile.GetProperty("Frame", "borderRightWidth")!.DefaultValue);
+        Assert.Null(Profile.GetProperty("Path", "borderRightWidth"));
+        Assert.Null(Profile.GetProperty("Ellipse", "borderRightWidth"));
+    }
+
+    [Fact]
     public void BindingDiscoveryIsOptInAndUsesTargetProfile()
     {
         var image = Profile.Kinds.Where(k => k.Kind == "Image").ToArray();
@@ -145,10 +164,11 @@ public sealed class McpNodeSchemaDiscoveryTests
         // Appearance adds two short hints and compact property entries. The exact
         // paint/effect union is exposed only through a targeted property query.
         // Preserve the previous relative budgets and narrow absolute allowance.
-        Assert.True(summaryProperties <= 11000, sizes);
+        // Eight optional scalar side properties add a small, bounded cost; no new tool or object schema.
+        Assert.True(summaryProperties <= 11200, sizes);
         Assert.True(compactProperties <= 17350, sizes);
-        Assert.True(summaryBytes <= 16200 && summaryBytes <= exactBytes * .30, sizes);
-        Assert.True(compactBytes <= 21850 && compactBytes <= exactBytes * .50, sizes);
+        Assert.True(summaryBytes <= 16400 && summaryBytes <= exactBytes * .30, sizes);
+        Assert.True(compactBytes <= 22000 && compactBytes <= exactBytes * .50, sizes);
         var broad = Describe(kinds, "compact");
         Assert.Contains("properties: {fills:", Expand(broad, "Frame")["fills"]["hint"]!.GetValue<string>());
         Assert.False(broad["formats"]!.AsObject().ContainsKey("Fills"));

@@ -2100,6 +2100,11 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 /* Border style and node appearance share the same spatial corner layout. */
 .app-shell .border-editor { display:grid; gap:6px; min-width:0; margin-block:6px; padding-block:6px; border-top:1px solid var(--ui-border); container-type:inline-size; }
 .border-editor-heading { font-size:12px; }
+.border-sides-editor { min-width:0; }
+.border-sides-editor summary { cursor:pointer; font-size:12px; }
+.border-side-row { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:4px 6px; margin-top:6px; }
+.border-side-row > span { grid-column:1 / -1; font-size:11px; color:var(--ui-muted); }
+.border-side-row > div { min-width:0; }
 .border-main-row { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(0,.8fr) minmax(0,1.05fr); gap:6px; align-items:start; }
 .border-main-field,.border-radius-value,.border-corner-value { min-width:0; }
 .border-radius-row { display:flex; align-items:center; gap:6px; min-width:0; }

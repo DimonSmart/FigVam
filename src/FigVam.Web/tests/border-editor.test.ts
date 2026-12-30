@@ -13,4 +13,12 @@ describe('border appearance',()=>{
     expect(borderAppearance({borderWidth:{type:'number',value:0},borderColor:{type:'color',red:10,green:20,blue:30,alpha:128},
       borderPattern:{type:'enum',value:'Dotted'}})).toMatchObject({borderWidth:0,borderColor:'#0A141E80',borderStyle:'dotted'});
   });
+  it('inherits missing side values but preserves zero and an independent color',()=>{
+    const values={borderWidth:{type:'number' as const,value:1},borderBottomWidth:{type:'number' as const,value:3},
+      borderLeftWidth:{type:'number' as const,value:0},borderBottomColor:{type:'color' as const,red:97,green:97,blue:97,alpha:255}};
+    expect(borderAppearance(values)).toMatchObject({borderWidth:1,borderBottomWidth:3,borderLeftWidth:0,borderBottomColor:'#616161FF'});
+    expect(borderDisplayValue('borderRightWidth',values)).toBe('1');
+    expect(borderDisplayValue('borderLeftWidth',values)).toBe('0');
+    expect(borderAppearance(values).borderRightWidth).toBeUndefined();
+  });
 });
