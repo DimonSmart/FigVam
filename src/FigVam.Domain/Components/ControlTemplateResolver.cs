@@ -69,8 +69,7 @@ public static class ControlTemplateResolver
                 v.State != ControlVisualState.Default && (state & v.State) == v.State))
             return false;
         return definition.Bindings.Any(binding => binding.NodeId == nodeId &&
-            (binding.Property is "backgroundColor" or "textColor" or "borderColor" or "borderWidth" or
-                "opacity" or "shadow" or "linearGradient" || VisualNodeProfile.BorderSidePropertyNames.Contains(binding.Property)) &&
+            VisualNodeProfile.IsStateAppearanceProperty(binding.Property) &&
             resolved.ParameterSources.GetValueOrDefault(binding.ParameterId)?.Source == "variant");
     }
 
@@ -122,11 +121,14 @@ public static class ControlTemplateResolver
         foreach (var binding in definition.Bindings)
         {
             var node = nodes.Single(n => n.Id == binding.NodeId);
-            var value = node.Properties[binding.Property];
+            var property = profile.GetProperty(node.Kind, binding.Property);
+            var value = node.Properties.GetValueOrDefault(binding.Property);
+            // BindingMatch deliberately removes an optional property on a null result.
+            if (value is null && binding.Match is not null && property is { Required: false }) continue;
             if (NodePropertyValidator.Validate(profile, node.Kind, binding.Property, value) is { } error)
                 throw new InvalidOperationException(error.Reason);
-            if (NodePropertyValidator.ValidateReference(model.Structure, tokens,
-                profile.GetProperty(node.Kind, binding.Property), binding.Property, value) is { } reference)
+            if (value is not null && NodePropertyValidator.ValidateReference(model.Structure, tokens,
+                property, binding.Property, value) is { } reference)
                 throw new InvalidOperationException(reference.Reason);
         }
         return new(definition.Id, variantId, values, nodes) { ParameterSources = parameterSources };

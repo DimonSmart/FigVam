@@ -152,6 +152,69 @@ public sealed class ButtonTemplateTests
         Assert.Equal(new NodeEnumValue("Hover"), hovered.Properties["designState"]);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AuthoredFocusedBorderStyleSurvivesOptionalBindingAndSuppressesNativeChrome(bool clearWhenDefault)
+    {
+        var owner = new NodeStructure(Guid.NewGuid(), "Button", []);
+        var screen = new ScreenStructure(Guid.NewGuid(), [owner.Id], new(800, 600));
+        var doc = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen.Id])], [screen], [owner]);
+        doc = DefaultButtonTemplate.CreateEditableCopy(doc, owner.Id, Guid.NewGuid(), Profile);
+        var definition = doc.ComponentDefinitions.Single();
+        var normal = Guid.NewGuid();
+        var focused = Guid.NewGuid();
+        var parameter = Guid.NewGuid();
+        DesignStyle[] styles =
+        [
+            new(normal, "Normal", DesignStyleType.BorderStyle, new Dictionary<string, NodePropertyValue>
+                { ["borderBottomWidth"] = new NodeNumberValue(1) }),
+            new(focused, "Focused", DesignStyleType.BorderStyle, new Dictionary<string, NodePropertyValue>
+                { ["borderLeftWidth"] = new NodeNumberValue(4), ["borderLeftColor"] = new NodeColorValue(20, 90, 150) })
+        ];
+        var contract = clearWhenDefault
+            ? new ComponentParameter(parameter, "Focus border", ComponentParameterType.Bool, new ComponentBool(false))
+            : new ComponentParameter(parameter, "Focus border", ComponentParameterType.StyleReference, new ComponentStyle(normal),
+                StyleType: DesignStyleType.BorderStyle);
+        var binding = new ComponentParameterBinding(parameter, definition.RootNodeId, "borderStyle");
+        if (clearWhenDefault)
+            binding = binding with { Match = new BindingMatch([new(new NodeBooleanValue(true), new NodeStyleValue(focused))], null) };
+        var variant = definition.Variants.Single(v => v.Name == "Focused");
+        var changes = variant.ParameterChanges.ToDictionary(kv => kv.Key, kv => kv.Value);
+        changes[parameter] = clearWhenDefault ? new ComponentBool(true) : new ComponentStyle(focused);
+        definition = definition with
+        {
+            Parameters = [.. definition.Parameters, contract],
+            Bindings = [.. definition.Bindings, binding],
+            Variants = definition.Variants.Select(v => v.Id == variant.Id
+                ? v with { ParameterChanges = changes } : v).ToArray()
+        };
+        doc = doc with { ComponentDefinitions = [definition], Styles = styles };
+        Assert.Empty(DocumentStructureValidator.Validate(doc, Profile));
+
+        NodeStructure Project(ControlVisualState state)
+        {
+            var diagnostics = new List<LayoutDiagnostic>();
+            var result = PreviewTreeProjection.Expand(doc, screen.Id, Profile, null, TokenTheme.Light, diagnostics,
+                new PreviewProjectionOptions { ControlPartStates = new Dictionary<Guid, ControlVisualState> { [owner.Id] = state } });
+            Assert.Empty(diagnostics);
+            return result.Nodes.Single(n => n.Id == owner.Id);
+        }
+
+        var baseline = Project(ControlVisualState.Default);
+        Assert.NotEqual(false, baseline.ButtonUsesNativeState);
+        if (clearWhenDefault)
+            Assert.False(baseline.Properties.ContainsKey("borderStyle"));
+        else
+            Assert.Equal(new NodeStyleValue(normal), baseline.Properties["borderStyle"]);
+        var active = Project(ControlVisualState.Focused);
+        Assert.Equal(false, active.ButtonUsesNativeState);
+        Assert.Equal(new NodeStyleValue(focused), active.Properties["borderStyle"]);
+        var effective = new DesignStyleResolver(doc, Profile).EffectiveNode(active, TokenTheme.Light);
+        Assert.Equal(new NodeNumberValue(4), effective["borderLeftWidth"]);
+        Assert.Equal(new NodeColorValue(20, 90, 150), effective["borderLeftColor"]);
+    }
+
     [Fact]
     public void EmptyContentUsesTextContextAndPressedVariant()
     {
