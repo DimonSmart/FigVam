@@ -173,7 +173,7 @@ public static class DefaultDisclosureTemplate
         ImmutableSortedDictionary<string, NodePropertyValue> OwnerAppearance(
             ImmutableSortedDictionary<string, NodePropertyValue> properties, string kind, params string[] names)
         {
-            foreach (var name in names)
+            foreach (var name in names.Concat(names.Contains("borderWidth") ? VisualNodeProfile.BorderSidePropertyNames : []))
                 if (profile.GetProperty(kind, name) is not null && owner.Properties.TryGetValue(name, out var value))
                     properties = properties.SetItem(name, value);
             return properties;

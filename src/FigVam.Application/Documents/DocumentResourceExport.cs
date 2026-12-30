@@ -125,7 +125,7 @@ internal sealed class CssResourceWriter(DocumentStructure document)
                     .OfType<string>().ToArray();
                 fields["text-decoration-line"] = decorations.Length == 0 ? "none" : string.Join(" ", decorations);
             }
-            foreach (var (field, css) in fields.OrderBy(p => p.Key, StringComparer.Ordinal))
+            foreach (var (field, css) in fields.OrderBy(p => p.Key is "border-color" or "border-width" ? 0 : 1).ThenBy(p => p.Key, StringComparer.Ordinal))
                 output.Append("  ").Append(field).Append(": ").Append(css).Append(";\n");
             output.Append("}\n");
         }
@@ -149,6 +149,10 @@ internal sealed class CssResourceWriter(DocumentStructure document)
     private static string CssProperty(string name) => name switch
     {
         "textColor" => "color", "borderColor" => "border-color", "borderWidth" => "border-width",
+        "borderTopWidth" => "border-top-width", "borderRightWidth" => "border-right-width",
+        "borderBottomWidth" => "border-bottom-width", "borderLeftWidth" => "border-left-width",
+        "borderTopColor" => "border-top-color", "borderRightColor" => "border-right-color",
+        "borderBottomColor" => "border-bottom-color", "borderLeftColor" => "border-left-color",
         "cornerRadius" => "border-radius", "fontStyle" => "font-style",
         "radiusTopLeft" => "border-top-left-radius", "radiusTopRight" => "border-top-right-radius",
         "radiusBottomRight" => "border-bottom-right-radius", "radiusBottomLeft" => "border-bottom-left-radius",
@@ -165,8 +169,8 @@ internal sealed class CssResourceWriter(DocumentStructure document)
                 ? "var(" + Key(token.TokenId) + "-" + CssProperty(name) + ")" : Var(token.TokenId);
         return (name, value) switch
         {
-            ("textColor" or "borderColor", NodeColorValue c) => CssColor(c.Red, c.Green, c.Blue, c.Alpha),
-            ("fontSize" or "letterSpacing" or "borderWidth" or "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft", NodeNumberValue n) => Number(n.Value) + "px",
+            ("textColor" or "borderColor" or "borderTopColor" or "borderRightColor" or "borderBottomColor" or "borderLeftColor", NodeColorValue c) => CssColor(c.Red, c.Green, c.Blue, c.Alpha),
+            ("fontSize" or "letterSpacing" or "borderWidth" or "borderTopWidth" or "borderRightWidth" or "borderBottomWidth" or "borderLeftWidth" or "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft", NodeNumberValue n) => Number(n.Value) + "px",
             ("borderPattern", NodeEnumValue e) => e.Value switch { "Dashed" => "dashed", "Dotted" => "dotted", _ => "solid" },
             ("fontFamily", NodeStringValue family) => CssString(family.Value),
             ("fontWeight" or "lineHeight", NodeNumberValue n) => Number(n.Value),

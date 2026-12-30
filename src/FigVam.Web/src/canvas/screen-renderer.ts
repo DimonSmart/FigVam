@@ -313,6 +313,18 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
     const value = propertyValue?.type === 'geometry' ? propertyValue.radius : scalar(propertyValue);
     if (finite(value)) style[key] = px(name === 'borderWidth' ? Math.min(value, bounds.width / 2, bounds.height / 2) : value);
   }
+  // Longhands are applied after the uniform border, so omitted sides inherit it.
+  for (const side of ['Top','Right','Bottom','Left'] as const) {
+    const colorName = `border${side}Color` as const;
+    const widthName = `border${side}Width` as const;
+    if (definitions[colorName] && property(colorName)) {
+      const rgba = color(property(colorName)??null, tokens, theme);
+      if (rgba) style[colorName] = rgba;
+      else report(colorName, translate("Не удалось разрешить цветовой токен."));
+    }
+    const width = definitions[widthName] ? scalar(resolved(widthName)) : undefined;
+    if (finite(width)) style[widthName] = px(Math.min(width, bounds.width / 2, bounds.height / 2));
+  }
   for (const [name, key] of cornerStyles) {
     const radius = resolved(name);
     const value = radius?.type === 'geometry' ? radius.radius : scalar(radius);

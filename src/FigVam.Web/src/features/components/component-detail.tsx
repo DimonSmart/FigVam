@@ -1,3 +1,4 @@
+import { borderAppearance, borderSides } from "../../ui/border-editor";
 import { t as translate } from "../../i18n/language";
 import { useEffect, useState } from 'react';
 import { templateTargets, type LibraryEditorContext, type TemplateTarget } from './component-actions';
@@ -147,10 +148,11 @@ function ValueSample({value}:{value:ResolvableValue}){
 }
 function StyleSample({id,styles,tokens,theme}:{id:string;styles:ReadonlyMap<string,DesignStyle>;tokens:TokenMap;theme:Theme}){
   const style=styles.get(id);if(!style)return null;
-  const fields=resolveStyleSample(style,styles,tokens,theme),get=(key:string)=>fields[key]?.value;
-  const scalar=(key:string)=>{const v=get(key);return v&&'value' in v?v.value:undefined;};
-  const number=(key:string)=>{const v=scalar(key);return typeof v==='number'?v:undefined;};
+  const fields=resolveStyleSample(style,styles,tokens,theme);
   const errors=Object.values(fields).flatMap(f=>f.error?[f.error]:[]);
-  const css:CSSProperties=styleType(style)==='TextStyle'?{...textStyleCss(fields),fontSize:Math.min(Number(textStyleCss(fields).fontSize),32)}:{display:'inline-block',padding:'4px 8px',borderStyle:scalar('borderPattern')==='Dashed'?'dashed':scalar('borderPattern')==='Dotted'?'dotted':'solid',borderColor:rgba(get('borderColor')),borderWidth:Math.min(number('borderWidth')??1,12),borderRadius:number('cornerRadius'),borderTopLeftRadius:number('radiusTopLeft'),borderTopRightRadius:number('radiusTopRight'),borderBottomRightRadius:number('radiusBottomRight'),borderBottomLeftRadius:number('radiusBottomLeft')};
+  const border=borderAppearance(Object.fromEntries(Object.entries(fields).map(([name,value])=>[name,value.value])));
+  for(const name of ['borderWidth',...borderSides.map(([width])=>width)] as const)
+    if(typeof border[name]==='number')border[name]=Math.min(border[name],12);
+  const css:CSSProperties=styleType(style)==='TextStyle'?{...textStyleCss(fields),fontSize:Math.min(Number(textStyleCss(fields).fontSize),32)}:{display:'inline-block',padding:'4px 8px',...border};
   return <><span style={css}>Aa</span>{errors.length>0&&<small>{errors.join('; ')}</small>}</>;
 }

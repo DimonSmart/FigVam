@@ -19,6 +19,10 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
         bool Flag(string name) => value(name) is NodeBooleanValue { Value: true };
         string Option(string name) => (value(name) as NodeEnumValue)?.Value ?? "";
         var border = Num("borderWidth");
+        var left = Num("borderLeftWidth", border);
+        var top = Num("borderTopWidth", border);
+        var right = Num("borderRightWidth", border);
+        var bottom = Num("borderBottomWidth", border);
         string? text = kind switch
         {
             "Text" or "Button" or "Checkbox" or "RadioButton" or "Switch" => Str("text"),
@@ -41,14 +45,14 @@ internal sealed record PortableContentMeasurement(string? Text, LayoutSize Natur
         var padding = kind switch
         {
             "Text" => default,
-            "TextInput" => new LayoutPadding(Num("paddingLeft") + border, Num("paddingTop") + border,
-                Num("paddingRight") + border, Num("paddingBottom") + border),
-            "Checkbox" or "RadioButton" => new LayoutPadding(24 + border, 4 + border, 4 + border, 4 + border),
-            "Switch" => new LayoutPadding(44 + border, 4 + border, 4 + border, 4 + border),
+            "TextInput" => new LayoutPadding(Num("paddingLeft") + left, Num("paddingTop") + top,
+                Num("paddingRight") + right, Num("paddingBottom") + bottom),
+            "Checkbox" or "RadioButton" => new LayoutPadding(24 + left, 4 + top, 4 + right, 4 + bottom),
+            "Switch" => new LayoutPadding(44 + left, 4 + top, 4 + right, 4 + bottom),
             "Select" or "ComboBox" or "DatePicker" or "TimePicker" =>
-                new LayoutPadding(4 + border, 4 + border, 24 + border, 4 + border),
-            "NumericInput" => new LayoutPadding(4 + border, 4 + border, 18 + border, 4 + border),
-            _ => new LayoutPadding(4 + border, 4 + border, 4 + border, 4 + border)
+                new LayoutPadding(4 + left, 4 + top, 24 + right, 4 + bottom),
+            "NumericInput" => new LayoutPadding(4 + left, 4 + top, 18 + right, 4 + bottom),
+            _ => new LayoutPadding(4 + left, 4 + top, 4 + right, 4 + bottom)
         };
         return new(text, default, padding, Num("fontSize", 16), Num("lineHeight", 1.25),
             Num("letterSpacing"), kind == "Text" && Flag("wrap") || kind == "TextInput" && Flag("multiline"),

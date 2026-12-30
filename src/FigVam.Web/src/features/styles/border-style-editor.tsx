@@ -1,5 +1,5 @@
 import { t as translate } from "../../i18n/language";
-import { BorderEditor, borderDisplayValue, borderProperties, borderCorners, type BorderProperty, type BorderValues } from '../../ui/border-editor';
+import { BorderEditor, borderDisplayValue, borderProperties, borderCorners, isBorderSide, isBorderColor, type BorderProperty, type BorderValues } from '../../ui/border-editor';
 import { ColorPicker } from '../../ui/ColorPicker';
 import { TextInput } from '../../ui/Inputs';
 import { StyleSourcePicker, type StylePropertyEditorProps } from './style-source-picker';
@@ -16,9 +16,9 @@ export function BorderStyleEditor(props:StylePropertyEditorProps&{scope:string})
     const value=direct?row.direct:effective;
     const corner=borderCorners.some(([field])=>field===name);
     const source=<StyleSourcePicker {...props} row={row} effectiveValue={effective}
-      inheritedLabel={corner&&(!props.parentName||!sample[name]?.value)?translate("Общий радиус"):undefined}/>;
+      inheritedLabel={(corner||isBorderSide(name))&&(!props.parentName||!sample[name]?.value)?corner?translate("Общий радиус"):translate("Общая граница"):undefined}/>;
     return <div className={'border-style-value border-style-value--'+name} title={row.label}>
-      {name==='borderColor'?<>
+      {isBorderColor(name)?<>
         <ColorPicker label={translate("Выбрать цвет рамки")} value={value.slice(0,7)} onCommit={hex=>change(name,'literal',hex+(/^#[0-9a-f]{8}$/i.test(value)?value.slice(7):'FF'))}/>
         <TextInput aria-label={row.label+translate(": значение")} value={value} aria-invalid={!!invalid[name]||undefined}
           readOnly={alias} onChange={e=>change(name,'literal',e.currentTarget.value)}/>

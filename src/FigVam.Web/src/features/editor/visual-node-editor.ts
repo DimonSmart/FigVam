@@ -1,7 +1,7 @@
 import { t as translate } from "../../i18n/language";
 import { isTypographyField } from '../../core/tokens/token-model';
 import { typographyProperties } from '../../ui/typography-editor';
-import { borderNumber, isBorderProperty } from '../../ui/border-editor';
+import { borderNumber, isBorderProperty, isBorderSide, isBorderColor } from '../../ui/border-editor';
 import { resolveStyleSample, resolveStyleField, expandStyleFields, type DesignStyle } from '../styles/style-values';
 import { anchor, automaticParent, positioned, planConstraintChange, type ConstraintField } from '../../canvas/parent-constraints';
 import { gridValue, gridPlacementFits, planTrackChange, type GridAxis, type TrackChange } from '../../canvas/grid-edit';
@@ -47,7 +47,7 @@ export function createVisualNodeEditor({
 }:Options) {
   let optionalOpen=false,optionalHidden=true,addDisabled=true,paletteBlocked=true;
   const textStyledFields = new Set<string>(typographyProperties);
-  const borderStyledFields = new Set(['borderColor', 'borderWidth', 'cornerRadius', 'borderPattern', 'radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft']);
+  const borderStyledFields = new Set(['borderColor', 'borderWidth', 'cornerRadius', 'borderPattern', 'borderTopWidth','borderTopColor','borderRightWidth','borderRightColor','borderBottomWidth','borderBottomColor','borderLeftWidth','borderLeftColor','radiusTopLeft', 'radiusTopRight', 'radiusBottomRight', 'radiusBottomLeft']);
   const paletteDrafts=new Map<string,Palette>(),inspectorDrafts=new Map<string,Draft>(),canvasDrafts=new Map<string,Draft>();
   let context:Context=getContext(),model:Model|null=null,modelKey:string|null=null,resolvedModelKey:string|null=null,modelScope:string|null=null,loadedKey:string|undefined,loadError='',queued=false;
   let palette:Palette|undefined,inspector:Draft|undefined,node:CanvasNode|undefined,paletteFields=new Map<string,Field>(),paletteOptionalFields=new Map<string,Field>(),inspectorFields=new Map<string,Field>();
@@ -304,7 +304,12 @@ export function createVisualNodeEditor({
         name==='fills'?[...model.assets.values()]:null]);
       const visual=prefix==='visual-property'&&node?getCanvasModel()?.nodes.get(node.id):undefined;
       const componentPlacement=visual&&visual.designComponentOwnerId===node?.id&&instanceInspectorFields.has(name)?visual?.properties[name]:undefined;
-      const inherited=inheritedValue(name),initial=inherited??values?.[name]??componentPlacement;
+      const inherited=inheritedValue(name),authoredInitial=inherited??values?.[name]??componentPlacement;
+      const sideMissing=isBorderSide(name)&&authoredInitial==null;
+      // Use the effective uniform color as the picker's starting value, without
+      // adding a literal to the node until the user actually edits a side.
+      const initial=authoredInitial??(sideMissing&&isBorderColor(name)?
+        inheritedValue('borderColor')??values?.borderColor??definitions?.borderColor?.defaultValue:undefined);
       const valueSignature=JSON.stringify(initial??definition.defaultValue);
       const previous=existing.get(name);
       let field:Field;
@@ -391,7 +396,7 @@ export function createVisualNodeEditor({
         const raw=state.values.get(name);if(!sameRaw(field.read(),raw))field.write(raw??null);field.validate();
       }else if(!sameRaw(field.read(),field.readBaseline())){field.write(field.readBaseline());field.validate();}
       field.lastRaw=field.read();
-      const entry:FieldPresentation={name,field,inheritedFrom:inheritedTypography(name)?.label};
+      const entry:FieldPresentation={name,field,inheritedFrom:inheritedTypography(name)?.label,borderSideInherited:sideMissing};
       if(prefix==='visual-property'&&context.authoringRoot){const binding=boundParameter(node?.id,name);entry.componentParameter=model?.authoringDefinition?.parameters.find(p=>p.id===binding?.parameterId)?.name;entry.componentVariantOnly=!!context.authoringVariant&&!binding;}
       if(state&&prefix==='visual-property'){
         entry.onLeave=()=>finishApply(state);
@@ -427,7 +432,7 @@ export function createVisualNodeEditor({
           begin('remove-node-properties',{nodeId:node.id,properties:[name],expectedRevision:current.revision},inspector);
         };
         if(!context.variantId&&state&&node&&node.properties[name]!==undefined&&!localOverride&&
-          (['fills','effects','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'].includes(name) ||
+          (['fills','effects','borderTopWidth','borderTopColor','borderRightWidth','borderRightColor','borderBottomWidth','borderBottomColor','borderLeftWidth','borderLeftColor','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'].includes(name) ||
             node.kind==='TextInput'&&['paddingTop','paddingRight','paddingBottom','paddingLeft','placeholderColor','focusBorderColor','focusBorderWidth','lineHeight'].includes(name)))entry.resetLocal=()=>{
           const current=getContext();if(current.variantId||!node||!canEdit(current.documentRole))return;
           begin('remove-node-properties',{nodeId:node.id,properties:[name],expectedRevision:current.revision},inspector);

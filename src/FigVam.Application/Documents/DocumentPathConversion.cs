@@ -42,8 +42,8 @@ internal static class DocumentPathConversion
         {
             var styles = new[] { Value("borderStyle") }.Concat(overrides.Where(o => o.Property == "borderStyle").Select(o => o.Value)).OfType<NodeStyleValue>();
             var resolver = new DesignStyleResolver(document, profile);
-            if (styles.Any(s => Enum.GetValues<TokenTheme>().Any(t => resolver.Resolve(s.StyleId, t).Keys.Any(RadiusFields.Contains))))
-                return Incompatible("The rectangle's style defines its radius; detach it before conversion.");
+            if (styles.Any(s => Enum.GetValues<TokenTheme>().Any(t => resolver.Resolve(s.StyleId, t).Keys.Any(name => RadiusFields.Contains(name) || VisualNodeProfile.BorderSidePropertyNames.Contains(name)))))
+                return Incompatible("The rectangle's style defines its radius or individual borders; detach it before conversion.");
         }
         bool IsGeometryProperty(string name) => RadiusFields.Contains(name) || name is "lineDirection" or "startArrow" or "endArrow";
         bool IsCommon(string name) => profile.GetProperty("Path", name) is not null;

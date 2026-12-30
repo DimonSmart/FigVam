@@ -23,7 +23,7 @@ public static class DesignStyleValidator
     private static readonly IReadOnlySet<string> TextFields =
         new HashSet<string>(["typography", "fontFamily", "fontSize", "fontWeight", "lineHeight", "letterSpacing", "textColor", "fontStyle", "fontFallback", "underline", "strikethrough"], StringComparer.Ordinal);
     private static readonly IReadOnlySet<string> BorderFields =
-        new HashSet<string>(["borderColor", "borderWidth", "cornerRadius", "borderPattern", "radiusTopLeft", "radiusTopRight", "radiusBottomRight", "radiusBottomLeft"], StringComparer.Ordinal);
+        new HashSet<string>(["borderColor", "borderWidth", "cornerRadius", "borderPattern", "radiusTopLeft", "radiusTopRight", "radiusBottomRight", "radiusBottomLeft", .. VisualNodeProfile.BorderSidePropertyNames], StringComparer.Ordinal);
 
     public static IReadOnlyList<StructureError> Validate(DocumentStructure document, INodeProfile profile)
     {

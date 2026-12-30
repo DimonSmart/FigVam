@@ -2,6 +2,7 @@ import { t as translate } from "../../i18n/language";
 import { resolveTokenValue, normalizedTokenType } from '../../core/tokens/token-resolution';
 import { typographyFields, isTypographyField } from '../../core/tokens/token-model';
 import type { CSSProperties } from 'react';
+import { borderSides, isBorderColor } from '../../ui/border-editor';
 import type { Theme, TokenMap, ResolvableValue, NodePropertyValue, TokenType, TokenCategory } from '../../core/tokens/token-model';
 export type StyleType='TextStyle'|'BorderStyle';
 export interface DesignStyle {id:string;name:string;type:number|string;fields:Record<string,NodePropertyValue>;basedOnStyleId:string|null}
@@ -21,6 +22,10 @@ export const definitions:Record<StyleType,Record<string,[string,TokenType|null,T
   BorderStyle: {
     borderColor: [translate("Цвет рамки"), 'Color', null],
     borderWidth: [translate("Толщина рамки"), 'Dimension', 'BorderWidth'],
+    ...Object.fromEntries(borderSides.flatMap(([width,color,,label])=>[
+      [width,[label+' · '+translate("Толщина"),'Dimension','BorderWidth']],
+      [color,[label+' · '+translate("Цвет"),'Color',null]]
+    ])) as Record<string,[string,TokenType|null,TokenCategory|null]>,
     cornerRadius: [translate("Радиус углов"), 'Dimension', 'Radius'],
     radiusTopLeft: [translate("Верхний левый угол"), 'Dimension', 'Radius'],
     radiusTopRight: [translate("Верхний правый угол"), 'Dimension', 'Radius'],
@@ -65,7 +70,7 @@ export const palette:Record<string,string[]> = {
 export const styleType = (style:DesignStyle|null|undefined):StyleType => !style || style.type === 0 || style.type === 'TextStyle' ? 'TextStyle' : 'BorderStyle';
 
 export function literalOf(field:string, text:string):NodePropertyValue {
-  if (field === 'textColor' || field === 'borderColor') {
+  if (field === 'textColor' || isBorderColor(field)) {
     if (!/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(text)) throw new Error(translate("Введите цвет в формате #RRGGBB или #RRGGBBAA."));
     const hex = text.slice(1) + (text.length === 7 ? 'FF' : '');
     const [red=0, green=0, blue=0, alpha=255] = [0, 2, 4, 6].map(i => parseInt(hex.slice(i, i + 2), 16));

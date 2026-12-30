@@ -51,6 +51,9 @@ public sealed class VisualNodeProfile : INodeProfile
     private static readonly NodeColorValue Outline = new(122, 130, 142);
     private static readonly NodePropertyDefinition Alignment = Options(LayoutAlignment.Start, LayoutAlignment.Center, LayoutAlignment.End);
     private static readonly IReadOnlyList<string> ActionNames = Array.AsReadOnly(Actions.Values.Order(StringComparer.Ordinal).ToArray());
+    public static IReadOnlyList<string> BorderSidePropertyNames { get; } = Array.AsReadOnly(
+        new[] { "Top", "Right", "Bottom", "Left" }.SelectMany(side => new[] { $"border{side}Width", $"border{side}Color" }).ToArray());
+
     private static readonly IReadOnlyList<NodeKindDefinition> NodeKinds = Array.AsReadOnly(new[]
     {
         Kind("Frame", NodeSemanticRole.Container, 240, 160, children: true, properties:
@@ -320,7 +323,7 @@ public sealed class VisualNodeProfile : INodeProfile
         { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Spacing, LegacyTokenType = TokenType.Spacing },
         "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Radius,
             LegacyTokenType = TokenType.Geometry },
-        "borderWidth" or "focusBorderWidth" or "strokeWidth" or "splitterThickness" or "headerBorderWidth" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.BorderWidth },
+        "borderWidth" or "borderTopWidth" or "borderRightWidth" or "borderBottomWidth" or "borderLeftWidth" or "focusBorderWidth" or "strokeWidth" or "splitterThickness" or "headerBorderWidth" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.BorderWidth },
         "fontSize" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.FontSize },
         "fontFamily" => old with { TokenType = TokenType.FontFamily },
         "fontWeight" => old with { TokenType = TokenType.FontWeight, NumericFontWeight = true,
@@ -623,8 +626,14 @@ public sealed class VisualNodeProfile : INodeProfile
         ("borderWidth", Length(borderWidth)),
         ("borderColor", Color(border)),
         ("borderPattern", Options("Solid", "Dashed", "Dotted")),
+        .. BorderSides(),
         .. Corners(radius)
     ];
+
+    // Missing sides inherit the existing uniform border. Explicit zero is a valid override.
+    private static (string, NodePropertyDefinition)[] BorderSides() =>
+        BorderSidePropertyNames.Select(name => (name,
+            (name.EndsWith("Width", StringComparison.Ordinal) ? Length(0) : Color(Outline)) with { DefaultValue = null })).ToArray();
 
     private static (string, NodePropertyDefinition)[] Corners(double radius) =>
     [

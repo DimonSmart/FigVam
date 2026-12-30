@@ -30,7 +30,7 @@ public static class DefaultNumericTemplate
         // Retain legacy NumericInput appearance when no custom component is assigned.
         foreach (var name in new[] { "backgroundColor", "borderColor", "borderWidth", "cornerRadius",
                      "textColor", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle", "underline", "strikethrough",
-                     "letterSpacing", "placeholderColor", "focusBorderColor", "focusBorderWidth", "invalidBorderColor" })
+                     "letterSpacing", "placeholderColor", "focusBorderColor", "focusBorderWidth", "invalidBorderColor" }.Concat(VisualNodeProfile.BorderSidePropertyNames))
             if (profile.GetProperty("TextInput", name) is not null &&
                 (owner.Properties.GetValueOrDefault(name) ?? profile.GetProperty("NumericInput", name)?.DefaultValue) is { } value)
                 field = field.SetItem(name, value);

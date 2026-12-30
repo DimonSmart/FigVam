@@ -5,7 +5,7 @@ import { Button } from './Button';
 import { RotateCcw, Link2, ChevronDown } from 'lucide-react';
 import { Popover } from '@base-ui/react/popover';
 import { TypographyEditor, TypographyToggle, formatting, typographyProperties, type TypographyProperty, type FormattingProperty } from './typography-editor';
-import { BorderEditor, borderProperties, borderCorners, borderNumber, borderRadius, isBorderProperty, type BorderProperty, type BorderValues } from './border-editor';
+import { BorderEditor, borderProperties, borderCorners, borderNumber, borderRadius, borderDisplayValue, isBorderSide, isBorderColor, isBorderProperty, type BorderProperty, type BorderValues } from './border-editor';
 import { rawArray } from './property-control-contract';
 import type { RawValue } from './property-control-contract';
 import type { ResolvableValue } from '../core/tokens/token-model';
@@ -20,7 +20,7 @@ import { createVisualEditorViews } from '../features/editor/visual-editor-views'
 const sides=[['top','paddingTop',translate("Сверху"),translate("Отступ сверху")],['right','paddingRight',translate("Справа"),translate("Отступ справа")],['bottom','paddingBottom',translate("Снизу"),translate("Отступ снизу")],['left','paddingLeft',translate("Слева"),translate("Отступ слева")]] as const;
 export const paddingProperties=sides.map(([,name])=>name);
 export interface FieldPresentation {
-  name:string;field:ValueField;inheritedFrom?:string;variantOverride?:boolean;styleOverride?:boolean;componentParameter?:string;componentVariantOnly?:boolean;
+  name:string;field:ValueField;inheritedFrom?:string;borderSideInherited?:boolean;variantOverride?:boolean;styleOverride?:boolean;componentParameter?:string;componentVariantOnly?:boolean;
   resetVariant?():void;resetStyle?():void;resetLocal?():void;onLeave?():void;onKey?(event:KeyboardEvent<HTMLDivElement>):void;
   shadow?:{active:boolean;toggle?:()=>void};
   gradient?:{active:boolean;toggle?:()=>void};
@@ -128,16 +128,16 @@ function InspectorBorder({fields}:{fields:ReadonlyMap<string,FieldPresentation>}
     const unsub=entries.map(e=>e.field.store.subscribe(listener));
     return ()=>unsub.forEach(fn=>fn());
   },()=>JSON.stringify(entries.map(e=>[e.name,e.field.store.getSnapshot()])));
-  const values:BorderValues=Object.fromEntries(entries.map(({name,field})=>[name,
-    resolveFieldValue(field,field.read())??resolveFieldValue(field,field.readBaseline())]));
+  const values:BorderValues=Object.fromEntries(entries.map(({name,field,borderSideInherited})=>[name,
+    borderSideInherited&&JSON.stringify(field.read())===JSON.stringify(field.readBaseline())?null:resolveFieldValue(field,field.read())??resolveFieldValue(field,field.readBaseline())]));
   const labels:Partial<Record<BorderProperty,string>>={borderColor:translate("Цвет"),borderWidth:translate("Толщина"),borderPattern:translate("Линия"),cornerRadius:translate("Радиус")};
   return <BorderEditor showHeading={false} values={values} supported={entries.map(e=>e.name).filter(isBorderProperty)}
     hasIndividual={borderCorners.some(([name])=>borderNumber(values[name])!==undefined)}
     renderField={name=>{
       const entry=fields.get(name);if(!entry)return null;
       const corner=borderCorners.some(([field])=>field===name);
-      return <PropertyRow entry={entry} displayLabel={labels[name]} compact
-        placeholder={corner?String(borderRadius(values,name as typeof borderCorners[number][0])):undefined}/>;
+      return <PropertyRow entry={entry} displayLabel={labels[name]??(isBorderSide(name)?isBorderColor(name)?translate("Цвет"):translate("Толщина"):undefined)} compact
+        placeholder={corner?String(borderRadius(values,name as typeof borderCorners[number][0])):isBorderSide(name)?borderDisplayValue(name,values):undefined}/>;
     }}/>;
 }
 function GapRow({entry,flow}:{entry:FieldPresentation;flow?:FieldPresentation}){
