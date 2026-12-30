@@ -647,11 +647,10 @@ public static class PreviewTreeProjection
             var requestedState = options.SemanticPartStates?.LastOrDefault(s => s.NodeId == id && s.MatchesRole(ControlTemplateContracts.Button, "ClickSurface") && s.TabId is null)?.Flags
                 ?? (options.ControlPartStates?.TryGetValue(id, out var flags) == true ? flags : (ControlVisualState?)null);
             var state = requestedState ?? ControlVisualState.Default;
-            // Implicit buttons still resolve through the shared template, but
-            // native CSS handles transient pointer/focus states in live Preview.
-            // Only authored templates or explicit capture/simulation overrides
-            // need to publish a server-controlled visual state to the renderer.
-            var publishState = source.ControlTemplate is not null || requestedState.HasValue;
+            // Native CSS handles ordinary implicit button states. A reusable
+            // focus style needs the same projection as an authored template.
+            var publishState = source.ControlTemplate is not null || requestedState.HasValue ||
+                effective.Properties.GetValueOrDefault("focusBorderStyle") is NodeStyleValue;
             if (!options.ExpandComponents && (options.DesignCollectionLimit is null || original.ContainsKey(id)) && effective.Properties.GetValueOrDefault("designState") is NodeEnumValue design &&
                 Enum.TryParse<ControlVisualState>(design.Value, out var designState))
                 state |= designState & ControlTemplateContracts.Button.States;

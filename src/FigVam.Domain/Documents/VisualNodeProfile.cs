@@ -101,7 +101,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("digitWidth", Options("Default", "Proportional", "Tabular")),
             ("maxLines", Number(0, 0, 4096) with
             {
-                DiscoveryHint = "Maximum visible text lines: integer 0 (unlimited) to 4096.",
+                DiscoveryHint = "Visible lines: integer 0..4096 (0=unlimited).",
                 ValidateValue = v => v is NodeNumberValue n && n.Value == Math.Truncate(n.Value)
                     ? null : "Maximum lines must be a whole number."
             }),
@@ -515,8 +515,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("opacity", Number(1, 0, 1)),
             ("layerBlur", Number(0, 0, 256)),
             .. (name is "Frame" or "Ellipse" ? new (string, NodePropertyDefinition)[] {
-                ("fills", new(NodePropertyType.Fills) { DiscoveryHint = "Replace the whole ordered fill list (topmost first, max 16). In set_node_properties use properties: {fills:[{kind:solid,color:#RRGGBB}]} or {fills:[{tokenId:existing Fill UUID}]}. Gradient stops use position 0..1 and color or tokenId; image uses assetId. Omit IDs for new layers. [] clears paint. Do not put type or layers directly in properties." }),
-                ("effects", new(NodePropertyType.Effects) { DiscoveryHint = "Replace the whole effect list (max 16). In set_node_properties use properties: {effects:[{kind:shadow,offsetX:0,offsetY:4,blurRadius:8,spreadRadius:0,color:#00000040}]} or {effects:[{kind:blur,radius:4}]}. inner:true makes an inner shadow; background:true makes a background blur. Use tokenId instead of literal parameters for Shadow or Radius tokens. Omit IDs for new layers. [] clears effects." })
+                ("fills", new(NodePropertyType.Fills) { DiscoveryHint = "Replace layers (top first; max 16). properties: {fills:[{kind:solid,color:#RRGGBB}]} or {fills:[{tokenId:Fill UUID}]}. Gradient stops: position 0..1, color/tokenId; image: assetId. Omit new IDs; [] clears. No type/layers wrapper." }),
+                ("effects", new(NodePropertyType.Effects) { DiscoveryHint = "Replace layers (max 16). properties: {effects:[{kind:shadow,offsetX:0,offsetY:4,blurRadius:8,spreadRadius:0,color:#00000040}]} or {effects:[{kind:blur,radius:4}]}. inner:true = inner shadow; background:true = background blur. tokenId: Shadow or Radius token. Omit new IDs; [] clears." })
             } : Array.Empty<(string, NodePropertyDefinition)>()),
             ("blendMode", Options("Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
                 "SoftLight", "HardLight", "Difference", "Exclusion")),
@@ -597,12 +597,12 @@ public sealed class VisualNodeProfile : INodeProfile
         .. (nativeAppearance ? new (string, NodePropertyDefinition)[]
         {
             ("disabledOpacity", Number(0.55, 0, 1) with
-            { DiscoveryHint = "Native disabled appearance; 1 preserves explicit colors. Does not enable the control." })
+            { DiscoveryHint = "1 = exact colors; still disabled." })
         } : []),
         .. (nativeAppearance && nativeBorderStyle ? new (string, NodePropertyDefinition)[]
         {
             ("focusBorderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)
-            { DiscoveryHint = "Reusable BorderStyle applied only when focused. Omitted fields keep their normal appearance." })
+            { DiscoveryHint = "Focused BorderStyle; omitted fields inherit normal." })
         } : [])
     ];
 
@@ -677,7 +677,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ? null : GridTrackDefinitions.FormatError
     };
     private const string GridSpanFormat = "Grid span must be an integer from 1 to 128.";
-    private const string GridIndexFormat = "Grid coordinate must be an integer from 0 to 128: 0 = automatic, 1 = first track, 2 = second track, etc. Example for the last row of a 3x3 grid: gridRow=3, gridColumn=1, gridColumnSpan=3.";
+    private const string GridIndexFormat = "Grid coordinate integer 0..128 (0=auto, 1=first track). Last row of 3x3: gridRow=3, gridColumn=1, gridColumnSpan=3.";
     private static NodePropertyDefinition GridSpan() => Number(1, 1, GridTrackDefinitions.MaxTracks) with
     {
         DiscoveryHint = GridSpanFormat,

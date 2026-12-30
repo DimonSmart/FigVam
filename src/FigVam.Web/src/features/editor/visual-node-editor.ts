@@ -293,7 +293,7 @@ export function createVisualNodeEditor({
       const choices=definition.type==='Asset'?[...model.assets.values()]:
         definition.type==='StyleReference'?styleReferenceChoices(model,definition.styleType):
         definition.type==='TokenReference'||definition.type==='Fills'||definition.type==='Effects'||definition.type==='LinearGradient'||definition.tokenType!=null?[...model.tokens.values()]:null;
-      const canClearBorderStyle=prefix==='visual-property'&&name==='borderStyle'&&definition.type==='StyleReference'&&
+      const canClearBorderStyle=prefix==='visual-property'&&definition.type==='StyleReference'&&(definition.styleType==='BorderStyle'||definition.styleType===1)&&
         !definition.required&&!context.variantId&&!context.authoringRoot;
       const canClearImage=prefix==='visual-property'&&definition.type==='Asset'&&!definition.required&&
         !context.variantId&&!context.authoringVariant&&!boundParameter(node?.id,name);
@@ -747,6 +747,7 @@ export function createVisualNodeEditor({
           const defs=data.kinds.get(n.kind)?.properties??{},parent=data.nodes.get(n.parentId),parentLayout=parent&&(parent.properties.layout??data.kinds.get(parent.kind)?.properties.layout?.defaultValue);
           const value=(name:string)=>{const v=n.properties[name]??defs[name]?.defaultValue;
             if(name==='fills'||name==='effects')return v?.type===name?true:undefined;
+            if(name==='focusBorderStyle')return v?.type==='style'?v.styleId:undefined;
             return v&&'value' in v?v.value:undefined;};
           return new Set(inspectorGroups({kind:n.kind,hasChildren:!!n.childCount,instance:commonInstances?.restricted,gridChild:parentLayout?.type==='enum'&&parentLayout.value==='Grid'&&value('positionMode')!=='Absolute',splitChild:parentLayout?.type==='enum'&&parentLayout.value==='Split',templateSlot:!!context.authoringRoot||parent?.kind==='Button'||parent?.kind==='TextInput'||!!n.properties.controlSlot,value},new Set(Object.keys(defs))).flatMap(s=>s.groups.flatMap(g=>g.fields)));
         });
