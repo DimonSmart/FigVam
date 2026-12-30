@@ -285,7 +285,7 @@ interface PropertyFieldsProps {
   entries:FieldPresentation[];inspector:boolean;borderScope?:string;kind?:string;hasChildren?:boolean;templateSlot?:boolean;
   gridChild?:boolean;splitChild?:boolean;gridActions?:GridEditorActions;constraintActions?:ConstraintActions;splitActions?:SplitEditorActions;
 }
-const controllingFields=new Set(['layout','overflow','headerOverflow','headerSizeMode','inputType','allowIndeterminate','imageClip','stickyHorizontal','stickyVertical','designState']);
+const controllingFields=new Set(['layout','overflow','headerOverflow','headerSizeMode','inputType','allowIndeterminate','imageClip','stickyHorizontal','stickyVertical','designState','focusBorderStyle']);
 export function PropertyFields({entries,inspector,borderScope,kind,hasChildren,templateSlot,gridChild=false,splitChild=false,gridActions,constraintActions,splitActions}:PropertyFieldsProps){
   const restricted=useContext(InspectorInstanceContext);
   const controllers=inspector?entries.filter(e=>controllingFields.has(e.name)):[];

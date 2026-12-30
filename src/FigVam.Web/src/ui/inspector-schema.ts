@@ -66,7 +66,8 @@ export const inspectorSections:readonly InspectorSection[]=[
     {id:'selectedStyle',fields:['activeColor'],details:translate("Активное состояние")},
     {id:'hoverStyle',fields:['hoverBackgroundColor'],details:translate("Наведение")},
     {id:'pressedStyle',fields:['pressedBackgroundColor'],details:translate("Нажатие")},
-    {id:'focusStyle',fields:['focusBorderColor','focusBorderWidth'],details:translate("Фокус")},
+    {id:'focusStyle',fields:['focusBorderStyle','focusBorderColor','focusBorderWidth'],details:translate("Фокус")},
+    {id:'disabledStyle',fields:['disabledOpacity'],details:translate("Недоступное состояние")},
     {id:'invalidStyle',fields:['invalidBorderColor'],details:translate("Ошибка")}
   ]}
 ];
@@ -79,6 +80,7 @@ export function inspectorCoverage(names:readonly string[]){
 }
 const fieldConditions:Readonly<Record<string,(context:InspectorContext)=>boolean>>={
   backgroundColor:c=>!c.value('fills'),linearGradient:c=>!c.value('fills'),
+  focusBorderColor:c=>!c.value('focusBorderStyle'),focusBorderWidth:c=>!c.value('focusBorderStyle'),
   shadow:c=>!c.value('effects'),innerShadow:c=>!c.value('effects'),layerBlur:c=>!c.value('effects'),backgroundBlur:c=>!c.value('effects'),
   focalX:c=>c.value('fit')==='Cover',focalY:c=>c.value('fit')==='Cover',
   breakLongWords:c=>c.value('wrap')!==false,

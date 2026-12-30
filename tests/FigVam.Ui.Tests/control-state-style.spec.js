@@ -166,3 +166,151 @@ test('Authored state appearances win over native fallback in Browser and MCP Pre
   }
 });
 
+
+test('Native disabled colors and directional focus strokes render consistently in Preview and capture', async ({ server, page, request }) => {
+  test.setTimeout(180_000);
+  const documentId = id(), pageId = id(), screenId = id();
+  const nativeButton = id(), oldButton = id(), input = id(), select = id(), focusSelect = id(), focusButton = id();
+  const focused = Object.fromEntries(['Top','Right','Bottom','Left'].map(side=>[side,id()]));
+  const headers = { Authorization: 'Bearer ' + bearer }, base = '/api/v1/documents/' + documentId;
+  let revision = 0;
+  async function post(url, data) {
+    const response = await request.post(url, { headers, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  }
+  async function command(name, data) {
+    revision = (await post(base + '/commands/' + name, { commandId: id(), ...data })).revision;
+  }
+  const geo = y => ({ x: n(20), y: n(y), width: n(220), height: n(40) });
+  const appearance = { borderWidth: n(1), borderColor: rgba([120,120,120]), cornerRadius: n(0) };
+  await post('/api/v1/documents', { documentId, name: 'Native control colors' });
+  await command('add-page', { pageId });
+  await command('add-screen', { pageId, screenId, dimensions: { width: 300, height: 520 } });
+  const fill = id(), ink = id();
+  for (const [tokenId, name, light, dark] of [
+    [fill, 'Disabled fill', [230,230,230], [20,20,20]],
+    [ink, 'Disabled ink', [160,160,160], [92,92,92]]
+  ]) await command('add-token', { tokenId, name, type: 0, values: {
+    Light: { expression: 'literal', value: rgba(light) }, Dark: { expression: 'literal', value: rgba(dark) }
+  } });
+  const disabled = { ...appearance, enabled: b(false),
+    backgroundColor: { type:'token', tokenId:fill }, textColor:{ type:'token', tokenId:ink } };
+  await command('edit-nodes', { expectedRevision: revision, operations: [
+    { action:'add', nodeId:nativeButton, parentId:screenId, kind:'Button', properties:{ ...geo(10), ...disabled, text:s('Disabled') } },
+    { action:'add', nodeId:oldButton, parentId:screenId, kind:'Button', properties:{ ...geo(60), ...disabled, text:s('Old') } },
+    { action:'add', nodeId:input, parentId:screenId, kind:'TextInput', properties:{ ...geo(110), ...disabled, value:s('Disabled input') } },
+    { action:'add', nodeId:select, parentId:screenId, kind:'Select', properties:{ ...geo(160), ...disabled, options:s('one=One'), value:s('one') } },
+    { action:'add', nodeId:focusSelect, parentId:screenId, kind:'Select', properties:{ ...geo(410), ...appearance, options:s('one=One'),value:s('one') } },
+    { action:'add', nodeId:focusButton, parentId:screenId, kind:'Button', properties:{ ...geo(460), ...appearance, text:s('Focus button') } },
+    ...Object.entries(focused).map(([side,nodeId],i)=>({ action:'add', nodeId, parentId:screenId, kind:'TextInput', properties:{ ...geo(210+i*50), ...appearance,
+      value:s(side), focusBorderColor:rgba([0,100,200]), focusBorderWidth:n(3) } }))
+  ] });
+  await page.setViewportSize({ width:1400, height:900 });
+  await page.goto('/documents/' + documentId);
+  await page.getByLabel('Bearer-токен', { exact:true }).fill(bearer);
+  await page.getByRole('button', { name:'Продолжить', exact:true }).click();
+  await page.locator('#screens .screen-select[data-screen-id="' + screenId + '"]').click();
+  const mcp = await openMcp(page, server, 90_000);
+  // New properties use the existing compact MCP mutation, not separate tools.
+  const opacity = await mcp.call('create_token', {name:'Native disabled opacity', type:'Number', category:'Opacity', light:1, dark:1});
+  const opacityId = opacity.structuredContent.tokenId;
+  expect(opacityId).toBeTruthy();
+  for (const nodeId of [nativeButton, input, select]) {
+    const changed = await mcp.call('set_node_properties', { nodeId, properties:{ disabledOpacity:nodeId===input?{tokenId:opacityId}:1 } });
+    expect(changed.isError).not.toBe(true);
+    revision = changed.structuredContent.revision;
+  }
+  const focusStyles = {};
+  for (const [side,nodeId] of Object.entries(focused)) {
+    const styleId = focusStyles[side] = id();
+    // A regular reusable BorderStyle: the same field names as normal borders.
+    // Left inherits Top, proving ordinary style inheritance and combinations.
+    const fields = { ['border'+side+'Width']:n(3), ['border'+side+'Color']:rgba([0,100,200]) };
+    const style = await mcp.call('upsert_style', {expectedRevision:revision,style:{id:styleId,name:'Focus '+side,type:'BorderStyle',fields,...(side==='Left'?{basedOnStyleId:focusStyles.Top}:{})}});
+    revision = style.structuredContent.revision;
+    const changed = await mcp.call('set_node_properties', { nodeId, properties:{ focusBorderStyle:{styleId} } });
+    expect(changed.isError).not.toBe(true);
+    revision = changed.structuredContent.revision;
+    if(side==='Bottom') {
+      for (const owner of [focusSelect,focusButton]) {
+        const reused = await mcp.call('set_node_properties',{nodeId:owner,properties:{focusBorderStyle:{styleId}}});
+        revision = reused.structuredContent.revision;
+      }
+    }
+  }
+  await page.reload();
+  await page.getByLabel('Bearer-токен', { exact:true }).fill(bearer);
+  await page.getByRole('button', { name:'Продолжить', exact:true }).click();
+  await page.locator('#screens .screen-select[data-screen-id="' + screenId + '"]').click();
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  const screen = page.locator('#preview-viewport [data-preview-screen="' + screenId + '"]');
+  const surface = owner => screen.locator('[data-visual-node="' + owner + '"] > .visual-surface');
+  const trigger = screen.locator('[data-control-owner="' + select + '"][data-control-role="Trigger"] > button');
+  const focusedTrigger = screen.locator('[data-control-owner="' + focusSelect + '"][data-control-role="Trigger"] > button');
+  for (const theme of ['Light','Dark']) {
+    await page.locator('#preview-theme button[data-theme=' + theme + ']').click();
+    const rgb = theme === 'Light' ? [230,230,230] : [20,20,20];
+    for (const control of [surface(nativeButton),surface(input),trigger]) {
+      await expect(control).toBeDisabled();
+      await expect(control).toHaveCSS('opacity','1');
+      await expect(control).toHaveCSS('background-color',css(rgb));
+    }
+    await expect(surface(oldButton)).toBeDisabled();
+    await expect(surface(oldButton)).toHaveCSS('opacity','0.55');
+    for (const [side,nodeId] of Object.entries(focused)) {
+      await surface(nodeId).focus();
+      await expect(surface(nodeId)).toHaveCSS('outline-style','none');
+      for (const edge of Object.keys(focused)) {
+        const accent=side===edge || side==='Left' && edge==='Top';
+        await expect(surface(nodeId)).toHaveCSS('border-'+edge.toLowerCase()+'-color',accent?'rgb(0, 100, 200)':'rgb(120, 120, 120)');
+        await expect(surface(nodeId)).toHaveCSS('border-'+edge.toLowerCase()+'-width',accent?'3px':'1px');
+      }
+    }
+    await focusedTrigger.focus();
+    await expect(focusedTrigger).toHaveCSS('border-bottom-width','3px');
+    await expect(focusedTrigger).toHaveCSS('border-bottom-color','rgb(0, 100, 200)');
+    await expect(focusedTrigger).toHaveCSS('border-top-width','1px');
+    await surface(focusButton).focus();
+    await expect(surface(focusButton)).toHaveCSS('border-bottom-width','3px');
+    await expect(surface(focusButton)).toHaveCSS('border-bottom-color','rgb(0, 100, 200)');
+    await expect(surface(focusButton)).toHaveCSS('border-top-width','1px');
+    await expect(surface(focused.Top)).toHaveCSS('border-top-width','1px');
+    await expect(surface(focused.Top)).toHaveCSS('border-top-color','rgb(120, 120, 120)');
+    const result = await mcp.call('render_screen',{screenId,revision,theme,partStates:[...Object.values(focused).map(nodeId=>({nodeId,state:'Focused'})),{nodeId:focusSelect,role:'Trigger',state:'Focused'},{nodeId:focusButton,state:'Focused'}]});
+    const image = result.content.find(part=>part.type==='image');
+    expect(image?.data).toBeTruthy();
+    const pixels = await page.evaluate(async ({base64})=>{
+      const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],{type:'image/png'}));
+      const canvas=new OffscreenCanvas(bitmap.width,bitmap.height), context=canvas.getContext('2d');
+      context.drawImage(bitmap,0,0);bitmap.close();
+      const points=[[30,20],[30,120],[30,170], [30,211],[238,270],[30,348],[21,370],[30,361],[30,448],[30,498],
+        [30,249],[20,270],[30,310],[239,370]];
+      return points.map(([x,y])=>Array.from(context.getImageData(x,y,1,1).data));
+    },{base64:image.data});
+    expect(pixels).toEqual([...Array(3).fill([...rgb,255]),...Array(7).fill([0,100,200,255]),...Array(4).fill([120,120,120,255])]);
+  }
+  // The same ordinary reference-picker workflow clears a focus style without
+  // removing the library entry or modifying the normal border.
+  await page.reload();
+  await page.getByLabel('Bearer-токен', { exact:true }).fill(bearer);
+  await page.getByRole('button', { name:'Продолжить', exact:true }).click();
+  await page.locator('#screens .screen-select[data-screen-id="' + screenId + '"]').click();
+  await page.locator('[role=treeitem][data-id="' + focusButton + '"]').press('Enter');
+  const inspector = page.locator('#visual-inspector');
+  await inspector.getByText('Фокус',{exact:true}).click();
+  const picker = inspector.locator('#visual-property-focusBorderStyle');
+  await expect(picker).toHaveValue(focusStyles.Bottom);
+  await expect(inspector.getByLabel('Цвет рамки при фокусе',{exact:true})).toBeHidden();
+  await picker.selectOption({label:'Без стиля'});
+  const readNode = async () => {
+    const response=await request.get(base+'/nodes?screenId='+screenId+'&fields=properties',{headers});
+    expect(response.ok(),await response.text()).toBeTruthy();
+    return (await response.json()).items.find(node=>node.id===focusButton).properties;
+  };
+  await expect.poll(async()=> (await readNode()).focusBorderStyle).toBeUndefined();
+  await expect(inspector.getByLabel('Цвет рамки при фокусе',{exact:true})).toBeVisible();
+  expect((await readNode()).borderWidth).toEqual(n(1));
+  await page.locator('#undo').click();
+  await expect.poll(async()=> (await readNode()).focusBorderStyle).toEqual({type:'style',styleId:focusStyles.Bottom});
+});

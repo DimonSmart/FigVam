@@ -375,6 +375,14 @@ public sealed class McpProtocolTests
         var opacitySchema = buttonSchema.GetProperty("opacity").GetProperty("inputSchema").GetProperty("anyOf")[0];
         Assert.Equal(0, opacitySchema.GetProperty("minimum").GetDouble());
         Assert.Equal(1, opacitySchema.GetProperty("maximum").GetDouble());
+        var disabledOpacity = buttonSchema.GetProperty("disabledOpacity");
+        Assert.Equal("Number", disabledOpacity.GetProperty("tokenType").GetString());
+        var disabledOpacitySchema = disabledOpacity.GetProperty("inputSchema").GetProperty("anyOf")[0];
+        Assert.Equal(0, disabledOpacitySchema.GetProperty("minimum").GetDouble());
+        Assert.Equal(1, disabledOpacitySchema.GetProperty("maximum").GetDouble());
+        var focusStyleSchema = buttonSchema.GetProperty("focusBorderStyle").GetProperty("inputSchema");
+        Assert.True(focusStyleSchema.GetProperty("properties").TryGetProperty("styleId", out _));
+        Assert.False(buttonSchema.TryGetProperty("focusBorderPlacement", out _));
         var inputSchema = (await Call("get_node_schema", new { kind = "TextInput", detail = "full" })).GetProperty("properties")
             .GetProperty("inputType").GetProperty("inputSchema");
         Assert.Equal(new[] { "Text", "Password" }, inputSchema.GetProperty("anyOf")[0].GetProperty("enum").EnumerateArray().Select(v => v.GetString()).ToArray());

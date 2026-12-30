@@ -38,6 +38,7 @@ const labels:Record<string,string> = {
   maxLines: translate("Макс. строк (0 — без ограничения)"), textOverflow: translate("Усечение текста"),
   enabled: translate("Доступность"), placeholder: translate("Подсказка"), value: translate("Демонстрационное значение"), multiline: translate("Многострочный режим"),
   placeholderColor: translate("Цвет подсказки"), focusBorderColor: translate("Цвет рамки при фокусе"), focusBorderWidth: translate("Толщина рамки при фокусе"),
+  focusBorderStyle: translate("Стиль границы при фокусе"), disabledOpacity: translate("Непрозрачность недоступного контрола"),
   validationPattern: translate("Шаблон проверки (regex)"), inputType: translate("Тип ввода"), textStyle: translate("Стиль текста"), borderStyle: translate("Стиль рамки"),
   fills:translate("Fill layers"), effects:translate("Effect layers"),
   typography: translate("Типографика"), shadow: translate("Drop shadow"), innerShadow: translate("Внутренняя тень"),
