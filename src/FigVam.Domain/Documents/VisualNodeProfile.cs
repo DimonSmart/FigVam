@@ -211,7 +211,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("placeholder", String("")),
             .. Typography(14, Ink),
             .. Decoration(White, 1, Outline, 6),
-            .. ControlState(new(47, 87, 191))
+            .. ControlState(new(47, 87, 191), nativeAppearance: false)
         ]),
         Kind("ProgressBar", NodeSemanticRole.Container, 220, 16, demoValue: true, properties:
         [
@@ -318,7 +318,7 @@ public sealed class VisualNodeProfile : INodeProfile
         "shadow" or "innerShadow" => old with { TokenType = TokenType.Shadow },
         "layerBlur" or "backgroundBlur" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Radius },
         "width" or "height" or "headerSize" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Size },
-        "opacity" => old with { TokenType = TokenType.Number, TokenCategory = TokenCategory.Opacity },
+        "opacity" or "disabledOpacity" => old with { TokenType = TokenType.Number, TokenCategory = TokenCategory.Opacity },
         "paddingTop" or "paddingRight" or "paddingBottom" or "paddingLeft" or "gap" or "lineGap" or "gridColumnGap" or "gridRowGap" or "headerGap" or "headerPaddingTop" or "headerPaddingRight" or "headerPaddingBottom" or "headerPaddingLeft" => old with
         { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Spacing, LegacyTokenType = TokenType.Spacing },
         "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft" => old with { TokenType = TokenType.Dimension, TokenCategory = TokenCategory.Radius,
@@ -583,7 +583,7 @@ public sealed class VisualNodeProfile : INodeProfile
     ];
 
     private static (string, NodePropertyDefinition)[] ControlState(NodeColorValue active,
-        NodeColorValue? hover = null, NodeColorValue? pressed = null, bool focusByDefault = true) =>
+        NodeColorValue? hover = null, NodeColorValue? pressed = null, bool focusByDefault = true, bool nativeAppearance = true) =>
     [
         ("enabled", Boolean(true)),
         ("invalid", Boolean(false)),
@@ -593,7 +593,14 @@ public sealed class VisualNodeProfile : INodeProfile
         ("pressedBackgroundColor", Color(pressed ?? new(225, 232, 244))),
         ("focusBorderColor", focusByDefault ? Color(active) : Color(active) with { DefaultValue = null }),
         ("focusBorderWidth", focusByDefault ? Length(2) : Length(2) with { DefaultValue = null }),
-        ("invalidBorderColor", Color(new(190, 55, 55)))
+        ("invalidBorderColor", Color(new(190, 55, 55))),
+        .. (nativeAppearance ? new (string, NodePropertyDefinition)[]
+        {
+            ("disabledOpacity", Number(0.55, 0, 1) with
+            { DiscoveryHint = "Native disabled appearance; 1 preserves explicit colors. Does not enable the control." }),
+            ("focusBorderPlacement", Options("Outline", "Bottom") with
+            { DiscoveryHint = "Draw the focus stroke around the control or on its bottom edge." })
+        } : [])
     ];
 
     private const string ChoiceFormat = "Each option must use id=Label on its own line.";

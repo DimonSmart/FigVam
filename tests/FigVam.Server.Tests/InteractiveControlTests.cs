@@ -63,6 +63,26 @@ public sealed class InteractiveControlTests
     }
 
     [Fact]
+    public void NativeDisabledAppearanceIsOptionalAndTokenized()
+    {
+        foreach (var kind in new[] { "Button", "TextInput", "Select", "ComboBox", "Checkbox", "RadioButton", "Switch", "Slider", "DatePicker", "TimePicker", "ColorPicker" })
+        {
+            var opacity = profile.GetProperty(kind, "disabledOpacity")!;
+            Assert.Equal(0.55, Assert.IsType<NodeNumberValue>(opacity.DefaultValue).Value);
+            Assert.Equal(TokenType.Number, opacity.TokenType);
+            Assert.Null(NodePropertyValidator.Validate(profile, kind, "disabledOpacity", new NodeNumberValue(1)));
+            Assert.NotNull(NodePropertyValidator.Validate(profile, kind, "disabledOpacity", new NodeNumberValue(1.01)));
+            var placement = profile.GetProperty(kind, "focusBorderPlacement")!;
+            Assert.Equal("Outline", Assert.IsType<NodeEnumValue>(placement.DefaultValue).Value);
+            Assert.Null(NodePropertyValidator.Validate(profile, kind, "focusBorderPlacement", new NodeEnumValue("Bottom")));
+            Assert.NotNull(NodePropertyValidator.Validate(profile, kind, "focusBorderPlacement", new NodeEnumValue("Unknown")));
+        }
+        Assert.Null(profile.GetProperty("Frame", "disabledOpacity"));
+        // NumericInput owns its state appearance through its component template.
+        Assert.Null(profile.GetProperty("NumericInput", "disabledOpacity"));
+    }
+
+    [Fact]
     public void CombinationValidationProtectsRangesChoicesAndCalendarValues()
     {
         static NodeStructure Node(string kind, params (string Name, NodePropertyValue Value)[] properties) =>
