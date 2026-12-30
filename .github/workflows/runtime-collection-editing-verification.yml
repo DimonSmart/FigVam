@@ -22,8 +22,10 @@ jobs:
       - run: dotnet restore tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --locked-mode
       - run: dotnet build tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-restore
       - run: pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
+      - name: Related core tests
+        run: dotnet test tests/FigVam.Core.Tests --filter "FullyQualifiedName~RuntimeDatasetStateTests|FullyQualifiedName~BehaviorExpressionTests|FullyQualifiedName~PrototypeBehaviorSessionTests" --logger "trx;LogFileName=runtime-collection-core.trx" --results-directory TestResults
       - name: Related server tests
-        run: dotnet test tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-build --filter "FullyQualifiedName~RuntimeDatasetStateTests|FullyQualifiedName~BehaviorExpressionTests|FullyQualifiedName~PrototypeBehaviorSessionTests|FullyQualifiedName~NodeRepeaterTests|FullyQualifiedName~DocumentPreviewTests|FullyQualifiedName~McpPreviewResultConsistencyTests|FullyQualifiedName~McpPrototypeBehaviorTests" --logger "trx;LogFileName=runtime-collection-tests.trx" --results-directory TestResults
+        run: dotnet test tests/FigVam.Server.Tests/FigVam.Server.Tests.csproj --no-build --filter "FullyQualifiedName~NodeRepeaterTests|FullyQualifiedName~DocumentPreviewTests|FullyQualifiedName~McpPreviewResultConsistencyTests|FullyQualifiedName~McpPrototypeBehaviorTests" --logger "trx;LogFileName=runtime-collection-tests.trx" --results-directory TestResults
       - name: Verify generated API contract
         working-directory: src/FigVam.Web
         run: npm run generate:api -- --no-build --check
