@@ -126,7 +126,7 @@ internal static class DocumentTextSearch
             }
             if (Match("name", "name", n.Name, !owned.Contains(n.Id)) is { } name) yield return name;
             if (Match("kind", "kind", n.Kind) is { } kind) yield return kind;
-            if (Match("tag", "semanticKey", n.SemanticKey) is { } tag) yield return tag;
+            if (Match("tag", "tag", n.SemanticKey) is { } tag) yield return tag;
             if (tokenNames.TryGetValue(n.Id, out var names))
                 yield return new(n.Id, n.Name ?? n.Kind, n.Kind, page?.Id, page?.Name, screen?.Id, screen?.Name,
                     definition?.Id, definition?.Name, "token", "token", null, null, string.Join(", ", names.Take(5)), names.Count, false);

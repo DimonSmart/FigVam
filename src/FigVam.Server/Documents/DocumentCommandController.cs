@@ -195,7 +195,9 @@ public sealed class DocumentCommandController(IDocumentCommandHandler handler) :
     public async Task<IActionResult> MoveNode(Guid documentId, MoveNodeRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new MoveNodeCommand(documentId, request.CommandId, request.NodeId, request.ExpectedParentId, request.TargetParentId, request.Position, request.ExpectedRevision), User.GetDocumentActor(), ct));
     [HttpPost("set-node-name"), EndpointSummary("Set a node name without changing its technical ID")]
     public async Task<IActionResult> SetNodeName(Guid documentId, SetNodeNameRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new SetNodeNameCommand(documentId, request.CommandId, request.NodeId, request.Name, request.HistoryGroupId), User.GetDocumentActor(), ct));
-    [HttpPost("set-node-semantic-key"), EndpointSummary("Set or clear a node semantic key")]
+    [HttpPost("set-node-tag"), EndpointSummary("Set or clear a node tag")]
+    public async Task<IActionResult> SetNodeTag(Guid documentId, SetNodeTagRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new SetNodeSemanticKeyCommand(documentId, request.CommandId, request.NodeId, request.Tag, request.HistoryGroupId), User.GetDocumentActor(), ct));
+    [HttpPost("set-node-semantic-key"), EndpointSummary("Set or clear a node tag (legacy semanticKey contract)")]
     public async Task<IActionResult> SetNodeSemanticKey(Guid documentId, SetNodeSemanticKeyRequest request, CancellationToken ct) => Result(await handler.HandleAsync(new SetNodeSemanticKeyCommand(documentId, request.CommandId, request.NodeId, request.SemanticKey, request.HistoryGroupId), User.GetDocumentActor(), ct));
     [HttpPost("set-design-intent"), EndpointSummary("Replace or clear authored intent metadata on a document, screen, node or component")]
     public async Task<IActionResult> SetDesignIntent(Guid documentId, SetDesignIntentRequest request, CancellationToken ct) =>

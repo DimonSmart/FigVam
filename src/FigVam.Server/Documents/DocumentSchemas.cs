@@ -105,6 +105,7 @@ public static class DocumentSchemas
         [nameof(SetNodeNameRequest)] = typeof(SetNodeNameRequest),
         [nameof(SetDesignIntentRequest)] = typeof(SetDesignIntentRequest),
         [nameof(FigVam.Domain.Documents.DesignIntent)] = typeof(FigVam.Domain.Documents.DesignIntent),
+        [nameof(SetNodeTagRequest)] = typeof(SetNodeTagRequest),
         [nameof(SetNodeSemanticKeyRequest)] = typeof(SetNodeSemanticKeyRequest),
         [nameof(FigVam.Application.Documents.TokenExportResponse)] = typeof(FigVam.Application.Documents.TokenExportResponse),
         [nameof(FigVam.Application.Documents.TokenListResponse)] = typeof(FigVam.Application.Documents.TokenListResponse),

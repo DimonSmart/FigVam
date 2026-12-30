@@ -134,6 +134,15 @@ public sealed class SetNodeSemanticKeyRequest {
  public required Guid CommandId { get; init; } public required Guid NodeId { get; init; } [StringLength(256, MinimumLength = 1)] public required string? SemanticKey { get; init; } }
 
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public sealed class SetNodeTagRequest
+{
+    public Guid? HistoryGroupId { get; init; }
+    public required Guid CommandId { get; init; }
+    public required Guid NodeId { get; init; }
+    [StringLength(256, MinimumLength = 1)] public required string? Tag { get; init; }
+}
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class SetDesignIntentRequest
 {
     public required Guid CommandId { get; init; }

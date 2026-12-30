@@ -1152,7 +1152,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Метаданные": "Metadata",
   "Метаданные недоступны": "Metadata is not available",
   "Метка ": "Mark ",
-  "Метка для поиска. Может совпадать у разных слоёв. Пустое значение удаляет метку.": "A tag to search for, can match different layers, an empty value removes the tag.",
+  "Метка для поиска и сценариев. Может совпадать у разных слоёв. Для автоматической привязки нужна одна цель на экране. Пустое значение удаляет метку.": "Tag for search and scenarios. Different layers may share it. Automatic binding needs one target on the screen. An empty value clears the tag.",
   "Метка: не более 256 символов, без управляющих символов. Метка не может состоять из одних пробелов.": "Tag: no more than 256 characters, no control characters. The label cannot consist of spaces alone.",
   "Мин. высота": "Min. height",
   "Мин. ширина": "Min. width",

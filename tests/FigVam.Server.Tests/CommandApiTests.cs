@@ -139,6 +139,7 @@ public sealed class CommandApiTests
         await Refused("set-node-property", new { commandId = Guid.NewGuid(), nodeId = Guid.NewGuid(), property = "width", value = new { type = "number", value = 1 } }, 404, "NODE_NOT_FOUND");
         await Refused("set-node-name", new { commandId = Guid.NewGuid(), nodeId = Guid.NewGuid(), name = "Button" }, 404, "NODE_NOT_FOUND");
         await Refused("set-node-semantic-key", new { commandId = Guid.NewGuid(), nodeId = Guid.NewGuid(), semanticKey = (string?)null }, 404, "NODE_NOT_FOUND");
+        await Refused("set-node-tag", new { commandId = Guid.NewGuid(), nodeId = Guid.NewGuid(), tag = (string?)null }, 404, "NODE_NOT_FOUND");
         var saved = await Success("save", new { commandId = Guid.NewGuid(), name = "checkpoint" }, 3);
         await Success("restore", new { commandId = Guid.NewGuid(), versionId = saved.VersionId }, 4);
         await Success("undo", new { commandId = Guid.NewGuid() }, 5);
@@ -149,6 +150,7 @@ public sealed class CommandApiTests
         await Refused("add-page", new { commandId = Guid.NewGuid(), pageId = Guid.NewGuid() }, 403, "FORBIDDEN");
         await Refused("set-node-name", new { commandId = Guid.NewGuid(), nodeId = Guid.NewGuid(), name = "Button" }, 403, "FORBIDDEN");
         await Refused("set-node-semantic-key", new { commandId = Guid.NewGuid(), nodeId = Guid.NewGuid(), semanticKey = "submit" }, 403, "FORBIDDEN");
+        await Refused("set-node-tag", new { commandId = Guid.NewGuid(), nodeId = Guid.NewGuid(), tag = "submit" }, 403, "FORBIDDEN");
         Actor("owner");
         await Refused("add-screen", new { commandId = Guid.NewGuid(), pageId = Guid.NewGuid(), screenId = Guid.NewGuid() , dimensions = new { width = 800, height = 600 } }, 404, "PAGE_NOT_FOUND");
         using var cross = await client.PostAsJsonAsync($"/api/v1/documents/{other}/commands/restore", new { commandId = Guid.NewGuid(), versionId = saved.VersionId });
@@ -239,14 +241,14 @@ public sealed class CommandApiTests
         using var client = server.CreateClient();
         client.DefaultRequestHeaders.Authorization = new("Bearer", Token(key, subject: "owner"));
         var api = JsonNode.Parse(await client.GetStringAsync("/openapi/v1.json"))!;
-        foreach (var route in new[] { "add-token", "add-page", "add-screen", "resize-screen", "add-node", "delete-node", "move-node", "set-node-property", "set-node-properties", "set-node-name", "set-node-semantic-key", "save", "restore", "undo", "redo" })
+        foreach (var route in new[] { "add-token", "add-page", "add-screen", "resize-screen", "add-node", "delete-node", "move-node", "set-node-property", "set-node-properties", "set-node-name", "set-node-tag", "set-node-semantic-key", "save", "restore", "undo", "redo" })
         {
             var operation = api["paths"]![$"/api/v1/documents/{{documentId}}/commands/{route}"]!["post"]!;
             Assert.NotNull(operation["security"]![0]!["Bearer"]);
             Assert.Contains("CommandResponse", operation["responses"]!["200"]!.ToJsonString());
             Assert.Contains("ApiError", operation["responses"]!["409"]!.ToJsonString());
         }
-        foreach (var type in new[] { typeof(AddTokenRequest), typeof(AddPageRequest), typeof(AddScreenRequest), typeof(ResizeScreenRequest), typeof(AddNodeRequest), typeof(DeleteNodeRequest), typeof(MoveNodeRequest), typeof(SetNodePropertyRequest), typeof(SetNodePropertiesRequest), typeof(SetNodeNameRequest), typeof(SetNodeSemanticKeyRequest), typeof(SaveDocumentRequest), typeof(RestoreDocumentRequest), typeof(HistoryCommandRequest), typeof(CommandResponse) })
+        foreach (var type in new[] { typeof(AddTokenRequest), typeof(AddPageRequest), typeof(AddScreenRequest), typeof(ResizeScreenRequest), typeof(AddNodeRequest), typeof(DeleteNodeRequest), typeof(MoveNodeRequest), typeof(SetNodePropertyRequest), typeof(SetNodePropertiesRequest), typeof(SetNodeNameRequest), typeof(SetNodeTagRequest), typeof(SetNodeSemanticKeyRequest), typeof(SaveDocumentRequest), typeof(RestoreDocumentRequest), typeof(HistoryCommandRequest), typeof(CommandResponse) })
         {
             var schema = JsonNode.Parse(await client.GetStringAsync($"/api/v1/schemas/{type.Name}.json"))!;
             Assert.Equal(api["components"]!["schemas"]![type.Name]!["properties"]!.AsObject().Select(x => x.Key).Order(), schema["properties"]!.AsObject().Select(x => x.Key).Order());

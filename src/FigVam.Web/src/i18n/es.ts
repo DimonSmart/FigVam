@@ -1635,7 +1635,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Метаданные": "Metadatos",
   "Метаданные недоступны": "No se dispone de metadatos",
   "Метка ": "Marca ",
-  "Метка для поиска. Может совпадать у разных слоёв. Пустое значение удаляет метку.": "Una etiqueta para buscar, puede combinar diferentes capas, un valor vacío elimina la etiqueta.",
+  "Метка для поиска и сценариев. Может совпадать у разных слоёв. Для автоматической привязки нужна одна цель на экране. Пустое значение удаляет метку.": "Etiqueta de búsqueda y escenarios. Varias capas pueden compartirla. El enlace automático requiere un único objetivo en la pantalla. Un valor vacío elimina la etiqueta.",
   "Метка: не более 256 символов, без управляющих символов. Метка не может состоять из одних пробелов.": "Tag: no más de 256 caracteres, no hay caracteres de control. La etiqueta no puede consistir en espacios solos.",
   "Мин. высота": "Altura mínima.",
   "Мин. ширина": "Ancho Min.",

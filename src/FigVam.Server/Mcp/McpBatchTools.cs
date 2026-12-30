@@ -145,7 +145,9 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         });
         Register<SetDesignIntentCommand, SetDesignIntentArguments>("set_design_intent", "Document", "Replace optional user requirement and design rationale on an authored target. Null or omitted clears a field.", true, StandaloneRevision.Optional, [], ["list_design_intents"], static (context, args, ct) =>
             context.Operations.SetDesignIntent(args.TargetId, args.UserIntent, args.DesignRationale, context.Scope.State.Revision, null, ct));
-        Register<SetNodeSemanticKeyCommand, SetNodeSemanticKeyArguments>("set_node_semantic_key", "Node", "Set or clear a semantic key (tag) for guided scenario aliases.", true, StandaloneRevision.None, ["nodeId"], ["get_guided_scenario_schema"], static (context, args, ct) =>
+        Register<SetNodeSemanticKeyCommand, SetNodeTagArguments>("set_node_tag", "Node", "Set or clear a node tag for search and guided scenario aliases.", true, StandaloneRevision.None, ["nodeId"], ["get_guided_scenario_schema"], static (context, args, ct) =>
+            context.Operations.SetNodeSemanticKey(args.NodeId, args.Tag, null, ct));
+        Register<SetNodeSemanticKeyCommand, SetNodeSemanticKeyArguments>("set_node_semantic_key", "Node", "Legacy alias of set_node_tag; use set_node_tag for new calls.", true, StandaloneRevision.None, ["nodeId"], ["get_guided_scenario_schema"], static (context, args, ct) =>
             context.Operations.SetNodeSemanticKey(args.NodeId, args.SemanticKey, null, ct));
         Register<MoveNodeCommand, MoveNodeArguments>("move_node", "Node", "Move or reorder a node. Position is a zero-based index; expectedParentId guards concurrent moves.", true, StandaloneRevision.Optional, ["nodeId"], [], static (context, args, ct) =>
         {
@@ -575,6 +577,13 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
         public required Guid TargetId { get; init; }
         public string? UserIntent { get; init; }
         public string? DesignRationale { get; init; }
+    }
+
+    private sealed class SetNodeTagArguments
+    {
+        public SetNodeTagArguments() { }
+        public required Guid NodeId { get; init; }
+        public required string? Tag { get; init; }
     }
 
     private sealed class SetNodeSemanticKeyArguments

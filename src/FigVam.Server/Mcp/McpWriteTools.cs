@@ -116,7 +116,11 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> RenameNode(Guid nodeId, string name, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.RenameNode(nodeId, name, commandId, ct));
 
-    [McpServerTool(Name = "set_node_semantic_key"), Description("Set a node semantic key (tag) for guided scenario @alias lookup; explicit null clears it. For Markdown aliases use lowercase letters, digits, hyphens or underscores, starting with a letter. Keys must be unique on the target screen for automatic binding. Existing pinned node IDs are not changed.")]
+    [McpServerTool(Name = "set_node_tag"), Description("Set a node tag for search and guided scenario @alias lookup; explicit null clears it. Tags may repeat, but automatic binding requires one matching node on the current screen. Markdown aliases use lowercase letters, digits, hyphens or underscores, starting with a letter. Existing pinned IDs are not changed.")]
+    public async Task<CallToolResult> SetNodeTag(Guid nodeId, string? tag, Guid? commandId = null, CancellationToken ct = default) =>
+        Format(await Operations.SetNodeSemanticKey(nodeId, tag, commandId, ct));
+
+    [McpServerTool(Name = "set_node_semantic_key"), Description("Legacy alias of set_node_tag; use set_node_tag for new calls. Explicit null clears the same stored tag.")]
     public async Task<CallToolResult> SetNodeSemanticKey(Guid nodeId, string? semanticKey, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SetNodeSemanticKey(nodeId, semanticKey, commandId, ct));
 
