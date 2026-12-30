@@ -28,7 +28,7 @@ public static class GuidedScenarioRunner
         if (opened.State is not { } snapshot) return new(opened.Code, state.Revision, guide.Id);
 
         var receipts = new List<GuidedRunStep>(steps.Length);
-        var authoredNodes = state.Document.Nodes.ToDictionary(n => n.Id);
+        var componentAnchors = state.Document.ComponentInstances.Select(i => i.NodeId).ToHashSet();
         bool returned = false;
         try
         {
@@ -39,6 +39,7 @@ public static class GuidedScenarioRunner
                 var before = snapshot.Preview.Session.Selection.ScreenId;
                 var required = step.GetProperty("screenId").GetGuid();
                 var nodeId = step.TryGetProperty("nodeId", out var node) ? node.GetGuid() : (Guid?)null;
+                var actionNodeId = step.TryGetProperty("actionNodeId", out var actionNode) ? actionNode.GetGuid() : nodeId;
                 var highlightId = step.TryGetProperty("highlight", out var highlight) ? highlight.GetProperty("nodeId").GetGuid() : (Guid?)null;
                 string? code = null, message = null;
                 if (action != "banner" && before != required)
@@ -59,15 +60,22 @@ public static class GuidedScenarioRunner
                         if (highlightId is Guid target) projection.RequireControl(target, requireEnabled: false);
                         if (nodeId is Guid id)
                         {
-                            projection.RequireControl(id, requireEnabled: action is "click" or "input");
-                            // Templates may replace the visible kind. A guide targets
-                            // the authored control, not the generated visual parts.
-                            var sourceKind = authoredNodes.GetValueOrDefault(id)?.Kind;
-                            if (action == "click" && (sourceKind is null || !GuidedTargetActions.CanClick(sourceKind)) ||
-                                action == "input" && sourceKind != "TextInput")
-                                throw new PreviewInteractionException("UNSUPPORTED_GUIDED_TARGET", "The target does not support this guided action.");
-                            if (action == "input" && session.IsSensitiveTextInput(id))
-                                throw new PreviewInteractionException("UNSUPPORTED_GUIDED_TARGET", "Guided input cannot target a password field.");
+                            projection.RequireControl(id, requireEnabled: actionNodeId == id && action is ("click" or "input"));
+                            if (action is "click" or "input")
+                            {
+                                var targetId = actionNodeId!.Value;
+                                if (step.TryGetProperty("actionNodeId", out _) &&
+                                    (!componentAnchors.Contains(id) || !projection.ContainsDescendant(id, targetId)))
+                                    throw new PreviewInteractionException("UNSUPPORTED_GUIDED_TARGET", "The action target no longer belongs to the component.");
+                                var control = projection.RequireControl(targetId);
+                                var kind = (control.ToggleOwner ?? control.TogglePart)?.Kind ??
+                                    ((control.TextInputOwner ?? control.TextInputPart) is not null ? "TextInput" : control.Kind);
+                                if (!GuidedTargetActions.Supports(kind, action))
+                                    throw new PreviewInteractionException("UNSUPPORTED_GUIDED_TARGET", "The target does not support this guided action.");
+                                if (action == "input" && (session.IsSensitiveTextInput(targetId) ||
+                                    (control.TextInputOwner ?? control.TextInputPart)?.IsPassword == true))
+                                    throw new PreviewInteractionException("UNSUPPORTED_GUIDED_TARGET", "Guided input cannot target a password field.");
+                            }
                         }
                     }
                     catch (PreviewInteractionException error)
@@ -85,8 +93,8 @@ public static class GuidedScenarioRunner
                 if (code is null && action is ("click" or "input"))
                 {
                     var interaction = action == "click"
-                        ? new ControlInteraction(nodeId!.Value, "Click", TargetSurfaceId: Guid.Empty)
-                        : new ControlInteraction(nodeId!.Value, "Change", step.GetProperty("value").GetString(), HasValue: true, TargetSurfaceId: Guid.Empty);
+                        ? new ControlInteraction(actionNodeId!.Value, "Click", TargetSurfaceId: Guid.Empty)
+                        : new ControlInteraction(actionNodeId!.Value, "Change", step.GetProperty("value").GetString(), HasValue: true, TargetSurfaceId: Guid.Empty);
                     var executed = await sessions.ExecuteAsync(state.Document.Id, snapshot.SessionId, owner,
                         new(Guid.NewGuid(), snapshot.Version, PreviewSessionOperation.Interact, [interaction]), ct);
                     if (executed.State is { } next) snapshot = next;

@@ -248,6 +248,37 @@ public sealed class McpGuidedScenarioTests
         Assert.Equal(revision, await Revision());
         await Call("manage_preview_session", new { sessionId = checkedRun.GetProperty("sessionId").GetGuid(), operation = "Close" });
 
+        // A component instance binds to the same runtime controls as direct Preview.
+        var library = (await Call("create_screen", new { pageId = page, name = "Library", width = 640, height = 480 })).GetProperty("screenId").GetGuid();
+        var root = (await Call("create_node", new { parentId = library, kind = "Frame" })).GetProperty("nodeId").GetGuid();
+        var field = (await Call("create_node", new { parentId = root, kind = "TextInput", properties = new { x = 10, y = 10 } })).GetProperty("nodeId").GetGuid();
+        var save = (await Call("create_node", new { parentId = root, kind = "Button", properties = new { text = "Save", x = 10, y = 60 } })).GetProperty("nodeId").GetGuid();
+        await Call("create_node", new { parentId = root, kind = "Button", properties = new { text = "Cancel", x = 10, y = 110 } });
+        var definitionId = Guid.NewGuid(); var pointId = Guid.NewGuid();
+        await Call("execute_batch", new { expectedRevision = await Revision(), operations = new object[]
+        {
+            new { id = "component", command = "create_component", arguments = new { componentId = definitionId, rootNodeId = root, name = "Form", description = "" } },
+            new { id = "point", command = "edit_component_contract", arguments = new { definitionId, action = "set-interaction-point", targetId = pointId, nodeId = save, name = "Save", interactionEvent = "Click" } }
+        } });
+        var instance = (await Call("create_component_instance", new { componentId = definitionId, parentId = form, position = 4 })).GetProperty("nodeId").GetGuid();
+        await Call("set_node_semantic_key", new { nodeId = instance, semanticKey = "form-component" });
+        await Call("create_scenario", new { screenId = form, nodeId = instance, @event = "Click", interactionPointId = pointId,
+            actions = new[] { new { type = "navigate", screenId = done } } });
+        var componentMarkup = "# Form\n## Name\n```figvam\nfill @form-component \"Grace Hopper\"\n```\n## Save\n```figvam\nclick @form-component\nexpect screen @done\n```";
+        var componentGuide = await Call("update_guided_scenario", new { scenarioId = guideId, expectedRevision = await Revision(),
+            startScreenId = form, markdown = componentMarkup, bindings = new { done = new { screenId = done } } });
+        revision = componentGuide.GetProperty("revision").GetInt64();
+        var componentSteps = (await Call("get_guided_scenario", new { scenarioId = guideId })).GetProperty("definition").GetProperty("steps");
+        Assert.Equal(instance, componentSteps[0].GetProperty("nodeId").GetGuid());
+        var runtimeInput = componentSteps[0].GetProperty("actionNodeId").GetGuid();
+        Assert.NotEqual(field, runtimeInput);
+        Assert.NotEqual(save, componentSteps[1].GetProperty("actionNodeId").GetGuid());
+        var componentRun = await Call("run_guided_scenario", new { scenarioId = guideId, revision });
+        Assert.Equal("Completed", componentRun.GetProperty("runStatus").GetString());
+        Assert.Equal(done, componentRun.GetProperty("activeScreenId").GetGuid());
+        await Call("manage_preview_session", new { sessionId = componentRun.GetProperty("sessionId").GetGuid(), operation = "Close" });
+        Assert.Equal(revision, await Revision());
+
         var outdated = await Call("delete_guided_scenario", new { scenarioId = guideId, expectedRevision = revision - 1 }, true);
         Assert.Equal("REVISION_CONFLICT", outdated.GetProperty("code").GetString());
         var deleted = await Call("delete_guided_scenario", new { scenarioId = guideId, expectedRevision = revision });

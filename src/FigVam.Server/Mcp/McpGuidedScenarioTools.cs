@@ -23,7 +23,7 @@ public sealed class McpGuidedScenarioTools(IHttpContextAccessor accessor, IDocum
             {
                 banner = "banner 2s",
                 highlight = "highlight @element 1s",
-                click = "click @button-or-checkbox",
+                click = "click @button-toggle-or-component",
                 fill = "fill @text-input \"Demo text\"",
                 requireScreen = "require screen @screen",
                 expectScreen = "expect screen @screen",
@@ -32,7 +32,7 @@ public sealed class McpGuidedScenarioTools(IHttpContextAccessor accessor, IDocum
                 point = "point @element",
                 caption = "caption \"Exact caption\""
             },
-            bindings = "Map aliases (without @) to {screenId,nodeId?}. Omit nodeId for a screen reference. Aliases match [a-z][a-z0-9_-]{0,63}. Unbound node aliases resolve to a unique matching node semanticKey (tag) on the current authored screen; set_node_semantic_key assigns it and get_screen_tree discovers it. Pinned node IDs never silently rebind. Supply explicit bindings for screens and targets across screens.",
+            bindings = "Map aliases (without @) to {screenId,nodeId?,targetOccurrenceId?}. A component instance resolves a unique public Click trigger or compatible native control. For ambiguous nested controls, supply targetOccurrenceId from Preview inspection. Omit nodeId for a screen reference. Aliases match [a-z][a-z0-9_-]{0,63}. Unbound node aliases resolve to a unique matching node semanticKey (tag) on the current authored screen; set_node_semantic_key assigns it and get_screen_tree discovers it. Pinned node IDs never silently rebind. Supply explicit bindings for screens and targets across screens.",
             ordering = "require screen or scope must come first; banner precedes highlight/action; at most one highlight and one click or fill per step; expect follows the action. Actions are executed by Preview, not forced navigation.",
             limits = new { maxMarkdownCharacters = DocumentGuide.MaxMarkdownLength, maxCompiledSteps = DocumentGuide.Limit, maxBindings = DocumentGuide.MaxBindings,
                 minPresentationDurationMs = DocumentGuide.MinDurationMs, maxPresentationDurationMs = DocumentGuide.MaxDurationMs },
@@ -127,7 +127,8 @@ internal static class McpGuidedScenarioDraft
             existing.Definition.TryGetProperty("markdown", out var previousMarkdown))
             bindings = previousMarkdown.GetProperty("bindings").EnumerateObject().ToDictionary(
                 b => b.Name, b => new GuidedTargetBinding(b.Value.GetProperty("screenId").GetGuid(),
-                    b.Value.TryGetProperty("nodeId", out var node) ? node.GetGuid() : null));
+                    b.Value.TryGetProperty("nodeId", out var node) ? node.GetGuid() : null,
+                    b.Value.TryGetProperty("targetOccurrenceId", out var occurrence) ? occurrence.GetGuid() : null));
         return GuidedMarkdownCompiler.Compile(document, guideId, startScreenId, markdown, bindings);
     }
 }

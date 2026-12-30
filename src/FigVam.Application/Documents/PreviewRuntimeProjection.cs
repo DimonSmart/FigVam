@@ -558,6 +558,19 @@ public sealed class PreviewRuntimeProjection
         return proposed;
     }
 
+    public bool ContainsDescendant(Guid root, Guid target)
+    {
+        var pending = new Stack<Guid>([root]);
+        var visited = new HashSet<Guid>();
+        while (pending.TryPop(out var id))
+            if (visited.Add(id) && nodes.TryGetValue(id, out var item))
+            {
+                if (id == target) return true;
+                foreach (var child in item.ChildIds) pending.Push(child);
+            }
+        return false;
+    }
+
     public NodeStructure RequireControl(Guid id, bool requireEnabled = true)
     {
         if (!nodes.TryGetValue(id, out var node) || node.TemplateVisual)

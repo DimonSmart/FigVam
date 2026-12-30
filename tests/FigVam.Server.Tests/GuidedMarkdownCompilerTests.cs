@@ -1,4 +1,6 @@
 using FigVam.Domain.Documents;
+using FigVam.Domain.Components;
+using FigVam.Domain.Preview;
 using System.Text.Json;
 
 namespace FigVam.Server.Tests;
@@ -159,5 +161,42 @@ public sealed class GuidedMarkdownCompilerTests
         var steps = Compile(markup).Definition.GetProperty("steps");
         Assert.Equal(new[] { "banner", "highlight", "input", "click", "require", "note" }, steps.EnumerateArray().Select(s => s.GetProperty("action").GetString()));
         Assert.True(steps[3].GetProperty("expect").GetProperty("variable").GetProperty("value").GetBoolean());
+    }
+
+    [Fact]
+    public void CompilesNestedComponentInputAndPublicClickWithoutExposingTemplateIds()
+    {
+        var anchor = Id(101); var outer = Id(102); var root = Id(103); var nested = Id(104);
+        var inner = Id(105); var innerRoot = Id(106); var editor = Id(107);
+        var primary = Id(108); var secondary = Id(109); var point = Id(110);
+        ComponentInstance Instance(Guid id, Guid definition) => new(id, definition, null,
+            new Dictionary<Guid, ComponentValue>(), new Dictionary<Guid, IReadOnlyList<Guid>>());
+        var document = Document with
+        {
+            Screens = [Document.Screens[0] with { ChildIds = [anchor] }, Document.Screens[1]],
+            Nodes = [new(anchor, "Frame", []) { SemanticKey = "form" },
+                new(root, "Frame", [nested, primary, secondary]), new(nested, "Frame", []),
+                new(innerRoot, "Frame", [editor]), new(editor, "TextInput", []),
+                new(primary, "Button", []), new(secondary, "Button", []), Document.Nodes[2]],
+            ComponentDefinitions = [new(outer, "Outer", "", root, [], [], []) {
+                InteractionPoints = [new(point, "Save", primary, PreviewEvent.Click)] },
+                new(inner, "Inner", "", innerRoot, [], [], [])],
+            ComponentInstances = [Instance(anchor, outer), Instance(nested, inner)]
+        };
+        var source = "# Example\n## Fill\n```figvam\nfill @form \"Grace\"\n```\n## Save\n```figvam\nclick @form\n```";
+        var compiled = Compile(source, document).Definition.GetProperty("steps");
+        Assert.Equal(anchor, compiled[0].GetProperty("nodeId").GetGuid());
+        var target = compiled[0].GetProperty("actionNodeId").GetGuid();
+        var trigger = compiled[1].GetProperty("actionNodeId").GetGuid();
+        Assert.NotEqual(editor, target);
+        Assert.NotEqual(primary, trigger);
+        Assert.NotEqual(target, trigger);
+        Assert.True(JsonElement.DeepEquals(compiled, Compile(source, document).Definition.GetProperty("steps")));
+        var ambiguous = document with { ComponentDefinitions = [document.ComponentDefinitions[0] with { InteractionPoints = [] }, document.ComponentDefinitions[1]] };
+        Assert.Contains("targetOccurrenceId", Assert.Throws<GuidedMarkdownException>(()=>Compile(source, ambiguous)).Message);
+        var clickOnly = "# Test\n## Save\n```figvam\nclick @form\n```";
+        var pinned = Compile(clickOnly, ambiguous, new Dictionary<string, GuidedTargetBinding> { ["form"] = new(First, anchor, trigger) });
+        Assert.Equal(trigger, pinned.Definition.GetProperty("steps")[0].GetProperty("actionNodeId").GetGuid());
+        Assert.Throws<GuidedMarkdownException>(()=>Compile(clickOnly, ambiguous, new Dictionary<string, GuidedTargetBinding> { ["form"] = new(First, anchor, Other) }));
     }
 }

@@ -4,7 +4,7 @@ import { array, requiredRecord, text } from '../api/decode';
 import type { CanvasNode } from './canvas-model';
 import { node } from './render-model';
 
-export type ScreenSourceNode = CanvasNode & { childCount: number; tag?: string; hasUserIntent?:boolean };
+export type ScreenSourceNode = CanvasNode & { childCount: number; tag?: string; hasUserIntent?:boolean;componentInstance?:boolean };
 
 export async function readScreenSourceNodes(request: ApiClient, documentId: string, screenId: string,
   revision: number, signal: AbortSignal, isCurrent = () => true, includeTags=false): Promise<ScreenSourceNode[]> {
@@ -21,7 +21,7 @@ export async function readScreenSourceNodes(request: ApiClient, documentId: stri
     ensureCurrent();
     const query = new URLSearchParams({
       screenId, revision: String(revision), offset: String(nodes.length), limit: '100',
-      fields: 'kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate,repeater,hasUserIntent'+(includeTags?',semanticKey':''),
+      fields: 'kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate,repeater,hasUserIntent'+(includeTags?',semanticKey,componentInstance':''),
     });
     const response = await request(`${url}?${query}`, {}, signal, isCurrent);
     ensureCurrent();
@@ -41,7 +41,7 @@ export async function readScreenSourceNodes(request: ApiClient, documentId: stri
       }
       const rawTag=includeTags?requiredRecord(value).semanticKey:undefined;
       const hasUserIntent=requiredRecord(value).hasUserIntent===true;
-      const source = { ...item, childCount: count, ...(hasUserIntent?{hasUserIntent:true}:{}), ...(typeof rawTag==='string'?{tag:rawTag}:{}) };
+      const source = { ...item, childCount: count, ...(includeTags&&requiredRecord(value).componentInstance===true?{componentInstance:true}:{}), ...(hasUserIntent?{hasUserIntent:true}:{}), ...(typeof rawTag==='string'?{tag:rawTag}:{}) };
       byId.set(source.id, source);
       childCounts.set(source.parentId, (childCounts.get(source.parentId) ?? 0) + 1);
       return source;

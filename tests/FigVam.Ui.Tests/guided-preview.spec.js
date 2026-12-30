@@ -722,3 +722,36 @@ test('scenario transition graph uses authored events and real previews, and prin
   await page.screenshot({path:testInfo.outputPath('transition-graph.png'),fullPage:true});
   expect((await f.read()).revision).toBe(before.revision);
 });
+
+test('guided component instance fills and clicks its compiled functional occurrences',async({page,request})=>{
+  const f=await seed(request);
+  const base='/api/v1/documents/'+f.documentId,headers={Authorization:'Bearer '+bearer};
+  async function post(url,data){const res=await request.post(url,{headers,data});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
+  async function cmd(name,data){return post(base+'/commands/'+name,{commandId:randomUUID(),...data});}
+  const [root,input,button,componentId,anchor]=Array.from({length:5},()=>randomUUID());
+  await cmd('add-node',{nodeId:root,parentId:f.done,kind:'Frame',properties:{width:number(230),height:number(130)}});
+  await cmd('add-node',{nodeId:input,parentId:root,kind:'TextInput',name:'Component name',properties:{width:number(200),height:number(36)}});
+  await cmd('add-node',{nodeId:button,parentId:root,kind:'Button',name:'Component save',properties:{text:text('Component save'),y:number(60),width:number(200),height:number(36)}});
+  await cmd('add-component-definition',{componentId,rootNodeId:root,name:'Form component',description:'Guided test'});
+  await cmd('insert-component-instance',{nodeId:anchor,definitionId:componentId,parentId:f.form,position:2,placement:{x:number(290),y:number(30)}});
+  const scenarioId=randomUUID(),name='Component demonstration';
+  const markup='# '+name+'\n## Name\nEnter the name.\n```figvam\nfill @component "Grace Hopper"\n```\n## Save\nClick save.\n```figvam\nclick @component\n```';
+  const compiled=await post(base+'/guides/compile',{scenarioId,startScreenId:f.form,markdown:markup,bindings:{component:{screenId:f.form,nodeId:anchor}},revision:(await f.read()).revision});
+  const definition=compiled.definition;
+  expect(definition.steps[0].nodeId).toBe(anchor);
+  expect(definition.steps[0].actionNodeId).not.toBe(input);
+  await saveFixture(request,f,definition);
+  await editAtOtherScreen(page,f);await launchGuide(page,name,{manual:true});
+  const guide=page.getByRole('complementary',{name:'Ход сценария'}),preview=page.locator('#preview-viewport');
+  await expect(guide.getByRole('button',{name:'Дальше'})).toBeEnabled();
+  const fillRequest=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/interact')&&r.postDataJSON().interactions?.some(i=>i.nodeId===definition.steps[0].actionNodeId&&i.event==='Change'));
+  await guide.getByRole('button',{name:'Дальше'}).click();await fillRequest;
+  await expect(preview.locator('[data-visual-node="'+definition.steps[0].actionNodeId+'"] input')).toHaveValue('Grace Hopper');
+  await expect(guide).toContainText('Шаг 2 из 2');
+  const clickRequest=page.waitForRequest(r=>r.method()==='POST'&&r.url().endsWith('/interact')&&r.postDataJSON().interactions?.some(i=>i.nodeId===definition.steps[1].actionNodeId&&i.event==='Click'));
+  await guide.getByRole('button',{name:'Дальше'}).click();await clickRequest;
+  await expect(guide).toContainText('Сценарий завершён');
+  await guide.getByRole('button',{name:'Закрыть показ'}).click();
+  await launchGuide(page,name,{speed:2.25});
+  await expect(guide).toContainText('Сценарий завершён',{timeout:15000});
+});
