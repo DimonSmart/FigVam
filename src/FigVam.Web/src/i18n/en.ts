@@ -337,7 +337,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Активировать ": "Activate ",
   "Активная по умолчанию ": "Active by default ",
   "Недоступное состояние": "Disabled state",
-  "Расположение рамки при фокусе": "Focus border placement",
+  "Стиль границы при фокусе": "Focus border style",
   "Непрозрачность недоступного контрола": "Disabled opacity",
   "Активное состояние": "Active state",
   "Активный цвет": "Active color",

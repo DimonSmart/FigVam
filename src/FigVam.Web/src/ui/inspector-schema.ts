@@ -66,7 +66,7 @@ export const inspectorSections:readonly InspectorSection[]=[
     {id:'selectedStyle',fields:['activeColor'],details:translate("Активное состояние")},
     {id:'hoverStyle',fields:['hoverBackgroundColor'],details:translate("Наведение")},
     {id:'pressedStyle',fields:['pressedBackgroundColor'],details:translate("Нажатие")},
-    {id:'focusStyle',fields:['focusBorderColor','focusBorderWidth','focusBorderPlacement'],details:translate("Фокус")},
+    {id:'focusStyle',fields:['focusBorderColor','focusBorderWidth','focusBorderStyle'],details:translate("Фокус")},
     {id:'disabledStyle',fields:['disabledOpacity'],details:translate("Недоступное состояние")},
     {id:'invalidStyle',fields:['invalidBorderColor'],details:translate("Ошибка")}
   ]}

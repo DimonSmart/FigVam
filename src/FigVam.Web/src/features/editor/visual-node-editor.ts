@@ -432,7 +432,7 @@ export function createVisualNodeEditor({
           begin('remove-node-properties',{nodeId:node.id,properties:[name],expectedRevision:current.revision},inspector);
         };
         if(!context.variantId&&state&&node&&node.properties[name]!==undefined&&!localOverride&&
-          (['disabledOpacity','focusBorderPlacement','fills','effects','borderTopWidth','borderTopColor','borderRightWidth','borderRightColor','borderBottomWidth','borderBottomColor','borderLeftWidth','borderLeftColor','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'].includes(name) ||
+          (['disabledOpacity','focusBorderStyle','fills','effects','borderTopWidth','borderTopColor','borderRightWidth','borderRightColor','borderBottomWidth','borderBottomColor','borderLeftWidth','borderLeftColor','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'].includes(name) ||
             node.kind==='TextInput'&&['paddingTop','paddingRight','paddingBottom','paddingLeft','placeholderColor','focusBorderColor','focusBorderWidth','lineHeight'].includes(name)))entry.resetLocal=()=>{
           const current=getContext();if(current.variantId||!node||!canEdit(current.documentRole))return;
           begin('remove-node-properties',{nodeId:node.id,properties:[name],expectedRevision:current.revision},inspector);

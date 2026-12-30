@@ -200,7 +200,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("value", Number(50, -MaxGeometry, MaxGeometry)),
             ("orientation", Options("Horizontal", "Vertical")),
             ("trackColor", Color(new(214, 220, 230))),
-            .. ControlState(new(47, 87, 191))
+            .. ControlState(new(47, 87, 191), nativeBorderStyle: false)
         ]),
         Kind("NumericInput", NodeSemanticRole.TextInput, 160, 40, events: [PreviewEvent.Change, PreviewEvent.Submit], demoValue: true, properties:
         [
@@ -583,7 +583,7 @@ public sealed class VisualNodeProfile : INodeProfile
     ];
 
     private static (string, NodePropertyDefinition)[] ControlState(NodeColorValue active,
-        NodeColorValue? hover = null, NodeColorValue? pressed = null, bool focusByDefault = true, bool nativeAppearance = true) =>
+        NodeColorValue? hover = null, NodeColorValue? pressed = null, bool focusByDefault = true, bool nativeAppearance = true, bool nativeBorderStyle = true) =>
     [
         ("enabled", Boolean(true)),
         ("invalid", Boolean(false)),
@@ -597,9 +597,12 @@ public sealed class VisualNodeProfile : INodeProfile
         .. (nativeAppearance ? new (string, NodePropertyDefinition)[]
         {
             ("disabledOpacity", Number(0.55, 0, 1) with
-            { DiscoveryHint = "Native disabled appearance; 1 preserves explicit colors. Does not enable the control." }),
-            ("focusBorderPlacement", Options("Outline", "Top", "Right", "Bottom", "Left") with
-            { DiscoveryHint = "Draw the focus stroke around the control or on any single edge." })
+            { DiscoveryHint = "Native disabled appearance; 1 preserves explicit colors. Does not enable the control." })
+        } : []),
+        .. (nativeAppearance && nativeBorderStyle ? new (string, NodePropertyDefinition)[]
+        {
+            ("focusBorderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)
+            { DiscoveryHint = "Reusable BorderStyle applied only when focused. Omitted fields keep their normal appearance." })
         } : [])
     ];
 

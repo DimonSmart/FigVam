@@ -207,7 +207,7 @@ public static class DefaultDisclosureTemplate
                     "cornerRadius", "radiusTopLeft", "radiusTopRight", "radiusBottomLeft", "radiusBottomRight",
                     "shadow", "linearGradient", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle", "underline", "strikethrough",
                     "textColor", "hoverBackgroundColor", "pressedBackgroundColor", "focusBorderColor",
-                    "focusBorderWidth", "focusBorderPlacement", "disabledOpacity", "invalidBorderColor", "activeColor", "invalid");
+                    "focusBorderWidth", "focusBorderStyle", "disabledOpacity", "invalidBorderColor", "activeColor", "invalid");
                 if (owner.Kind == "Select")
                     properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
                         .SetItem("mainAlignment", new NodeEnumValue("Start"))
@@ -252,7 +252,7 @@ public static class DefaultDisclosureTemplate
                     .SetItem("borderColor", outline), role.Kind, "backgroundColor", "borderColor", "borderWidth",
                     "cornerRadius", "radiusTopLeft", "radiusTopRight", "radiusBottomLeft", "radiusBottomRight",
                     "textColor", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle", "underline", "strikethrough",
-                    "focusBorderColor", "focusBorderWidth", "focusBorderPlacement", "disabledOpacity", "invalidBorderColor", "invalid");
+                    "focusBorderColor", "focusBorderWidth", "focusBorderStyle", "disabledOpacity", "invalidBorderColor", "invalid");
             if (role.Kind == "Slider")
             {
                 var hue = role.Role == "HueSlider";

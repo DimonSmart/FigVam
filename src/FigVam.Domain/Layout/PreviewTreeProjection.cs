@@ -109,13 +109,51 @@ public static class PreviewTreeProjection
                 return changed ? document with
                 {
                     Screens = [screen with { ChildIds = roots }],
-                    Nodes = result.Values.ToArray()
+                    Nodes = result.Values.Select(ApplyFocusedBorderStyle).ToArray()
                 } : document;
             }
             catch (ProjectionLimit)
             {
                 diagnostics.Add(new("PREVIEW_EXPANSION_LIMIT", screenId, "childIds", "The expanded preview exceeds the supported tree limits."));
                 return document;
+            }
+        }
+
+        // A state border is an ordinary reusable BorderStyle, not another
+        // border schema. Resolve after choosing functional parts and variants,
+        // so layout and browser/headless painting consume the same fields.
+        private NodeStructure ApplyFocusedBorderStyle(NodeStructure node)
+        {
+            if (node.Properties.GetValueOrDefault("focusBorderStyle") is not NodeStyleValue reference ||
+                node.ButtonUsesNativeState == false || node.DisclosurePart is { Native: false } ||
+                node.Properties.GetValueOrDefault("enabled") is NodeBooleanValue { Value: false })
+                return node;
+
+            var state = node.ButtonState ?? ControlVisualState.Default;
+            if (node.DisclosurePart is { } part)
+            {
+                if (!part.Enabled) return node;
+                if (Enum.TryParse<ControlVisualState>(part.State, out var partState)) state |= partState;
+            }
+            if (!options.ExpandComponents && node.Properties.GetValueOrDefault("designState") is NodeEnumValue authored &&
+                Enum.TryParse<ControlVisualState>(authored.Value, out var designState))
+                state |= designState;
+            if (!state.HasFlag(ControlVisualState.Focused) || state.HasFlag(ControlVisualState.Disabled))
+                return node;
+
+            try
+            {
+                var fields = styles.Resolve(reference.StyleId, theme)
+                    .Where(field => profile.GetProperty(node.Kind, field.Key) is not null).ToArray();
+                foreach (var field in fields)
+                    options.PropertyOrigin?.Invoke(node.Id, field.Key,
+                        new("designStyle", reference.StyleId, "focusBorderStyle", Detail: $"state=Focused; theme={theme}"));
+                return node with { Properties = node.Properties.SetItems(fields) };
+            }
+            catch (DesignStyleException error)
+            {
+                diagnostics.Add(new(error.Code, node.Id, "focusBorderStyle", error.Message));
+                return node;
             }
         }
 

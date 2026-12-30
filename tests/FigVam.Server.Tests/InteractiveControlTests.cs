@@ -72,11 +72,15 @@ public sealed class InteractiveControlTests
             Assert.Equal(TokenType.Number, opacity.TokenType);
             Assert.Null(NodePropertyValidator.Validate(profile, kind, "disabledOpacity", new NodeNumberValue(1)));
             Assert.NotNull(NodePropertyValidator.Validate(profile, kind, "disabledOpacity", new NodeNumberValue(1.01)));
-            var placement = profile.GetProperty(kind, "focusBorderPlacement")!;
-            Assert.Equal("Outline", Assert.IsType<NodeEnumValue>(placement.DefaultValue).Value);
-            foreach (var side in new[] { "Top", "Right", "Bottom", "Left" })
-                Assert.Null(NodePropertyValidator.Validate(profile, kind, "focusBorderPlacement", new NodeEnumValue(side)));
-            Assert.NotNull(NodePropertyValidator.Validate(profile, kind, "focusBorderPlacement", new NodeEnumValue("Unknown")));
+            if (kind == "Slider")
+                Assert.Null(profile.GetProperty(kind, "focusBorderStyle"));
+            else
+            {
+                var style = profile.GetProperty(kind, "focusBorderStyle")!;
+                Assert.Equal(DesignStyleType.BorderStyle, style.StyleType);
+                Assert.Null(style.DefaultValue);
+                Assert.Null(NodePropertyValidator.Validate(profile, kind, "focusBorderStyle", new NodeStyleValue(Guid.NewGuid())));
+            }
         }
         Assert.Null(profile.GetProperty("Frame", "disabledOpacity"));
         // NumericInput owns its state appearance through its component template.

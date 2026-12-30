@@ -170,7 +170,7 @@ test('Authored state appearances win over native fallback in Browser and MCP Pre
 test('Native disabled colors and directional focus strokes render consistently in Preview and capture', async ({ server, page, request }) => {
   test.setTimeout(180_000);
   const documentId = id(), pageId = id(), screenId = id();
-  const nativeButton = id(), oldButton = id(), input = id(), select = id();
+  const nativeButton = id(), oldButton = id(), input = id(), select = id(), focusSelect = id();
   const focused = Object.fromEntries(['Top','Right','Bottom','Left'].map(side=>[side,id()]));
   const headers = { Authorization: 'Bearer ' + bearer }, base = '/api/v1/documents/' + documentId;
   let revision = 0;
@@ -186,7 +186,7 @@ test('Native disabled colors and directional focus strokes render consistently i
   const appearance = { borderWidth: n(1), borderColor: rgba([120,120,120]), cornerRadius: n(0) };
   await post('/api/v1/documents', { documentId, name: 'Native control colors' });
   await command('add-page', { pageId });
-  await command('add-screen', { pageId, screenId, dimensions: { width: 300, height: 420 } });
+  await command('add-screen', { pageId, screenId, dimensions: { width: 300, height: 470 } });
   const fill = id(), ink = id();
   for (const [tokenId, name, light, dark] of [
     [fill, 'Disabled fill', [230,230,230], [20,20,20]],
@@ -201,6 +201,7 @@ test('Native disabled colors and directional focus strokes render consistently i
     { action:'add', nodeId:oldButton, parentId:screenId, kind:'Button', properties:{ ...geo(60), ...disabled, text:s('Old') } },
     { action:'add', nodeId:input, parentId:screenId, kind:'TextInput', properties:{ ...geo(110), ...disabled, value:s('Disabled input') } },
     { action:'add', nodeId:select, parentId:screenId, kind:'Select', properties:{ ...geo(160), ...disabled, options:s('one=One'), value:s('one') } },
+    { action:'add', nodeId:focusSelect, parentId:screenId, kind:'Select', properties:{ ...geo(410), ...appearance, options:s('one=One'),value:s('one') } },
     ...Object.entries(focused).map(([side,nodeId],i)=>({ action:'add', nodeId, parentId:screenId, kind:'TextInput', properties:{ ...geo(210+i*50), ...appearance,
       value:s(side), focusBorderColor:rgba([0,100,200]), focusBorderWidth:n(3) } }))
   ] });
@@ -219,10 +220,21 @@ test('Native disabled colors and directional focus strokes render consistently i
     expect(changed.isError).not.toBe(true);
     revision = changed.structuredContent.revision;
   }
+  const focusStyles = {};
   for (const [side,nodeId] of Object.entries(focused)) {
-    const changed = await mcp.call('set_node_properties', { nodeId, properties:{ focusBorderPlacement:side } });
+    const styleId = focusStyles[side] = id();
+    // A regular reusable BorderStyle: the same field names as normal borders.
+    // Left inherits Top, proving ordinary style inheritance and combinations.
+    const fields = { ['border'+side+'Width']:n(3), ['border'+side+'Color']:rgba([0,100,200]) };
+    const style = await mcp.call('upsert_style', {expectedRevision:revision,style:{id:styleId,name:'Focus '+side,type:'BorderStyle',fields,...(side==='Left'?{basedOnStyleId:focusStyles.Top}:{})}});
+    revision = style.structuredContent.revision;
+    const changed = await mcp.call('set_node_properties', { nodeId, properties:{ focusBorderStyle:{styleId} } });
     expect(changed.isError).not.toBe(true);
     revision = changed.structuredContent.revision;
+    if(side==='Bottom') {
+      const reused = await mcp.call('set_node_properties',{nodeId:focusSelect,properties:{focusBorderStyle:{styleId}}});
+      revision = reused.structuredContent.revision;
+    }
   }
   await page.reload();
   await page.getByLabel('Bearer-токен', { exact:true }).fill(bearer);
@@ -232,6 +244,7 @@ test('Native disabled colors and directional focus strokes render consistently i
   const screen = page.locator('#preview-viewport [data-preview-screen="' + screenId + '"]');
   const surface = owner => screen.locator('[data-visual-node="' + owner + '"] > .visual-surface');
   const trigger = screen.locator('[data-control-owner="' + select + '"][data-control-role="Trigger"] > button');
+  const focusedTrigger = screen.locator('[data-control-owner="' + focusSelect + '"][data-control-role="Trigger"] > button');
   for (const theme of ['Light','Dark']) {
     await page.locator('#preview-theme button[data-theme=' + theme + ']').click();
     const rgb = theme === 'Light' ? [230,230,230] : [20,20,20];
@@ -246,21 +259,28 @@ test('Native disabled colors and directional focus strokes render consistently i
       await surface(nodeId).focus();
       await expect(surface(nodeId)).toHaveCSS('outline-style','none');
       for (const edge of Object.keys(focused)) {
-        await expect(surface(nodeId)).toHaveCSS('border-'+edge.toLowerCase()+'-color',side===edge?'rgb(0, 100, 200)':'rgb(120, 120, 120)');
-        await expect(surface(nodeId)).toHaveCSS('border-'+edge.toLowerCase()+'-width',side===edge?'3px':'1px');
+        const accent=side===edge || side==='Left' && edge==='Top';
+        await expect(surface(nodeId)).toHaveCSS('border-'+edge.toLowerCase()+'-color',accent?'rgb(0, 100, 200)':'rgb(120, 120, 120)');
+        await expect(surface(nodeId)).toHaveCSS('border-'+edge.toLowerCase()+'-width',accent?'3px':'1px');
       }
     }
-    const result = await mcp.call('render_screen',{screenId,revision,theme,partStates:Object.values(focused).map(nodeId=>({nodeId,state:'Focused'}))});
+    await focusedTrigger.focus();
+    await expect(focusedTrigger).toHaveCSS('border-bottom-width','3px');
+    await expect(focusedTrigger).toHaveCSS('border-bottom-color','rgb(0, 100, 200)');
+    await expect(focusedTrigger).toHaveCSS('border-top-width','1px');
+    await expect(surface(focused.Top)).toHaveCSS('border-top-width','1px');
+    await expect(surface(focused.Top)).toHaveCSS('border-top-color','rgb(120, 120, 120)');
+    const result = await mcp.call('render_screen',{screenId,revision,theme,partStates:[...Object.values(focused).map(nodeId=>({nodeId,state:'Focused'})),{nodeId:focusSelect,role:'Trigger',state:'Focused'}]});
     const image = result.content.find(part=>part.type==='image');
     expect(image?.data).toBeTruthy();
     const pixels = await page.evaluate(async ({base64})=>{
       const bitmap=await createImageBitmap(new Blob([Uint8Array.from(atob(base64),c=>c.charCodeAt(0))],{type:'image/png'}));
       const canvas=new OffscreenCanvas(bitmap.width,bitmap.height), context=canvas.getContext('2d');
       context.drawImage(bitmap,0,0);bitmap.close();
-      const points=[[30,20],[30,120],[30,170], [30,211],[238,270],[30,348],[21,370],
+      const points=[[30,20],[30,120],[30,170], [30,211],[238,270],[30,348],[21,370],[30,361],[30,448],
         [30,249],[20,270],[30,310],[239,370]];
       return points.map(([x,y])=>Array.from(context.getImageData(x,y,1,1).data));
     },{base64:image.data});
-    expect(pixels).toEqual([...Array(3).fill([...rgb,255]),...Array(4).fill([0,100,200,255]),...Array(4).fill([120,120,120,255])]);
+    expect(pixels).toEqual([...Array(3).fill([...rgb,255]),...Array(6).fill([0,100,200,255]),...Array(4).fill([120,120,120,255])]);
   }
 });
