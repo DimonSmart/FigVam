@@ -54,6 +54,15 @@ public sealed class VisualNodeProfile : INodeProfile
     public static IReadOnlyList<string> BorderSidePropertyNames { get; } = Array.AsReadOnly(
         new[] { "Top", "Right", "Bottom", "Left" }.SelectMany(side => new[] { $"border{side}Width", $"border{side}Color" }).ToArray());
 
+    // Actual resolved appearance, not configuration for a native state or layout.
+    // State variants can supply these through literal values, tokens or styles.
+    internal static bool IsStateAppearanceProperty(string property) => property is
+        "backgroundColor" or "linearGradient" or "fills" or "textColor" or "textStyle" or
+        "borderColor" or "borderWidth" or "borderPattern" or "borderStyle" or
+        "cornerRadius" or "radiusTopLeft" or "radiusTopRight" or "radiusBottomRight" or "radiusBottomLeft" or
+        "opacity" or "shadow" or "innerShadow" or "effects" or "layerBlur" or "backgroundBlur" or "blendMode" ||
+        BorderSidePropertyNames.Contains(property);
+
     private static readonly IReadOnlyList<NodeKindDefinition> NodeKinds = Array.AsReadOnly(new[]
     {
         Kind("Frame", NodeSemanticRole.Container, 240, 160, children: true, properties:
