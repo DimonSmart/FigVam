@@ -491,7 +491,7 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
                 return new(Result("COMPONENT_IN_USE", explanation: "Reassign the control or tab header template before deleting this component."), null);
             if (command.Replacement is null && usages.Direct(command.DefinitionId).Count > 0)
                 return new(Result("COMPONENT_IN_USE", explanation: "Provide an explicit compatible replacement or detach every instance before deleting its definition."), null);
-            var model = new ComponentModel(state.Document, state.Document.ComponentDefinitions, state.Document.ComponentInstances, state.Document.Tokens, state.Document.Assets.Select(a => a.Id).ToArray());
+            var model = ComponentModel.FromDocument(state.Document);
             ComponentModel changed;
             try { changed = ComponentOperations.DeleteDefinition(model, command.DefinitionId, ProfileFor(state.Document), command.Replacement); }
             catch (InvalidOperationException error) { return new(Result("INVALID_COMPONENT_REPLACEMENT", explanation: error.Message), null); }
@@ -518,7 +518,7 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             if (!state.Document.Nodes.Any(n => n.Id == command.NodeId)) return new(Result("NODE_NOT_FOUND"), null);
             if (!state.Document.ComponentInstances.Any(i => i.NodeId == command.NodeId)) return new(Result("NOT_COMPONENT_INSTANCE"), null);
             if (state.Revision != command.ExpectedRevision) return new(Result("REVISION_CONFLICT"), null);
-            var model = new ComponentModel(state.Document, state.Document.ComponentDefinitions, state.Document.ComponentInstances, state.Document.Tokens, state.Document.Assets.Select(a => a.Id).ToArray());
+            var model = ComponentModel.FromDocument(state.Document);
             var nodeProfile = ProfileFor(state.Document);
             var errors = ComponentValidator.Validate(model, nodeProfile);
             if (errors.Count != 0) return new(Result("INVALID_COMPONENT", explanation: errors[0].Message), null);
@@ -632,7 +632,7 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             if (!state.Document.Nodes.Any(n => n.Id == command.RootNodeId)) return new(Result("NODE_NOT_FOUND"), null);
             var definition = new ComponentDefinition(command.ComponentId, command.Name, command.Description, command.RootNodeId, [], [], []);
-            var model = new ComponentModel(state.Document, state.Document.ComponentDefinitions, state.Document.ComponentInstances, state.Document.Tokens, state.Document.Assets.Select(a => a.Id).ToArray());
+            var model = ComponentModel.FromDocument(state.Document);
             var nodeProfile = ProfileFor(state.Document);
             var errors = ComponentValidator.Validate(model with { Definitions = [.. model.Definitions, definition] }, nodeProfile);
             if (errors.Count != 0) return new(Result(errors.Any(e => e.Code == "duplicate-id") ? "DUPLICATE_ID" : "INVALID_COMPONENT", explanation: errors[0].Message), null);
@@ -1082,8 +1082,7 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
-            if (document.Assets.Any(a => a.Id == command.PageId) || document.Datasets.Any(d => d.Id == command.PageId) || document.Id == command.PageId || document.Pages.Any(p => p.Id == command.PageId) ||
-                document.Scenarios.Any(s => s.Id == command.PageId) || document.Screens.Any(s => s.Id == command.PageId || s.Variants.Any(v => v.Id == command.PageId)) || document.Nodes.Any(n => n.Id == command.PageId) || document.Tokens.Any(t => t.Id == command.PageId) || document.ComponentDefinitions.Any(d => d.Id == command.PageId || d.Parameters.Any(p => p.Id == command.PageId) || d.Slots.Any(s => s.Id == command.PageId) || d.Variants.Any(v => v.Id == command.PageId)))
+            if (DocumentIds.Contains(document, command.PageId))
                 return new(Result("DUPLICATE_ID"), null);
             if (command.Name is not null && !PageNameValidator.IsValid(command.Name)) return new(Result("INVALID_PAGE"), null);
             var revision = checked(state.Revision + 1);
@@ -1138,8 +1137,7 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             var document = state.Document;
             var page = document.Pages.FirstOrDefault(p => p.Id == command.PageId);
             if (page is null) return new(Result("PAGE_NOT_FOUND"), null);
-            if (document.Assets.Any(a => a.Id == command.ScreenId) || document.Datasets.Any(d => d.Id == command.ScreenId) || document.Id == command.ScreenId || document.Pages.Any(p => p.Id == command.ScreenId) ||
-                document.Scenarios.Any(s => s.Id == command.ScreenId) || document.Screens.Any(s => s.Id == command.ScreenId || s.Variants.Any(v => v.Id == command.ScreenId)) || document.Nodes.Any(n => n.Id == command.ScreenId) || document.Tokens.Any(t => t.Id == command.ScreenId) || document.ComponentDefinitions.Any(d => d.Id == command.ScreenId || d.Parameters.Any(p => p.Id == command.ScreenId) || d.Slots.Any(s => s.Id == command.ScreenId) || d.Variants.Any(v => v.Id == command.ScreenId)))
+            if (DocumentIds.Contains(document, command.ScreenId))
                 return new(Result("DUPLICATE_ID"), null);
             if (!ScreenDimensions.IsValid(command.Dimensions)) return new(Result("INVALID_SCREEN_DIMENSIONS"), null);
             if (command.Dimensions.Width < AddScreenCommand.MinimumDimension || command.Dimensions.Height < AddScreenCommand.MinimumDimension)
@@ -1174,8 +1172,7 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
         {
             if (state is null) return new(Result("DOCUMENT_NOT_FOUND"), null);
             var document = state.Document;
-            if (document.Assets.Any(a => a.Id == command.NodeId) || document.Datasets.Any(d => d.Id == command.NodeId) || document.Id == command.NodeId || document.Pages.Any(p => p.Id == command.NodeId) ||
-                document.Scenarios.Any(s => s.Id == command.NodeId) || document.Screens.Any(s => s.Id == command.NodeId || s.Variants.Any(v => v.Id == command.NodeId)) || document.Nodes.Any(n => n.Id == command.NodeId) || document.Tokens.Any(t => t.Id == command.NodeId) || document.ComponentDefinitions.Any(d => d.Id == command.NodeId || d.Parameters.Any(p => p.Id == command.NodeId) || d.Slots.Any(s => s.Id == command.NodeId) || d.Variants.Any(v => v.Id == command.NodeId)))
+            if (DocumentIds.Contains(document, command.NodeId))
                 return new(Result("DUPLICATE_ID"), null);
             var screen = document.Screens.FirstOrDefault(s => s.Id == command.ParentId);
             var parent = document.Nodes.FirstOrDefault(n => n.Id == command.ParentId);

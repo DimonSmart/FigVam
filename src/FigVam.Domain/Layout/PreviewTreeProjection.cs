@@ -79,8 +79,7 @@ public static class PreviewTreeProjection
         private readonly ImmutableDictionary<Guid, NodeStructure> noReplacements = ImmutableDictionary<Guid, NodeStructure>.Empty;
         private readonly Dictionary<Guid, ComponentInstance> instances = document.ComponentInstances.ToDictionary(i => i.NodeId);
         private readonly Dictionary<Guid, ComponentDefinition> definitions = document.ComponentDefinitions.ToDictionary(d => d.Id);
-        private readonly ComponentModel model = new ComponentModel(document, document.ComponentDefinitions, document.ComponentInstances,
-            document.Tokens, document.Assets.Select(a => a.Id).ToArray());
+        private readonly ComponentModel model = ComponentModel.FromDocument(document);
         private readonly Dictionary<Guid, ResolvedComponent> resolved = new Dictionary<Guid, ResolvedComponent>();
         private readonly Dictionary<Guid, HashSet<Guid>> definitionMembers = new Dictionary<Guid, HashSet<Guid>>();
         private readonly Dictionary<Guid, NodeRepeaterResult> evaluated = new Dictionary<Guid, NodeRepeaterResult>();

@@ -144,8 +144,7 @@ internal static class ComponentLifecycle
                 foreach (var usage in selected)
                 {
                     if (!document.ComponentInstances.Any(i => i.NodeId == usage.NodeId && i.DefinitionId == source.Id)) continue;
-                    var model = new ComponentModel(document, document.ComponentDefinitions, document.ComponentInstances,
-                        document.Tokens, document.Assets.Select(a => a.Id).ToArray());
+                    var model = ComponentModel.FromDocument(document);
                     var detached = ComponentOperations.Detach(model, usage.NodeId, profile);
                     document = detached.Structure with { ComponentInstances = detached.Instances };
                 }

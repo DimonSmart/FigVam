@@ -14,7 +14,7 @@ internal sealed partial class DocumentCommandOperations
     public Task<CommandResult> HandleAsync(CreateVariableCommand c, DocumentActor actor, CancellationToken ct)
         => ChangeBehavior(c.DocumentId, c.CommandId, c.ExpectedRevision, c.Variable?.Id ?? Guid.Empty, actor, ct,
             document => c.Variable is null ? ("INVALID_BEHAVIOR_VARIABLE", null) :
-                document.PrototypeVariables.Any(v => v.Id == c.Variable.Id) ? ("DUPLICATE_ID", null) :
+                DocumentIds.Contains(document, c.Variable.Id) ? ("DUPLICATE_ID", null) :
                 ("ACCEPTED", document with { PrototypeVariables = [.. document.PrototypeVariables, c.Variable] }));
 
     public Task<CommandResult> HandleAsync(UpdateVariableCommand c, DocumentActor actor, CancellationToken ct)
