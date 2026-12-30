@@ -677,7 +677,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ? null : GridTrackDefinitions.FormatError
     };
     private const string GridSpanFormat = "Grid span must be an integer from 1 to 128.";
-    private const string GridIndexFormat = "Grid coordinate integer 0..128 (0=auto, 1=first track). Last row of 3x3: gridRow=3, gridColumn=1, gridColumnSpan=3.";
+    private const string GridIndexFormat = "Grid integer 0..128 (0 = automatic, 1=first track). Last row of 3x3: gridRow=3, gridColumn=1, gridColumnSpan=3.";
     private static NodePropertyDefinition GridSpan() => Number(1, 1, GridTrackDefinitions.MaxTracks) with
     {
         DiscoveryHint = GridSpanFormat,
