@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -20,6 +21,8 @@ public static class DocumentJsonFormat
 {
     public const int SchemaVersion = 1;
     public const int MaxBytes = 16 * 1024 * 1024;
+    internal const int MaxJsonDepth = 64;
+    private const int MaxJsonValues = 100_000;
     public static JsonSerializerOptions CreateOptions() => new(JsonSerializerDefaults.Web)
     {
         AllowOutOfOrderMetadataProperties = true,
@@ -31,6 +34,56 @@ public static class DocumentJsonFormat
     {
         var value = JsonSerializer.SerializeToNode(export, CreateOptions())!;
         return JsonSerializer.SerializeToUtf8Bytes(Sort(value));
+    }
+
+    internal static JsonNode? ParseBoundedJson(byte[] bytes)
+    {
+        try
+        {
+            _ = new UTF8Encoding(false, true).GetCharCount(bytes);
+            using var parsed = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = MaxJsonDepth });
+            var values = 0;
+            bool Valid(JsonElement value)
+            {
+                if (++values > MaxJsonValues) return false;
+                if (value.ValueKind == JsonValueKind.Object)
+                {
+                    var names = new HashSet<string>(StringComparer.Ordinal);
+                    var ids = new HashSet<Guid>();
+                    foreach (var property in value.EnumerateObject())
+                        if (property.Name.Length > 1024 || !names.Add(property.Name) ||
+                            Guid.TryParse(property.Name, out var id) && !ids.Add(id) || !Valid(property.Value)) return false;
+                }
+                if (value.ValueKind == JsonValueKind.Array)
+                    foreach (var item in value.EnumerateArray()) if (!Valid(item)) return false;
+                return value.ValueKind != JsonValueKind.String || value.GetString()!.Length <= 1024 * 1024;
+            }
+            if (parsed.RootElement.ValueKind != JsonValueKind.Object || !Valid(parsed.RootElement)) return null;
+            return JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { MaxDepth = MaxJsonDepth });
+        }
+        catch (JsonException) { return null; }
+        catch (DecoderFallbackException) { return null; }
+    }
+
+    // The portable schema uses assetId for binary references and coverAssetId for the cover.
+    // Nullable assetId on external font faces is not a binary dependency.
+    internal static bool HasAssetReference(JsonNode node) => node is JsonObject obj
+        ? obj["assetId"] is JsonValue || obj["coverAssetId"] is JsonValue ||
+            obj.Any(p => p.Value is { } value && HasAssetReference(value))
+        : node is JsonArray array && array.Any(item => item is not null && HasAssetReference(item));
+
+    internal static bool ExceedsTreeDepth(DocumentStructure document)
+    {
+        var nodes = document.Nodes.DistinctBy(n => n.Id).ToDictionary(n => n.Id);
+        var pending = new Stack<(Guid Id, int Depth)>(document.Screens.SelectMany(s => s.ChildIds).Select(id => (id, 1)));
+        var visited = new HashSet<Guid>();
+        while (pending.TryPop(out var frame))
+        {
+            if (frame.Depth > DocumentStructureLimits.MaxTreeDepth) return true;
+            if (visited.Add(frame.Id) && nodes.TryGetValue(frame.Id, out var node))
+                foreach (var child in node.ChildIds) pending.Push((child, frame.Depth + 1));
+        }
+        return false;
     }
 
     private static JsonNode? Sort(JsonNode? value) => value switch
@@ -79,11 +132,12 @@ public sealed class DocumentJsonExporter(IDocumentAuthorization authorization, I
         try
         {
             var content = DocumentJsonFormat.Serialize(new(DocumentJsonFormat.SchemaVersion, state.Revision, metadata, state.Document));
-            if (content.Length > DocumentJsonFormat.MaxBytes) return new("EXPORT_TOO_LARGE");
+            if (content.Length > DocumentJsonFormat.MaxBytes ||
+                DocumentJsonFormat.ParseBoundedJson(content) is not { } parsed ||
+                DocumentJsonFormat.ExceedsTreeDepth(state.Document)) return new("EXPORT_TOO_LARGE");
             // Standalone JSON retains the manifest; reopening requires the container's content.
-            using var parsed = JsonDocument.Parse(content);
             if (!DocumentAssetValidator.IsValid(state.Document.Assets) ||
-                state.Document.Assets.Count == 0 && HasAssetReference(parsed.RootElement.GetProperty("document"))) return new("EXPORT_DEPENDENCY_UNAVAILABLE");
+                state.Document.Assets.Count == 0 && DocumentJsonFormat.HasAssetReference(parsed["document"]!)) return new("EXPORT_DEPENDENCY_UNAVAILABLE");
             cancellationToken.ThrowIfCancellationRequested();
             return new("OK", content);
         }
@@ -92,13 +146,4 @@ public sealed class DocumentJsonExporter(IDocumentAuthorization authorization, I
         catch (ArgumentException) { return new("EXPORT_UNSUPPORTED_DATA"); }
     }
 
-    private static bool HasAssetReference(JsonElement value)
-    {
-        if (value.ValueKind == JsonValueKind.Object)
-        {
-            if (value.TryGetProperty("assetId", out _)) return true;
-            return value.EnumerateObject().Any(p => HasAssetReference(p.Value));
-        }
-        return value.ValueKind == JsonValueKind.Array && value.EnumerateArray().Any(HasAssetReference);
-    }
 }

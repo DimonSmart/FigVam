@@ -4,10 +4,11 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using FigVam.Application.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Preview;
 
-namespace FigVam.Server.Tests;
+namespace FigVam.Core.Tests;
 
 public sealed class DocumentFileReaderTests
 {
@@ -68,6 +69,107 @@ public sealed class DocumentFileReaderTests
     {
         public Task<DocumentJsonExportResult> ExportAsync(Guid id, long? revision, Guid? version,
             DocumentActor actor, CancellationToken cancellationToken = default) => Task.FromResult(new DocumentJsonExportResult("OK", bytes));
+    }
+
+    private sealed class EmptyAssetStore : IDocumentAssetStore
+    {
+        public Task<byte[]?> ReadAssetContentAsync(Guid documentId, DocumentAsset asset, CancellationToken cancellationToken = default)
+            => throw new InvalidOperationException("Asset content was not expected.");
+    }
+
+    private sealed class ExportSource(DocumentStructure document) : IDocumentAuthorization, IDocumentStateReader, IDocumentVersionStore
+    {
+        public ValueTask<bool> CanDeleteAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(false);
+        public ValueTask<bool> CanReadAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(true);
+        public ValueTask<bool> CanEditAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(true);
+        public Task<DocumentStateReadResult> ReadAsync(Guid id, long? revision, CancellationToken ct = default)
+            => Task.FromResult(new DocumentStateReadResult("OK", new(document, 7)));
+        public Task<DocumentVersionResult> ReadVersionAsync(Guid id, Guid version, CancellationToken ct = default)
+            => throw new InvalidOperationException();
+        public Task<DocumentVersionListResult> ListVersionsAsync(Guid id, int limit, long? before, CancellationToken ct = default)
+            => throw new InvalidOperationException();
+    }
+
+    private static IDocumentJsonExporter JsonExporter(DocumentStructure document)
+    {
+        var source = new ExportSource(document);
+        return new DocumentJsonExporter(source, source, source, new Profile());
+    }
+
+    private static DocumentStructure WithNodes(int count)
+    {
+        var document = Export().Document;
+        var nodes = Enumerable.Range(0, count).Select(_ => new NodeStructure(Guid.NewGuid(), "frame", [])).ToArray();
+        return document with { Nodes = nodes, Screens = [document.Screens[0] with { ChildIds = nodes.Select(n => n.Id).ToArray() }] };
+    }
+
+    [Fact]
+    public async Task LargeValidDocumentRoundTripsThroughJsonAndContainerExport()
+    {
+        var document = WithNodes(1001);
+        Assert.Empty(DocumentStructureValidator.Validate(document, new Profile()));
+        var exporter = JsonExporter(document);
+        var exported = await exporter.ExportAsync(document.Id, null, null, new("owner"));
+        Assert.Equal("OK", exported.Code);
+        var read = await Json(exported.Content!);
+        Assert.Empty(read.Diagnostics);
+        Assert.Equal(1001, read.Document!.Document.Nodes.Count);
+        var container = await new DocumentContainerExporter(exporter, new EmptyAssetStore()).ExportAsync(document.Id, null, null, new("owner"));
+        Assert.Equal("OK", container.Code);
+        var reopened = await Container(container.Content!);
+        Assert.Empty(reopened.Diagnostics);
+        Assert.Equal(exported.Content, DocumentJsonFormat.Serialize(reopened.Document!));
+    }
+
+    [Fact]
+    public async Task LargeComponentPackageUsesSameBudgetAsDocument()
+    {
+        var document = WithNodes(1001);
+        var root = document.Nodes[0];
+        var definition = new ComponentDefinition(Guid.NewGuid(), "Large", "", root.Id, [], [], []);
+        document = document with
+        {
+            Nodes = [root with { ChildIds = document.Nodes.Skip(1).Select(n => n.Id).ToArray() }, .. document.Nodes.Skip(1)],
+            Screens = [document.Screens[0] with { ChildIds = [root.Id] }],
+            ComponentDefinitions = [definition]
+        };
+        var source = new ExportSource(document);
+        var result = await new ComponentPackageExporter(source, source, new EmptyAssetStore(), new Profile())
+            .ExportAsync(document.Id, null, new(1, "Large", [definition.Id]), new("owner"), false);
+        Assert.Equal("OK", result.Analysis.Code);
+        var reopened = await Reader.ReadComponentPackageAsync(new MemoryStream(result.Content!));
+        Assert.Empty(reopened.Diagnostics);
+        Assert.Equal(1001, reopened.Document!.Document.Nodes.Count);
+    }
+
+    [Fact]
+    public async Task ExternalFontWithoutBinaryAssetDoesNotPreventJsonExportOrImport()
+    {
+        var document = Export().Document with { Fonts = [new(Guid.NewGuid(), "Oswald",
+            [new(Guid.NewGuid(), null, "Regular", 400, 400, DocumentFontStyle.Normal,
+                "https://fonts.gstatic.com/s/oswald/v57/TK3_WkUHHAIjg75cFRf3bXL8LICs1_FvsUZiZQ.woff2")])] };
+        Assert.Empty(DocumentStructureValidator.Validate(document, new Profile()));
+        var exporter = JsonExporter(document);
+        var exported = await exporter.ExportAsync(document.Id, null, null, new("owner"));
+        Assert.Equal("OK", exported.Code);
+        var read = await Json(exported.Content!);
+        Assert.Empty(read.Diagnostics);
+        Assert.Equal(document.Fonts[0].Faces[0], read.Document!.Document.Fonts[0].Faces[0]);
+        var container = await new DocumentContainerExporter(exporter, new EmptyAssetStore()).ExportAsync(document.Id, null, null, new("owner"));
+        Assert.Equal("OK", container.Code);
+        Assert.Empty((await Container(container.Content!)).Diagnostics);
+    }
+
+    [Fact]
+    public async Task ExportRejectsDocumentThatExceedsReaderJsonValueBudget()
+    {
+        var document = WithNodes(15000);
+        var bytes = DocumentJsonFormat.Serialize(new(1, 7, null, document));
+        Assert.True(bytes.Length < DocumentJsonFormat.MaxBytes);
+        Error(await Json(bytes), "INVALID_JSON");
+        var exported = await JsonExporter(document).ExportAsync(document.Id, null, null, new("owner"));
+        Assert.Equal("EXPORT_TOO_LARGE", exported.Code);
+        Assert.Null(exported.Content);
     }
 
     [Fact]
@@ -139,7 +241,7 @@ public sealed class DocumentFileReaderTests
     }
 
     [Fact]
-    public async Task EnforcesInputJsonDepthObjectCountAndTreeDepthBounds()
+    public async Task EnforcesInputJsonDepthAndTreeDepthBounds()
     {
         Error(await Json([.. Encoding.UTF8.GetBytes("{\"schemaVersion\":1,\"x\":\""), 0xff, .. Encoding.UTF8.GetBytes("\"}")]), "INVALID_JSON");
         Error(await Json(new byte[DocumentJsonFormat.MaxBytes + 1]), "FILE_TOO_LARGE");
@@ -151,8 +253,8 @@ public sealed class DocumentFileReaderTests
         var deep = export with { Document = export.Document with { Nodes = nodes,
             Screens = [export.Document.Screens[0] with { ChildIds = [ids[0]] }] } };
         Error(await Json(DocumentJsonFormat.Serialize(deep)), "DOCUMENT_DEPTH");
-        var many = export with { Document = export.Document with { Nodes = Enumerable.Range(0, DocumentFileReader.MaxNodes + 1).Select(_ => new NodeStructure(Guid.NewGuid(), "frame", [])).ToArray() } };
-        Error(await Json(DocumentJsonFormat.Serialize(many)), "DOCUMENT_LIMIT");
+        var exported = await JsonExporter(deep.Document).ExportAsync(deep.Document.Id, null, null, new("owner"));
+        Assert.Equal("EXPORT_TOO_LARGE", exported.Code);
     }
 
     [Fact]
