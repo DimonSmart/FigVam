@@ -165,6 +165,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/users/{id}/mcp-document-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetUserMcpDocumentLimitRequest"];
+                    "application/json": components["schemas"]["SetUserMcpDocumentLimitRequest"];
+                    "text/json": components["schemas"]["SetUserMcpDocumentLimitRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/users/invitations": {
         parameters: {
             query?: never;
@@ -290,6 +331,45 @@ export interface paths {
             };
         };
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/users/mcp-document-limit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetDefaultMcpDocumentLimitRequest"];
+                    "application/json": components["schemas"]["SetDefaultMcpDocumentLimitRequest"];
+                    "text/json": components["schemas"]["SetDefaultMcpDocumentLimitRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
         post?: never;
         delete?: never;
         options?: never;
@@ -24137,6 +24217,10 @@ export interface components {
             /** Format: int64 */
             expectedRevision: number | string;
         };
+        SetDefaultMcpDocumentLimitRequest: {
+            /** Format: int32 */
+            limit: number | string;
+        };
         SetDesignIntentRequest: {
             /** Format: uuid */
             commandId: string;
@@ -24264,6 +24348,10 @@ export interface components {
             /** Format: uuid */
             tokenId: string;
             value: components["schemas"]["TokenExpression"];
+        };
+        SetUserMcpDocumentLimitRequest: {
+            /** Format: int32 */
+            limit: null | number | string;
         };
         StorageMaintenanceRequest: {
             /** @default false */

@@ -5,7 +5,7 @@ import { InvitationsPanel, parseInvitationList, parseCreatedInvitation, type Inv
 import { createViewModel } from '../../app/view-model';
 import type { AuthPolicy } from '../../api/auth-client';
 import { Button } from '../../ui/Button';
-import { Checkbox } from '../../ui/Inputs';
+import { Checkbox, NumberInput } from '../../ui/Inputs';
 import { formatBytes } from '../../core/format-bytes';
 import { quotaState } from './storage-usage';
 
@@ -13,6 +13,7 @@ interface OwnedDocument { name: string | null; storageBytes: number | null; isDe
 interface User {
   id: string; email: string; name?: string | null; hasPassword: boolean; enabled: boolean; isAdmin: boolean;
   about?:string|null; createdUtc?:string|null; lastLoginUtc?:string|null; documentCount?:number|null; ownedStorageBytes?:number|null; userQuotaBytes?:number|null; documents?: OwnedDocument[] | null;
+  mcpDocumentLimitOverride?:number|null; mcpDocumentLimit?:number; mcpDocumentCount?:number;
 }
 function isOwnedDocument(value: unknown): value is OwnedDocument {
   return !!value && typeof value === 'object' && 'name' in value && (value.name === null || typeof value.name === 'string')
@@ -28,7 +29,7 @@ function isUser(value: unknown): value is User {
     && 'isAdmin' in value && typeof value.isAdmin === 'boolean'
     && ['about','createdUtc','lastLoginUtc'].every(key=>{const v=Reflect.get(value,key);return v==null||typeof v==='string';})
     && (!('documents' in value) || value.documents == null || (Array.isArray(value.documents) && value.documents.every(isOwnedDocument)))
-    && ['documentCount','ownedStorageBytes','userQuotaBytes'].every(key=>{const v=Reflect.get(value,key);return v==null||(Number.isSafeInteger(v)&&v>=0&&(key!=='userQuotaBytes'||v>0));});
+    && ['documentCount','ownedStorageBytes','userQuotaBytes','mcpDocumentLimitOverride','mcpDocumentLimit','mcpDocumentCount'].every(key=>{const v=Reflect.get(value,key);return v==null||(Number.isSafeInteger(v)&&v>=0&&(key!=='userQuotaBytes'||v>0));});
 }
 async function call(auth: AuthPolicy, path: string, signal: AbortSignal, options: RequestInit = {}): Promise<unknown> {
   const response = await fetch(path, {
@@ -39,6 +40,7 @@ async function call(auth: AuthPolicy, path: string, signal: AbortSignal, options
     const body = await response.json().catch(()=>({})) as {code?:string};
     if(body.code==='INVITATION_NOT_ACTIVE')throw new Error(translate("Приглашение уже использовано, отозвано или истекло."));
     if(body.code==='INVALID_INVITATION_LIFETIME')throw new Error(translate("Выберите допустимый срок действия."));
+    if(body.code==='INVALID_MCP_DOCUMENT_LIMIT')throw new Error(translate("Укажите допустимое целое число документов."));
     if(body.code==='INVALID_EMAIL')throw new Error(translate("Укажите корректный email."));
     throw new Error(response.status === 409
       ? translate("Конфликт: пользователь уже существует или это последний администратор.")
@@ -49,7 +51,8 @@ async function call(auth: AuthPolicy, path: string, signal: AbortSignal, options
 function errorMessage(error: unknown) { return error instanceof Error ? error.message : String(error); }
 
 interface Props {
-  users: User[]; feedback: string;
+  users: User[]; feedback: string; defaultMcpDocumentLimit:number; maxMcpDocumentLimit:number;
+  saveMcpLimit(userId:string|null, limit:number|null):Promise<void>;
   invitations: InvitationList|null; created: CreatedInvitation|null; invitationFeedback:string;
   invite(email: string,lifetimeHours:number): Promise<boolean>;
   revoke(id:string):Promise<void>;
@@ -71,7 +74,25 @@ function UserUsage({user}:{user:User}){
     {percent!==null&&<progress aria-label={translate("Использование квоты ")+(user.name||user.email)} max={100} value={Math.min(100,percent)}/>}
   </div>;
 }
-function UserRow({ user, save }: { user: User; save: Props['save'] }) {
+function McpLimitEditor({value,defaultLimit,maxLimit,userId,save}:{value:number|null;defaultLimit:number;maxLimit:number;userId:string|null;save:Props['saveMcpLimit']}) {
+  const [draft,setDraft]=useState(value===null?'':String(value));
+  const [pending,setPending]=useState(false);
+  const number=draft.trim()===''?null:Number(draft);
+  const valid=number===null?userId!==null:Number.isSafeInteger(number)&&number>=0&&number<=maxLimit;
+  const label=userId===null?translate("Лимит MCP по умолчанию"):translate("Личный лимит MCP");
+  async function submit(){
+    if(!valid||pending)return;
+    setPending(true);
+    try{await save(userId,number);}finally{setPending(false);}
+  }
+  return <div className="mcp-limit-editor">
+    <label>{label}<NumberInput min={0} max={maxLimit} step={1} aria-label={label} value={draft}
+      placeholder={userId===null?undefined:String(defaultLimit)} disabled={pending} onChange={event=>setDraft(event.currentTarget.value)}/></label>
+    <Button disabled={!valid||pending||number===value} onClick={()=>void submit()}>{translate("Сохранить")}</Button>
+    {userId!==null&&<span>{value===null?translate("Наследуется общий лимит"):translate("Пустое поле — наследовать общий лимит")}</span>}
+  </div>;
+}
+function UserRow({ user, save, defaultLimit, maxLimit, saveMcpLimit }: { user: User; save: Props['save']; defaultLimit:number;maxLimit:number;saveMcpLimit:Props['saveMcpLimit'] }) {
   const [pending, setPending] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const detailsId = useId();
@@ -90,6 +111,10 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
       {user.about&&<span className="user-row-details">{user.about}</span>}
     </div>
     <UserUsage user={user}/>
+    <div className="user-row-mcp-limit">
+      <strong>{translate("MCP: {0} / {1}",user.mcpDocumentCount??0,user.mcpDocumentLimit??defaultLimit)}</strong>
+      <McpLimitEditor key={user.mcpDocumentLimitOverride??'inherit'} value={user.mcpDocumentLimitOverride??null} defaultLimit={defaultLimit} maxLimit={maxLimit} userId={user.id} save={saveMcpLimit}/>
+    </div>
     <Button aria-expanded={expanded} aria-controls={detailsId} onClick={()=>setExpanded(!expanded)}>
       {expanded?<ChevronDown size={14}/>:<ChevronRight size={14}/>} {translate("Документы по размеру")}
     </Button>
@@ -107,7 +132,7 @@ function UserRow({ user, save }: { user: User; save: Props['save'] }) {
     </div>
   </li>;
 }
-function UserAdmin({ users, feedback, invitations, created, invitationFeedback, invite, revoke, refreshInvitations, refreshUsers, save }: Props) {
+function UserAdmin({ users, feedback, invitations, created, invitationFeedback, invite, revoke, refreshInvitations, refreshUsers, save, defaultMcpDocumentLimit, maxMcpDocumentLimit, saveMcpLimit }: Props) {
   const [tab,setTab]=useState<'users'|'invitations'>('users');
   return <>
     <h2 id="user-admin-title">{translate("Пользователи FigVam")}</h2>
@@ -117,7 +142,11 @@ function UserAdmin({ users, feedback, invitations, created, invitationFeedback, 
     </nav>
     {tab==='users'?<>
       <div className="user-list-toolbar"><p id="user-admin-status" role="status">{feedback||translate("Документы и объём учитываются по владельцу хранилища.")}</p><Button onClick={()=>void refreshUsers()}>{translate("Обновить")}</Button></div>
-      <ul id="user-admin-list" aria-label={translate("Пользователи приложения")}>{users.map(user => <UserRow key={user.id} user={user} save={save} />)}</ul>
+      <div className="mcp-default-limit">
+        <McpLimitEditor key={defaultMcpDocumentLimit} value={defaultMcpDocumentLimit} defaultLimit={defaultMcpDocumentLimit} maxLimit={maxMcpDocumentLimit} userId={null} save={saveMcpLimit}/>
+        <p>{translate("Применяется к новым пользователям и ко всем пользователям без личного лимита. При уменьшении лимита ранее выбранные документы сохраняются, но новые недоступны до освобождения места.")}</p>
+      </div>
+      <ul id="user-admin-list" aria-label={translate("Пользователи приложения")}>{users.map(user => <UserRow key={user.id} user={user} save={save} defaultLimit={defaultMcpDocumentLimit} maxLimit={maxMcpDocumentLimit} saveMcpLimit={saveMcpLimit}/>)}</ul>
     </>:<InvitationsPanel list={invitations} created={created} feedback={invitationFeedback} create={invite} revoke={revoke} refresh={refreshInvitations}/>}
   </>;
 }
@@ -130,9 +159,10 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
   let visible=false;
   let controller: AbortController | null = null;
   let users: User[] = [], feedback = '';
+  let defaultMcpDocumentLimit=8,maxMcpDocumentLimit=1000;
   let invitations:InvitationList|null=null, created:CreatedInvitation|null=null, invitationFeedback='';
   let epoch = 0;
-  const render=()=>model.publish({visible,epoch,users,feedback,invitations,created,invitationFeedback,invite,revoke,refreshInvitations,refreshUsers,save});
+  const render=()=>model.publish({visible,epoch,users,feedback,invitations,created,invitationFeedback,invite,revoke,refreshInvitations,refreshUsers,save,defaultMcpDocumentLimit,maxMcpDocumentLimit,saveMcpLimit});
   const active = (current: AbortController) => controller === current && !current.signal.aborted;
   async function refresh(current: AbortController) {
     if (!active(current)) return;
@@ -140,6 +170,9 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
     if (!active(current)) return;
     if (!value || typeof value !== 'object' || !('users' in value) || !Array.isArray(value.users) || !value.users.every(isUser))
       throw new TypeError(translate("Некорректный список пользователей."));
+    const defaultLimit=Reflect.get(value,'defaultMcpDocumentLimit'), maxLimit=Reflect.get(value,'maxMcpDocumentLimit');
+    if(Number.isSafeInteger(maxLimit)&&maxLimit>=0)maxMcpDocumentLimit=maxLimit;
+    if(Number.isSafeInteger(defaultLimit)&&defaultLimit>=0&&defaultLimit<=maxMcpDocumentLimit)defaultMcpDocumentLimit=defaultLimit;
     users = value.users;
     render();
   }
@@ -192,9 +225,19 @@ export function createUserAdmin(model:ReturnType<typeof createUserAdminModel>, a
     try { await refresh(current); }
     catch (error) { if (active(current)) { feedback = errorMessage(error); render(); } }
   }
+  async function saveMcpLimit(userId:string|null,limit:number|null) {
+    const current=controller;if(!current)return;
+    try{
+      const path='/api/users/'+(userId===null?'':encodeURIComponent(userId)+'/')+'mcp-document-limit';
+      await call(auth,path,current.signal,{method:'PUT',body:JSON.stringify({limit})});
+      if(active(current))feedback=translate("Изменения сохранены.");
+    }catch(error){if(active(current))feedback=errorMessage(error);}
+    if(!active(current))return;
+    try{await refresh(current);}catch(error){if(active(current)){feedback=errorMessage(error);render();}}
+  }
   function hide() {
     controller?.abort(); controller = null; visible=false;
-    users = []; feedback = ''; invitations=null;created=null;invitationFeedback='';epoch++; render();
+    users = []; feedback = ''; defaultMcpDocumentLimit=8;maxMcpDocumentLimit=1000; invitations=null;created=null;invitationFeedback='';epoch++; render();
   }
   render();
   return {

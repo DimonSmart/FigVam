@@ -301,3 +301,12 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 }
 
 }
+
+/* MCP document quota follows the existing user administration layout. */
+.mcp-default-limit{border:1px solid var(--ui-border);border-radius:8px;padding:12px;margin-bottom:12px}
+.mcp-default-limit p{margin:8px 0 0;color:var(--ui-muted);font-size:12px}
+.user-row-mcp-limit{flex:1 1 210px;display:grid;gap:4px}
+.mcp-limit-editor{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.mcp-limit-editor label{display:flex;align-items:center;gap:8px}
+.mcp-limit-editor input{width:75px;min-width:0}
+.mcp-limit-editor span{flex-basis:100%;font-size:11px;color:var(--ui-muted)}

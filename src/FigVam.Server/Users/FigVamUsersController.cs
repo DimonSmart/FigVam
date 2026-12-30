@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json.Serialization;
 
 namespace FigVam.Server.Users;
 
@@ -23,13 +24,18 @@ public sealed class FigVamUsersController(IServiceProvider services) : Controlle
 
     private static DateTime Utc(DateTime time) => DateTime.SpecifyKind(time, DateTimeKind.Utc);
 
-    private static object ToDto(FigVamIdentityUser user, OwnerStorageUsage? usage = null, long? quota = null) => new
+    private object ToDto(FigVamIdentityUser user, OwnerStorageUsage? usage = null, long? quota = null)
     {
-        user.Id, user.Email, Name = user.DisplayName, user.Enabled, user.IsAdmin,
-        HasPassword = user.PasswordHash != null, user.About,
-        CreatedUtc = Utc(user.CreatedUtc), LastLoginUtc = user.LastLoginUtc is { } login ? Utc(login) : (DateTime?)null,
-        DocumentCount = usage?.DocumentCount, OwnedStorageBytes = usage?.OwnedStorageBytes, UserQuotaBytes = quota, Documents = usage?.Documents
-    };
+        var limits = Registry.DocumentLimits(user.Id);
+        return new
+        {
+            user.Id, user.Email, Name = user.DisplayName, user.Enabled, user.IsAdmin,
+            HasPassword = user.PasswordHash != null, user.About,
+            CreatedUtc = Utc(user.CreatedUtc), LastLoginUtc = user.LastLoginUtc is { } login ? Utc(login) : (DateTime?)null,
+            DocumentCount = usage?.DocumentCount, OwnedStorageBytes = usage?.OwnedStorageBytes, UserQuotaBytes = quota, Documents = usage?.Documents,
+            McpDocumentLimitOverride = limits.Override, McpDocumentLimit = limits.Effective, McpDocumentCount = limits.Selected
+        };
+    }
 
     [HttpGet]
     public async Task<IActionResult> List(CancellationToken ct)
@@ -40,7 +46,30 @@ public sealed class FigVamUsersController(IServiceProvider services) : Controlle
         var users = await Directory.ListAsync();
         var usage = await services.GetRequiredService<IDocumentStorage>().ReadOwnerUsageAsync(ct);
         var quota = services.GetRequiredService<UserStorageQuota>().Bytes;
-        return Ok(new { users = users.Select(user => ToDto(user, usage.GetValueOrDefault(user.Id, new OwnerStorageUsage(0, 0, [])), quota)) });
+        return Ok(new { defaultMcpDocumentLimit = Registry.DefaultDocumentLimit, maxMcpDocumentLimit = McpAccessRegistry.MaximumDocumentLimit, users = users.Select(user => ToDto(user, usage.GetValueOrDefault(user.Id, new OwnerStorageUsage(0, 0, [])), quota)) });
+    }
+
+    [HttpPut("mcp-document-limit")]
+    public async Task<IActionResult> SetDefaultMcpDocumentLimit(SetDefaultMcpDocumentLimitRequest request)
+    {
+        if (IsIsolatedBearerMode) return NotFound();
+        if (!await IsAdminAsync()) return Forbid();
+        if (!McpAccessRegistry.ValidDocumentLimit(request.Limit))
+            return BadRequest(new { code = "INVALID_MCP_DOCUMENT_LIMIT" });
+        Registry.SetDefaultDocumentLimit(request.Limit);
+        return Ok(new { code = "ACCEPTED" });
+    }
+
+    [HttpPut("{id}/mcp-document-limit")]
+    public async Task<IActionResult> SetUserMcpDocumentLimit(string id, SetUserMcpDocumentLimitRequest request, CancellationToken ct)
+    {
+        if (IsIsolatedBearerMode) return NotFound();
+        if (!await IsAdminAsync()) return Forbid();
+        if (request.Limit is int limit && !McpAccessRegistry.ValidDocumentLimit(limit))
+            return BadRequest(new { code = "INVALID_MCP_DOCUMENT_LIMIT" });
+        if (await Manager.FindByIdAsync(id) is null) return NotFound();
+        await Registry.SetDocumentLimitOverrideAsync(id, request.Limit, ct);
+        return Ok(new { code = "ACCEPTED" });
     }
 
     [HttpGet("me")]
@@ -129,3 +158,6 @@ public sealed record InviteUserRequest(string Email, string? Password = null);
 public sealed record UpdateUserRequest(bool Enabled, bool Admin);
 
 public sealed record UpdateProfileRequest(string? Name, string? About);
+
+public sealed record SetDefaultMcpDocumentLimitRequest([property: JsonRequired] int Limit);
+public sealed record SetUserMcpDocumentLimitRequest([property: JsonRequired] int? Limit);

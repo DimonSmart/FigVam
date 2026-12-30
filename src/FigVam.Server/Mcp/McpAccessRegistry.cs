@@ -48,7 +48,7 @@ public sealed record McpConnectionInfo(Guid Id, string Name, string Kind, DateTi
 public sealed record McpIssuedToken(McpConnectionInfo Connection, string Token, string? Endpoint = null);
 
 internal sealed record StoredMcpConnection(McpConnectionInfo Info, string? TokenHash);
-internal sealed record StoredMcpAccount(bool Enabled, Guid[] Documents, StoredMcpConnection[] Connections)
+internal sealed record StoredMcpAccount(bool Enabled, Guid[] Documents, StoredMcpConnection[] Connections, int? DocumentLimitOverride = null)
 {
     public static StoredMcpAccount Empty { get; } = new(false, [], []);
 }
@@ -58,7 +58,9 @@ internal sealed record StoredMcpAccount(bool Enabled, Guid[] Documents, StoredMc
 // contains a recoverable API token; the local tunnel remains process-scoped.
 public sealed class McpAccessRegistry
 {
-    public const int DocumentLimit = 8;
+    public const int InitialDocumentLimit = 8;
+    public const int MaximumDocumentLimit = 1000;
+    private int defaultDocumentLimit = InitialDocumentLimit;
     private readonly object sync = new();
     private readonly Dictionary<string, Account> accounts = new(StringComparer.Ordinal);
     private readonly string? connectionString;
@@ -82,6 +84,11 @@ public sealed class McpAccessRegistry
         using var command = db.CreateCommand();
         command.CommandText = "CREATE TABLE IF NOT EXISTS McpAccounts (UserId TEXT PRIMARY KEY, State TEXT NOT NULL)";
         command.ExecuteNonQuery();
+        command.CommandText = "CREATE TABLE IF NOT EXISTS McpSettings (Id INTEGER PRIMARY KEY CHECK(Id=1), DefaultDocumentLimit INTEGER NOT NULL)";
+        command.ExecuteNonQuery();
+        command.CommandText = "SELECT DefaultDocumentLimit FROM McpSettings WHERE Id=1";
+        if (command.ExecuteScalar() is long savedLimit && savedLimit is >= 0 and <= MaximumDocumentLimit)
+            defaultDocumentLimit = (int)savedLimit;
         command.CommandText = "SELECT UserId, State FROM McpAccounts";
         using var rows = command.ExecuteReader();
         while (rows.Read())
@@ -116,6 +123,44 @@ public sealed class McpAccessRegistry
         lock (sync) account.State = state;
     }
 
+    public static bool ValidDocumentLimit(int limit) => limit is >= 0 and <= MaximumDocumentLimit;
+
+    public int DefaultDocumentLimit { get { lock (sync) return defaultDocumentLimit; } }
+
+    public (int? Override, int Effective, int Selected) DocumentLimits(string userId)
+    {
+        lock (sync)
+        {
+            var state = Get(userId).State;
+            return (state.DocumentLimitOverride, state.DocumentLimitOverride ?? defaultDocumentLimit, state.Documents.Length);
+        }
+    }
+
+    public void SetDefaultDocumentLimit(int limit)
+    {
+        if (!ValidDocumentLimit(limit)) throw new ArgumentOutOfRangeException(nameof(limit));
+        lock (sync)
+        {
+            if (connectionString is not null)
+            {
+                using var db = Open();
+                using var command = db.CreateCommand();
+                command.CommandText = "INSERT INTO McpSettings (Id, DefaultDocumentLimit) VALUES (1, $limit) ON CONFLICT(Id) DO UPDATE SET DefaultDocumentLimit=excluded.DefaultDocumentLimit";
+                command.Parameters.AddWithValue("$limit", limit);
+                command.ExecuteNonQuery();
+            }
+            defaultDocumentLimit = limit;
+        }
+    }
+
+    public async Task SetDocumentLimitOverrideAsync(string userId, int? limit, CancellationToken ct)
+    {
+        if (limit is int value && !ValidDocumentLimit(value)) throw new ArgumentOutOfRangeException(nameof(limit));
+        using var lease = await LockAccountAsync(userId, ct);
+        var account = Get(userId);
+        Save(userId, account, account.State with { DocumentLimitOverride = limit });
+    }
+
     public bool IsEnabled(string userId) { lock (sync) return Get(userId).State.Enabled; }
     public Guid[] Documents(string userId) { lock (sync) return [.. Get(userId).State.Documents]; }
     public McpConnectionInfo[] Connections(string userId)
@@ -144,11 +189,23 @@ public sealed class McpAccessRegistry
         if (!enabled) ReleaseAll(userId, account);
     }
 
+    // Existing selections are not revoked by a quota change. While above the
+    // effective limit, only keeping/removing previously selected documents is allowed.
+    internal bool CanSetDocuments(string userId, Guid[] documents)
+    {
+        if (documents.Contains(Guid.Empty) || documents.Distinct().Count() != documents.Length) return false;
+        lock (sync)
+        {
+            var state = Get(userId).State;
+            return documents.Length <= (state.DocumentLimitOverride ?? defaultDocumentLimit) ||
+                documents.All(state.Documents.Contains);
+        }
+    }
+
     // The controller checks editor rights within the account lease before calling this.
     internal bool SetDocuments(string userId, Guid[] documents)
     {
-        if (documents.Length > DocumentLimit || documents.Contains(Guid.Empty) ||
-            documents.Distinct().Count() != documents.Length) return false;
+        if (!CanSetDocuments(userId, documents)) return false;
         var account = Get(userId);
         var removed = account.State.Documents.Except(documents).ToArray();
         Save(userId, account, account.State with { Documents = [.. documents] });
@@ -159,8 +216,24 @@ public sealed class McpAccessRegistry
     internal bool AddDocument(string userId, Guid documentId) =>
         Documents(userId).Contains(documentId) || SetDocuments(userId, [.. Documents(userId), documentId]);
 
-    internal bool CanAddDocument(string userId, Guid id) =>
-        Documents(userId).Contains(id) || Documents(userId).Length < DocumentLimit;
+    internal bool CanAddDocument(string userId, Guid id)
+    {
+        lock (sync)
+        {
+            var state = Get(userId).State;
+            return state.Documents.Contains(id) || state.Documents.Length < (state.DocumentLimitOverride ?? defaultDocumentLimit);
+        }
+    }
+
+    // Creation/duplication is admitted via CanAddDocument under the same account
+    // lease. A concurrent change of the global default must not strand the
+    // already-created document outside the selection.
+    internal void AddAdmittedDocument(string userId, Guid documentId)
+    {
+        var account = Get(userId);
+        if (!account.State.Documents.Contains(documentId))
+            Save(userId, account, account.State with { Documents = [.. account.State.Documents, documentId] });
+    }
 
     public async Task<McpIssuedToken?> IssueTokenAsync(string userId, string name, CancellationToken ct)
     {

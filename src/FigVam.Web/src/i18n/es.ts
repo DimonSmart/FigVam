@@ -3270,4 +3270,11 @@ export const messages: Readonly<Record<string,string>> = {
   "Open in editor": "Abrir en el editor",
   "Demonstration start": "Inicio de la demostración",
   "First screen": "Primera pantalla",
+  "Укажите допустимое целое число документов.": "Introduce un número entero válido de documentos.",
+  "Лимит MCP по умолчанию": "Límite predeterminado de documentos MCP",
+  "Личный лимит MCP": "Límite personal de documentos MCP",
+  "Наследуется общий лимит": "Hereda el límite predeterminado",
+  "Пустое поле — наследовать общий лимит": "Deja el campo vacío para heredar el límite predeterminado",
+  "Применяется к новым пользователям и ко всем пользователям без личного лимита. При уменьшении лимита ранее выбранные документы сохраняются, но новые недоступны до освобождения места.": "Se aplica a los usuarios nuevos y a todos los que no tengan un límite personal. Al reducir el límite, se mantienen los documentos seleccionados anteriormente, pero no se pueden añadir nuevos hasta liberar un espacio.",
+  "MCP: {0} / {1}": "MCP: {0} / {1}",
 };

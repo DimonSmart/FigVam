@@ -395,6 +395,44 @@ test('profile is editable without a document and admin usage shows charged stora
   await expect(page.getByLabel('О себе')).toHaveValue('Designer');
 });
 
+test('admin MCP limits inherit the current default and allow individual overrides',async({page})=>{
+  let defaultLimit=8, override=null;
+  await page.route('**/api/auth/config',route=>route.fulfill({json:{mode:'google'}}));
+  await page.route('**/api/auth/session',route=>route.fulfill({json:{authenticated:true,csrfToken:'test-csrf',actorId:'google:admin',email:'admin@example.test',admin:true}}));
+  await page.route('**/api/v1/documents?*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
+  await page.route('**/api/users',route=>route.fulfill({json:{defaultMcpDocumentLimit:defaultLimit,maxMcpDocumentLimit:1000,users:[
+    {id:'member',email:'member@example.test',enabled:true,isAdmin:false,hasPassword:false,mcpDocumentLimitOverride:override,mcpDocumentLimit:override??defaultLimit,mcpDocumentCount:3}
+  ]}}));
+  await page.route('**/api/users/mcp-document-limit',route=>{
+    expect(route.request().headers()['x-csrf-token']).toBe('test-csrf');
+    defaultLimit=route.request().postDataJSON().limit;
+    return route.fulfill({json:{code:'ACCEPTED'}});
+  });
+  await page.route('**/api/users/member/mcp-document-limit',route=>{
+    expect(route.request().headers()['x-csrf-token']).toBe('test-csrf');
+    override=route.request().postDataJSON().limit;
+    return route.fulfill({json:{code:'ACCEPTED'}});
+  });
+  await page.goto('/');await page.locator('#home-users').click();
+  const global=page.locator('.mcp-default-limit');
+  const row=page.locator('#user-admin-list li').filter({hasText:'member@example.test'});
+  await expect(global.getByLabel('Лимит MCP по умолчанию')).toHaveValue('8');
+  await expect(row).toContainText('MCP: 3 / 8');
+  await expect(row).toContainText('Наследуется общий лимит');
+  await global.getByLabel('Лимит MCP по умолчанию').fill('12');
+  await global.getByRole('button',{name:'Сохранить',exact:true}).click();
+  await expect(row).toContainText('MCP: 3 / 12');
+  await row.getByLabel('Личный лимит MCP').fill('5');
+  await row.getByRole('button',{name:'Сохранить',exact:true}).click();
+  await expect(row).toContainText('MCP: 3 / 5');
+  await row.getByLabel('Личный лимит MCP').fill('');
+  await row.getByRole('button',{name:'Сохранить',exact:true}).click();
+  await expect(row).toContainText('MCP: 3 / 12');
+  await expect(row).toContainText('Наследуется общий лимит');
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth>window.innerWidth+1)).toBe(false);
+});
+
 test('regular account has a profile but no administration tab',async({page})=>{
   await page.route('**/api/auth/config',route=>route.fulfill({json:{mode:'google'}}));
   await page.route('**/api/auth/session',route=>route.fulfill({json:{authenticated:true,csrfToken:'test-csrf',actorId:'google:member',email:'member@example.test',admin:false}}));
