@@ -112,3 +112,34 @@ test('individual borders inherit uniform values and render in design and preview
  const preview=page.locator(`#preview-viewport [data-visual-node="${nodeId}"] > .visual-surface`);
  await expect(preview).toHaveCSS('border-bottom-width','1px');await expect(preview).toHaveCSS('border-bottom-color','rgb(97, 97, 97)');await expect(preview).toHaveCSS('border-left-width','0px');
 });
+
+test('empty layer stacks mask legacy values and the existing reset restores them',async({page,request})=>{
+ const doc=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),nodeId=randomUUID(),base=`/api/v1/documents/${doc}`;
+ const cmd=(name,data)=>post(request,`${base}/commands/${name}`,{commandId:randomUUID(),...data});
+ await post(request,'/api/v1/documents',{documentId:doc,name:'Legacy appearance fallback'});
+ await cmd('add-page',{pageId});
+ await cmd('add-screen',{pageId,screenId,dimensions:{width:800,height:600}});
+ await cmd('add-node',{nodeId,parentId:screenId,kind:'Frame',properties:{
+   backgroundColor:{type:'color',...color(10,20,30)},layerBlur:{type:'number',value:2},
+   fills:{type:'fills',layers:[]},effects:{type:'effects',layers:[]}}});
+ await page.goto(`/documents/${doc}`);
+ await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+ await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+ await page.locator('#screens button.screen-select').first().click();await show(page,'layers');
+ await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
+ const wrapper=page.locator(`[data-visual-node="${nodeId}"]`),surface=wrapper.locator(':scope > .visual-surface');
+ const inspector=page.locator('#visual-inspector');
+ await expect(surface).toHaveCSS('background-color','rgba(0, 0, 0, 0)');
+ await expect(wrapper).toHaveCSS('filter','none');
+ await expect(inspector.getByText('Слои перекрывают прежние значения даже при пустом списке. Сбросьте коллекцию, чтобы вернуть прежний вид.',{exact:true})).toHaveCount(2);
+ await inspector.getByRole('button',{name:'Сбросить свойство: Слои заливки',exact:true}).click();
+ await expect(surface).toHaveCSS('background-color','rgb(10, 20, 30)');
+ await expect(inspector.getByRole('button',{name:'Использовать слои заливки'})).toBeVisible();
+ await inspector.getByRole('button',{name:'Сбросить свойство: Слои эффектов',exact:true}).click();
+ await expect(wrapper).toHaveCSS('filter','blur(2px)');
+ await expect(inspector.getByRole('button',{name:'Использовать слои эффектов'})).toBeVisible();
+ await page.locator('#open-preview').click();
+ const preview=page.locator(`#preview-viewport [data-visual-node="${nodeId}"]`);
+ await expect(preview.locator(':scope > .visual-surface')).toHaveCSS('background-color','rgb(10, 20, 30)');
+ await expect(preview).toHaveCSS('filter','blur(2px)');
+});

@@ -71,7 +71,7 @@ public sealed class DocumentIdentityTests
     public async Task FastCreationCommandsRejectCrossKindCollisionBeforeWriting()
     {
         var doc = Document();
-        var journal = new Journal(doc);
+        var journal = new InMemoryDocumentJournal(doc);
         var handler = new DocumentCommandHandler(journal, journal, Profile);
         var actor = new DocumentActor("owner");
         var id = doc.PrototypeVariables[0].Id;
@@ -91,21 +91,4 @@ public sealed class DocumentIdentityTests
         Assert.Equal(2, journal.Writes);
     }
 
-    private sealed class Journal(DocumentStructure document) : IDocumentAuthorization, IDocumentCommandJournal
-    {
-        private DocumentState state = new(document, 0);
-        public int Writes { get; private set; }
-        public ValueTask<bool> CanDeleteAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(false);
-        public ValueTask<bool> CanReadAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(true);
-        public ValueTask<bool> CanEditAsync(DocumentActor actor, Guid id, CancellationToken ct) => ValueTask.FromResult(true);
-        public async Task<CommandResult> ExecuteAsync(Guid documentId, Guid commandId,
-            Func<DocumentState?, Func<Guid, DocumentVersionResult>, Func<string, IReadOnlyList<DocumentCommandHistoryEntry>>, DocumentChange> apply,
-            CancellationToken ct = default, Func<ValueTask<CommandResult?>>? authorize = null)
-        {
-            if (authorize is not null && await authorize() is { } denied) return denied;
-            var change = apply(state, _ => throw new InvalidOperationException(), _ => []);
-            if (change.State is { } next) { Writes++; state = next; }
-            return change.Result;
-        }
-    }
 }

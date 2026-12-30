@@ -221,7 +221,7 @@ public sealed class DesignInspectionService(IDocumentAuthorization authorization
             // variant overrides only, never on a resolved token/style/binding.
             foreach (var (property, value) in node.Properties.SetItems(changes.GetValueOrDefault(node.Id) ?? []))
             {
-                if (property == "backgroundColor" && Effective(node, "fills") is NodeFillsValue ||
+                if (AppearancePrecedence.MaskingCollection(property, name => Effective(node, name)) is not null ||
                     value is not NodeColorValue color || color.Alpha == 0 || node.DataBindings.ContainsKey(property) ||
                     profile.GetProperty(node.Kind, property) is not { Type: NodePropertyType.Color, TokenType: TokenType.Color } ||
                     Effective(node, property) is not NodeColorValue actual || actual != color)

@@ -3217,6 +3217,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Stop {0}": "Parada {0}",
   "Remove stop": "Eliminar parada",
   "Add stop": "Añadir parada",
+  "Layers override legacy values even when empty. Reset the collection to restore legacy appearance.": "Las capas sustituyen los valores anteriores incluso si la lista está vacía. Restablece la colección para recuperar el aspecto anterior.",
   "Use fill layers": "Usar capas de relleno",
   "Use effect layers": "Usar capas de efecto",
   "Enabled": "Activado",

@@ -787,6 +787,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
             var properties = ImmutableSortedDictionary.Create<string, NodePropertyValue>(StringComparer.Ordinal)
                 .Add(command.Property, command.Value);
             var withOrigin = DefaultRotationOrigin(ProfileFor(state.Document), node.Kind, properties);
+            if (AppearancePrecedence.FindMaskedWrite(node.Properties, withOrigin) is { } masked)
+                return new(Result("INVALID_PROPERTY_VALUE", explanation: masked.Message), null);
             DocumentEvent change = withOrigin.Count == 1
                 ? new NodePropertySet(node.Id, command.Property, command.Value)
                 : new NodePropertiesSet(node.Id, withOrigin);
@@ -837,6 +839,8 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
                 command.Properties.ToImmutableSortedDictionary(StringComparer.Ordinal));
             if (ProfileFor(document) is VisualNodeProfile iconProfile && iconProfile.IsUnknownIcon(node.Kind, "iconName", properties.GetValueOrDefault("iconName")))
                 return new(UnknownIcon(Result("INVALID_PROPERTY_VALUE", explanation: "Unknown Lucide icon; use list_icons.", property: "iconName")), null);
+            if (AppearancePrecedence.FindMaskedWrite(node.Properties, properties) is { } masked)
+                return new(Result("INVALID_PROPERTY_VALUE", explanation: masked.Message, property: masked.Property), null);
             var updated = DocumentStructureEditor.SetNodeProperties(document, command.NodeId, properties);
             var local = CanValidateScalarTextEdit(state, node, properties);
             if (!local && DocumentStructureValidator.Validate(updated, profile).FirstOrDefault() is { } invalid)

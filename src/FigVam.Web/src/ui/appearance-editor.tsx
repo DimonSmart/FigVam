@@ -100,6 +100,7 @@ export function AppearanceEditor({spec,raw,disabled,onEdit}:{spec:Spec;raw:RawVa
  };
  const remove=(index:number)=>{if(value.type==='fills')commit({...value,layers:value.layers.filter((_,i)=>i!==index)});else commit({...value,layers:value.layers.filter((_,i)=>i!==index)});};
  return <fieldset className="appearance-stack" disabled={disabled}><legend>{spec.label} · {value.layers.length}</legend>
+   <small>{t("Layers override legacy values even when empty. Reset the collection to restore legacy appearance.")}</small>
    {value.layers.map((item,index)=><details key={item.id} open={value.layers.length===1||undefined}><summary>{index+1}. {'paint' in item?item.paint?.kind??t("Token"):'effect' in item?item.effect.kind:t("Token")} {!item.enabled?'('+t("Disabled")+')':''}</summary>
     <label><input type="checkbox" checked={item.enabled} onChange={e=>{
       const enabled=e.currentTarget.checked;
