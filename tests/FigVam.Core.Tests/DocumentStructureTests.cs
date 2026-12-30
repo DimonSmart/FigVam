@@ -1,3 +1,5 @@
+using FigVam.Application.Documents;
+using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 
 namespace FigVam.Core.Tests;
@@ -24,6 +26,47 @@ public class DocumentStructureTests
             [new(screen, [second, first], new(800, 600))], [new(first, "leaf", []), new(second, "leaf", [])]);
         Assert.Empty(DocumentStructureValidator.Validate(document, Profile));
         Assert.Equal(new[] { second, first }, document.Screens[0].ChildIds);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ScreenCannotBeListedTwiceInTheSameOrDifferentPages(bool differentPages)
+    {
+        var screen = Guid.NewGuid();
+        var page = new PageStructure(Guid.NewGuid(), [screen]);
+        var document = new DocumentStructure(Guid.NewGuid(), [page],
+            [new(screen, [], new(800, 600))], []);
+        Assert.Empty(DocumentStructureValidator.Validate(document, Profile));
+        document = document with { Pages = differentPages
+            ? [page, new(Guid.NewGuid(), [screen])]
+            : [page with { ScreenIds = [screen, screen] }] };
+        Assert.Contains(DocumentStructureValidator.Validate(document, Profile),
+            e => e.Code == "screen-ownership" && e.ObjectId == screen);
+        var bytes = DocumentJsonFormat.Serialize(new(1, 0, null, document));
+        var read = await new DocumentFileReader(Profile).ReadJsonAsync(new MemoryStream(bytes));
+        Assert.Null(read.Document);
+        Assert.Contains(read.Diagnostics, e => e.Code == "screen-ownership");
+    }
+
+    [Fact]
+    public async Task ComponentRootCannotBeSharedByTwoDefinitions()
+    {
+        var root = Guid.NewGuid();
+        var screen = Guid.NewGuid();
+        var definition = new ComponentDefinition(Guid.NewGuid(), "First", "", root, [], [], []);
+        var document = new DocumentStructure(Guid.NewGuid(), [new(Guid.NewGuid(), [screen])],
+            [new(screen, [root], new(800, 600))], [new(root, "container", [])])
+        { ComponentDefinitions = [definition] };
+        Assert.Empty(DocumentStructureValidator.Validate(document, Profile));
+        document = document with { ComponentDefinitions =
+            [definition, definition with { Id = Guid.NewGuid(), Name = "Second" }] };
+        Assert.Contains(DocumentStructureValidator.Validate(document, Profile),
+            e => e.Code == "component-root-ownership" && e.ReferenceId == root);
+        var bytes = DocumentJsonFormat.Serialize(new(1, 0, null, document));
+        var read = await new DocumentFileReader(Profile).ReadJsonAsync(new MemoryStream(bytes));
+        Assert.Null(read.Document);
+        Assert.Contains(read.Diagnostics, e => e.Code == "component-root-ownership");
     }
 
     [Fact]

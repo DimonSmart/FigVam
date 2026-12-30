@@ -31,6 +31,19 @@ public class ComponentTests
             new Dictionary<Guid, IReadOnlyList<Guid>> { [definition.Slots[0].Id] = [content] })], [], []);
     }
 
+    private static ComponentModel AddReplacementRoot(ComponentModel model, Guid root, Guid? slot = null)
+    {
+        var structure = model.Structure;
+        NodeStructure[] nodes = slot is Guid slotId
+            ? [new(root, "container", [slotId]), new(slotId, "container", [])]
+            : [new(root, "container", [])];
+        return model with { Structure = structure with
+        {
+            Screens = [structure.Screens[0] with { ChildIds = [.. structure.Screens[0].ChildIds, root] }],
+            Nodes = [.. structure.Nodes, .. nodes]
+        } };
+    }
+
     [Fact]
     public void DefinitionChangesPropagateWhileExplicitOverridesAndStableReferencesSurviveRenames()
     {
@@ -150,7 +163,8 @@ public class ComponentTests
         var model = Model(); var d = model.Definitions[0]; var instance = model.Instances[0];
         Assert.Equal(new[] { instance.NodeId }, ComponentOperations.FindUsages(model, d.Id));
         Assert.Throws<InvalidOperationException>(() => ComponentOperations.DeleteDefinition(model, d.Id, Profile));
-        var replacement = new ComponentDefinition(Guid.NewGuid(), "Replacement", "", d.RootNodeId, [], [], []);
+        var replacement = new ComponentDefinition(Guid.NewGuid(), "Replacement", "", Guid.NewGuid(), [], [], []);
+        model = AddReplacementRoot(model, replacement.RootNodeId);
         model = ComponentOperations.AddDefinition(model, replacement, Profile);
         var mapping = new ComponentReplacement(replacement.Id, new Dictionary<Guid, Guid>(), new Dictionary<Guid, Guid>(), new Dictionary<Guid, Guid>());
         Assert.Throws<InvalidOperationException>(() => ComponentOperations.DeleteDefinition(model, d.Id, Profile, mapping));
@@ -168,9 +182,10 @@ public class ComponentTests
         var variant = new ComponentVariant(Guid.NewGuid(), "Hover", ComponentVariantKind.Hover, null, NoChanges);
         d = d with { Variants = [variant] };
         var replacementParameter = parameter with { Id = Guid.NewGuid() };
-        var replacementSlot = d.Slots[0] with { Id = Guid.NewGuid() };
+        var replacementSlot = d.Slots[0] with { Id = Guid.NewGuid(), ContainerNodeId = Guid.NewGuid() };
         var replacementVariant = variant with { Id = Guid.NewGuid() };
-        var replacement = d with { Id = Guid.NewGuid(), Parameters = [replacementParameter], Slots = [replacementSlot], Variants = [replacementVariant] };
+        var replacement = d with { Id = Guid.NewGuid(), RootNodeId = Guid.NewGuid(), Parameters = [replacementParameter], Slots = [replacementSlot], Variants = [replacementVariant] };
+        model = AddReplacementRoot(model, replacement.RootNodeId, replacementSlot.ContainerNodeId);
         model = model with { Definitions = [d, replacement], Instances = [model.Instances[0] with { VariantId = variant.Id,
             ParameterOverrides = new Dictionary<Guid, ComponentValue> { [parameter.Id] = new ComponentText("Kept") } }] };
         var mapping = new ComponentReplacement(replacement.Id,
@@ -190,7 +205,8 @@ public class ComponentTests
         var first = source.Parameters[0]; var second = first with { Id = Guid.NewGuid(), Name = "Other" };
         source = source with { Parameters = [first, second] };
         var targetParameter = first with { Id = Guid.NewGuid() };
-        var target = source with { Id = Guid.NewGuid(), Parameters = [targetParameter], Slots = [], Variants = [] };
+        var target = source with { Id = Guid.NewGuid(), RootNodeId = Guid.NewGuid(), Parameters = [targetParameter], Slots = [], Variants = [] };
+        model = AddReplacementRoot(model, target.RootNodeId);
         model = model with { Definitions = [source, target], Instances = [model.Instances[0] with {
             ParameterOverrides = new Dictionary<Guid, ComponentValue> { [first.Id] = new ComponentText("First"), [second.Id] = new ComponentText("Second") },
             SlotContent = NoSlots }] };

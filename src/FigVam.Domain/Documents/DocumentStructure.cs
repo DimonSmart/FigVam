@@ -511,11 +511,13 @@ public static class DocumentStructureValidator
             return true;
         }
 
+        var ownedScreens = new HashSet<Guid>();
         foreach (var page in document.Pages)
         {
             if (!PageNameValidator.IsValid(page.Name)) errors.Add(new("invalid-page-name", page.Id, null, "Page name is invalid."));
             foreach (var id in page.ScreenIds)
-                Reference(page.Id, id, "screen");
+                if (Reference(page.Id, id, "screen") && !ownedScreens.Add(id))
+                    errors.Add(new("screen-ownership", id, page.Id, "A screen must not appear more than once in page screen lists."));
         }
 
         var parents = new Dictionary<Guid, int>();
