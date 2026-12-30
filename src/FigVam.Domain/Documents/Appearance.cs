@@ -87,3 +87,25 @@ public static class AppearanceValidation
         layers is { Count: <= MaxLayers } && layers.All(layer => layer is not null && layer.IsValid()) &&
         layers.Select(layer => layer.Id).Distinct().Count() == layers.Count;
 }
+
+// Presence of a modern collection is authoritative even when all layers are
+// disabled or the collection is empty. Legacy values are retained as fallback
+// for removing the collection; a masked write is not a visible edit.
+public static class AppearancePrecedence
+{
+    public static string? MaskingCollection(string property, Func<string, NodePropertyValue?> value) => property switch
+    {
+        "backgroundColor" or "linearGradient" when value("fills") is NodeFillsValue => "fills",
+        "shadow" or "innerShadow" or "layerBlur" or "backgroundBlur" when value("effects") is NodeEffectsValue => "effects",
+        _ => null
+    };
+
+    public static (string Property, string Message)? FindMaskedWrite(
+        IReadOnlyDictionary<string, NodePropertyValue> current, IReadOnlyDictionary<string, NodePropertyValue> edits)
+    {
+        foreach (var property in edits.Keys)
+            if (MaskingCollection(property, name => edits.GetValueOrDefault(name) ?? current.GetValueOrDefault(name)) is { } collection)
+                return (property, $"'{property}' is masked by '{collection}', even when empty. Edit '{collection}' or remove the collection to use legacy values.");
+        return null;
+    }
+}

@@ -162,7 +162,7 @@ public sealed class McpBatchTools(IHttpContextAccessor accessor, DocumentBatchEx
             var nodeId = args.NodeId;
             return context.Operations.DeleteNode(nodeId, null, ct);
         });
-        Register<SetNodePropertiesCommand, SetNodePropertiesArguments>("set_node_properties", "Node", "Atomically set only the supplied node properties. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema.", true, StandaloneRevision.Optional, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
+        Register<SetNodePropertiesCommand, SetNodePropertiesArguments>("set_node_properties", "Node", McpPropertyContracts.SetNodePropertiesDescription, true, StandaloneRevision.Optional, ["nodeId"], ["get_node_schema"], static (context, args, ct) =>
         {
             var nodeId = args.NodeId;
             var properties = args.Properties;

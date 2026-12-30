@@ -65,6 +65,8 @@ internal sealed partial class DocumentCommandOperations
                     iconProfile.IsUnknownIcon(target.Kind, "iconName",
                         properties?.GetValueOrDefault("iconName") ?? (property == "iconName" ? value : null)))
                     return new(UnknownIcon(Result("INVALID_PROPERTY_VALUE", explanation: "Unknown Lucide icon; use list_icons.")), null);
+                var currentProperties = target.Properties.SetItems(variant.Overrides.Where(o => o.NodeId == nodeId)
+                    .Select(o => KeyValuePair.Create(o.Property, o.Value)));
                 if (operation == "SET_SCREEN_VARIANT_PROPERTIES")
                 {
                     if (properties is null || properties.Count is < 1 or > 100 ||
@@ -72,6 +74,8 @@ internal sealed partial class DocumentCommandOperations
                         return new(Result("INVALID_PROPERTY_VALUE"), null);
                     var edits = DefaultRotationOrigin(ProfileFor(state.Document), target.Kind,
                         properties.ToImmutableSortedDictionary(StringComparer.Ordinal));
+                    if (AppearancePrecedence.FindMaskedWrite(currentProperties, edits) is { } masked)
+                        return new(Result("INVALID_PROPERTY_VALUE", explanation: masked.Message) with { Property = masked.Property }, null);
                     var items = variant.Overrides.Where(o => o.NodeId != nodeId || !edits.ContainsKey(o.Property)).ToList();
                     items.AddRange(edits.Select(entry => new ScreenPropertyOverride(nodeId!.Value, entry.Key, entry.Value)));
                     variant = variant with { Overrides = items.OrderBy(o => o.NodeId).ThenBy(o => o.Property, StringComparer.Ordinal).ToArray() };
@@ -85,6 +89,8 @@ internal sealed partial class DocumentCommandOperations
                         ? ImmutableSortedDictionary.Create<string, NodePropertyValue>(StringComparer.Ordinal)
                         : DefaultRotationOrigin(ProfileFor(state.Document), target.Kind,
                             ImmutableSortedDictionary.Create<string, NodePropertyValue>(StringComparer.Ordinal).Add(property, value));
+                    if (AppearancePrecedence.FindMaskedWrite(currentProperties, edits) is { } masked)
+                        return new(Result("INVALID_PROPERTY_VALUE", explanation: masked.Message) with { Property = masked.Property }, null);
                     var items = variant.Overrides.Where(o => o.NodeId != nodeId ||
                         o.Property != property && !edits.ContainsKey(o.Property) &&
                         !(value is null && property == "rotation" && o.Property == "rotationOrigin")).ToList();

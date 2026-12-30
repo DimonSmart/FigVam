@@ -617,6 +617,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Stop {0}": "Точка {0}",
   "Remove stop": "Удалить точку",
   "Add stop": "Добавить точку",
+  "Layers override legacy values even when empty. Reset the collection to restore legacy appearance.": "Слои перекрывают прежние значения даже при пустом списке. Сбросьте коллекцию, чтобы вернуть прежний вид.",
   "Use fill layers": "Использовать слои заливки",
   "Use effect layers": "Использовать слои эффектов",
   "Enabled": "Включён",

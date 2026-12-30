@@ -124,7 +124,7 @@ public sealed class McpWriteTools(IHttpContextAccessor accessor, IDocumentComman
     public async Task<CallToolResult> SetNodeSemanticKey(Guid nodeId, string? semanticKey, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SetNodeSemanticKey(nodeId, semanticKey, commandId, ct));
 
-    [McpServerTool(Name = "set_node_properties"), Description("Atomically set only the supplied node properties. Accepts compact or canonical get_node property values, mixed in one request. Use get_node_schema for inputSchema.")]
+    [McpServerTool(Name = "set_node_properties"), Description(McpPropertyContracts.SetNodePropertiesDescription)]
     public async Task<CallToolResult> SetNodeProperties(Guid nodeId, Dictionary<string, JsonElement> properties, Guid? expectedParentId = null, long? expectedRevision = null, Guid? commandId = null, CancellationToken ct = default) =>
         Format(await Operations.SetNodeProperties(nodeId, properties, expectedParentId, expectedRevision, commandId, ct));
 

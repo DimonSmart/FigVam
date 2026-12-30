@@ -44,6 +44,8 @@ internal sealed record McpTypographyInput(
 
 internal static class McpPropertyContracts
 {
+    internal const string SetNodePropertiesDescription = "Atomically set supplied node properties in compact or canonical get_node format. Use get_node_schema. Saved fills/effects override legacy paint/effects even when empty; edit or remove the stack.";
+
     internal const string ColorPattern = "^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$";
     private static readonly JsonSerializerOptions InputOptions = CreateOptions();
     private static readonly JsonSchemaExporterOptions ExportOptions = new() { TreatNullObliviousAsNonNullable = true };

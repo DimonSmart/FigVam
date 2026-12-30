@@ -78,6 +78,52 @@ public sealed class McpProtocolTests
     }
 
     [Fact]
+    public async Task LayerCollectionsRejectMaskedLegacyWritesWithoutChangingSavedFallback()
+    {
+        using var key = RSA.Create(2048);
+        await using var server = new ServerProcess(ServerTestIdentity.Production(key));
+        await server.WaitUntilReadyAsync();
+        using var user = server.CreateClient();
+        user.DefaultRequestHeaders.Authorization = new("Bearer", ServerTestIdentity.Token(key));
+        var documentId = Guid.NewGuid();
+        (await user.PostAsJsonAsync("/api/v1/documents", new { documentId, name = "Appearance precedence" })).EnsureSuccessStatusCode();
+        using var grant = await user.GrantDocumentAsync(documentId);
+        grant.EnsureSuccessStatusCode();
+        var access = await grant.Content.ReadFromJsonAsync<JsonElement>();
+        await using var mcp = await McpClient.CreateAsync(new HttpClientTransport(new HttpClientTransportOptions
+        {
+            Endpoint = new Uri(access.GetProperty("endpoint").GetString()!),
+            TransportMode = HttpTransportMode.StreamableHttp,
+            AdditionalHeaders = new Dictionary<string, string> { ["Authorization"] = "Bearer " + access.GetProperty("token").GetString() }
+        }));
+        Task<JsonElement> Call(string name, object? args = null, bool error = false) => CallAsync(mcp, name, args, error);
+        var pageId = (await Call("create_page")).GetProperty("pageId").GetGuid();
+        var screenId = (await Call("create_screen", new { pageId, width = 800, height = 600 })).GetProperty("screenId").GetGuid();
+        var nodeId = (await Call("create_node", new { parentId = screenId, kind = "Frame",
+            properties = new { backgroundColor = "#123456", layerBlur = 2 } })).GetProperty("nodeId").GetGuid();
+        var layerEdit = await Call("set_node_properties", new { nodeId,
+            properties = new { fills = Array.Empty<object>(), effects = Array.Empty<object>() } });
+        var revision = layerEdit.GetProperty("revision").GetInt64();
+        var rejected = await Call("set_node_properties", new { nodeId, properties = new { backgroundColor = "#FF0000", opacity = .5 } }, true);
+        Assert.Equal("INVALID_PROPERTY_VALUE", rejected.GetProperty("code").GetString());
+        Assert.Equal("backgroundColor", rejected.GetProperty("property").GetString());
+        Assert.Contains("masked by 'fills'", rejected.GetProperty("message").GetString());
+        var effect = await Call("set_node_properties", new { nodeId, properties = new { layerBlur = 8 } }, true);
+        Assert.Equal("INVALID_PROPERTY_VALUE", effect.GetProperty("code").GetString());
+        Assert.Contains("masked by 'effects'", effect.GetProperty("message").GetString());
+        Assert.Equal(revision, (await Call("get_document")).GetProperty("revision").GetInt64());
+        var restored = await Call("remove_node_properties", new { nodeId, expectedRevision = revision,
+            properties = new[] { "fills", "effects" } });
+        Assert.Equal(revision + 1, restored.GetProperty("revision").GetInt64());
+        var properties = (await Call("get_node", new { nodeId })).GetProperty("items")[0].GetProperty("properties");
+        Assert.Equal(18, properties.GetProperty("backgroundColor").GetProperty("red").GetInt32());
+        Assert.Equal(2, properties.GetProperty("layerBlur").GetProperty("value").GetDouble());
+        Assert.False(properties.TryGetProperty("fills", out _));
+        Assert.False(properties.TryGetProperty("opacity", out _));
+        await Call("set_node_properties", new { nodeId, properties = new { backgroundColor = "#FF0000" } });
+    }
+
+    [Fact]
     public async Task StandaloneToolRejectsCrossCommandReceiptWithoutPublishingMutation()
     {
         using var key = RSA.Create(2048);
