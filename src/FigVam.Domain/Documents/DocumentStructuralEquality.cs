@@ -66,7 +66,7 @@ public static class DocumentStructuralEquality
                 a.DefinitionId == b.DefinitionId && Map(a.ContextBindings, b.ContextBindings) && Seq(a.StateVariants, b.StateVariants),
             (ControlTemplateMetadata a, ControlTemplateMetadata b) => a.ControlKind == b.ControlKind && Map(a.Roles, b.Roles) && Seq(a.GeometryBindings, b.GeometryBindings) &&
                 Seq(a.TextBindings, b.TextBindings) && a.OmitEmptyLabel == b.OmitEmptyLabel,
-            (ScreenVariant a, ScreenVariant b) => a.Id == b.Id && a.Name == b.Name && Seq(a.Overrides, b.Overrides),
+            (ScreenVariant a, ScreenVariant b) => a.Id == b.Id && a.Name == b.Name && a.WidthRange == b.WidthRange && Seq(a.Overrides, b.Overrides),
             (ScreenPropertyOverride a, ScreenPropertyOverride b) =>
                 a.NodeId == b.NodeId && a.Property == b.Property && Equal(a.Value, b.Value),
             (DocumentGuide a, DocumentGuide b) => a.Id == b.Id && System.Text.Json.JsonElement.DeepEquals(a.Definition, b.Definition),
