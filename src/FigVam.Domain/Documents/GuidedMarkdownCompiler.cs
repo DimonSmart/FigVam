@@ -1,4 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
+using FigVam.Domain.Layout;
+using FigVam.Domain.Preview;
+using FigVam.Domain.Tokens;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -8,10 +11,11 @@ namespace FigVam.Domain.Documents;
 
 public static class GuidedTargetActions
 {
-    public static bool CanClick(string kind) => kind is "Button" or "Checkbox";
+    public static bool CanClick(string kind) => kind is "Button" or "Checkbox" or "Switch" or "RadioButton";
+    public static bool Supports(string kind, string action) => action == "click" ? CanClick(kind) : kind == "TextInput";
 }
 
-public sealed record GuidedTargetBinding(Guid ScreenId, Guid? NodeId = null);
+public sealed record GuidedTargetBinding(Guid ScreenId, Guid? NodeId = null, Guid? TargetOccurrenceId = null);
 
 public sealed class GuidedMarkdownException(string message, int? line = null)
     : Exception(line is int n ? $"Строка {n}: {message}" : message)
@@ -34,7 +38,7 @@ public static partial class GuidedMarkdownCompiler
     private sealed record ExpectedVariable(Guid Id, JsonElement Value);
     private sealed record Expectation(Guid? ScreenId = null, ExpectedVariable? Variable = null);
     private sealed record Step(Guid ScreenId, string Action, string Text, string? Heading = null,
-        Highlight? Highlight = null, Guid? NodeId = null, string? Value = null, int? DurationMs = null, Expectation? Expect = null);
+        Highlight? Highlight = null, Guid? NodeId = null, string? Value = null, int? DurationMs = null, Expectation? Expect = null, Guid? ActionNodeId = null);
     private sealed record Section(string Heading, int Line)
     {
         public List<string> Prose { get; } = [];
@@ -55,7 +59,8 @@ public static partial class GuidedMarkdownCompiler
     {
         bindings ??= new Dictionary<string, GuidedTargetBinding>();
         if (scenarioId == Guid.Empty || bindings.Count > DocumentGuide.MaxBindings || bindings.Any(b => !DocumentGuide.IsValidAlias(b.Key) ||
-            b.Value is null || b.Value.ScreenId == Guid.Empty || b.Value.NodeId == Guid.Empty))
+            b.Value is null || b.Value.ScreenId == Guid.Empty || b.Value.NodeId == Guid.Empty || b.Value.TargetOccurrenceId == Guid.Empty ||
+            b.Value.TargetOccurrenceId is not null && b.Value.NodeId is null))
             throw new GuidedMarkdownException("Недопустимый ID или привязка цели.");
         var (name, sections) = Read(markdown);
         var screens = document.Screens.ToDictionary(s => s.Id);
@@ -78,6 +83,58 @@ public static partial class GuidedMarkdownCompiler
                     }
             }
             return screenNodes[screen] = result;
+        }
+
+        var projections = new Dictionary<Guid, (IReadOnlyDictionary<Guid, NodeStructure> Nodes, IReadOnlyList<PreviewInteractionOccurrence> Points)>();
+        (IReadOnlyDictionary<Guid, NodeStructure> Nodes, IReadOnlyList<PreviewInteractionOccurrence> Points) Projection(Guid screen)
+        {
+            if (projections.TryGetValue(screen, out var cached)) return cached;
+            List<PreviewInteractionOccurrence> points = [];
+            List<LayoutDiagnostic> diagnostics = [];
+            // The occurrence projection resolves actual instance parameters and
+            // nested component IDs without generating decorative control parts.
+            var expanded = PreviewTreeProjection.Expand(document, screen, new VisualNodeProfile(), null,
+                TokenTheme.Light, diagnostics, new() { RuntimeOccurrence = (_, _, _) => { }, RuntimeInteraction = points.Add });
+            return projections[screen] = (expanded.Nodes.ToDictionary(n => n.Id), points);
+        }
+        Guid? ActionTarget(Command cmd, GuidedTargetBinding binding)
+        {
+            var anchor = nodes[binding.NodeId!.Value];
+            if (!document.ComponentInstances.Any(instance => instance.NodeId == anchor.Id))
+            {
+                if (binding.TargetOccurrenceId is not null || !GuidedTargetActions.Supports(anchor.Kind, cmd.Kind))
+                    Problem(cmd.Line, $"Тип элемента @{cmd.Alias} не подходит для {cmd.Kind}.");
+                return null;
+            }
+            (IReadOnlyDictionary<Guid, NodeStructure> Nodes, IReadOnlyList<PreviewInteractionOccurrence> Points) projected;
+            try { projected = Projection(binding.ScreenId); }
+            catch (InvalidOperationException) { throw new GuidedMarkdownException($"Не удалось разрешить экземпляр @{cmd.Alias}.", cmd.Line); }
+            var members = new HashSet<Guid>();
+            var pending = new Stack<Guid>([anchor.Id]);
+            while (pending.TryPop(out var id))
+                if (members.Add(id) && projected.Nodes.TryGetValue(id, out var item))
+                    foreach (var child in item.ChildIds) pending.Push(child);
+            var candidates = members.Where(id => projected.Nodes.TryGetValue(id, out var item) &&
+                !item.TemplateVisual && GuidedTargetActions.Supports(item.Kind, cmd.Kind)).ToArray();
+            if (binding.TargetOccurrenceId is Guid selected)
+            {
+                if (!candidates.Contains(selected)) Problem(cmd.Line, $"Цель @{cmd.Alias} не принадлежит экземпляру или не поддерживает {cmd.Kind}.");
+                return selected;
+            }
+            // Public Click points are the component's contract. Prefer a unique
+            // public trigger; otherwise a unique native control is sufficient.
+            if (cmd.Kind == "click")
+            {
+                var clickPointIds = document.ComponentDefinitions.SelectMany(d => d.InteractionPoints ?? [])
+                    .Where(p => p.Event == PreviewEvent.Click).Select(p => p.Id).ToHashSet();
+                var publicTriggers = projected.Points.Where(p => p.ConsumerId == anchor.Id && clickPointIds.Contains(p.PointId))
+                    .Select(p => p.TriggerId).Where(candidates.Contains).Distinct().ToArray();
+                if (publicTriggers.Length != 0) candidates = publicTriggers;
+            }
+            if (candidates.Length != 1)
+                Problem(cmd.Line, candidates.Length == 0 ? $"В экземпляре @{cmd.Alias} нет цели для {cmd.Kind}." :
+                    $"В экземпляре @{cmd.Alias} несколько целей для {cmd.Kind}. Укажите targetOccurrenceId.");
+            return candidates[0];
         }
 
         Dictionary<string, GuidedTargetBinding> used = new(StringComparer.Ordinal);
@@ -105,8 +162,7 @@ public static partial class GuidedMarkdownCompiler
                 if (binding.ScreenId != screenId) Problem(cmd.Line, $"@{alias} находится на другом экране.");
                 var node = Nodes(screenId).FirstOrDefault(n => n.Id == binding.NodeId);
                 if (node is null) Problem(cmd.Line, $"Элемент @{alias} удалён или перенесён на другой экран. Обновите привязку.");
-                if (cmd.Kind == "click" && !GuidedTargetActions.CanClick(node.Kind) || cmd.Kind == "fill" && node.Kind != "TextInput")
-                    Problem(cmd.Line, $"Тип элемента @{alias} не подходит для {cmd.Kind}.");
+
             }
             used[alias] = binding;
             return binding;
@@ -178,7 +234,7 @@ public static partial class GuidedMarkdownCompiler
                         break;
                     default:
                         if (step.Action != "note") Problem(cmd.Line, "В шаге может быть только один click или fill.");
-                        step = step with { NodeId = binding.NodeId, Action = cmd.Kind == "fill" ? "input" : "click", Value = cmd.Value };
+                        step = step with { NodeId = binding.NodeId, Action = cmd.Kind == "fill" ? "input" : "click", Value = cmd.Value, ActionNodeId = ActionTarget(cmd, binding) };
                         break;
                 }
             }

@@ -13,7 +13,7 @@ export function readGuidedPause(value:unknown):number {
   return guidedPausesMs.find(ms=>ms===value)??defaultGuidedPauseMs;
 }
 export interface GuidedPresentation {speed: number; highlights: boolean; pauseMs: number}
-export interface GuidedBinding {screenId: string; nodeId?: string}
+export interface GuidedBinding {screenId: string; nodeId?: string; targetOccurrenceId?:string}
 export interface GuidedMarkdown {text: string; bindings: Record<string, GuidedBinding>}
 export const guidedAlias = /^[a-z][a-z0-9_-]{0,63}$/;
 export function guidedStepDelay(steps:readonly GuidedStep[], index:number, settings:GuidedPresentation){
@@ -43,6 +43,7 @@ export interface GuidedStep {
   action: 'note' | 'banner' | 'highlight' | 'require' | 'click' | 'input';
   durationMs?: number;
   nodeId?: string;
+  actionNodeId?: string;
   value?: string;
   expect?: GuidedExpectation;
 }
@@ -50,7 +51,7 @@ export function guidedPresentationOnly(action:GuidedStep['action']){
   return action==='note'||action==='banner'||action==='highlight';
 }
 export function guidedClickKind(kind:string){
-  return kind==='Button'||kind==='Checkbox';
+  return ['Button','Checkbox','Switch','RadioButton'].includes(kind);
 }
 export function guidedNeedsScreen(step:GuidedStep){
   return step.action!=='banner';
@@ -114,6 +115,8 @@ export function parseGuidedScenario(text:string):GuidedScenario{
     const action=s.action;
     if(action!=='note'&&action!=='banner'&&action!=='highlight'&&action!=='require'&&action!=='click'&&action!=='input')throw new Error(label+translate(": неизвестное действие."));
     const nodeId=s.nodeId!==undefined?id(s.nodeId,label+translate(" · элемент")):undefined;
+    const actionNodeId=s.actionNodeId!==undefined?id(s.actionNodeId,label+translate(" · элемент")):undefined;
+    if(actionNodeId&&action!=='click'&&action!=='input')throw new Error(label+translate(": неизвестное действие."));
     if((action==='click'||action==='input')&&!nodeId)throw new Error(label+translate(": укажите элемент."));
     const input=s.value;
     if(action==='input'&&(typeof input!=='string'||!input.trim()||input.length>1024))throw new Error(label+translate(": нужен демонстрационный ввод (до 1024 символов)."));
@@ -130,7 +133,7 @@ export function parseGuidedScenario(text:string):GuidedScenario{
     if(durationMs!==undefined&&(action!=='banner'||!validGuidedDuration(durationMs)))throw new Error(label+translate(": длительность подсказки от 0,1 до 30 секунд."));
     const text=action==='note'||action==='banner'||s.text!==''?title(s.text,label+translate(" · подсказка"),500):'';
     return {text,screenId:id(s.screenId,label+translate(" · экран")),action,...(typeof durationMs==='number'?{durationMs}:{}),
-      ...(nodeId?{nodeId}:{}),...(action==='input'&&typeof input==='string'?{value:input}:{}),...(expect?{expect}:{}),...(heading?{heading}:{}),...(highlight?{highlight}:{})};
+      ...(nodeId?{nodeId}:{}),...(actionNodeId?{actionNodeId}:{}),...(action==='input'&&typeof input==='string'?{value:input}:{}),...(expect?{expect}:{}),...(heading?{heading}:{}),...(highlight?{highlight}:{})};
   });
   if(steps[0]&&guidedNeedsScreen(steps[0])&&steps[0].screenId!==startScreenId)throw new Error(translate("Первый шаг должен начинаться на стартовом экране."));
   let markdown:GuidedMarkdown|undefined;
@@ -142,14 +145,14 @@ export function parseGuidedScenario(text:string):GuidedScenario{
     for(const [alias] of entries)if(!guidedAlias.test(alias))throw new Error(translate("Недопустимый псевдоним @")+alias+'.');
     markdown={text:source,bindings:Object.fromEntries(entries.map(([alias, item])=>{
       const binding=requiredRecord(item);
-      return [alias,{screenId:id(binding.screenId,translate("Экран @")+alias),...(binding.nodeId===undefined?{}:{nodeId:id(binding.nodeId,translate("Элемент @")+alias)})}];
+      return [alias,{screenId:id(binding.screenId,translate("Экран @")+alias),...(binding.nodeId===undefined?{}:{nodeId:id(binding.nodeId,translate("Элемент @")+alias)}),...(binding.targetOccurrenceId===undefined?{}:{targetOccurrenceId:id(binding.targetOccurrenceId,translate("Элемент @")+alias)})}];
     }))};
   }
   return {id:id(raw.id,translate("Сценарий")),name:title(raw.name,translate("Название"),120),startScreenId,steps,...(markdown?{markdown}:{}),...(typeof raw.implicitHighlights==='boolean'?{implicitHighlights:raw.implicitHighlights}:{})};
 }
 
 export function matchesGuidedAction(step:GuidedStep, actual:ControlInteraction){
-  if(step.nodeId!==actual.nodeId)return false;
+  if((step.actionNodeId??step.nodeId)!==actual.nodeId)return false;
   return step.action==='click'?actual.event==='Click':step.action==='input'&&actual.event==='Change'&&
     actual.hasValue===true&&typeof actual.value==='string'&&actual.value.trim().length>0;
 }

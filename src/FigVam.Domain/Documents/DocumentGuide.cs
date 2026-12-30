@@ -40,6 +40,7 @@ public sealed record DocumentGuide(Guid Id, JsonElement Definition)
             if (kind == "input" && !ValidText(step, "value", 1024)) return false;
             if (step.TryGetProperty("heading", out _) && !ValidText(step, "heading", 120)) return false;
             if (step.TryGetProperty("nodeId", out _) && !HasId(step, "nodeId", out _)) return false;
+            if (step.TryGetProperty("actionNodeId", out _) && (kind is not ("click" or "input") || !HasId(step, "actionNodeId", out _))) return false;
             if (step.TryGetProperty("durationMs", out _) && (kind != "banner" || !ValidDuration(step, "durationMs"))) return false;
             if (step.TryGetProperty("highlight", out var h))
             {
@@ -67,7 +68,8 @@ public sealed record DocumentGuide(Guid Id, JsonElement Definition)
             {
                 if (++count > MaxBindings || !IsValidAlias(binding.Name) || binding.Value.ValueKind != JsonValueKind.Object ||
                     !HasId(binding.Value, "screenId", out _) ||
-                    (binding.Value.TryGetProperty("nodeId", out _) && !HasId(binding.Value, "nodeId", out _)))
+                    (binding.Value.TryGetProperty("nodeId", out _) && !HasId(binding.Value, "nodeId", out _)) ||
+                    (binding.Value.TryGetProperty("targetOccurrenceId", out _) && (!HasId(binding.Value, "targetOccurrenceId", out _) || !HasId(binding.Value, "nodeId", out _))))
                     return false;
             }
         }

@@ -105,12 +105,12 @@ function StepEditor({step,index,screens,replace,remove,move,first,last,actions,r
       .catch(error=>{if(!abort.signal.aborted)setNodeError(explain(error));});
     return()=>abort.abort();
   },[step.screenId,targetAction,actions,revision]);
-  const targets=nodes.filter(n=>step.action==='highlight'||(step.action==='click'?guidedClickKind(n.kind):n.kind==='TextInput'));
+  const targets=nodes.filter(n=>step.action==='highlight'||n.componentInstance===true||(step.action==='click'?guidedClickKind(n.kind):n.kind==='TextInput'));
   const selected=targets.find(n=>n.id===nodeId);
   const number=index+1;
   function selectTarget(id:string){
     if(step.action==='highlight')replace({...step,highlight:{nodeId:id,ms:step.highlight?.ms??1000}});
-    else replace({...step,nodeId:id||undefined});
+    else replace({...step,nodeId:id||undefined,actionNodeId:undefined});
   }
   return <tr>
     <td>{number}</td><th scope="row">{actionLabels[step.action]}</th>
@@ -124,7 +124,7 @@ function StepEditor({step,index,screens,replace,remove,move,first,last,actions,r
       </select>}
       {targetAction&&<details className="guided-target-choice">
         <summary aria-label={translate("Выбрать цель шага ")+number}>{selected?.name||selected?.kind||(nodeId?translate("Элемент недоступен"):translate("Выбрать элемент"))}</summary>
-        <ScreenChoice label={translate("Экран цели ")+number} value={step.screenId} options={screens} change={screenId=>replace({...step,screenId,nodeId:undefined,
+        <ScreenChoice label={translate("Экран цели ")+number} value={step.screenId} options={screens} change={screenId=>replace({...step,screenId,nodeId:undefined,actionNodeId:undefined,
           ...(step.action==='highlight'?{highlight:{nodeId:'',ms:step.highlight?.ms??1000}}:{})})}/>
         <label>{translate("Элемент ")}<select aria-label={translate("Элемент шага ")+number} value={nodeId??''} onChange={e=>selectTarget(e.currentTarget.value)}>
           <option value="">{translate("Выберите элемент")}</option>

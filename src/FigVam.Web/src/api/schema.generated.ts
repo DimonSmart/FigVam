@@ -22416,6 +22416,8 @@ export interface components {
             nodeId?: null | string;
             /** Format: uuid */
             screenId: string;
+            /** Format: uuid */
+            targetOccurrenceId?: null | string;
         };
         GuideMutation: {
             /** @default false */
@@ -24424,6 +24426,7 @@ export interface components {
             childCount?: null | number | string;
             children?: null | components["schemas"]["StructureItem"][];
             childrenTruncated?: null | boolean;
+            componentInstance?: null | boolean;
             controlTemplate?: null | components["schemas"]["ControlTemplateConfiguration"];
             dataBindings?: null | {
                 [key: string]: components["schemas"]["NodeDataBinding"];

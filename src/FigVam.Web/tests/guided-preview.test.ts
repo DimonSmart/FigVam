@@ -12,6 +12,8 @@ describe('guided preview',()=>{
   it('accepts Checkbox as a click target and matches its normal functional click',()=>{
     expect(guidedClickKind('Checkbox')).toBe(true);
     expect(guidedClickKind('Button')).toBe(true);
+    expect(guidedClickKind('Switch')).toBe(true);
+    expect(guidedClickKind('RadioButton')).toBe(true);
     expect(guidedClickKind('TextInput')).toBe(false);
     const step=parseGuidedScenario(JSON.stringify(raw)).steps[0]!;
     expect(matchesGuidedAction(step,{nodeId,event:'Click',role:'ClickSurface',hasValue:false})).toBe(true);
@@ -30,5 +32,11 @@ describe('guided preview',()=>{
     expect(matchesGuidedAction(step,{nodeId,event:'Change',hasValue:true,value:'Tea'})).toBe(true);
     expect(matchesGuidedAction(step,{nodeId,event:'Change',hasValue:true,value:'  '})).toBe(false);
     expect(matchesGuidedAction(step,{nodeId:second,event:'Change',hasValue:true,value:'Coffee'})).toBe(false);
+  });
+  it('matches the compiled functional occurrence, not the authored component anchor',()=>{
+    const step=parseGuidedScenario(JSON.stringify({...raw,steps:[{...raw.steps[0],actionNodeId:second}]})).steps[0]!;
+    expect(step.nodeId).toBe(nodeId);
+    expect(matchesGuidedAction(step,{nodeId,event:'Click',hasValue:false})).toBe(false);
+    expect(matchesGuidedAction(step,{nodeId:second,event:'Click',hasValue:false})).toBe(true);
   });
 });

@@ -44,30 +44,40 @@ export function createGuidedPlayback(options:Options) {
     return visual?.getClientRects().length?{target,visual}:null;
   }
   function targetForStep(step:GuidedStep){
-    const found=step.nodeId?guidedVisual(step.nodeId):null;
+    const id=step.actionNodeId??step.nodeId;
+    const found=id?guidedVisual(id):null;
     if(!found)return null;
     const {target,visual}=found;
+    if(step.actionNodeId&&step.nodeId){
+      const byId=new Map(options.occurrences().filter(o=>o.surface===options.baseSurface).map(o=>[o.node.id,o.node]));
+      let current:CanvasNode|undefined=target;
+      while(current&&current.id!==step.nodeId)current=byId.get(current.parentId);
+      if(!current)return null;
+    }
+    const available=(element:HTMLElement|null)=>!!element&&element.getClientRects().length>0&&
+      !element.closest('[inert]')&&!element.matches(':disabled,[aria-disabled="true"]');
     if(step.action==='click'){
-      // Native and custom Checkbox templates expose the same functional ClickSurface.
-      // A template's outer visual can be a Frame; its part retains the logical control ID.
-      const checkbox=options.occurrences().find(({node,surface})=>surface===options.baseSurface&&
-        node.togglePart?.kind==='Checkbox'&&node.togglePart.controlId===target.id)?.node;
-      const available=(element:HTMLElement|null)=>!!element&&element.getClientRects().length>0&&
-        !element.closest('[inert]')&&!element.matches(':disabled,[aria-disabled="true"]');
-      if(checkbox){
-        if(!checkbox.togglePart?.enabled)return null;
-        const part=guidedVisual(checkbox.id)?.visual;
-        const surface=checkbox.togglePart.native?part?.querySelector<HTMLElement>(':scope > button[role="checkbox"]'):
-          part?.matches('[role="checkbox"]')?part:null;
+      const toggle=options.occurrences().find(({node,surface})=>surface===options.baseSurface&&
+        node.togglePart?.controlId===target.id)?.node;
+      if(toggle?.togglePart){
+        if(!toggle.togglePart.enabled)return null;
+        const part=guidedVisual(toggle.id)?.visual;
+        const role=toggle.togglePart.kind==='RadioButton'?'radio':toggle.togglePart.kind==='Switch'?'switch':'checkbox';
+        const surface=toggle.togglePart.native?part?.querySelector<HTMLElement>(':scope > button[role="'+role+'"]'):
+          part?.matches('[role="'+role+'"]')?part:null;
         return available(surface??null)?{...found,clickRole:'ClickSurface'}:null;
       }
       if(!guidedClickKind(target.kind))return null;
-      const surface=visual.querySelector<HTMLElement>(target.kind==='Checkbox'?':scope > button[role="checkbox"]':':scope > button');
-      return available(surface)?{...found,clickRole:target.kind==='Checkbox'?'ClickSurface':undefined}:null;
+      const surface=visual.querySelector<HTMLElement>(':scope > button');
+      return available(surface)?{...found,clickRole:target.kind==='Button'?undefined:'ClickSurface'}:null;
     }
-    const available=step.action==='note'||(target.kind==='TextInput'&&target.textInputPart?.enabled!==false&&
-      !target.textInputPart?.isPassword&&!!visual.querySelector(':scope > :is(input,textarea):not(:disabled):not([readonly]):not([type=password])'));
-    return available?{...found,clickRole:undefined}:null;
+    if(step.action==='note')return {...found,clickRole:undefined};
+    const input=options.occurrences().find(({node,surface})=>surface===options.baseSurface&&
+      node.textInputPart?.controlId===target.id&&node.textInputPart.role==='InputEditor')?.node;
+    const part=input?guidedVisual(input.id)?.visual:visual;
+    const editor=part?.querySelector<HTMLElement>(':scope > :is(input,textarea):not([readonly]):not([type=password])')??null;
+    return (input||target.kind==='TextInput')&&input?.textInputPart?.isPassword!==true&&input?.textInputPart?.enabled!==false&&available(editor)
+      ?{...found,clickRole:undefined}:null;
   }
   let lastGuidedView='';
   function syncGuided(){
@@ -130,8 +140,8 @@ export function createGuidedPlayback(options:Options) {
     const target=targetForStep(step);
     if(!step.nodeId||!target){run.blocked=translate("Элемент больше недоступен.");syncGuided();return;}
     const interaction:ControlInteraction=step.action==='click'
-      ?{nodeId:step.nodeId,event:'Click',role:target.clickRole,targetSurfaceId:options.baseSurface,hasValue:false}
-      :{nodeId:step.nodeId,event:'Change',targetSurfaceId:options.baseSurface,hasValue:true,value:step.value};
+      ?{nodeId:target.target.id,event:'Click',role:target.clickRole,targetSurfaceId:options.baseSurface,hasValue:false}
+      :{nodeId:target.target.id,event:'Change',targetSurfaceId:options.baseSurface,hasValue:true,value:step.value};
     clearTimer();run.remainingMs=undefined;run.busy=true;syncGuided();
     void options.execute(interaction).finally(()=>{
       if(guided!==run||!run.busy)return;
