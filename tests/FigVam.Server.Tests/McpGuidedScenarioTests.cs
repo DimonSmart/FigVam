@@ -43,7 +43,7 @@ public sealed class McpGuidedScenarioTests
         }
         async Task<long> Revision() => (await Call("get_document")).GetProperty("revision").GetInt64();
         var tools = await mcp.ListToolsAsync();
-        foreach (var name in new[] { "get_guided_scenario_schema", "validate_guided_scenario", "set_node_semantic_key", "create_guided_scenario", "update_guided_scenario",
+        foreach (var name in new[] { "get_guided_scenario_schema", "validate_guided_scenario", "set_node_tag", "set_node_semantic_key", "create_guided_scenario", "update_guided_scenario",
             "delete_guided_scenario", "list_guided_scenarios", "get_guided_scenario", "run_guided_scenario" })
             Assert.Contains(tools, t => t.Name == name);
         var guideSchema = await Call("get_guided_scenario_schema");
@@ -65,21 +65,35 @@ public sealed class McpGuidedScenarioTests
         await Call("set_node_semantic_key", new { nodeId = input, semanticKey = "customer" });
         await Call("execute_batch", new { expectedRevision = await Revision(), operations = new[]
         {
-            new { id = "tag", command = "set_node_semantic_key", arguments = new { nodeId = button, semanticKey = "continue" } }
+            new { id = "tag", command = "set_node_tag", arguments = new { nodeId = button, tag = "continue" } }
         } });
         var tagged = await Call("get_screen_tree", new { screenId = form, semanticKey = "continue" });
         Assert.Equal(1, tagged.GetProperty("total").GetInt32());
         Assert.Equal(button, tagged.GetProperty("items")[0].GetProperty("id").GetGuid());
         Assert.Equal("continue", tagged.GetProperty("items")[0].GetProperty("semanticKey").GetString());
+        var canonical = await Call("get_screen_tree", new { screenId = form, tag = "continue" });
+        Assert.Equal(button, canonical.GetProperty("items")[0].GetProperty("id").GetGuid());
+        Assert.Equal("continue", canonical.GetProperty("items")[0].GetProperty("tag").GetString());
+        Assert.Equal("continue", (await Call("get_screen_tree", new { screenId = form, tag = "continue", semanticKey = "continue" })).GetProperty("items")[0].GetProperty("tag").GetString());
+        Assert.Equal("INVALID_QUERY", (await Call("get_screen_tree", new { screenId = form, tag = "continue", semanticKey = "customer" }, true)).GetProperty("code").GetString());
+        var compact = (await Call("get_node", new { nodeId = button, fields = "tag" })).GetProperty("items")[0];
+        Assert.Equal("continue", compact.GetProperty("tag").GetString());
+        Assert.False(compact.TryGetProperty("semanticKey", out _));
         var node = await Call("get_node", new { nodeId = input });
         Assert.Equal("customer", node.GetProperty("items")[0].GetProperty("semanticKey").GetString());
-        await Call("set_node_semantic_key", new { nodeId = dead, semanticKey = "continue" });
+        await Call("set_design_intent", new { targetId = dead, userIntent = "Explicit disabled control" });
+        await Call("set_node_tag", new { nodeId = dead, tag = "continue" });
+        Assert.Equal(2, (await Call("get_screen_tree", new { screenId = form, tag = "continue" })).GetProperty("total").GetInt32());
         var ambiguousRev = await Revision();
         var ambiguous = await Call("validate_guided_scenario", new { startScreenId = form, markdown = "# Test\n## Click\n```figvam\nclick @continue\n```" }, true);
         Assert.Equal("INVALID_GUIDED_MARKDOWN", ambiguous.GetProperty("code").GetString());
         Assert.Contains("continue", ambiguous.GetProperty("message").GetString());
         Assert.Equal(ambiguousRev, await Revision());
-        await Call("set_node_semantic_key", new { nodeId = dead, semanticKey = (string?)null });
+        await Call("set_node_tag", new { nodeId = dead, tag = (string?)null });
+        var independent = (await Call("get_node", new { nodeId = dead, fields = "tag,semanticKey,intent" })).GetProperty("items")[0];
+        Assert.False(independent.TryGetProperty("tag", out _));
+        Assert.False(independent.TryGetProperty("semanticKey", out _));
+        Assert.Equal("Explicit disabled control", independent.GetProperty("intent").GetProperty("userIntent").GetString());
         var variable = Guid.NewGuid();
         await Call("create_variable", new { expectedRevision = await Revision(), variable = new
         {

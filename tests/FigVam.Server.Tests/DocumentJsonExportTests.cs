@@ -49,6 +49,9 @@ public sealed class DocumentJsonExportTests
     {
         var original = RichDocument();
         var legacy = DocumentJsonFormat.Serialize(new(1, 7, null, original));
+        var storedNode = JsonNode.Parse(legacy)!["document"]!["nodes"]![0]!;
+        Assert.Equal("button", storedNode["semanticKey"]!.GetValue<string>());
+        Assert.Null(storedNode["tag"]); // V1 physical storage stays readable by existing clients.
         var schema = JsonSchema.Build(JsonSerializer.SerializeToElement(DocumentSchemas.CreateDocumentFormat()), new BuildOptions { SchemaRegistry = new SchemaRegistry() });
         Assert.True(schema.EvaluateNode(JsonNode.Parse(legacy)!).IsValid);
         var annotated = original with

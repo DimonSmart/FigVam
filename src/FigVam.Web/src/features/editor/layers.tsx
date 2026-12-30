@@ -15,8 +15,8 @@ interface Workspace { isEditorVisible(): boolean; documentId:string|null;documen
 type Work=(signal:AbortSignal,current:()=>boolean)=>Promise<unknown>;
 interface Options {editLayerProperties(id:string,properties:Record<string,{type:'boolean';value:boolean}>):boolean;deleteMultiple(ids:string[]):boolean;setMoveEnabled(enabled:boolean):void;model:ReturnType<typeof createLayersModel>;element(id:string):HTMLElement;request:ApiClient;workspace:Workspace;runPageRefresh(work:Work):Promise<unknown>;readCurrentPages(signal:AbortSignal,isCurrent:()=>boolean,reveal?:string[],revision?:number):Promise<unknown>;closeInaccessibleDocument(status:number):void;message(status?:string,error?:string):void;onSelectionIntent():void;onSelectionCleared():void;onLayerSelected():void;beforeSelectionChange?(next:()=>void):boolean;cachedSourceNodes(documentId:string,screen:string,revision:number):ScreenSourceNode[]|undefined}
 type State='ready'|'pending'|'uncertain'|'sync'|'rejected';
-interface Metadata {id?:string;name?:string|null;semanticKey?:string|null;error?:string}
-type MetadataOperation=({kind:'name';body:{commandId:string;nodeId:string;name:string};state:State}|{kind:'key';body:{commandId:string;nodeId:string;semanticKey:string|null};state:State}) & {mutation?:DocumentCommandOperation};
+interface Metadata {id?:string;name?:string|null;tag?:string|null;error?:string}
+type MetadataOperation=({kind:'name';body:{commandId:string;nodeId:string;name:string};state:State}|{kind:'key';body:{commandId:string;nodeId:string;tag:string|null};state:State}) & {mutation?:DocumentCommandOperation};
 interface DeleteOperation {doc:string;screen:string;name:string;body:{commandId:string;nodeId:string};state:State;error?:string;mutation?:DocumentCommandOperation}
 interface MoveOperation {doc:string;screen:string;name:string;reveal:string[];body:Schema['MoveNodeRequest'] & {position:number;expectedRevision:number};state:State;mutation?:DocumentCommandOperation}
 interface Snapshot {documentId:string;screen:string|null;revision:number;nodes:ScreenSourceNode[];reveal:string[]}
@@ -103,7 +103,7 @@ export function createLayers({
     const ready = !!selected && nodeMetadata?.id === selected.id;
     const drafts = selected ? metadataDrafts.get(nodeOperationKey(workspace.documentId, selected.id)) : undefined;
     const name = (editable ? drafts?.get('name') : undefined) ?? (ready ? (editable && op?.kind === 'name' ? op.body.name : nodeMetadata?.name) : '') ?? '';
-    const keyValue = (editable ? drafts?.get('key') : undefined) ?? (ready ? (editable && op?.kind === 'key' ? op.body.semanticKey : nodeMetadata?.semanticKey) : '') ?? '';
+    const keyValue = (editable ? drafts?.get('key') : undefined) ?? (ready ? (editable && op?.kind === 'key' ? op.body.tag : nodeMetadata?.tag) : '') ?? '';
     model.metadata.publish({visible,readOnly:!editable||!ready||!!op||locked(selected?.id),name,keyValue,
       status:op?.state === 'pending' ? translate("Ожидание подтверждения…") : (!ready && !nodeMetadata?.error ? translate("Загрузка слоя…") : ''),
       error:op?.state === 'sync' ? translate("Изменение подтверждено. Повторите обновление.") : op?.state === 'uncertain' ? translate("Результат неизвестен. Повторите ту же команду.") : (nodeMetadata?.error ?? ''),
@@ -115,11 +115,11 @@ export function createLayers({
     if (!doc || !node || !Number.isSafeInteger(atRevision)) return;
     const active = () => current === nodeReadGeneration && doc === workspace.documentId && screen === workspace.selectedScreen && node === layerSelection?.id && atRevision === workspace.revision && epoch === workspace.navigationEpoch && requestToken === workspace.token && workspace.isEditorVisible();
     try {
-      const result=requiredRecord(await request(`/api/v1/documents/${encodeURIComponent(doc)}/nodes/${encodeURIComponent(node)}?fields=name,semanticKey&revision=${atRevision}`,{},undefined,active));
+      const result=requiredRecord(await request(`/api/v1/documents/${encodeURIComponent(doc)}/nodes/${encodeURIComponent(node)}?fields=name,tag&revision=${atRevision}`,{},undefined,active));
       if (!active()) return;
       const item=array(result.items,requiredRecord)[0];
       if (result.revision !== atRevision || item?.id !== node || typeof item.name !== 'string') throw new TypeError(translate("Некорректный ответ"));
-      nodeMetadata = { id: node, name: item.name, semanticKey:item.semanticKey==null?null:text(item.semanticKey) };
+      nodeMetadata = { id: node, name: item.name, tag:item.tag==null?null:text(item.tag) };
       renderNodeMetadata();
     } catch (error) {
       if (!active()) return;
@@ -135,7 +135,7 @@ export function createLayers({
     const drafts = metadataDrafts.get(key);
     const value = drafts?.get(kind);
     if (value === undefined) return;
-    if (value === ((kind === 'name' ? nodeMetadata.name : nodeMetadata.semanticKey) ?? '')) {
+    if (value === ((kind === 'name' ? nodeMetadata.name : nodeMetadata.tag) ?? '')) {
       drafts?.delete(kind); return;
     }
     if (value.length > 256 || /[\u0000-\u001f\u007f-\u009f]/.test(value) || (kind === 'key' && value !== '' && !value.trim())) {
@@ -144,7 +144,7 @@ export function createLayers({
         : translate("Имя: не более 256 символов, без управляющих символов."); renderNodeMetadata(); return;
     }
     const body={commandId:crypto.randomUUID(),nodeId:node};
-    const op:MetadataOperation=kind==='name'?{kind,body:{...body,name:value},state:'pending'}:{kind,body:{...body,semanticKey:value===''?null:value},state:'pending'};
+    const op:MetadataOperation=kind==='name'?{kind,body:{...body,name:value},state:'pending'}:{kind,body:{...body,tag:value===''?null:value},state:'pending'};
     nodeOperations.set(key, op); sendNodeMetadata(doc, screen, node, op);
   }
   function changeNodeMetadata(kind:MetadataKind,value:string) {
@@ -174,7 +174,7 @@ export function createLayers({
     const active = () => nodeOperations.get(key) === op && workspace.documentId === doc && workspace.selectedScreen === screen && workspace.navigationEpoch === epoch && workspace.token === requestToken && workspace.isEditorVisible();
     op.state = 'pending'; if (active()) renderNodeMetadata();
     try {
-      op.mutation??=op.kind==='name'?prepareDocumentCommand(doc,'set-node-name',op.body):prepareDocumentCommand(doc,'set-node-semantic-key',op.body);
+      op.mutation??=op.kind==='name'?prepareDocumentCommand(doc,'set-node-name',op.body):prepareDocumentCommand(doc,'set-node-tag',op.body);
       const result=await op.mutation.execute({request,isCurrent:active,synchronize:async ack=>{
         let synced=false;
         await runPageRefresh(async signal=>{synced=await readCurrentPages(signal,active,undefined,ack.revision)===true;});
@@ -185,7 +185,7 @@ export function createLayers({
       if(result.kind!=='confirmed'){op.state='uncertain';return;}
       if(result.synchronization!=='synced'){op.state='sync';return;}
       nodeOperations.delete(key);metadataDrafts.get(key)?.delete(op.kind);
-      if(nodeMetadata?.id===node){if(op.kind==='name')nodeMetadata.name=op.body.name;else nodeMetadata.semanticKey=op.body.semanticKey;}
+      if(nodeMetadata?.id===node){if(op.kind==='name')nodeMetadata.name=op.body.name;else nodeMetadata.tag=op.body.tag;}
       if(activeContext())renderNodeMetadata();
       function activeContext(){return workspace.documentId===doc&&workspace.selectedScreen===screen&&workspace.navigationEpoch===epoch&&workspace.token===requestToken&&workspace.isEditorVisible();}
     } catch (error) {

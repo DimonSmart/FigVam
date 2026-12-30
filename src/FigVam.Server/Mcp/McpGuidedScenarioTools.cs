@@ -14,7 +14,7 @@ public sealed class McpGuidedScenarioTools(IHttpContextAccessor accessor, IDocum
     private McpDocumentGrant Grant => (McpDocumentGrant)accessor.HttpContext!.Items[McpServiceRegistration.GrantKey]!;
     private DocumentActor Actor => new(Grant.UserId);
 
-    [McpServerTool(Name = "get_guided_scenario_schema", ReadOnly = true), Description("Discover the guided demonstration Markdown syntax, semanticKey tags, limits and locator bindings. Use validate_guided_scenario to check a draft without saving.")]
+    [McpServerTool(Name = "get_guided_scenario_schema", ReadOnly = true), Description("Discover the guided demonstration Markdown syntax, node tags, limits and locator bindings. Use validate_guided_scenario to check a draft without saving.")]
     public CallToolResult GetGuidedScenarioSchema() =>
         McpReadTools.Result("OK", new
         {
@@ -32,7 +32,7 @@ public sealed class McpGuidedScenarioTools(IHttpContextAccessor accessor, IDocum
                 point = "point @element",
                 caption = "caption \"Exact caption\""
             },
-            bindings = "Map aliases (without @) to {screenId,nodeId?,targetOccurrenceId?}. A component instance resolves a unique public Click trigger or compatible native control. For ambiguous nested controls, supply targetOccurrenceId from Preview inspection. Omit nodeId for a screen reference. Aliases match [a-z][a-z0-9_-]{0,63}. Unbound node aliases resolve to a unique matching node semanticKey (tag) on the current authored screen; set_node_semantic_key assigns it and get_screen_tree discovers it. Pinned node IDs never silently rebind. Supply explicit bindings for screens and targets across screens.",
+            bindings = "Map aliases (without @) to {screenId,nodeId?,targetOccurrenceId?}. A component instance resolves a unique public Click trigger or compatible native control. For ambiguous nested controls, supply targetOccurrenceId from Preview inspection. Omit nodeId for a screen reference. Aliases match [a-z][a-z0-9_-]{0,63}. Unbound node aliases resolve to a unique matching node tag on the current authored screen; set_node_tag assigns it and get_screen_tree discovers it. Pinned node IDs never silently rebind. Supply explicit bindings for screens and targets across screens.",
             ordering = "require screen or scope must come first; banner precedes highlight/action; at most one highlight and one click or fill per step; expect follows the action. Actions are executed by Preview, not forced navigation.",
             limits = new { maxMarkdownCharacters = DocumentGuide.MaxMarkdownLength, maxCompiledSteps = DocumentGuide.Limit, maxBindings = DocumentGuide.MaxBindings,
                 minPresentationDurationMs = DocumentGuide.MinDurationMs, maxPresentationDurationMs = DocumentGuide.MaxDurationMs },

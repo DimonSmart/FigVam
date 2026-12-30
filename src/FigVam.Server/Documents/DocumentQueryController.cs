@@ -201,11 +201,11 @@ public sealed class DocumentQueryController(IDocumentStructureQueries queries, P
 
     private async Task<IActionResult> Read(Guid documentId, string resource, Guid? id, QueryOptions options, CancellationToken ct)
     {
-        if (Request.Query.Keys.Any(k => !new[] { "offset", "limit", "depth", "fields", "screenId", "kind", "semanticKey", "namePrefix", "revision" }.Contains(k, StringComparer.OrdinalIgnoreCase)))
+        if (Request.Query.Keys.Any(k => !new[] { "offset", "limit", "depth", "fields", "screenId", "kind", "tag", "semanticKey", "namePrefix", "revision" }.Contains(k, StringComparer.OrdinalIgnoreCase)))
             return BadRequest(ApiErrors.Create(400, "INVALID_QUERY"));
         if (Request.Query.TryGetValue("revision", out var revisions) && (revisions.Count != 1 || options.Revision is null))
             return BadRequest(ApiErrors.Create(400, "INVALID_REVISION"));
-        var result = await queries.QueryAsync(documentId, new(resource, id, options.Offset, options.Limit, options.Depth, options.Fields, options.ScreenId, options.Kind, options.SemanticKey, options.NamePrefix, options.Revision), User.GetDocumentActor(), ct);
+        var result = await queries.QueryAsync(documentId, new(resource, id, options.Offset, options.Limit, options.Depth, options.Fields, options.ScreenId, options.Kind, options.SemanticKey, options.NamePrefix, options.Revision) { Tag = options.Tag }, User.GetDocumentActor(), ct);
         if (result.Response is not null) return Ok(result.Response);
         var status = result.Code switch { "FORBIDDEN" => 403, "REVISION_UNAVAILABLE" or "DOCUMENT_NOT_FOUND" or "PAGE_NOT_FOUND" or "SCREEN_NOT_FOUND" or "NODE_NOT_FOUND" or "PARENT_NOT_FOUND" => 404, _ => 400 };
         return StatusCode(status, ApiErrors.Create(status, result.Code));
@@ -224,6 +224,8 @@ public sealed class QueryOptions
     public string? Kind { get; set; }
     [System.ComponentModel.DataAnnotations.StringLength(256)]
     public string? SemanticKey { get; set; }
+    [System.ComponentModel.DataAnnotations.StringLength(256)]
+    public string? Tag { get; set; }
     [System.ComponentModel.DataAnnotations.StringLength(256)]
     public string? NamePrefix { get; set; }
 }

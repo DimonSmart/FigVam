@@ -43,6 +43,13 @@ public sealed class DocumentQueryTests
         Assert.Equal(2, result.Total); var item = Assert.Single(result.Items);
         Assert.Equal(b, item.Id); Assert.Equal("Button", item.Name); Assert.Equal("submit", item.SemanticKey); Assert.Null(item.Kind);
         Assert.Equal(a, Assert.Single((await service.QueryAsync(doc, query with { Offset = 1 }, actor)).Response!.Items).Id);
+        var canonical = query with { Tag = "submit", SemanticKey = null, Fields = "name,tag", Limit = 10 };
+        var tagged = (await service.QueryAsync(doc, canonical, actor)).Response!;
+        Assert.Equal(new[] { b, a }, tagged.Items.Select(n => n.Id));
+        Assert.All(tagged.Items, n => { Assert.Equal("submit", n.Tag); Assert.Null(n.SemanticKey); });
+        var compatible = (await service.QueryAsync(doc, canonical with { Fields = "tag,semanticKey", SemanticKey = "submit" }, actor)).Response!;
+        Assert.All(compatible.Items, n => Assert.Equal(n.Tag, n.SemanticKey));
+        Assert.Equal("INVALID_QUERY", (await service.QueryAsync(doc, canonical with { SemanticKey = "other" }, actor)).Code);
         Assert.Equal(2, (await service.QueryAsync(doc, query with { Resource = "nodes", ObjectId = null, ScreenId = screen, Kind = "Text" }, actor)).Response!.Total);
         Assert.Null(Assert.Single((await service.QueryAsync(doc, new("node", a, Fields: "kind"), actor)).Response!.Items).Name);
         Assert.Equal("FORBIDDEN", (await service.QueryAsync(doc, query, new("other"))).Code);
@@ -366,9 +373,10 @@ public sealed class DocumentQueryTests
         Assert.NotNull(api["paths"]!["/api/v1/documents/{documentId}/nodes"]!["get"]!["responses"]!["200"]);
         var parameters = api["paths"]!["/api/v1/documents/{documentId}/nodes"]!["get"]!["parameters"]!.ToJsonString();
         Assert.Contains("SemanticKey", parameters, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Tag", parameters, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("NamePrefix", parameters, StringComparison.OrdinalIgnoreCase);
         var itemSchema = JsonNode.Parse(await client.GetStringAsync("/api/v1/schemas/StructureItem.json"))!;
-        Assert.NotNull(itemSchema["properties"]!["name"]); Assert.NotNull(itemSchema["properties"]!["semanticKey"]);
+        Assert.NotNull(itemSchema["properties"]!["name"]); Assert.NotNull(itemSchema["properties"]!["semanticKey"]); Assert.NotNull(itemSchema["properties"]!["tag"]);
         Assert.NotNull(itemSchema["properties"]!["parentId"]); Assert.NotNull(itemSchema["properties"]!["canContainChildren"]);
         var schema = JsonNode.Parse(await client.GetStringAsync("/api/v1/schemas/StructureResponse.json"))!;
         Assert.NotNull(schema["properties"]!["revision"]);

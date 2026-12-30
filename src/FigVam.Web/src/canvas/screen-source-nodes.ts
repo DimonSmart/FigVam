@@ -21,7 +21,7 @@ export async function readScreenSourceNodes(request: ApiClient, documentId: stri
     ensureCurrent();
     const query = new URLSearchParams({
       screenId, revision: String(revision), offset: String(nodes.length), limit: '100',
-      fields: 'kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate,repeater,hasUserIntent'+(includeTags?',semanticKey,componentInstance':''),
+      fields: 'kind,properties,name,parentId,childCount,canContainChildren,tabControl,controlTemplate,repeater,hasUserIntent'+(includeTags?',tag,componentInstance':''),
     });
     const response = await request(`${url}?${query}`, {}, signal, isCurrent);
     ensureCurrent();
@@ -39,7 +39,7 @@ export async function readScreenSourceNodes(request: ApiClient, documentId: stri
         item.id === screenId || byId.has(item.id) || (item.parentId !== screenId && !byId.has(item.parentId))) {
         throw new TypeError(translate("Некорректная структура слоёв."));
       }
-      const rawTag=includeTags?requiredRecord(value).semanticKey:undefined;
+      const rawTag=includeTags?requiredRecord(value).tag:undefined;
       const hasUserIntent=requiredRecord(value).hasUserIntent===true;
       const source = { ...item, childCount: count, ...(includeTags&&requiredRecord(value).componentInstance===true?{componentInstance:true}:{}), ...(hasUserIntent?{hasUserIntent:true}:{}), ...(typeof rawTag==='string'?{tag:rawTag}:{}) };
       byId.set(source.id, source);

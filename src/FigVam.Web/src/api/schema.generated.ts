@@ -975,6 +975,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -2653,6 +2654,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -10921,7 +10923,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Set or clear a node semantic key */
+        /** Set or clear a node tag (legacy semanticKey contract) */
         post: {
             parameters: {
                 query?: never;
@@ -10936,6 +10938,131 @@ export interface paths {
                     "application/*+json": components["schemas"]["SetNodeSemanticKeyRequest"];
                     "application/json": components["schemas"]["SetNodeSemanticKeyRequest"];
                     "text/json": components["schemas"]["SetNodeSemanticKeyRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CommandResponse"];
+                    };
+                };
+                /** @description Bad Request */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unauthorized */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Payload Too Large */
+                413: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Unsupported Media Type */
+                415: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Too Many Requests */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+                /** @description Internal Server Error */
+                500: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiError"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{documentId}/commands/set-node-tag": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set or clear a node tag */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    documentId: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["SetNodeTagRequest"];
+                    "application/json": components["schemas"]["SetNodeTagRequest"];
+                    "text/json": components["schemas"]["SetNodeTagRequest"];
                 };
             };
             responses: {
@@ -14691,6 +14818,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -15924,6 +16052,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -16027,6 +16156,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -16231,6 +16361,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -16334,6 +16465,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -16438,6 +16570,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -18038,6 +18171,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -18141,6 +18275,7 @@ export interface paths {
                     Revision?: number | string;
                     ScreenId?: string;
                     SemanticKey?: string;
+                    Tag?: string;
                 };
                 header?: never;
                 path: {
@@ -24303,6 +24438,15 @@ export interface components {
             nodeId: string;
             semanticKey: null | string;
         };
+        SetNodeTagRequest: {
+            /** Format: uuid */
+            commandId: string;
+            /** Format: uuid */
+            historyGroupId?: null | string;
+            /** Format: uuid */
+            nodeId: string;
+            tag: null | string;
+        };
         SetPropertyBindingRequest: {
             /** Format: uuid */
             commandId: string;
@@ -24463,6 +24607,7 @@ export interface components {
             tabControl?: null | components["schemas"]["TabControlDefinition"];
             tabHeader?: null | components["schemas"]["TabHeaderOccurrence"];
             tabHeaderPanel?: null | boolean;
+            tag?: null | string;
             templateVisual?: null | boolean;
             textInputPart?: null | components["schemas"]["TextInputPartOccurrence"];
             togglePart?: null | components["schemas"]["TogglePartOccurrence"];
