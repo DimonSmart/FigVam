@@ -7,9 +7,10 @@ public sealed record ComponentPackageMetadata(int FormatVersion, string Name, IR
     string? Description = null)
 {
     public const int CurrentVersion = 1;
+    public const int MaxRootComponents = 1000;
     public bool IsValid() => FormatVersion == CurrentVersion && !string.IsNullOrWhiteSpace(Name) &&
         Name.Length <= 256 && !Name.Any(char.IsControl) && Description?.Length is not > 4096 &&
-        RootComponentIds is { Count: > 0 and <= DocumentFileReader.MaxNodes } &&
+        RootComponentIds is { Count: > 0 and <= MaxRootComponents } &&
         RootComponentIds.All(id => id != Guid.Empty) && RootComponentIds.Distinct().Count() == RootComponentIds.Count;
 }
 
@@ -48,7 +49,8 @@ public sealed class ComponentPackageExporter(IDocumentAuthorization authorizatio
             Entries = Describe(document, package.RootComponentIds),
             EstimatedBytes = bytes.LongLength + document.Assets.Sum(a => (long)a.ByteLength)
         };
-        if (bytes.Length > DocumentJsonFormat.MaxBytes || document.Nodes.Count > DocumentFileReader.MaxNodes)
+        if (bytes.Length > DocumentJsonFormat.MaxBytes ||
+            DocumentJsonFormat.ParseBoundedJson(bytes) is null || DocumentJsonFormat.ExceedsTreeDepth(document))
             return new(analysis with { Code = "EXPORT_TOO_LARGE" });
         if (analyzeOnly) return new(analysis);
         var result = await DocumentContainerExporter.WriteAsync(documentId, snapshot, bytes, assets, package, ct);

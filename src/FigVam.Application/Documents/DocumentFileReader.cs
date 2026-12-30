@@ -1,6 +1,5 @@
 using System.IO.Compression;
 using System.Security.Cryptography;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FigVam.Domain.Documents;
@@ -26,12 +25,9 @@ public interface IDocumentFileReader
 // Reads untrusted files into an isolated value; no authorization, journal or database dependency.
 public sealed class DocumentFileReader(INodeProfile profile) : IDocumentFileReader
 {
-    public const int MaxJsonDepth = 64;
     public const int MaxContainerBytes = DocumentJsonFormat.MaxBytes + (int)DocumentAssetValidator.MaxDocumentBytes + 256 * 1024;
     public const int MaxManifestBytes = 64 * 1024;
     public const int MaxEntries = DocumentAssetValidator.MaxAssets + 2;
-    public const int MaxNodes = 1000;
-    private const int MaxJsonValues = 100_000;
     private static readonly JsonSchema DocumentSchema = Build(DocumentFormatSchemas.CreateDocumentFormat());
     private static readonly JsonSchema ManifestSchema = Build(DocumentFormatSchemas.CreateManifestFormat());
     private static readonly JsonSchema PackageManifestSchema = Build(DocumentFormatSchemas.CreateComponentPackageManifestFormat());
@@ -86,7 +82,7 @@ public sealed class DocumentFileReader(INodeProfile profile) : IDocumentFileRead
             using var manifestStream = entries["manifest.json"].Open();
             var manifestBytes = await ReadBounded(manifestStream, MaxManifestBytes, cancellationToken);
             if (manifestBytes.LongLength != entries["manifest.json"].Length) return Failure("SIZE_MISMATCH", "manifest.json", "Entry size does not match its ZIP declaration.");
-            var manifest = ParseJson(manifestBytes);
+            var manifest = DocumentJsonFormat.ParseBoundedJson(manifestBytes);
             if (manifest is null) return Failure("INVALID_JSON", "manifest.json", "Manifest JSON is malformed or exceeds limits.");
             if (manifest["schemaVersion"]?.ToJsonString() != "1") return Failure("UNSUPPORTED_SCHEMA_VERSION", "manifest.json", "Only schema version 1 is supported.");
             if (!(isPackage ? PackageManifestSchema : ManifestSchema).Evaluate(JsonSerializer.SerializeToElement(manifest)).IsValid) return Failure("INVALID_SCHEMA", "manifest.json", "Manifest does not match the published schema.");
@@ -144,7 +140,7 @@ public sealed class DocumentFileReader(INodeProfile profile) : IDocumentFileRead
     {
         try
         {
-            var json = ParseJson(bytes);
+            var json = DocumentJsonFormat.ParseBoundedJson(bytes);
             if (json is null) return Failure("INVALID_JSON", "document.json", "JSON is malformed, contains duplicate properties or exceeds limits.");
             if (json["schemaVersion"]?.ToJsonString() != "1") return Failure("UNSUPPORTED_SCHEMA_VERSION", "/schemaVersion", "Only schema version 1 is supported.");
             // Return a precise profile diagnostic even when the fixed-version JSON schema would reject it.
@@ -156,70 +152,29 @@ public sealed class DocumentFileReader(INodeProfile profile) : IDocumentFileRead
             if (!DocumentSchema.Evaluate(JsonSerializer.SerializeToElement(json)).IsValid) return Failure("INVALID_SCHEMA", "document.json", "Document does not match the published schema.");
             if (json["document"]!["tokens"]!.AsArray().Any(token => token!["values"]!.AsObject().Any(value => value.Key is not "Light" and not "Dark")))
                 return Failure("INVALID_SCHEMA", "/document/tokens", "Token themes must use the declared theme names.");
-            if (!allowAssets && HasAssetReference(json["document"]!)) return Failure("MISSING_DEPENDENCY", "/document", "Standalone JSON cannot supply asset content; reopen the complete .figvam container.");
+            if (!allowAssets && DocumentJsonFormat.HasAssetReference(json["document"]!)) return Failure("MISSING_DEPENDENCY", "/document", "Standalone JSON cannot supply asset content; reopen the complete .figvam container.");
             var options = DocumentJsonFormat.CreateOptions();
             options.PropertyNameCaseInsensitive = false;
             options.RespectNullableAnnotations = true;
-            options.MaxDepth = MaxJsonDepth;
+            options.MaxDepth = DocumentJsonFormat.MaxJsonDepth;
             var export = json.Deserialize<DocumentJsonExport>(options)!;
             var doc = export.Document;
             if (PortableUiProfileResolver.Validate(doc.Profile, profile) is { } profileError)
                 return Failure(profileError.Code, "/document/profile", profileError.Message);
-            if (doc.Nodes.Count > MaxNodes || doc.Pages.Count > MaxNodes || doc.Screens.Count > MaxNodes ||
-                doc.ComponentDefinitions.Count > MaxNodes || doc.ComponentInstances.Count > MaxNodes || doc.Tokens.Count > MaxNodes)
-                return Failure("DOCUMENT_LIMIT", "/document", "Document exceeds object count limits.");
             if (export.SavedVersion is { } saved && (saved.Id == Guid.Empty || saved.Revision != export.Revision || string.IsNullOrWhiteSpace(saved.AuthorId)))
                 return Failure("INVALID_SAVED_VERSION", "/savedVersion", "Saved-version metadata is inconsistent.");
             cancellationToken.ThrowIfCancellationRequested();
             if (!allowAssets && doc.Assets.Count != 0) return Failure("MISSING_DEPENDENCY", "/document/assets", "Standalone JSON cannot supply asset content; reopen the complete .figvam container.");
             var errors = DocumentStructureValidator.Validate(doc, profile);
             if (errors.Count != 0) return new(null, errors.Take(100).Select(e => new DocumentReadDiagnostic(e.Code, "/document", e.Message, e.ObjectId, e.ReferenceId, e.Property)).ToArray());
-            var nodes = doc.Nodes.ToDictionary(n => n.Id);
-            var pending = new Stack<(Guid Id, int Depth)>(doc.Screens.SelectMany(s => s.ChildIds).Select(id => (id, 1)));
-            while (pending.TryPop(out var frame))
-            {
-                if (frame.Depth > DocumentStructureLimits.MaxTreeDepth) return Failure("DOCUMENT_DEPTH", "/document/nodes", "Node tree exceeds the depth limit.");
-                foreach (var child in nodes[frame.Id].ChildIds) pending.Push((child, frame.Depth + 1));
-            }
+            if (DocumentJsonFormat.ExceedsTreeDepth(doc))
+                return Failure("DOCUMENT_DEPTH", "/document/nodes", "Node tree exceeds the depth limit.");
             return new(export, []);
         }
         catch (JsonException) { return Failure("INVALID_SCHEMA", "document.json", "Document data is invalid or contains unsupported types."); }
         catch (NotSupportedException) { return Failure("UNSUPPORTED_TYPE", "document.json", "Document contains an unsupported type."); }
         catch (ArgumentException) { return Failure("INVALID_DOCUMENT", "document.json", "Document values or references are invalid."); }
     }
-
-    private static JsonNode? ParseJson(byte[] bytes)
-    {
-        try
-        {
-            _ = new UTF8Encoding(false, true).GetCharCount(bytes);
-            using var parsed = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = MaxJsonDepth });
-            var values = 0;
-            bool Valid(JsonElement value)
-            {
-                if (++values > MaxJsonValues) return false;
-                if (value.ValueKind == JsonValueKind.Object)
-                {
-                    var names = new HashSet<string>(StringComparer.Ordinal);
-                    var ids = new HashSet<Guid>();
-                    foreach (var property in value.EnumerateObject())
-                        if (property.Name.Length > 1024 || !names.Add(property.Name) ||
-                            Guid.TryParse(property.Name, out var id) && !ids.Add(id) || !Valid(property.Value)) return false;
-                }
-                if (value.ValueKind == JsonValueKind.Array)
-                    foreach (var item in value.EnumerateArray()) if (!Valid(item)) return false;
-                return value.ValueKind != JsonValueKind.String || value.GetString()!.Length <= 1024 * 1024;
-            }
-            if (parsed.RootElement.ValueKind != JsonValueKind.Object || !Valid(parsed.RootElement)) return null;
-            return JsonNode.Parse(bytes, documentOptions: new JsonDocumentOptions { MaxDepth = MaxJsonDepth });
-        }
-        catch (JsonException) { return null; }
-        catch (DecoderFallbackException) { return null; }
-    }
-
-    private static bool HasAssetReference(JsonNode node) => node is JsonObject obj
-        ? obj.ContainsKey("assetId") || obj.Any(p => p.Value is { } value && HasAssetReference(value))
-        : node is JsonArray array && array.Any(item => item is not null && HasAssetReference(item));
 
     private static async Task<byte[]> ReadBounded(Stream input, int limit, CancellationToken cancellationToken)
     {
