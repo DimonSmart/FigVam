@@ -172,9 +172,11 @@ public static class ComponentValidator
                 else Value(owner, parameter, value);
             }
         }
+        var componentRoots = new HashSet<Guid>();
         foreach (var d in model.Definitions)
         {
-            Reference(d.Id, d.RootNodeId, "node");
+            if (Reference(d.Id, d.RootNodeId, "node") && !componentRoots.Add(d.RootNodeId))
+                errors.Add(new("component-root-ownership", d.Id, d.RootNodeId, "A root node must not belong to more than one component definition."));
             errors.AddRange(ComponentInteractions.Validate(structure, d, profile));
             if (string.IsNullOrWhiteSpace(d.Name) || !NodeMetadataValidator.IsValidName(d.Name)) errors.Add(new("invalid-name", d.Id, null, "Component name must be nonblank and at most 256 characters without control characters."));
             if (d.Description is null || d.Description.Length > 4096 || d.Description.Any(c => char.IsControl(c) && c is not '\r' and not '\n' and not '\t'))

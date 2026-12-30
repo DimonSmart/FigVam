@@ -53,11 +53,12 @@ public sealed class ComponentEnumReplacementTests
             DefaultValue = new ComponentEnum("Small"),
             EnumValues = ["Small"]
         };
-        var targetSlot = sourceSlot with { Id = Guid.NewGuid() };
+        var targetSlot = sourceSlot with { Id = Guid.NewGuid(), ContainerNodeId = Guid.NewGuid() };
         var target = source with
         {
             Id = Guid.NewGuid(),
             Name = "Narrow enum replacement",
+            RootNodeId = Guid.NewGuid(),
             Parameters = [targetParameter],
             Slots = [targetSlot]
         };
@@ -68,7 +69,17 @@ public sealed class ComponentEnumReplacementTests
                 [sourceParameter.Id] = new ComponentEnum("Large")
             }
         };
-        model = model with { Definitions = [source, target], Instances = [instance] };
+        var structure = model.Structure;
+        model = model with
+        {
+            Structure = structure with
+            {
+                Screens = [structure.Screens[0] with { ChildIds = [.. structure.Screens[0].ChildIds, target.RootNodeId] }],
+                Nodes = [.. structure.Nodes, new(target.RootNodeId, "container", [targetSlot.ContainerNodeId]),
+                    new(targetSlot.ContainerNodeId, "container", [])]
+            },
+            Definitions = [source, target], Instances = [instance]
+        };
         Assert.Empty(ComponentValidator.Validate(model, Profile));
 
         var mapping = new ComponentReplacement(target.Id,
