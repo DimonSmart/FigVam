@@ -62,7 +62,11 @@ public sealed record ComponentInstance(Guid NodeId, Guid DefinitionId, Guid? Var
     IReadOnlyDictionary<Guid, ComponentValue> ParameterOverrides,
     IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> SlotContent);
 public sealed record ComponentModel(DocumentStructure Structure, IReadOnlyList<ComponentDefinition> Definitions,
-    IReadOnlyList<ComponentInstance> Instances, IReadOnlyList<DesignToken> Tokens, IReadOnlyList<Guid> AssetIds);
+    IReadOnlyList<ComponentInstance> Instances, IReadOnlyList<DesignToken> Tokens, IReadOnlyList<Guid> AssetIds)
+{
+    public static ComponentModel FromDocument(DocumentStructure document) =>
+        new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray());
+}
 public sealed record ComponentDiagnostic(string Code, Guid ObjectId, Guid? ReferenceId, string Message, string? Property = null);
 // Nodes retain definition IDs; resolving does not insert or detach an instance in the document tree.
 public sealed record ResolvedComponent(Guid NodeId, Guid DefinitionId,
@@ -86,45 +90,33 @@ public static class ComponentValidator
         => Validate(model, profile, false);
 
     // The document validator has already checked the exact same structure and profile.
-    internal static IReadOnlyList<ComponentDiagnostic> ValidateValidatedStructure(ComponentModel model, INodeProfile profile)
-        => Validate(model, profile, true, structureAlreadyValidated: true);
+    internal static IReadOnlyList<ComponentDiagnostic> ValidateValidatedStructure(ComponentModel model, INodeProfile profile, Dictionary<Guid, string> ids)
+        => Validate(model, profile, true, ids);
 
     private static IReadOnlyList<ComponentDiagnostic> Validate(ComponentModel model, INodeProfile profile, bool validateRepeaters,
-        bool structureAlreadyValidated = false)
+        Dictionary<Guid, string>? registeredIds = null)
     {
         ArgumentNullException.ThrowIfNull(model);
         ArgumentNullException.ThrowIfNull(profile);
         var structure = model.Structure with { ComponentDefinitions = model.Definitions, ComponentInstances = model.Instances };
-        var errors = structureAlreadyValidated ? new List<ComponentDiagnostic>() : DocumentStructureValidator.ValidateStructure(structure, profile, validateRepeaters)
-            .Select(e => new ComponentDiagnostic(e.Code, e.ObjectId, e.ReferenceId, e.Message, e.Property)).ToList();
-        var kinds = new Dictionary<Guid, string>();
-        void Register(Guid id, string kind)
+        var errors = new List<ComponentDiagnostic>();
+        void Report(StructureError error) => errors.Add(new(error.Code, error.ObjectId, error.ReferenceId, error.Message, error.Property));
+        var kinds = registeredIds;
+        if (kinds is null)
         {
-            if (id == Guid.Empty) errors.Add(new("empty-id", id, null, $"{kind} ID must be nonempty."));
-            if (!kinds.TryAdd(id, kind)) errors.Add(new("duplicate-id", id, null, "ID must identify one object."));
+            var structureErrors = DocumentStructureValidator.ValidateStructure(structure, profile, out kinds, validateRepeaters);
+            foreach (var error in structureErrors) Report(error);
+            // Standalone component operations may supply an independent catalog.
+            // Full-document validation reuses the already populated registry.
+            if (structureErrors.Count != 0 || !model.Tokens.Select(t => t.Id).SequenceEqual(structure.Tokens.Select(t => t.Id)) ||
+                !model.AssetIds.SequenceEqual(structure.Assets.Select(a => a.Id)))
+            {
+                kinds = new Dictionary<Guid, string>();
+                DocumentIds.RegisterStructure(kinds, structure, error => { if (!structureErrors.Contains(error)) Report(error); },
+                    model.Tokens.Select(t => t.Id), model.AssetIds);
+            }
         }
-        foreach (var scenario in model.Structure.Scenarios ?? []) if (scenario is not null) Register(scenario.Id, "scenario");
-        foreach (var dataset in model.Structure.Datasets) Register(dataset.Id, "dataset");
-        Register(model.Structure.Id, "document");
-        foreach (var p in model.Structure.Pages) Register(p.Id, "page");
-        foreach (var s in model.Structure.Screens)
-        {
-            Register(s.Id, "screen");
-            foreach (var variant in s.Variants ?? [])
-                if (variant is not null) Register(variant.Id, "screen variant");
-        }
-        foreach (var n in model.Structure.Nodes) Register(n.Id, "node");
-        foreach (var t in model.Tokens) Register(t.Id, "token");
-        foreach (var style in model.Structure.Styles) Register(style.Id, "design style");
-        foreach (var a in model.AssetIds) Register(a, "asset");
-        foreach (var d in model.Definitions)
-        {
-            Register(d.Id, "component");
-            foreach (var p in d.Parameters) Register(p.Id, "parameter");
-            foreach (var s in d.Slots) Register(s.Id, "slot");
-            foreach (var v in d.Variants) Register(v.Id, "variant");
-            foreach (var point in d.InteractionPoints ?? []) Register(point.Id, "interaction point");
-        }
+        DocumentIds.RegisterComponents(kinds, model.Definitions, Report);
         bool Reference(Guid owner, Guid id, string kind)
         {
             if (!kinds.TryGetValue(id, out var actual))

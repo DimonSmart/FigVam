@@ -34,6 +34,8 @@ internal sealed partial class DocumentCommandOperations
                     if (change.AddOnly || !guides.Remove(change.Id)) return new(Result("GUIDE_NOT_FOUND"), null);
                     continue;
                 }
+                if (!guides.ContainsKey(change.Id) && DocumentIds.Contains(state.Document, change.Id))
+                    return new(Result("DUPLICATE_ID"), null);
                 var guide = new DocumentGuide(change.Id, definition.Clone());
                 if (!guide.IsValid()) return new(Result("INVALID_GUIDE", explanation: "Invalid guided scenario definition."), null);
                 guides[guide.Id] = guide;

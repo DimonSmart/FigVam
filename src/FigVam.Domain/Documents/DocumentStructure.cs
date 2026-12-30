@@ -410,37 +410,31 @@ public static class DocumentStructureValidator
         if (PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected) is { } error)
             return [new(error.Code, document.Id, null, error.Message, "profile")];
         profile = selected!;
-        var structureErrors = ValidateStructure(document, profile);
+        var structureErrors = ValidateStructure(document, profile, out var ids);
         if (structureErrors.Count != 0) return structureErrors;
         if (document.ComponentInstances is null || document.ComponentInstances.Any(i => i is null ||
                 i.ParameterOverrides is null || i.SlotContent is null || i.SlotContent.Values.Any(v => v is null)) ||
             document.ComponentDefinitions is null || document.ComponentDefinitions.Any(d => d is null ||
                 d.Parameters is null || d.Slots is null || d.Variants is null || d.Bindings is null))
             return [new("invalid-components", document.Id, null, "Component definitions, instances and their contracts are required.")];
-        var componentErrors = ComponentValidator.ValidateValidatedStructure(new(document, document.ComponentDefinitions, document.ComponentInstances, document.Tokens, document.Assets.Select(a => a.Id).ToArray()), profile)
+        var componentErrors = ComponentValidator.ValidateValidatedStructure(ComponentModel.FromDocument(document), profile, ids)
             .Select(e => new StructureError(e.Code, e.ObjectId, e.ReferenceId, e.Message, e.Property)).ToArray();
         if (componentErrors.Length != 0) return componentErrors;
         if (!InstalledLibraries.IsValid(document)) return [new("INVALID_INSTALLED_LIBRARY", document.Id, null, "Installed library ownership or provenance is invalid.")];
         return DocumentBehaviorValidator.Validate(document, profile);
     }
 
-    internal static IReadOnlyList<StructureError> ValidateStructure(DocumentStructure document, INodeProfile profile, bool validateRepeaters = true)
+    internal static IReadOnlyList<StructureError> ValidateStructure(DocumentStructure document, INodeProfile profile, out Dictionary<Guid, string> ids, bool validateRepeaters = true)
     {
         ArgumentNullException.ThrowIfNull(document);
         ArgumentNullException.ThrowIfNull(profile);
+        var kinds = new Dictionary<Guid, string>();
+        ids = kinds;
         if (PortableUiProfileResolver.Resolve(document.Profile, profile, out var selected) is { } profileError)
             return [new(profileError.Code, document.Id, null, profileError.Message, "profile")];
         profile = selected!;
         var errors = new List<StructureError>();
         if (!DocumentNameValidator.IsValid(document.Name)) errors.Add(new("INVALID_DOCUMENT_NAME", document.Id, null, "Document name is invalid.", "name"));
-        var kinds = new Dictionary<Guid, string>();
-        void Register(Guid id, string kind)
-        {
-            if (id == Guid.Empty)
-                errors.Add(new("empty-id", id, null, $"{kind} must have a nonempty ID."));
-            if (!kinds.TryAdd(id, kind))
-                errors.Add(new("duplicate-id", id, null, $"ID is used by more than one object, including {kind}."));
-        }
         if (document.Tokens is null || document.Tokens.Any(t => t is null)) { errors.Add(new("invalid-tokens", document.Id, null, "Tokens are required.")); return errors; }
         if (!DatasetValidator.IsValid(document.Datasets)) { errors.Add(new("INVALID_DATASET", document.Id, null, "Datasets or fixtures are invalid or exceed their limits.")); return errors; }
         if (document.Scenarios is null || document.Scenarios.Any(s => s is null)) return [new("INVALID_SCENARIO", document.Id, null, "Scenarios are required.")];
@@ -449,25 +443,13 @@ public static class DocumentStructureValidator
             return [new("INVALID_GUIDE", document.Id, null, "Guided scenario definitions are invalid.", "guides")];
         if (!ResourceFolders.ValidState(document.ResourceFolders)) return [new("INVALID_RESOURCE_PATH", document.Id, null, "Explicit resource folders are invalid.")];
         if (!DocumentAssetValidator.IsValid(document.Assets)) return [new("INVALID_ASSET_MANIFEST", document.Id, null, "Asset manifest is invalid or exceeds its limits.")];
-        foreach (var asset in document.Assets) Register(asset.Id, "asset");
         if (document.CoverAssetId is Guid cover && !document.Assets.Any(a => a.Id == cover && DocumentAssetValidator.IsImageContentType(a.ContentType)))
             return [new("INVALID_ASSET_MANIFEST", document.Id, cover, "Document cover must reference an image in the document.", "coverAssetId")];
         if (!DocumentFontValidator.IsValid(document.Fonts, document.Assets)) return [new("INVALID_FONT_MANIFEST", document.Id, null, "Document font manifest is invalid or exceeds its limits.")];
-        foreach (var family in document.Fonts)
-        {
-            Register(family.Id, "font family");
-            foreach (var face in family.Faces) Register(face.Id, "font face");
-        }
         try { PrototypeVariable.ValidateDefinitions(document.PrototypeVariables); }
         catch (BehaviorEvaluationException error) { return [new(error.Code, document.Id, null, error.Message)]; }
-        foreach (var variable in document.PrototypeVariables) Register(variable.Id, "prototype variable");
-        foreach (var scenario in document.Scenarios) Register(scenario.Id, "scenario");
         errors.AddRange(DocumentScenarioValidator.Validate(document, profile));
-        foreach (var dataset in document.Datasets) Register(dataset.Id, "dataset");
-        foreach (var token in document.Tokens) Register(token.Id, "token");
         if (document.Styles is null) return [new("invalid-styles", document.Id, null, "Design styles are required.")];
-        foreach (var style in document.Styles)
-            if (style is not null) Register(style.Id, "design style");
         var tokens = new DesignTokenResolver(document.Tokens);
         errors.AddRange(DesignTokenValidator.Validate(document.Tokens).Select(e =>
             new StructureError(e.Code, e.TokenId, e.ReferenceId, e.Message, e.Field)
@@ -478,10 +460,7 @@ public static class DocumentStructureValidator
                 !document.Assets.Any(a => a.Id == image.AssetId && DocumentAssetValidator.IsImageContentType(a.ContentType)))
                 errors.Add(new("missing-reference", token.Id, image.AssetId, "Fill image does not exist in this document.", "paint.assetId") { TokenTheme = theme });
         errors.AddRange(DesignStyleValidator.Validate(document, profile));
-        Register(document.Id, "document");
-        foreach (var page in document.Pages) Register(page.Id, "page");
-        foreach (var screen in document.Screens) Register(screen.Id, "screen");
-        foreach (var node in document.Nodes) Register(node.Id, "node");
+        DocumentIds.RegisterStructure(kinds, document, errors.Add);
         var nodeIndex = document.Nodes.DistinctBy(node => node.Id).ToDictionary(node => node.Id);
         foreach (var screen in document.Screens)
         {
@@ -489,10 +468,7 @@ public static class DocumentStructureValidator
             if (screen.Name is not null && !ScreenNameValidator.IsValid(screen.Name)) errors.Add(new("INVALID_SCREEN_NAME", screen.Id, null, "Screen name is invalid.", "name"));
             if (screen.Guides is null || screen.Guides.Count > ScreenGuide.MaxCount || screen.Guides.Any(g => !ScreenGuide.IsValid(g)))
                 errors.Add(new("INVALID_GUIDE", screen.Id, null, "Screen guides are invalid or exceed the limit.", "guides"));
-            else foreach (var guide in screen.Guides) Register(guide.Id, "guide");
             if (screen.Variants is null) { errors.Add(new("INVALID_SCREEN_VARIANT", screen.Id, null, "Screen variants are required.")); continue; }
-            foreach (var variant in screen.Variants)
-                if (variant is not null) Register(variant.Id, "screen variant");
             errors.AddRange(ScreenVariantValidator.Validate(document, screen, profile, tokens, nodeIndex));
         }
 

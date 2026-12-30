@@ -49,9 +49,7 @@ internal sealed partial class DocumentCommandOperations
             }
             else
             {
-                if (existing is not null || document.Scenarios.Any(s => s.Id == datasetId) || document.Id == datasetId || document.Pages.Any(p => p.Id == datasetId) ||
-                    document.Screens.Any(s => s.Id == datasetId || s.Variants.Any(v => v.Id == datasetId)) || document.Nodes.Any(n => n.Id == datasetId) || document.Tokens.Any(t => t.Id == datasetId) ||
-                    document.ComponentDefinitions.Any(d => d.Id == datasetId || d.Parameters.Any(p => p.Id == datasetId) || d.Slots.Any(s => s.Id == datasetId) || d.Variants.Any(v => v.Id == datasetId)))
+                if (DocumentIds.Contains(document, datasetId))
                     return new(Result("DUPLICATE_ID"), null);
                 if (!DatasetValidator.IsValidName(name)) return new(Result("INVALID_DATASET"), null);
             }
