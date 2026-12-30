@@ -14,7 +14,7 @@ public sealed class McpDocumentTools(IHttpContextAccessor accessor, IDocumentLis
     private DocumentActor Actor => new(Grant.UserId) { Source = "MCP" };
 
     [McpServerTool(Name = "list_documents", ReadOnly = true),
-     Description("List selected editable documents (at most eight). Default identity/name/role/revision; includeDetails=true adds catalog metadata.")]
+     Description("List selected editable documents, paginated; the account has an administrator-configured selection limit. Default identity/name/role/revision; includeDetails=true adds catalog metadata.")]
     public async Task<CallToolResult> ListDocuments(int limit = 50, Guid? cursor = null, bool includeDetails = false, CancellationToken ct = default)
     {
         if (limit is < 1 or > 100 || cursor == Guid.Empty) return McpReadTools.Result("INVALID_QUERY", null);
@@ -30,7 +30,7 @@ public sealed class McpDocumentTools(IHttpContextAccessor accessor, IDocumentLis
     {
         if (!registry.CanAddDocument(Actor.Id, newDocumentId)) return McpReadTools.Result("MCP_DOCUMENT_LIMIT", null);
         var result = await access.CreateAsync(new CreateDocumentCommand(newDocumentId, name), Actor, ct);
-        if (result.Accepted) registry.AddDocument(Actor.Id, newDocumentId);
+        if (result.Accepted) registry.AddAdmittedDocument(Actor.Id, newDocumentId);
         return result.Accepted ? McpReadTools.Result(result.Code, result) : McpReadTools.Result(result.Code, null);
     }
 
@@ -59,7 +59,7 @@ public sealed class McpDocumentTools(IHttpContextAccessor accessor, IDocumentLis
         if (!await McpServiceRegistration.CanEditAsync(accessor.HttpContext!.RequestServices, Grant.DocumentId, Grant.UserId, ct))
             return McpReadTools.Result("FORBIDDEN", null);
         var copy = await importStore.CreateImportedAsync(snapshot.Document with { Id = newDocumentId }, read.Assets, Actor, ct);
-        if (copy.Accepted) registry.AddDocument(Actor.Id, newDocumentId);
+        if (copy.Accepted) registry.AddAdmittedDocument(Actor.Id, newDocumentId);
         return copy.Accepted ? McpReadTools.Result(copy.Code, new { documentId = copy.DocumentId, sourceDocumentId = Grant.DocumentId, sourceRevision, revision = 0 })
             : McpReadTools.Result(copy.Code, null);
     }

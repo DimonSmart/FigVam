@@ -302,6 +302,39 @@ public sealed class RegistrationInvitationTests
             Assert.Equal(0,adminRow.GetProperty("documentCount").GetInt32());
             Assert.Equal(0L,adminRow.GetProperty("ownedStorageBytes").GetInt64());
             Assert.Empty(adminRow.GetProperty("documents").EnumerateArray());
+            Assert.Equal(8,row.GetProperty("mcpDocumentLimit").GetInt32());
+            Assert.Equal(JsonValueKind.Null,row.GetProperty("mcpDocumentLimitOverride").ValueKind);
+            var memberId=row.GetProperty("id").GetString()!;
+            const string mcp="/api/v1/account/mcp-access";
+            const string defaultLimit="/api/users/mcp-document-limit";
+            var personalLimit=$"/api/users/{memberId}/mcp-document-limit";
+            async Task<int> Effective(Browser who)
+            {
+                using var result=await who.Get(mcp);result.EnsureSuccessStatusCode();
+                return (await result.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("documentLimit").GetInt32();
+            }
+            using(var denied=await member.Send(HttpMethod.Put,defaultLimit,new {limit=2},await member.Csrf())) Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+            using(var denied=await member.Send(HttpMethod.Put,personalLimit,new {limit=99},await member.Csrf())) Assert.Equal(HttpStatusCode.Forbidden,denied.StatusCode);
+            using(var invalid=await admin.Send(HttpMethod.Put,defaultLimit,new {limit=-1},await admin.Csrf())) Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
+            using(var invalid=await admin.Send(HttpMethod.Put,defaultLimit,new {},await admin.Csrf())) Assert.Equal(HttpStatusCode.BadRequest,invalid.StatusCode);
+            using(var changed=await admin.Send(HttpMethod.Put,defaultLimit,new {limit=2},await admin.Csrf())) changed.EnsureSuccessStatusCode();
+            Assert.Equal(2,await Effective(admin));Assert.Equal(2,await Effective(member));
+            using(var changed=await admin.Send(HttpMethod.Put,personalLimit,new {limit=3},await admin.Csrf())) changed.EnsureSuccessStatusCode();
+            Assert.Equal(3,await Effective(member));Assert.Equal(2,await Effective(admin));
+            var extra=Guid.NewGuid();var third=Guid.NewGuid();var fourth=Guid.NewGuid();
+            foreach(var id in new[]{extra,third,fourth})
+                using(var created=await member.Post("/api/v1/documents",new {documentId=id,name="Extra"})) created.EnsureSuccessStatusCode();
+            using(var selected=await member.Send(HttpMethod.Put,mcp+"/documents",new {documentIds=new[]{ownedId,extra,third}},await member.Csrf())) selected.EnsureSuccessStatusCode();
+            using(var changed=await admin.Send(HttpMethod.Put,personalLimit,new {limit=(int?)null},await admin.Csrf())) changed.EnsureSuccessStatusCode();
+            Assert.Equal(2,await Effective(member));
+            using(var status=await member.Get(mcp))
+                Assert.Equal(3,(await status.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("documentIds").GetArrayLength());
+            using(var blocked=await member.Send(HttpMethod.Put,mcp+"/documents/"+fourth,new {enabled=true},await member.Csrf())) Assert.Equal(HttpStatusCode.Conflict,blocked.StatusCode);
+            using(var reduced=await member.Send(HttpMethod.Put,mcp+"/documents/"+third,new {enabled=false},await member.Csrf())) reduced.EnsureSuccessStatusCode();
+            using(var blocked=await member.Send(HttpMethod.Put,mcp+"/documents/"+fourth,new {enabled=true},await member.Csrf())) Assert.Equal(HttpStatusCode.Conflict,blocked.StatusCode);
+            using(var reduced=await member.Send(HttpMethod.Put,mcp+"/documents/"+extra,new {enabled=false},await member.Csrf())) reduced.EnsureSuccessStatusCode();
+            using(var selected=await member.Send(HttpMethod.Put,mcp+"/documents/"+fourth,new {enabled=true},await member.Csrf())) selected.EnsureSuccessStatusCode();
+
         }
         finally { if(Directory.Exists(storage))Directory.Delete(storage,true); }
     }

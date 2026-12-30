@@ -75,6 +75,45 @@ public sealed class McpAccessRegistryTests
     }
 
     [Fact]
+    public async Task DocumentLimitsPersistInheritAndAllowRemovingOverLimitSelections()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "mcp-limits-" + Guid.NewGuid().ToString("N"), "mcp.sqlite");
+        var registry = new McpAccessRegistry(path);
+        Assert.Equal(8, registry.DocumentLimits("alice").Effective);
+        Assert.Null(registry.DocumentLimits("alice").Override);
+        var docs = Enumerable.Range(0, 3).Select(_ => Guid.NewGuid()).ToArray();
+        using (await registry.LockAccountAsync("alice", default))
+            Assert.True(registry.SetDocuments("alice", docs));
+        await registry.SetDocumentLimitOverrideAsync("bob", 5, default);
+        registry.SetDefaultDocumentLimit(2);
+        Assert.Equal(2, registry.DocumentLimits("alice").Effective);
+        Assert.Equal(5, registry.DocumentLimits("bob").Effective);
+        Assert.Equal(2, registry.DocumentLimits("new-user").Effective);
+        registry = new McpAccessRegistry(path);
+        Assert.Equal(2, registry.DefaultDocumentLimit);
+        Assert.Equal((5, 5, 0), (registry.DocumentLimits("bob").Override!.Value, registry.DocumentLimits("bob").Effective, registry.DocumentLimits("bob").Selected));
+        Assert.Equal(docs, registry.Documents("alice"));
+        using (await registry.LockAccountAsync("alice", default))
+        {
+            Assert.False(registry.CanAddDocument("alice", Guid.NewGuid()));
+            Assert.False(registry.SetDocuments("alice", [docs[0], docs[1], Guid.NewGuid()]));
+            Assert.True(registry.SetDocuments("alice", [docs[0], docs[1]]));
+            Assert.False(registry.AddDocument("alice", Guid.NewGuid()));
+            Assert.True(registry.SetDocuments("alice", [docs[0]]));
+            Assert.True(registry.AddDocument("alice", Guid.NewGuid()));
+        }
+        await registry.SetDocumentLimitOverrideAsync("bob", null, default);
+        registry = new McpAccessRegistry(path);
+        Assert.Null(registry.DocumentLimits("bob").Override);
+        Assert.Equal(2, registry.DocumentLimits("bob").Effective);
+        registry.SetDefaultDocumentLimit(0);
+        Assert.False(registry.CanAddDocument("new-user", Guid.NewGuid()));
+        await registry.RevokeAsync(docs[0], "alice", default);
+        Assert.DoesNotContain(docs[0], registry.Documents("alice"));
+        Assert.Throws<ArgumentOutOfRangeException>(() => registry.SetDefaultDocumentLimit(-1));
+    }
+
+    [Fact]
     public async Task RevocationWaitsForAdmittedOperations()
     {
         var registry = new McpAccessRegistry();

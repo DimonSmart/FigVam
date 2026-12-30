@@ -23,7 +23,7 @@ public sealed class McpAccessController(McpAccessRegistry registry) : Controller
         var endpoint = McpServiceRegistration.PublicEndpoint(HttpContext.RequestServices);
         return new(registry.IsEnabled(UserId), endpoint?.AbsoluteUri,
             McpOAuth.IsConfigured(HttpContext.RequestServices), endpoint is not null && HttpContext.RequestServices.GetRequiredService<McpTunnelCredential>().Enabled,
-            McpAccessRegistry.DocumentLimit, registry.Documents(UserId), registry.Connections(UserId));
+            registry.DocumentLimits(UserId).Effective, registry.Documents(UserId), registry.Connections(UserId));
     }
 
     [HttpGet]
@@ -42,13 +42,12 @@ public sealed class McpAccessController(McpAccessRegistry registry) : Controller
     public async Task<ActionResult<McpAccountStatus>> SetDocuments(McpDocumentsRequest request, CancellationToken ct)
     {
         using var lease = await registry.LockAccountAsync(UserId, ct);
-        if (request.DocumentIds is null || request.DocumentIds.Length > McpAccessRegistry.DocumentLimit ||
-            request.DocumentIds.Contains(Guid.Empty) || request.DocumentIds.Distinct().Count() != request.DocumentIds.Length)
+        if (request.DocumentIds is null || !registry.CanSetDocuments(UserId, request.DocumentIds))
             return BadRequest(new { code = "MCP_DOCUMENT_LIMIT" });
         foreach (var id in request.DocumentIds)
             if (!await McpServiceRegistration.CanEditAsync(HttpContext.RequestServices, id, UserId, ct))
                 return StatusCode(403, ApiErrors.Create(403, "FORBIDDEN"));
-        registry.SetDocuments(UserId, request.DocumentIds);
+        if (!registry.SetDocuments(UserId, request.DocumentIds)) return BadRequest(new { code = "MCP_DOCUMENT_LIMIT" });
         return Snapshot();
     }
 
