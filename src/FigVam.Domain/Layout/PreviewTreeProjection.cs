@@ -836,7 +836,8 @@ public static class PreviewTreeProjection
                     var transient = state & (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused | ControlVisualState.Disabled);
                     Add(effective with { Properties = props, ControlTemplate = null,
                         TogglePart = occurrence with { Native = true, StateKey = id },
-                        ButtonState = transient != ControlVisualState.Default ? transient : null });
+                        ButtonState = transient != ControlVisualState.Default ? transient : null,
+                        ButtonUsesNativeState = click.UsesNativeState ? null : false });
                     return id;
                 }
 
@@ -1032,12 +1033,13 @@ public static class PreviewTreeProjection
                     .SetItem("invalid", new NodeBooleanValue(occurrence.Invalid))
                     .SetItem("multiline", new NodeBooleanValue(occurrence.Multiline))
                     .SetItem("inputType", new NodeEnumValue(occurrence.IsPassword ? "Password" : "Text"));
-            Guid Native(ImmutableSortedDictionary<string, NodePropertyValue> props)
+            Guid Native(ImmutableSortedDictionary<string, NodePropertyValue> props, bool usesNativeState = true)
             {
                 var transient = state & (ControlVisualState.Hover | ControlVisualState.Pressed | ControlVisualState.Focused | ControlVisualState.Disabled);
                 Add(effective with { ChildIds = [], Properties = EditorProperties(props), ControlTemplate = null,
                     TextInputPart = occurrence with { Native = true, StateKey = id },
-                    ButtonState = transient != ControlVisualState.Default ? transient : null });
+                    ButtonState = transient != ControlVisualState.Default ? transient : null,
+                    ButtonUsesNativeState = usesNativeState ? null : false });
                 return id;
             }
             try
@@ -1070,7 +1072,7 @@ public static class PreviewTreeProjection
                     if (source.ControlTemplate is null && !options.ExpandComponents &&
                         effective.Properties.GetValueOrDefault("designState") is NodeEnumValue legacy)
                         props = props.SetItem("designState", legacy);
-                    return Native(props);
+                    return Native(props, editor.UsesNativeState);
                 }
                 var projected = ProjectVisualTree(template, templateModel, composition, id, context, depth, fullState,
                     PartId, map, content, 47);
