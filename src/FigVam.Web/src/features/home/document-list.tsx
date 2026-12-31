@@ -10,6 +10,8 @@ import { Button } from '../../ui/Button';
 import { Ellipsis, Info, Trash2, Pencil } from 'lucide-react';
 import { TextInput } from '../../ui/Inputs';
 import { errorMessage } from '../../api/decode';
+import { validDocumentCatalogName } from '../../core/document-name';
+import { createDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 
 export interface DeleteCatalogCommand {
   commandId: string;
@@ -17,7 +19,7 @@ export interface DeleteCatalogCommand {
 }
 
 type LoadCover = (path:string, signal:AbortSignal)=>Promise<Blob>;
-type RenameDocument = (item: DocumentListItem, name: string, commandId: string) => Promise<void>;
+type RenameDocument = (operation: DocumentCommandOperation) => Promise<void>;
 type DeleteDocument = (item: DocumentListItem, command: DeleteCatalogCommand) => Promise<void>;
 
 const roleLabels: Readonly<Partial<Record<string, string>>> = {
@@ -65,7 +67,7 @@ function DocumentCard({ item, onDelete, onRename, loadCover, folder }: { item: D
   const [renameName,setRenameName] = useState(item.name);
   const [renameError,setRenameError] = useState('');
   const renameInput = useRef<HTMLInputElement>(null);
-  const renameCommand = useRef<{name:string;id:string}|null>(null);
+  const renameCommand = useRef<{name:string;operation:DocumentCommandOperation}|null>(null);
   const displayName = folder ? item.name.slice(folder.length+1) : item.name;
   const canRename = !item.compatibilityIssue && (item.role==='Owner'||item.role==='Editor');
   function startRename(){
@@ -73,15 +75,19 @@ function DocumentCard({ item, onDelete, onRename, loadCover, folder }: { item: D
   }
   async function rename(){
     const name=renameName.trim();
-    if(!name||name.split('/').some(segment=>!segment.trim())||/[\u0000-\u001f\u007f-\u009f]/.test(name)){
+    if(!validDocumentCatalogName(name)){
       setRenameError(translate("Укажите непустые части имени через /."));
       return;
     }
     if(name===item.name){setRenameOpen(false);return;}
-    if(!renameCommand.current||renameCommand.current.name!==name)renameCommand.current={name,id:crypto.randomUUID()};
+    if(!renameCommand.current||renameCommand.current.name!==name)renameCommand.current={name,operation:createDocumentCommand(item.documentId,'rename-document',{name})};
     setBusy(true);setRenameError('');
-    try{await onRename(item,name,renameCommand.current.id);setRenameOpen(false);}
-    catch(error){setRenameError(errorMessage(error));}
+    try{await onRename(renameCommand.current.operation);setRenameOpen(false);}
+    catch(error){
+      const result=renameCommand.current.operation.getSnapshot();
+      if(result.kind==='rejected'||result.kind==='conflict')renameCommand.current=null;
+      setRenameError(result.kind==='uncertain'?translate("Результат неизвестен. Повторите сохранение с исходным именем."):errorMessage(error));
+    }
     finally{setBusy(false);}
   }
   const menuTrigger = useRef<HTMLButtonElement>(null);

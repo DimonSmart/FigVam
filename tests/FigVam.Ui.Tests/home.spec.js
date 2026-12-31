@@ -464,6 +464,15 @@ test('slash-separated names form nested folders and rename moves the same docume
   await page.getByRole('button',{name:'Libraries',exact:true}).click();
   await page.getByRole('button',{name:'UI',exact:true}).click();
   await expect(page.getByRole('link',{name:'Ant',exact:true})).toHaveAttribute('href',id);
+  await page.getByRole('link',{name:'Ant',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Libraries/UI/Ant',exact:true})).toBeVisible();
+  await page.getByRole('link',{name:'← Документы'}).click();
+  await expect(page.getByRole('link',{name:'Ant',exact:true})).toHaveAttribute('href',id);
+  await openCreateDocument(page);
+  await expect(page.getByLabel('Имя нового документа')).toHaveValue('Libraries/UI/');
+  await page.getByRole('button',{name:'Создать документ'}).click();
+  await expect(page.getByRole('dialog',{name:'Новый документ'}).getByRole('alert')).toHaveText('Укажите непустые части имени через /.');
+  await page.keyboard.press('Escape');
   await page.getByRole('button',{name:'Действия с документом «Libraries/UI/Ant»'}).click();
   await page.getByRole('menuitem',{name:'Переименовать / переместить'}).click();
   await page.getByLabel('Полное имя документа').fill('Ant');

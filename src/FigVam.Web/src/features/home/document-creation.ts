@@ -2,6 +2,7 @@ import { t as translate } from "../../i18n/language";
 import type { AuthPolicy } from '../../api/auth-client';
 import type { ApiClient } from '../../api/api-client';
 import { record } from '../../api/decode';
+import { validDocumentCatalogName } from '../../core/document-name';
 import type { SessionLifecycle } from '../../core/session';
 import type { ApplicationShellModel } from '../../app/application-shell-state';
 import type { Retry, Work } from '../../app/request-runner';
@@ -25,8 +26,8 @@ export function createDocumentCreation({auth, shellState, request, run, message,
   async function createDocument() {
     if (shellState.getSnapshot().controlsDisabled || !session.token) return;
     const name = shellState.getSnapshot().documentName.trim();
-    if (!name || /[\u0000-\u001f\u007f-\u009f]/.test(name)) {
-      message('', translate("Укажите непустое имя без управляющих символов."));
+    if (!validDocumentCatalogName(name)) {
+      message('', translate("Укажите непустые части имени через /."));
       return;
     }
     const documentId = crypto.randomUUID();

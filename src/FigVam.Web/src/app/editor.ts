@@ -130,11 +130,18 @@ mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views
 } }));
 const authenticationView = createAuthenticationView(views.authentication, submitBearerToken);
 const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument, (path,signal)=>request.readPng(path,{},signal),
-  async (item, name, commandId) => {
-    const epoch=sessionState.navigationEpoch;
-    await request('/api/v1/documents/'+encodeURIComponent(item.documentId)+'/commands/rename-document',
-      {method:'POST',body:JSON.stringify({name,commandId})}, sessionState.navigationSignal);
-    if(epoch===sessionState.navigationEpoch&&shellState.getSnapshot().view==='documents')await loadList();
+  async operation => {
+    const session=sessionState.sessionEpoch;
+    let epoch=sessionState.navigationEpoch;
+    const active=()=>sessionState.sessionEpoch===session&&sessionState.navigationEpoch===epoch&&shellState.getSnapshot().view==='documents';
+    const result=await operation.execute({request,isCurrent:active,synchronize:async()=>{
+      const loading=loadList();epoch=sessionState.navigationEpoch;await loading;
+      return active()&&shellState.getSnapshot().catalog!==null;
+    }});
+    if(!active())return;
+    if(result.kind==='confirmed'){
+      if(result.synchronization!=='synced')message('',translate("Команда подтверждена. Повторите обновление документа."));
+    }else if(result.kind==='uncertain'||result.kind==='rejected'||result.kind==='conflict')throw result.error;
   });
 const homeNavigation = createHomeNavigation(views.homeNavigation, selectHomeView);
 const userAdmin = createUserAdmin(views.userAdmin, auth);
