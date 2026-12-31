@@ -1001,7 +1001,7 @@ test('Content button label with arrow remains single-line and has the same selec
 });
 
 test('all eight resize targets snap to manual guides and modifier gestures remain atomic',async({page,request})=>{
-  const {screen,child,cover,command,layout}=await openCanvas(page,request);
+  const {screen,frame,child,cover,command,layout}=await openCanvas(page,request);
   const node=page.locator(visual(child));
   await command('set-node-properties',{nodeId:cover,properties:{visible:{type:'boolean',value:false}}});
   const first=await layout(),bounds=nodeBounds(first,child);
@@ -1009,8 +1009,13 @@ test('all eight resize targets snap to manual guides and modifier gestures remai
   await command('edit-screen-guides',{screenId:screen,expectedRevision:first.revision,action:'import',guides});
   const saved=await layout();
   await expect(page.locator('#revision')).toHaveText('Общий черновик · ревизия '+saved.revision);
-  await node.locator('.visual-surface').click();
+  // The revision label can update before the canvas has processed remote guide edits.
+  await expect(page.locator('.canvas-manual-guide')).toHaveCount(guides.length);
+  const parent=page.locator('#layers [data-id="'+frame+'"]');
+  if(await parent.getAttribute('aria-expanded')!=='true')await parent.press('ArrowRight');
+  await page.locator('#layers [data-id="'+child+'"] > .layer-label').click();
   const marker=direction=>page.locator('[data-selection-for="'+child+'"] .canvas-resize-handle[data-resize-handle='+direction+']');
+  await expect(marker('NW')).toBeVisible();
   const readStyle=()=>node.evaluate(e=>['left','top','width','height'].map(k=>parseFloat(e.style[k])));
   const start=await readStyle();
   for(const direction of ['NW','N','NE','W','E','SW','S','SE']){

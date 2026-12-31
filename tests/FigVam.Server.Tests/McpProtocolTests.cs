@@ -47,6 +47,8 @@ public sealed class McpProtocolTests
             new { id = "page", command = "create_page", arguments = new { name = "Object arguments" } },
             new { id = "screen", command = "create_screen", arguments = new
                 { pageId = new Dictionary<string, string> { ["$ref"] = "page.pageId" }, width = 320, height = 240 } },
+            new { id = "tabs", command = "create_node", arguments = new
+                { parentId = new Dictionary<string, string> { ["$ref"] = "screen.screenId" }, kind = "TabControl" } },
             new { id = "color", command = "create_token", arguments = new { name = "batch.color", type = "Color", light = "#00000040", dark = "#FFFFFF60" } },
             new { id = "shadow", command = "create_token", arguments = new { name = "batch.shadow", type = "Shadow",
                 light = new { offsetX = 0, offsetY = 4, blurRadius = 8, spreadRadius = 0, color = new { tokenId = new Dictionary<string, string> { ["$ref"] = "color.tokenId" } } },
@@ -55,7 +57,12 @@ public sealed class McpProtocolTests
         Assert.True(validator.EvaluateNode(JsonSerializer.SerializeToNode(batch)!).IsValid);
         var result = await Call("execute_batch", batch);
         Assert.Equal(revision + 1, result.GetProperty("revision").GetInt64());
-        Assert.Equal(4, result.GetProperty("results").GetArrayLength());
+        Assert.Equal(5, result.GetProperty("results").GetArrayLength());
+        var tabId = result.GetProperty("results")[2].GetProperty("nodeId").GetGuid();
+        Assert.Equal("TabControl", (await Call("get_node", new { nodeId = tabId })).GetProperty("items")[0].GetProperty("kind").GetString());
+        var templatePage = Assert.Single((await Call("list_pages")).GetProperty("items").EnumerateArray(),
+            p => p.GetProperty("name").GetString() == "Control Templates");
+        Assert.Single((await Call("list_screens", new { pageId = templatePage.GetProperty("id").GetGuid() })).GetProperty("items").EnumerateArray());
 
         // The envelope must preserve non-object inputs long enough for the batch executor
         // to report a precise, atomic rejection rather than a generic binder error.
