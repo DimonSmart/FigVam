@@ -87,7 +87,6 @@ public sealed class ScreenDeletionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("page")]
     [InlineData("scenario")]
     [InlineData("component")]
     public async Task RetainedReferencesBlockDeletion(string reference)
@@ -95,7 +94,6 @@ public sealed class ScreenDeletionTests : IDisposable
         var document = Initial();
         document = reference switch
         {
-            "page" => document with { Pages = [.. document.Pages, new(Guid.NewGuid(), [screen])] },
             "scenario" => document with { Scenarios = [new(Guid.NewGuid(), screen, child, PreviewEvent.Click, [new Navigate(screen)])] },
             _ => document with { ComponentDefinitions = [new(Guid.NewGuid(), "Component", "", root, [], [], [])] }
         };
@@ -106,6 +104,19 @@ public sealed class ScreenDeletionTests : IDisposable
         Assert.NotEmpty(result.Explanation!);
         Assert.Equal(before, await Current());
         Assert.Empty((await Journal().ReadEventsAsync(doc, 0)).Events!);
+    }
+
+    [Fact]
+    public async Task JournalRejectsScreenOwnedByTwoPagesBeforePersisting()
+    {
+        var document = Initial();
+        var invalid = document with { Pages = [.. document.Pages, new(Guid.NewGuid(), [screen])] };
+
+        await Assert.ThrowsAsync<InvalidDataException>(() => Journal().InitializeAsync(invalid));
+
+        await Journal().InitializeAsync(document);
+        Assert.Equal(0, (await Journal().ReadAsync(doc))!.Revision);
+        Assert.Equal(JsonSerializer.Serialize(document), JsonSerializer.Serialize((await Journal().ReadAsync(doc))!.Document));
     }
 
     [Fact]

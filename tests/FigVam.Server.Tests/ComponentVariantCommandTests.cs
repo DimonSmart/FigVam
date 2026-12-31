@@ -118,9 +118,14 @@ public sealed partial class ComponentParameterCommandTests
     {
         using var f = new Fixture(); await f.Initialize();
         var foreign = Guid.NewGuid(); var variant = Guid.NewGuid(); var parameter = Guid.NewGuid();
-        Assert.True((await f.Handler.HandleAsync(new AddComponentDefinitionCommand(f.Id, Guid.NewGuid(), foreign, "Other", "", f.Root), new("owner"))).Accepted);
+        var screen = Assert.Single((await f.Journal.ReadAsync(f.Id))!.Document.Screens).Id;
+        var foreignRoot = Guid.NewGuid();
+        var foreignChild = Guid.NewGuid();
+        Assert.True((await f.Handler.HandleAsync(new AddNodeCommand(f.Id, Guid.NewGuid(), screen, foreignRoot, "test"), new("owner"))).Accepted);
+        Assert.True((await f.Handler.HandleAsync(new AddNodeCommand(f.Id, Guid.NewGuid(), foreignRoot, foreignChild, "test"), new("owner"))).Accepted);
+        Assert.True((await f.Handler.HandleAsync(new AddComponentDefinitionCommand(f.Id, Guid.NewGuid(), foreign, "Other", "", foreignRoot), new("owner"))).Accepted);
         Assert.True((await f.Handler.HandleAsync(new AddComponentParameterCommand(f.Id, Guid.NewGuid(), foreign,
-            new(parameter, "Text", ComponentParameterType.Text, new ComponentText("foreign")), f.Child, "text"), new("owner"))).Accepted);
+            new(parameter, "Text", ComponentParameterType.Text, new ComponentText("foreign")), foreignChild, "text"), new("owner"))).Accepted);
         Assert.True((await f.Handler.HandleAsync(new AddComponentVariantCommand(f.Id, Guid.NewGuid(), foreign,
             new(variant, "Foreign", ComponentVariantKind.Custom, null, new Dictionary<Guid, ComponentValue>())), new("owner"))).Accepted);
         var before = JsonSerializer.Serialize(await f.Journal.ReadAsync(f.Id));
