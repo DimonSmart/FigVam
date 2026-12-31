@@ -16,6 +16,7 @@ public sealed class FigVamIdentityUser : IdentityUser
     public string? DisplayName { get; set; }
     public string? About { get; set; }
     public bool Enabled { get; set; } = true;
+    public bool RequiresEmailConfirmation { get; set; }
     public bool IsAdmin { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginUtc { get; set; }
@@ -99,7 +100,8 @@ public static class IdentityBrowserAuthentication
                 if (context.Principal?.Identity?.IsAuthenticated != true) return;
                 var manager = context.HttpContext.RequestServices.GetRequiredService<UserManager<FigVamIdentityUser>>();
                 var user = await manager.GetUserAsync(context.Principal!);
-                if (user is null || !user.Enabled || await manager.IsLockedOutAsync(user))
+                if (user is null || !user.Enabled || await manager.IsLockedOutAsync(user) ||
+                    context.Principal.FindFirstValue(manager.Options.ClaimsIdentity.SecurityStampClaimType) != user.SecurityStamp)
                 {
                     context.RejectPrincipal();
                     await context.HttpContext.SignOutAsync(IdentityConstants.ApplicationScheme);
@@ -146,7 +148,7 @@ public static class IdentityBrowserAuthentication
 
     public static void MapIdentityAuth(this WebApplication app)
     {
-        app.MapGet("/api/auth/config", (IConfiguration configuration, IWebHostEnvironment environment) =>
+        app.MapGet("/api/auth/config", (IConfiguration configuration, IWebHostEnvironment environment, IIdentityEmailSender sender) =>
         {
             var developerAuthentication = configuration.GetValue<bool>("Authentication:DeveloperAuthentication");
             var passwordEnabled = configuration.GetValue("Authentication:PasswordEnabled", true);
@@ -158,6 +160,7 @@ public static class IdentityBrowserAuthentication
                 mode = "google",
                 googleEnabled = GoogleEnabled(configuration),
                 passwordEnabled,
+                emailDeliveryEnabled = sender.IsConfigured,
                 developerAuthentication,
                 developerUserName = seedEnabled ? seed["UserName"] ?? "test user" : null,
                 developerUserPassword = seedEnabled ? seed["Password"] : null
@@ -181,24 +184,29 @@ public static class IdentityBrowserAuthentication
 
         app.MapPost("/api/auth/prepare-registration", RegistrationInvitationFlow.Prepare).AllowAnonymous();
         app.MapGet("/api/auth/login", RegistrationInvitationFlow.Challenge).AllowAnonymous();
+        app.MapAccountLoginManagement();
 
         app.MapGet("/api/auth/google-callback", async (HttpContext context,
             SignInManager<FigVamIdentityUser> signIn, UserManager<FigVamIdentityUser> users,
             RegistrationInvitations invitations, IConfiguration configuration, CancellationToken ct) =>
         {
             context.Response.Headers.CacheControl = "no-store";
-            var info = await signIn.GetExternalLoginInfoAsync();
-            if (!GoogleEnabled(configuration) || info is null || info.LoginProvider != GoogleDefaults.AuthenticationScheme ||
-                string.IsNullOrWhiteSpace(info.ProviderKey))
-                return Results.Redirect("/?auth_error=access_denied");
-            var emailClaim = info.Principal.FindFirstValue(ClaimTypes.Email);
-            if (string.IsNullOrWhiteSpace(emailClaim))
-                return Results.Redirect("/?auth_error=access_denied");
-            var external = await context.AuthenticateAsync(IdentityConstants.ExternalScheme);
-            string? hash = null;
-            external.Properties?.Items.TryGetValue(RegistrationInvitations.OAuthProperty, out hash);
             try
             {
+                var external = await context.AuthenticateAsync(IdentityConstants.ExternalScheme);
+                string? linkUserId = null;
+                external.Properties?.Items.TryGetValue(AccountLoginManagement.LinkProperty, out linkUserId);
+                var info = await signIn.GetExternalLoginInfoAsync(linkUserId);
+                var failed = linkUserId is not null ? "/?account_status=google_link_failed" : "/?auth_error=access_denied";
+                if (!GoogleEnabled(configuration) || info is null || info.LoginProvider != GoogleDefaults.AuthenticationScheme ||
+                    string.IsNullOrWhiteSpace(info.ProviderKey))
+                    return Results.Redirect(failed);
+                var emailClaim = info.Principal.FindFirstValue(ClaimTypes.Email);
+                if (string.IsNullOrWhiteSpace(emailClaim)) return Results.Redirect(failed);
+                string? hash = null;
+                external.Properties?.Items.TryGetValue(RegistrationInvitations.OAuthProperty, out hash);
+                if (linkUserId is not null)
+                    return await AccountLoginManagement.CompleteGoogleLink(context, linkUserId, emailClaim, info, users, signIn);
                 var user = await users.FindByLoginAsync(info.LoginProvider, info.ProviderKey);
                 if (user is null)
                 {
@@ -215,9 +223,10 @@ public static class IdentityBrowserAuthentication
                         // Only legacy, passwordless accounts provisioned before invitations
                         // may enroll their first Google login. Do not merge other accounts.
                         if (!user.Enabled || user.PasswordHash is not null ||
-                            !await signIn.CanSignInAsync(user) || await users.IsLockedOutAsync(user) ||
-                            (await users.GetLoginsAsync(user)).Count != 0 ||
-                            !(await users.AddLoginAsync(user, info)).Succeeded)
+                            await users.IsLockedOutAsync(user) || (await users.GetLoginsAsync(user)).Count != 0)
+                            return Results.Redirect("/?auth_error=access_denied");
+                        user.EmailConfirmed = true; // Google already verified this exact address.
+                        if (!(await users.AddLoginAsync(user, info)).Succeeded)
                             return Results.Redirect("/?auth_error=access_denied");
                     }
                 }
@@ -240,8 +249,12 @@ public static class IdentityBrowserAuthentication
         {
             if (!config.GetValue("Authentication:PasswordEnabled", true)) return Results.NotFound();
             if (string.IsNullOrWhiteSpace(request.UserName) || string.IsNullOrEmpty(request.Password)) return Results.Unauthorized();
-            var user = await users.FindByNameAsync(request.UserName);
-            if (user is null || !user.Enabled) return Results.Unauthorized();
+            var login = request.UserName.Trim();
+            // The email-based login follows the current verified address; a distinct
+            // legacy/development username remains usable.
+            var user = IsValidEmail(login) ? await users.FindByEmailAsync(login) : await users.FindByNameAsync(login);
+            if (user is null || !user.Enabled || user.RequiresEmailConfirmation && !user.EmailConfirmed)
+                return Results.Unauthorized();
             var result = await signIn.PasswordSignInAsync(user, request.Password, false, true);
             if (!result.Succeeded) return Results.Unauthorized();
             user.LastLoginUtc = DateTime.UtcNow;
@@ -263,17 +276,22 @@ public static class IdentityBrowserAuthentication
         // Never return confirmation tokens or verification links in an HTTP response.
         app.MapPost("/api/auth/request-email-confirmation", async (
             ClaimsPrincipal principal, UserManager<FigVamIdentityUser> users,
-            IIdentityEmailSender sender, IConfiguration configuration) =>
+            IIdentityEmailSender sender, IConfiguration configuration, EmailConfirmationResendThrottle throttle) =>
         {
             var user = await users.GetUserAsync(principal);
             if (user is null || !user.Enabled) return Results.Unauthorized();
             if (user.EmailConfirmed) return Results.Ok(new { requested = true });
             if (string.IsNullOrWhiteSpace(user.Email)) return Results.BadRequest(new { code = "EMAIL_REQUIRED" });
-            if (!sender.IsConfigured) return Results.Problem("Email delivery is not configured.", statusCode: 503);
+            if (!sender.IsConfigured) return AccountLoginManagement.EmailUnavailable();
+            if (!throttle.TryAcquire(user.Id)) return Results.StatusCode(429);
             var token = await users.GenerateEmailConfirmationTokenAsync(user);
-            var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email",
-                ("userId", user.Id), ("token", token));
-            await sender.SendAsync(user.Email, "Confirm your FigVam email", url);
+            var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email", ("userId", user.Id), ("token", token));
+            try { await sender.SendAsync(user.Email, "Confirm your FigVam email", url); }
+            catch (Exception exception)
+            {
+                app.Logger.LogError(exception, "Unable to deliver identity confirmation.");
+                return AccountLoginManagement.EmailUnavailable();
+            }
             return Results.Ok(new { requested = true });
         }).RequireAuthorization();
 
@@ -325,46 +343,68 @@ public static class IdentityBrowserAuthentication
         app.MapPost("/api/auth/request-email-change", async (
             ChangeEmailRequest request, ClaimsPrincipal principal,
             UserManager<FigVamIdentityUser> users, IIdentityEmailSender sender,
-            IConfiguration configuration) =>
+            IConfiguration configuration, EmailConfirmationResendThrottle throttle) =>
         {
             var user = await users.GetUserAsync(principal);
             if (user is null || !user.Enabled) return Results.Unauthorized();
-            if (!sender.IsConfigured) return Results.Problem("Email delivery is not configured.", statusCode: 503);
+            if (!sender.IsConfigured) return AccountLoginManagement.EmailUnavailable();
             var email = request.NewEmail?.Trim();
             if (string.IsNullOrWhiteSpace(email) || !IsValidEmail(email))
                 return Results.BadRequest(new { code = "INVALID_EMAIL" });
-            if (await users.FindByEmailAsync(email) is not null)
+            if (string.Equals(user.Email, email, StringComparison.OrdinalIgnoreCase))
+                return Results.BadRequest(new { code = "EMAIL_UNCHANGED" });
+            if (await users.FindByEmailAsync(email) is not null ||
+                await users.FindByNameAsync(email) is { } existingName && existingName.Id != user.Id)
                 return Results.Conflict(new { code = "EMAIL_IN_USE" });
+            if (!throttle.TryAcquire("change:" + user.Id)) return Results.StatusCode(429);
             var token = await users.GenerateChangeEmailTokenAsync(user, email);
             var url = BuildConfirmationUrl(configuration, "/api/auth/confirm-email-change",
                 ("userId", user.Id), ("email", email), ("token", token));
-            await sender.SendAsync(email, "Confirm your new FigVam email", url);
+            try { await sender.SendAsync(email, "Confirm your new FigVam email", url); }
+            catch (Exception exception)
+            {
+                app.Logger.LogError(exception, "Unable to deliver identity email change confirmation.");
+                return AccountLoginManagement.EmailUnavailable();
+            }
             return Results.Ok(new { requested = true });
         }).RequireAuthorization();
 
         app.MapGet("/api/auth/confirm-email-change", async (
-            string userId, string email, string token, UserManager<FigVamIdentityUser> users) =>
+            string userId, string email, string token, UserManager<FigVamIdentityUser> users,
+            FigVamIdentityDbContext db, CancellationToken ct) =>
         {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
             var user = await users.FindByIdAsync(userId);
             if (user is null || !user.Enabled) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
-            if (await users.FindByEmailAsync(email) is { } existing && existing.Id != user.Id)
+            if (!IsValidEmail(email)) return Results.BadRequest(new { code = "INVALID_EMAIL" });
+            if (await users.FindByEmailAsync(email) is { } existing && existing.Id != user.Id ||
+                await users.FindByNameAsync(email) is { } existingName && existingName.Id != user.Id)
                 return Results.Conflict(new { code = "EMAIL_IN_USE" });
+            var emailBasedLogin = user.UserName is { } name && IsValidEmail(name);
             var result = await users.ChangeEmailAsync(user, email, token);
             if (!result.Succeeded) return Results.BadRequest(new { code = "INVALID_CONFIRMATION" });
-            // Changing the email invalidates prior sessions; the new address must be
-            // confirmed by the token delivered to that address.
-            if (!(await users.UpdateSecurityStampAsync(user)).Succeeded)
-                return Results.Problem("Email updated, but session revocation failed.");
+            // Identity rotates the security stamp. Change the email-based username
+            // in the same transaction, preserving stable user IDs and Google login.
+            if (emailBasedLogin && !(await users.SetUserNameAsync(user, email)).Succeeded)
+                return Results.Conflict(new { code = "EMAIL_IN_USE" });
+            await transaction.CommitAsync(ct);
             return Results.Redirect("/?email_changed=true");
         }).AllowAnonymous();
 
         app.MapPost("/api/auth/change-password", async (ChangePasswordRequest request,
             UserManager<FigVamIdentityUser> users, SignInManager<FigVamIdentityUser> signIn,
-            ClaimsPrincipal principal) =>
+            ClaimsPrincipal principal, IConfiguration configuration) =>
         {
+            if (!configuration.GetValue("Authentication:PasswordEnabled", true)) return Results.NotFound();
             var user = await users.GetUserAsync(principal);
-            if (user is null) return Results.Unauthorized();
-            var result = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+            if (user is null || !user.Enabled) return Results.Unauthorized();
+            if (string.IsNullOrEmpty(request.NewPassword)) return Results.BadRequest(new { code = "PASSWORD_CHANGE_FAILED" });
+            var hasPassword = await users.HasPasswordAsync(user);
+            if (!hasPassword && !user.EmailConfirmed) return Results.BadRequest(new { code = "EMAIL_NOT_CONFIRMED" });
+            var result = hasPassword
+                ? string.IsNullOrEmpty(request.CurrentPassword) ? IdentityResult.Failed(new IdentityError { Code = "PasswordMismatch" })
+                    : await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword)
+                : await users.AddPasswordAsync(user, request.NewPassword);
             if (!result.Succeeded)
                 return Results.BadRequest(new { code = "PASSWORD_CHANGE_FAILED", errors = result.Errors.Select(x => x.Code) });
             await signIn.RefreshSignInAsync(user);
@@ -372,13 +412,13 @@ public static class IdentityBrowserAuthentication
         }).RequireAuthorization();
     }
 
-    private static bool IsValidEmail(string email)
+    internal static bool IsValidEmail(string email)
     {
-        try { return new System.Net.Mail.MailAddress(email).Address.Equals(email, StringComparison.OrdinalIgnoreCase); }
-        catch (FormatException) { return false; }
+        try { return email.Length <= 254 && new System.Net.Mail.MailAddress(email).Address.Equals(email, StringComparison.OrdinalIgnoreCase); }
+        catch (Exception error) when (error is FormatException or ArgumentException) { return false; }
     }
 
-    private static string BuildConfirmationUrl(IConfiguration configuration, string path,
+    internal static string BuildConfirmationUrl(IConfiguration configuration, string path,
         params (string Key, string Value)[] parameters)
     {
         var origin = configuration["Authentication:PublicOrigin"];
@@ -400,7 +440,10 @@ public static class IdentityBrowserAuthentication
                 (context.User.Identity?.IsAuthenticated == true ||
                  context.Request.Path.Equals("/api/auth/password-login", StringComparison.OrdinalIgnoreCase) ||
                  context.Request.Path.Equals("/api/auth/resend-confirmation", StringComparison.OrdinalIgnoreCase) ||
-                 context.Request.Path.Equals("/api/auth/prepare-registration", StringComparison.OrdinalIgnoreCase)) &&
+                 context.Request.Path.Equals("/api/auth/prepare-registration", StringComparison.OrdinalIgnoreCase) ||
+                 context.Request.Path.Equals("/api/auth/register-password", StringComparison.OrdinalIgnoreCase) ||
+                 context.Request.Path.Equals("/api/auth/request-password-reset", StringComparison.OrdinalIgnoreCase) ||
+                 context.Request.Path.Equals("/api/auth/reset-password", StringComparison.OrdinalIgnoreCase)) &&
                 !await context.RequestServices.GetRequiredService<IAntiforgery>().IsRequestValidAsync(context))
             {
                 context.Response.StatusCode = 400;
@@ -412,7 +455,7 @@ public static class IdentityBrowserAuthentication
     }
 }
 public sealed record PasswordLoginRequest(string UserName, string Password);
-public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+public sealed record ChangePasswordRequest(string? CurrentPassword, string NewPassword);
 public sealed record ChangeEmailRequest(string NewEmail);
 public sealed record ResendConfirmationRequest(string Email);
 

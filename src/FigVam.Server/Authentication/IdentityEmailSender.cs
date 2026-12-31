@@ -16,14 +16,15 @@ public sealed class SmtpIdentityEmailSender(IConfiguration configuration) : IIde
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(settings["Host"]) &&
         !string.IsNullOrWhiteSpace(settings["From"]) &&
-        !string.IsNullOrWhiteSpace(configuration["Authentication:PublicOrigin"]);
+        Uri.TryCreate(configuration["Authentication:PublicOrigin"], UriKind.Absolute, out var uri) &&
+        uri.Scheme == Uri.UriSchemeHttps && string.IsNullOrEmpty(uri.Query) && string.IsNullOrEmpty(uri.Fragment);
 
     public async Task SendAsync(string recipient, string subject, string verificationUrl)
     {
         if (!IsConfigured) throw new InvalidOperationException("SMTP delivery is not configured.");
 
         using var message = new MailMessage(settings["From"]!, recipient, subject,
-            "Open the following link to verify your email address:\n" + verificationUrl);
+            "Open the following link to complete your FigVam request:\n" + verificationUrl);
         using var smtp = new SmtpClient(settings["Host"]!,
             settings.GetValue("Port", 587))
         {
