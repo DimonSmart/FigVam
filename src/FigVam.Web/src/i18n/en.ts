@@ -199,6 +199,8 @@ export const messages: Readonly<Record<string,string>> = {
   "Точное совпадение": "Exact match",
   "Отличается {0}% пикселей": "{0}% of pixels differ",
   "Ревизия {0}": "Revision {0}",
+  "Смещений: {0}; сглаживание: {1}; остаток: {2} пикселей": "Motions: {0}; antialiasing: {1}; residual: {2} pixels",
+  "Синий — смещение; жёлтый — вероятное сглаживание; оранжевый — остаточная разница. Стрелки увеличены для читаемости.": "Blue: motion; yellow: likely antialiasing; orange: residual difference. Arrows are enlarged for readability.",
   "Смещений: {0}; остаток: {1} пикселей": "Motions: {0}; residual: {1} pixels",
   "Вид сравнения": "Comparison view",
   "Рядом": "Side by side",

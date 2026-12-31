@@ -24144,6 +24144,8 @@ export interface components {
         };
         ScreenComparisonReceipt: {
             /** Format: int32 */
+            antialiasingPixels?: number | string;
+            /** Format: int32 */
             changedPixels: number | string;
             /** Format: int32 */
             exactChangedPixels: number | string;

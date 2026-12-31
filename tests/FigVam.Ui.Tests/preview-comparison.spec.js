@@ -40,6 +40,8 @@ test('Preview compares a stored screenshot and a transient screenshot in either 
   const run=dialog.getByRole('button',{name:'Сравнить',exact:true});
   await run.click();
   await expect(dialog.getByAltText('Карта смещений')).toBeVisible({timeout:40000});
+  await expect(dialog.locator('.preview-compare-stats')).toContainText('сглаживание:');
+  await expect(dialog.locator('figcaption')).toContainText('жёлтый — вероятное сглаживание');
   await dialog.getByRole('button',{name:'Рядом',exact:true}).click();
   await expect(dialog.getByAltText('Исправляемый экран')).toBeVisible();
   await dialog.getByRole('button',{name:'Наложение',exact:true}).click();

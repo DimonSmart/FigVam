@@ -16,7 +16,13 @@ internal static class ComparisonMap
             for (var c = 0; c < 3; c++)
             {
                 int muted = (rgba[p + c] * 42 + 255 * 58) / 100;
-                int tint = mask == 1 ? (c == 0 ? 235 : c == 1 ? 80 : 40) : (c == 0 ? 32 : c == 1 ? 131 : 231);
+                int tint = mask switch
+                {
+                    1 => c == 0 ? 235 : c == 1 ? 80 : 40,
+                    2 => c == 0 ? 32 : c == 1 ? 131 : 231,
+                    3 => c == 0 ? 241 : c == 1 ? 203 : 28,
+                    _ => 0
+                };
                 rgba[p + c] = (byte)(mask == 0 ? muted : (muted * 28 + tint * 72) / 100);
             }
         }

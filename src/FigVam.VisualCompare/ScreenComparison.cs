@@ -43,10 +43,11 @@ public sealed record ComparisonSummary(int Width, int Height, int ExactChangedPi
     IReadOnlyList<MotionRegion> Motions, IReadOnlyList<DifferenceRegion> Residuals)
 {
     public bool MotionAnalysisLimited { get; init; }
+    public int AntialiasingPixels { get; init; }
 }
 // Block vectors are optional diagnostic evidence, not the compact agent payload.
 public sealed record BlockVector(Rect Bounds, int Dx, int Dy);
-// Mask: 0 unchanged within tolerance, 1 unexplained, 2 motion-supported.
+// Mask: 0 unchanged within tolerance, 1 unexplained, 2 motion-supported, 3 likely antialiasing.
 public sealed record ComparisonResult(ComparisonSummary Summary, byte[] Mask, IReadOnlyList<BlockVector> BlockVectors);
 
 public static class ScreenComparison
@@ -173,9 +174,11 @@ public static class ScreenComparison
         var actualIndex = new PatchIndex(actual, ct);
         if (referenceIndex.Limited || actualIndex.Limited)
         {
+            int antialiasing = ClassifyAntialiasing(actual, reference, mask, ct);
             var unresolved = ResidualRegions(mask, w, h, options.Stride, ct);
-            return new(new(w, h, exactChanged, changed, 0, changed, 0, unresolved.Count, [],
-                unresolved.OrderByDescending(r => r.Pixels).Take(options.MaxRegions).ToArray()) { MotionAnalysisLimited = true }, mask, []);
+            return new(new(w, h, exactChanged, changed, 0, changed - antialiasing, 0, unresolved.Count, [],
+                unresolved.OrderByDescending(r => r.Pixels).Take(options.MaxRegions).ToArray())
+                { MotionAnalysisLimited = true, AntialiasingPixels = antialiasing }, mask, []);
         }
         var matches = new List<Match>();
         for (int y = 0; y < h; y += options.Stride) for (int x = 0; x < w; x += options.Stride)
@@ -242,11 +245,33 @@ public static class ScreenComparison
         }
 
         int explainedCount = mask.Count(p => p == 2);
+        // Motion is stronger evidence. Never reclassify pixels explained by a shift.
+        int antialiasingCount = ClassifyAntialiasing(actual, reference, mask, ct);
         // Group residuals on a modest tile grid to join nearby glyph fragments.
         var residuals = ResidualRegions(mask, w, h, options.Stride, ct);
-        return new(new(w, h, exactChanged, changed, explainedCount, changed - explainedCount, motions.Count, residuals.Count,
+        return new(new(w, h, exactChanged, changed, explainedCount, changed - explainedCount - antialiasingCount, motions.Count, residuals.Count,
             motions.OrderByDescending(m => m.MatchedPixels).Take(options.MaxRegions).ToArray(),
-            residuals.OrderByDescending(r => r.Pixels).Take(options.MaxRegions).ToArray()), mask, blockVectors);
+            residuals.OrderByDescending(r => r.Pixels).Take(options.MaxRegions).ToArray())
+            { AntialiasingPixels = antialiasingCount }, mask, blockVectors);
+    }
+
+    private static int ClassifyAntialiasing(RgbScreen actual, RgbScreen reference, byte[] mask, CancellationToken ct)
+    {
+        int count = 0;
+        for (int y = 0; y < actual.Height; y++)
+        {
+            ct.ThrowIfCancellationRequested();
+            for (int x = 0; x < actual.Width; x++)
+            {
+                int i = y * actual.Width + x;
+                if (mask[i] != 1) continue;
+                if (!AntialiasingDetector.IsLikelyEdge(actual, reference, x, y) &&
+                    !AntialiasingDetector.IsLikelyEdge(reference, actual, x, y)) continue;
+                mask[i] = 3;
+                count++;
+            }
+        }
+        return count;
     }
 
     private static List<DifferenceRegion> ResidualRegions(byte[] mask, int w, int h, int size, CancellationToken ct)

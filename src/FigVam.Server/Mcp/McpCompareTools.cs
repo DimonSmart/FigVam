@@ -12,7 +12,7 @@ public sealed class McpCompareTools(IHttpContextAccessor accessor, ScreenCompari
     ExternalImageDownloader downloader)
 {
     [McpServerTool(Name = "compare_screen", ReadOnly = true),
-     Description("Compare an actual screen or exact Preview session state with a same-size external screenshot. referenceSide External (default) corrects Preview toward the screenshot; Preview corrects the external implementation toward the design. Supply externalAssetId or a transient file (preferred for attachments) or standard Base64 screenshot. Returns compact correction vectors and intersecting Preview node candidates, not proven edits. includeImage returns a PNG map. No document changes; transient images are not stored.")]
+     Description("Compare an actual screen or exact Preview session state with a same-size external screenshot. referenceSide External (default) corrects Preview toward the screenshot; Preview corrects the external implementation toward the design. Supply externalAssetId or a transient file (preferred for attachments) or standard Base64 screenshot. Returns compact correction vectors and intersecting Preview node candidates, not proven edits. Reports strict changed counts, motion, likely antialiasing and unexplained residuals separately. includeImage returns a PNG map (blue motion, yellow likely antialiasing, orange residual). No document changes; transient images are not stored.")]
     public async Task<CallToolResult> CompareScreen(Guid? screenId = null, Guid? previewSessionId = null,
         long? previewSessionVersion = null, long? revision = null, string? theme = null,
         Guid? externalAssetId = null, string referenceSide = "External", string? expectedExternalSha256 = null,
