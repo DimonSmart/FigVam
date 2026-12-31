@@ -8,7 +8,7 @@ test('English, Russian and Spanish application chrome persist independently of d
   const headers={Authorization:'Bearer '+bearer};
   const base='/api/v1/documents/'+id;
   async function post(url,data){const res=await request.post(url,{headers,data});expect(res.ok(),await res.text()).toBeTruthy();return res.json();}
-  await post('/api/v1/documents',{documentId:id,name:'Русский документ / English title'});
+  await post('/api/v1/documents',{documentId:id,name:'Русский документ/English title'});
   const command=(name,data)=>post(base+'/commands/'+name,{commandId:randomUUID(),...data});
   await command('add-page',{pageId,name:'Моя страница'});
   await command('add-screen',{pageId,screenId,name:'Home screen',dimensions:{width:480,height:320}});
@@ -20,6 +20,16 @@ test('English, Russian and Spanish application chrome persist independently of d
     await page.locator('#token').fill(bearer);
     await page.locator('#authentication-form button[type=submit]').click();
   }
+  async function openDocument(){
+    const folder=page.getByRole('button',{name:'Русский документ',exact:true});
+    await expect(folder).toBeVisible();
+    await folder.click();
+    const document=page.getByRole('link',{name:'English title',exact:true});
+    await expect(document).toHaveAttribute('title','Русский документ/English title');
+    await expect(document).toHaveAttribute('href','/documents/'+id);
+    await document.click();
+    await expect(page.locator('#document-title')).toHaveText('Русский документ/English title');
+  }
   await page.goto('/');
   await expect(page.locator('html')).toHaveAttribute('lang','en');
   await expect(page.getByLabel('Bearer token',{exact:true})).toBeVisible();
@@ -28,8 +38,7 @@ test('English, Russian and Spanish application chrome persist independently of d
   await page.locator('#home-settings').click();
   await expect(page.locator('#application-language-settings')).toHaveValue('en');
   await page.locator('#home-documents').click();
-  await page.getByRole('link',{name:'Русский документ / English title'}).click();
-  await expect(page.locator('#document-title')).toHaveText('Русский документ / English title');
+  await openDocument();
   await expect(page.locator('#document-mode-settings')).toContainText('Settings');
   await expect(page.locator('[data-visual-node="'+nodeId+'"]')).toContainText('Не переводить / Do not translate');
   await page.locator('.document-back').click();
@@ -38,8 +47,7 @@ test('English, Russian and Spanish application chrome persist independently of d
   await page.locator('#application-language-settings').selectOption('ru');
   await expect(page.locator('html')).toHaveAttribute('lang','ru');
   await signIn();
-  await page.getByRole('link',{name:'Русский документ / English title'}).click();
-  await expect(page.locator('#document-title')).toHaveText('Русский документ / English title');
+  await openDocument();
   await expect(page.locator('#document-mode-settings')).toContainText('Настройки');
   await expect(page.locator('[data-visual-node="'+nodeId+'"]')).toContainText('Не переводить / Do not translate');
   const before=await (await request.get(base+'/document.json',{headers})).json();
@@ -48,8 +56,7 @@ test('English, Russian and Spanish application chrome persist independently of d
   await page.locator('#application-language-settings').selectOption('es');
   await expect(page.locator('html')).toHaveAttribute('lang','es');
   await signIn();
-  await page.getByRole('link',{name:'Русский документ / English title'}).click();
-  await expect(page.locator('#document-title')).toHaveText('Русский документ / English title');
+  await openDocument();
   await expect(page.locator('#document-mode-settings')).toContainText('Ajustes');
   await expect(page.locator('[data-visual-node="'+nodeId+'"]')).toContainText('Не переводить / Do not translate');
   await page.locator('.document-back').click();
@@ -60,8 +67,7 @@ test('English, Russian and Spanish application chrome persist independently of d
   await page.reload();
   await expect(page.locator('html')).toHaveAttribute('lang','ru');
   await signIn();
-  await page.getByRole('link',{name:'Русский документ / English title'}).click();
-  await expect(page.locator('#document-title')).toHaveText('Русский документ / English title');
+  await openDocument();
   expect(await (await request.get(base+'/document.json',{headers})).json()).toEqual(before);
   await page.goto('/');
   await signIn();
