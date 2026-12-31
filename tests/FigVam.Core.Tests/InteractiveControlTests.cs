@@ -88,6 +88,25 @@ public sealed class InteractiveControlTests
     }
 
     [Fact]
+    public void NativeTextStateColorsAreOptionalColorTokensOnNativeTextControls()
+    {
+        foreach (var name in new[] { "hoverTextColor", "pressedTextColor", "focusTextColor" })
+        {
+            foreach (var kind in new[] { "Button", "TextInput", "Checkbox", "RadioButton", "Switch" })
+            {
+                var property = profile.GetProperty(kind, name)!;
+                Assert.Equal(TokenType.Color, property.TokenType);
+                Assert.Null(property.DefaultValue);
+                Assert.False(property.Required);
+                Assert.Null(NodePropertyValidator.Validate(profile, kind, name, new NodeColorValue(10, 20, 30)));
+                Assert.NotNull(NodePropertyValidator.Validate(profile, kind, name, new NodeNumberValue(1)));
+            }
+            foreach (var kind in new[] { "Frame", "Slider", "NumericInput", "Select", "ProgressBar" })
+                Assert.Null(profile.GetProperty(kind, name));
+        }
+    }
+
+    [Fact]
     public void CombinationValidationProtectsRangesChoicesAndCalendarValues()
     {
         static NodeStructure Node(string kind, params (string Name, NodePropertyValue Value)[] properties) =>
