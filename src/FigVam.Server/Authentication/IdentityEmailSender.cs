@@ -26,7 +26,7 @@ public sealed class SmtpIdentityEmailSender(IConfiguration configuration) : IIde
         using var message = new MailMessage(settings["From"]!, recipient, subject,
             "Open the following link to complete your FigVam request:\n" + verificationUrl);
         using var smtp = new SmtpClient(settings["Host"]!,
-            settings.GetValue("Port", 587))
+            int.TryParse(settings["Port"], out var port) ? port : 587)
         {
             EnableSsl = true
         };
