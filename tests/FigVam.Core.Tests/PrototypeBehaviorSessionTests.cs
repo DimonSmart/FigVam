@@ -131,6 +131,38 @@ public class PrototypeBehaviorSessionTests
     }
 
     [Fact]
+    public void ModalFormCanInsertIntoOpeningCollectionWithoutUnlockingItsControls()
+    {
+        var main = Guid.NewGuid(); var form = Guid.NewGuid(); var list = Guid.NewGuid();
+        var open = Guid.NewGuid(); var input = Guid.NewGuid(); var save = Guid.NewGuid();
+        var dataset = Guid.NewGuid();
+        var address = new RuntimeCollectionAddress(dataset, [], [], "id");
+        var info = new RepeaterCollectionInfo(list, true, CollectionSelectionMode.None, 1, 1, 1, 0, null, null)
+        { RuntimeAddress = address, SourceKeys = ["s:a"], VisibleKeys = ["s:a"], PageKeys = ["s:a"], FilteredKeys = ["s:a"] };
+        var definition = new PreviewDefinition([new(main, [list, open]), new(form, [input, save])], [], [dataset],
+            [new(Guid.NewGuid(), main, open, PreviewEvent.Click, [new OpenOverlay(form) { Configuration = new() { Modal = true } }]),
+             new(Guid.NewGuid(), form, save, PreviewEvent.Click,
+                [new CollectionAction(list, CollectionActionOperation.InsertItem)
+                 { Changes = [new([new DataProperty("id")], Text("b")), new([new DataProperty("title")], new BehaviorControlReference(input))] }, new CloseOverlay()])],
+            new(main, null, null, TokenTheme.Light, new(800, 600)))
+        {
+            DatasetFixtures = new Dictionary<Guid, string> { [dataset] = """[{"id":"a","title":"Alpha"}]""" },
+            ValueKinds = new Dictionary<Guid, PreviewValueKind> { [input] = PreviewValueKind.String },
+            CollectionContexts = new Dictionary<PreviewControlAddress, RepeaterCollectionInfo> { [new(Guid.Empty, list)] = info }
+        };
+        var initial = PreviewSession.Start(definition);
+        var modal = initial.Trigger(open, PreviewEvent.Click);
+        var surface = Assert.Single(modal.OverlayInstances).Id;
+        Assert.Throws<InvalidOperationException>(() => modal.Trigger(open, PreviewEvent.Click, sourceSurfaceId: Guid.Empty));
+        modal = modal.ForSurface(surface).WithInput(input, "Beta").WithoutSurfaceScope();
+        var saved = modal.Trigger(save, PreviewEvent.Click, sourceSurfaceId: surface);
+        Assert.Empty(saved.OverlayInstances);
+        Assert.Equal("Beta", saved.RuntimeDatasets.Read(new(address, "s:b")).GetProperty("title").GetString());
+        Assert.Equal(1, initial.RuntimeDatasets.Count(address));
+        Assert.Equal(1, saved.Back().RuntimeDatasets.Count(address));
+    }
+
+    [Fact]
     public void InvalidLaterActionDoesNotPublishAnyEarlierAssignment()
     {
         var screen = Guid.NewGuid(); var button = Guid.NewGuid();
