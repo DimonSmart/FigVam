@@ -38,7 +38,7 @@ public sealed class McpToolCatalog
             "manage_preview_session" => "Inspect or manage an isolated Preview/Playground session. operation selects the action; sessionVersion and operationId guard changes. Use get_tool_schema(full=true) for operation-specific arguments.",
             "start_component_playground" => "Start an isolated component Playground at a document revision with optional variant, theme, viewport and overrides. Use get_tool_schema(full=true) for slots, control context and advanced options.",
             "render_screen" => "Render a screen or exact Preview session state as PNG. Optional viewportWidth selects responsive breakpoints; theme, revision and runtime overrides are also supported. Read-only; full input contract in get_tool_schema.",
-            "compare_screen" => "Compare Preview to a same-size screenshot (externalAssetId or transient file/Base64). referenceSide External corrects Preview; Preview corrects screenshot. Returns motion and residuals; includeImage adds map. Read-only.",
+            "compare_screen" => "Compare Preview to a same-size screenshot (externalAssetId or transient file/Base64). referenceSide External corrects Preview; Preview corrects screenshot. Returns motion, likely antialiasing and residuals; includeImage adds map. Read-only.",
             "get_screen_layout" => "Read computed bounds and diagnostics. Set viewportWidth for responsive breakpoints, variantId for a manual variant. Filter with nodeId, offset, limit; includeRenderNodes controls renderer details. A Preview session uses previewSessionId and previewSessionVersion; optionally select a surface. Full details: get_tool_schema(full=true).",
             _ => tool.Description
         };

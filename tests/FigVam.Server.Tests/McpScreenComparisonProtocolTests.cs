@@ -46,6 +46,7 @@ public sealed class McpScreenComparisonProtocolTests
         await Call("upload_asset", new { assetId = externalAssetId, contentType = "image/png", contentBase64 = reference, name = "References/Initial" });
         var equal = Data(await Call("compare_screen", new { screenId, externalAssetId }));
         Assert.Equal(0, equal.GetProperty("exactChangedPixels").GetInt32());
+        Assert.Equal(0, equal.GetProperty("antialiasingPixels").GetInt32());
         Assert.Equal(0, equal.GetProperty("renderDiagnostics").GetArrayLength());
         await Call("set_node_properties", new { nodeId, properties = new { y = 57 } });
         var documentRevision = Data(await Call("get_document")).GetProperty("revision").GetInt64();
@@ -57,6 +58,8 @@ public sealed class McpScreenComparisonProtocolTests
         var f = Data(forward);
         Assert.Equal(documentRevision, f.GetProperty("revision").GetInt64());
         Assert.True(f.GetProperty("exactChangedPixels").GetInt32() > 0);
+        Assert.Equal(f.GetProperty("changedPixels").GetInt32(), f.GetProperty("motionExplainedPixels").GetInt32() +
+            f.GetProperty("antialiasingPixels").GetInt32() + f.GetProperty("residualPixels").GetInt32());
         var fm = f.GetProperty("motions").EnumerateArray().Single(m => m.GetProperty("dx").GetInt32() == 0 && m.GetProperty("dy").GetInt32() == -7);
         Assert.Contains(fm.GetProperty("previewNodes").EnumerateArray(), n => n.GetProperty("nodeId").GetGuid() == nodeId);
         var inverse = Data(await Call("compare_screen", new { previewSessionId, previewSessionVersion,

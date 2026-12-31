@@ -118,7 +118,7 @@ export function PreviewComparison({shell,active}:{shell:EditorShellController;ac
           <div className="preview-compare-stats" role="status">
             <strong>{Number(c.exactChangedPixels)===0?translate('Точное совпадение'):translate('Отличается {0}% пикселей',(100*Number(c.exactChangedPixels)/(Number(c.width)*Number(c.height))).toFixed(2))}</strong>
             <span>{c.width}×{c.height} · {c.theme} · {translate('Ревизия {0}',c.revision)}</span>
-            <span>{translate('Смещений: {0}; остаток: {1} пикселей',c.totalMotionRegions,c.residualPixels)}</span>
+            <span>{translate('Смещений: {0}; сглаживание: {1}; остаток: {2} пикселей',c.totalMotionRegions,c.antialiasingPixels??0,c.residualPixels)}</span>
           </div>
           <div className="preview-compare-modes" role="group" aria-label={translate('Вид сравнения')}>
             {(['side','overlay','motion'] as const).map((value,i)=><Button key={value} aria-pressed={mode===value} onClick={()=>setMode(value)}>
@@ -131,7 +131,7 @@ export function PreviewComparison({shell,active}:{shell:EditorShellController;ac
           </div>:mode==='overlay'?<div className="preview-compare-images">
             <figure><div className="preview-compare-overlay"><img src={actual} alt={translate('Исправляемый экран')}/><img src={target} alt={translate('Эталон')} style={{opacity:opacity/100}}/></div></figure>
           </div>:<div className="preview-compare-images">
-            <figure><img src={png(result.motionPngBase64)} alt={translate('Карта смещений')}/><figcaption>{translate('Синий — смещение; оранжевый — остаточная разница. Стрелки увеличены для читаемости.')}</figcaption></figure>
+            <figure><img src={png(result.motionPngBase64)} alt={translate('Карта смещений')}/><figcaption>{translate('Синий — смещение; жёлтый — вероятное сглаживание; оранжевый — остаточная разница. Стрелки увеличены для читаемости.')}</figcaption></figure>
           </div>}
           {c.motionAnalysisLimited&&<p role="status">{translate('Слишком много деталей для поиска смещений; показана обычная разница.')}</p>}
           {c.fontDiagnostics.length>0&&<p role="status">{translate('Обнаружены проблемы со шрифтами при рендеринге.')}</p>}

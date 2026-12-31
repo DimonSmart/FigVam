@@ -22,6 +22,7 @@ public sealed record ScreenComparisonReceipt(Guid ScreenId, long Revision, strin
     IReadOnlyList<ComparisonMotion> Motions, IReadOnlyList<ComparisonResidual> Residuals, IReadOnlyList<string> FontDiagnostics)
 {
     public IReadOnlyList<LayoutDiagnostic> RenderDiagnostics { get; init; } = [];
+    public int AntialiasingPixels { get; init; }
 }
 public sealed record PreviewComparisonResponse(ScreenComparisonReceipt Comparison, string PreviewPngBase64,
     string ExternalPngBase64, string MotionPngBase64);
@@ -157,7 +158,7 @@ public sealed class ScreenComparisonService(IDocumentStructureQueries queries, I
                 request.PreviewSessionVersion, request.ReferenceSide, request.ExternalAssetId, external.Sha256,
                 summary.ExactChangedPixels, summary.ChangedPixels, summary.MotionExplainedPixels, summary.ResidualPixels,
                 summary.TotalMotionRegions, summary.TotalResidualRegions, summary.MotionAnalysisLimited,
-                motions, summary.Residuals.Select(r => new ComparisonResidual(r.Bounds, r.Pixels)).ToArray(), rendered.FontDiagnostics) { RenderDiagnostics = rendered.RenderDiagnostics };
+                motions, summary.Residuals.Select(r => new ComparisonResidual(r.Bounds, r.Pixels)).ToArray(), rendered.FontDiagnostics) { RenderDiagnostics = rendered.RenderDiagnostics, AntialiasingPixels = summary.AntialiasingPixels };
             var map = includeMap ? ComparisonMap.Draw(width, height, actualRgb, result, token) : null;
             var externalPng = includeBoth ? SafeRasterImage.EncodeRgbaPng(width, height, OpaqueRgba(externalRgb), token) : null;
             token.ThrowIfCancellationRequested();
