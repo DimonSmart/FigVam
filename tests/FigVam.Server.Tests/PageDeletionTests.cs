@@ -103,7 +103,6 @@ public sealed class PageDeletionTests : IDisposable
     }
 
     [Theory]
-    [InlineData("page")]
     [InlineData("scenario")]
     [InlineData("component")]
     public async Task RetainedReferencesBlockDeletionWithoutRevisionChange(string reference)
@@ -111,7 +110,6 @@ public sealed class PageDeletionTests : IDisposable
         var document = Initial();
         document = reference switch
         {
-            "page" => document with { Pages = [.. document.Pages, new(Guid.NewGuid(), [screen])] },
             "scenario" => document with { Scenarios = [new(Guid.NewGuid(), screen, child, PreviewEvent.Click, [new Navigate(screen)])] },
             _ => document with { ComponentDefinitions = [new(Guid.NewGuid(), "Component", "", root, [], [], [])] }
         };

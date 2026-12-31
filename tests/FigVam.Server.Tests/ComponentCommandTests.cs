@@ -270,7 +270,15 @@ public sealed class ComponentCommandTests
         Assert.True((await f.Handler.HandleAsync(new RedoDocumentCommand(f.Id, Guid.NewGuid()), f.Owner)).Accepted);
         var saved = await f.Handler.HandleAsync(new SaveDocumentCommand(f.Id, Guid.NewGuid(), "component"), f.Owner);
         Assert.True(saved.Accepted);
-        for (var i = 0; i < 30; i++) Assert.True((await f.Handler.HandleAsync(f.Command(), f.Editor)).Accepted);
+        var beforeDuplicate = (await f.Journal.ReadAsync(f.Id))!;
+        Assert.Equal("INVALID_COMPONENT", (await f.Handler.HandleAsync(f.Command(), f.Editor)).Code);
+        Assert.Equal(beforeDuplicate.Revision, (await f.Journal.ReadAsync(f.Id))!.Revision);
+        for (var i = 0; i < 30; i++)
+        {
+            var root = Guid.NewGuid();
+            Assert.True((await f.Handler.HandleAsync(new AddNodeCommand(f.Id, Guid.NewGuid(), f.Screen, root, "test"), f.Editor)).Accepted);
+            Assert.True((await f.Handler.HandleAsync(f.Command() with { RootNodeId = root }, f.Editor)).Accepted);
+        }
         Assert.Equal(31, (await f.Journal.ReadAsync(f.Id))!.Document.ComponentDefinitions.Count);
         Assert.Single((await f.Journal.ReadVersionAsync(f.Id, saved.VersionId!.Value)).Version!.Snapshot.Document.ComponentDefinitions);
         Assert.True((await f.Handler.HandleAsync(new RestoreDocumentVersionCommand(f.Id, Guid.NewGuid(), saved.VersionId.Value), f.Owner)).Accepted);
