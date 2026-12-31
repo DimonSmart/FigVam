@@ -121,6 +121,24 @@ public sealed class McpNodeSchemaDiscoveryTests
     }
 
     [Fact]
+    public void ImageTintIsAnOptionalColorTokenPropertyWithoutASecondTool()
+    {
+        var image = Profile.Kinds.Single(k => k.Kind == "Image");
+        var schema = Describe([image], "compact", ["properties"], ["tintColor"]);
+        var tint = Expand(schema, "Image")["tintColor"];
+        Assert.Equal("Color", tint["type"]!.GetValue<string>());
+        Assert.Equal("Color", tint["tokenType"]!.GetValue<string>());
+        Assert.False(ExpandDefaults(schema, "Image").ContainsKey("tintColor"));
+        Assert.Null(Profile.GetProperty("Frame", "tintColor"));
+        var token = Guid.NewGuid();
+        var value = McpPropertyAdapter.ConvertProperties(Profile, "Image", new Dictionary<string, JsonElement>
+        {
+            ["tintColor"] = JsonSerializer.SerializeToElement(new { tokenId = token })
+        });
+        Assert.Equal(new NodeTokenValue(token), value["tintColor"]);
+    }
+
+    [Fact]
     public void BatchUsesActualMembershipAndRetainsOverridesAndHints()
     {
         var kinds = Profile.Kinds.Where(k => SixKinds.Contains(k.Kind)).ToArray();

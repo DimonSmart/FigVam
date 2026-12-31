@@ -51,7 +51,7 @@ export const inspectorSections:readonly InspectorSection[]=[
     {id:'textLayout',fields:['textAlignment','textDirection','digitWidth','wrap','breakLongWords','maxLines','textOverflow','placeholderColor']}
   ]},
   {id:'fill',title:translate("Заливка"),groups:[
-    {id:'fill',fields:['fills','backgroundColor','linearGradient','trackColor']}
+    {id:'fill',fields:['fills','backgroundColor','linearGradient','trackColor','tintColor']}
   ]},
   {id:'border',title:translate("Граница"),groups:[
     {id:'borderStyle',fields:['borderStyle']},

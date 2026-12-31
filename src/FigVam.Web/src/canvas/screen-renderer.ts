@@ -877,6 +877,18 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
           image.style.objectPosition = `${finite(x) ? x * 100 : 50}% ${finite(y) ? y * 100 : 50}%`;
         }
         image.dataset.assetId = assetId;
+        const tint=property('tintColor');
+        if(tint && (assets.get(assetId) as {contentType?:string}|undefined)?.contentType==='image/svg+xml'){
+          const resolved=resolveTokenValue(tint,tokens,theme,'Color');
+          const c=resolved.value;
+          if(resolved.error||c?.type!=='color')report('tintColor',resolved.error??translate("Не удалось разрешить цветовой токен."));
+          else {
+            // Generated filter uses numeric color channels only. The original, untrusted
+            // SVG remains an external <img>; SourceAlpha preserves holes and opacity.
+            const filter='<svg xmlns="http://www.w3.org/2000/svg"><filter id="tint" color-interpolation-filters="sRGB"><feFlood flood-color="rgb('+[c.red,c.green,c.blue].join(',')+')" flood-opacity="'+c.alpha/255+'"/><feComposite in2="SourceAlpha" operator="in"/></filter></svg>';
+            image.style.filter='url("data:image/svg+xml;base64,'+btoa(filter)+'#tint")';
+          }
+        }
         images.push({ assetId, surface: image, report });
       } else if (assetId) {
         surface.textContent = alt || translate("Изображение недоступно");
