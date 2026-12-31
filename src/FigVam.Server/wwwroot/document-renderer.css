@@ -35,6 +35,14 @@
 :root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface:focus-visible:not(:disabled):not([data-disabled]):not([data-runtime-state]),
 :root:not([data-render-status]) .preview-screen .visual-node[data-control=Button] > .visual-surface:focus:not(:disabled):not([data-disabled]):not([data-runtime-state]),
 .visual-node[data-control] > .visual-surface:not([data-resolved-state-style]):not([data-focus-border-style])[data-design-state~=Focused]:not(:disabled):not([data-disabled]) { outline: var(--figvam-focus-width, 2px) solid var(--figvam-focus-color, #7c2eb8); outline-offset: calc(-1 * var(--figvam-focus-width, 2px)); }
+/* Optional native text colors leave normal ink and authored variants unchanged.
+   Pressed > Hover > Focused, matching pointer emphasis; selected ink remains authoritative. */
+.visual-node[data-control] > .visual-surface[data-state-text-colors~=Focused]:not([data-resolved-state-style]):not(:disabled):not([data-disabled]):not([data-design-state~=Disabled]):not([data-design-state~=Selected])[data-design-state~=Focused],
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface[data-state-text-colors~=Focused]:not([data-resolved-state-style]):not(:disabled):not([data-disabled]):not([data-design-state~=Disabled]):not([data-design-state~=Selected]):focus:not([data-runtime-state]) { color: var(--figvam-text-focused) !important; }
+.visual-node[data-control] > .visual-surface[data-state-text-colors~=Hover]:not([data-resolved-state-style]):not(:disabled):not([data-disabled]):not([data-design-state~=Disabled]):not([data-design-state~=Selected])[data-design-state~=Hover],
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface[data-state-text-colors~=Hover]:not([data-resolved-state-style]):not(:disabled):not([data-disabled]):not([data-design-state~=Disabled]):not([data-design-state~=Selected]):hover:not([data-runtime-state]) { color: var(--figvam-text-hover) !important; }
+.visual-node[data-control] > .visual-surface[data-state-text-colors~=Pressed]:not([data-resolved-state-style]):not(:disabled):not([data-disabled]):not([data-design-state~=Disabled]):not([data-design-state~=Selected])[data-design-state~=Pressed],
+:root:not([data-render-status]) .preview-screen .visual-node[data-control] > .visual-surface[data-state-text-colors~=Pressed]:not([data-resolved-state-style]):not(:disabled):not([data-disabled]):not([data-design-state~=Disabled]):not([data-design-state~=Selected]):active:not([data-runtime-state]) { color: var(--figvam-text-pressed) !important; }
 /* A projected border supplies the focus indication; suppress the browser outline. */
 .visual-node[data-control] > .visual-surface[data-focus-border-style][data-design-state~=Focused]:not([data-resolved-state-style]) { outline: none; }
 .visual-node[data-control] > .visual-surface:not([data-resolved-state-style])[data-invalid=true],

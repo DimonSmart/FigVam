@@ -126,7 +126,8 @@ public sealed class VisualNodeProfile : INodeProfile
             .. Typography(14, White),
             ("lineHeight", Number(1.25, 0.1, 10) with { DefaultValue = null }),
             .. Decoration(new(47, 87, 191), 0, Transparent, 6),
-            .. ControlState(new(47, 87, 191), new(40, 76, 168), new(33, 64, 143))
+            .. ControlState(new(47, 87, 191), new(40, 76, 168), new(33, 64, 143)),
+            .. NativeStateTextColors()
         ]),
         Kind("TextInput", NodeSemanticRole.TextInput, 220, 40, children: true, events: [PreviewEvent.Change, PreviewEvent.Submit], demoValue: true, properties:
         [
@@ -152,7 +153,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("placeholderColor", Color(Ink) with { DefaultValue = null }),
             ("lineHeight", Number(1.25, 0.1, 10) with { DefaultValue = null }),
             .. Decoration(White, 1, Outline, 6),
-            .. ControlState(Outline, focusByDefault: false)
+            .. ControlState(Outline, focusByDefault: false),
+            .. NativeStateTextColors()
         ]),
         Kind("Checkbox", NodeSemanticRole.Button, 180, 36, events: [PreviewEvent.Change], demoValue: true, properties:
         [
@@ -162,7 +164,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("indeterminate", Boolean(false)),
             .. Typography(14, Ink),
             .. Decoration(White, 1, Outline, 6),
-            .. ControlState(new(47, 87, 191))
+            .. ControlState(new(47, 87, 191)),
+            .. NativeStateTextColors()
         ]),
         Kind("RadioButton", NodeSemanticRole.Button, 180, 36, events: [PreviewEvent.Change], demoValue: true, properties:
         [
@@ -171,7 +174,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("checked", Boolean(false)),
             .. Typography(14, Ink),
             .. Decoration(White, 1, Outline, 18),
-            .. ControlState(new(47, 87, 191))
+            .. ControlState(new(47, 87, 191)),
+            .. NativeStateTextColors()
         ]),
         Kind("Switch", NodeSemanticRole.Button, 72, 36, events: [PreviewEvent.Change], demoValue: true, properties:
         [
@@ -179,7 +183,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("checked", Boolean(false)),
             .. Typography(14, Ink),
             .. Decoration(new(220, 224, 230), 1, Outline, 18),
-            .. ControlState(new(47, 87, 191))
+            .. ControlState(new(47, 87, 191)),
+            .. NativeStateTextColors()
         ]),
         Kind("Select", NodeSemanticRole.TextInput, 220, 40, events: [PreviewEvent.Change], demoValue: true, properties:
         [
@@ -614,6 +619,15 @@ public sealed class VisualNodeProfile : INodeProfile
             ("focusBorderStyle", new(NodePropertyType.StyleReference, StyleType: DesignStyleType.BorderStyle)
             { DiscoveryHint = "Focused BorderStyle; omitted fields inherit normal." })
         } : [])
+    ];
+
+    // Native label/editor colors are optional, just like the normal text color.
+    // Composite control visuals continue to use their existing template variants.
+    private static (string, NodePropertyDefinition)[] NativeStateTextColors() =>
+    [
+        ("hoverTextColor", Color(Ink) with { DefaultValue = null }),
+        ("pressedTextColor", Color(Ink) with { DefaultValue = null }),
+        ("focusTextColor", Color(Ink) with { DefaultValue = null })
     ];
 
     private const string ChoiceFormat = "Each option must use id=Label on its own line.";

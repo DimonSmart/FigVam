@@ -376,6 +376,17 @@ function appearance(surface: HTMLElement, property: Property, tokens: TokenMap, 
     if (rgba) style.setProperty(variable, rgba);
     else report(name, translate("Не удалось разрешить цветовой токен."));
   }
+  const stateTextColors = [];
+  for (const [state, name] of [['Hover', 'hoverTextColor'], ['Pressed', 'pressedTextColor'], ['Focused', 'focusTextColor']] as const) {
+    const raw = property(name);
+    if (!raw) continue;
+    const rgba = color(raw, tokens, theme);
+    if (rgba) {
+      style.setProperty('--figvam-text-' + state.toLowerCase(), rgba);
+      stateTextColors.push(state);
+    } else report(name, translate("Не удалось разрешить цветовой токен."));
+  }
+  if (stateTextColors.length) surface.dataset.stateTextColors = stateTextColors.join(' ');
   if (isInput(surface)) {
     for (const name of ['paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft'] as const) {
       const value = scalar(resolved(name));

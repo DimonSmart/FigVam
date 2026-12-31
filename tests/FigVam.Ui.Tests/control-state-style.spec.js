@@ -314,3 +314,86 @@ test('Native disabled colors and directional focus strokes render consistently i
   await page.locator('#undo').click();
   await expect.poll(async()=> (await readNode()).focusBorderStyle).toEqual({type:'style',styleId:focusStyles.Bottom});
 });
+
+test('Optional native text colors work in Design and Preview without replacing normal ink', async ({ server, page, request }) => {
+  test.setTimeout(60_000);
+  const documentId = id(), pageId = id(), screenId = id();
+  const headers = { Authorization: 'Bearer ' + bearer }, base = '/api/v1/documents/' + documentId;
+  async function post(url, data) {
+    const response = await request.post(url, { headers, data });
+    expect(response.ok(), await response.text()).toBeTruthy();
+    return response.json();
+  }
+  async function command(name, data) {
+    return post(base + '/commands/' + name, { commandId: id(), ...data });
+  }
+  await post('/api/v1/documents', { documentId, name: 'Native state text' });
+  await command('add-page', { pageId });
+  await command('add-screen', { pageId, screenId, dimensions: { width: 660, height: 420 } });
+  const ink = [30, 40, 50], hover = [65, 80, 95], pressed = [100, 120, 140], focused = [130, 150, 170];
+  const hoverToken = id();
+  await command('add-token', { tokenId: hoverToken, name: 'Hover ink', type: 0,
+    values: { Light: { expression: 'literal', value: rgba(hover) }, Dark: { expression: 'literal', value: rgba([200, 210, 220]) } } });
+  const colors = { textColor: rgba(ink), hoverTextColor: { type: 'token', tokenId: hoverToken },
+    pressedTextColor: rgba(pressed), focusTextColor: rgba(focused) };
+  const cases = ['Default', 'Hover', 'Pressed', 'Focused', 'Disabled'].map(state => ({ id: id(), state }));
+  const plain = id(), disabled = id(), input = id();
+  for (const [i, c] of cases.entries())
+    await command('add-node', { nodeId: c.id, parentId: screenId, kind: 'Button', properties: {
+      x: n(20), y: n(20 + i * 70), width: n(220), height: n(50), text: s(c.state),
+      designState: { type: 'enum', value: c.state }, ...colors } });
+  for (const [nodeId, properties] of [
+    [plain, { y: n(20), textColor: rgba(ink), text: s('Legacy') }],
+    [disabled, { y: n(90), text: s('Disabled'), enabled: b(false), ...colors }]
+  ])
+    await command('add-node', { nodeId, parentId: screenId, kind: 'Button', properties: { x: n(280), width: n(220), height: n(50), ...properties } });
+  await command('add-node', { nodeId: input, parentId: screenId, kind: 'TextInput', properties: {
+    x: n(280), y: n(160), width: n(220), height: n(50), value: s('Text'), ...colors } });
+
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await page.goto('/documents/' + documentId);
+  await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await page.locator('#screens .screen-select[data-screen-id="' + screenId + '"]').click();
+  const mcp = await openMcp(page, server, 90_000);
+  const schema = await mcp.call('get_node_schema', { kind: 'Button', detail: 'compact',
+    properties: ['hoverTextColor', 'pressedTextColor', 'focusTextColor'] });
+  const discovered = JSON.stringify(schema.structuredContent);
+  for (const name of ['hoverTextColor', 'pressedTextColor', 'focusTextColor']) expect(discovered).toContain(name);
+  const updated = await mcp.call('set_node_properties', { nodeId: cases[0].id, properties: {
+    hoverTextColor: { tokenId: hoverToken }, pressedTextColor: '#64788C', focusTextColor: '#8296AA' } });
+  expect(updated.structuredContent.revision).toBeGreaterThan(0);
+  await page.reload();
+  await page.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
+  await page.getByRole('button', { name: 'Продолжить', exact: true }).click();
+  await page.locator('#screens .screen-select[data-screen-id="' + screenId + '"]').click();
+  const surface = (root, nodeId) => root.locator('[data-visual-node="' + nodeId + '"] > .visual-surface');
+  const design = page.locator('#screen-boundary');
+  for (const [i, c] of cases.entries())
+    await expect(surface(design, c.id)).toHaveCSS('color', css([ink, hover, pressed, focused, ink][i]));
+
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const preview = page.locator('#preview-viewport');
+  const target = surface(preview, cases[0].id);
+  await expect(target).toHaveCSS('color', css(ink));
+  await target.hover();
+  await expect(target).toHaveCSS('color', css(hover));
+  await page.mouse.down();
+  await expect(target).toHaveCSS('color', css(pressed));
+  await page.mouse.up();
+  await page.mouse.move(1, 1);
+  await target.focus();
+  await expect(target).toHaveCSS('color', css(focused));
+  await target.evaluate(el => el.blur());
+  await expect(target).toHaveCSS('color', css(ink));
+  await surface(preview, plain).hover();
+  await expect(surface(preview, plain)).toHaveCSS('color', css(ink));
+  await expect(surface(preview, disabled)).toBeDisabled();
+  await expect(surface(preview, disabled)).toHaveCSS('color', css(ink));
+  await surface(preview, input).focus();
+  await page.mouse.move(1, 1);
+  await expect(surface(preview, input)).toHaveCSS('color', css(focused));
+  await page.locator('#preview-theme button[data-theme=Dark]').click();
+  await target.hover();
+  await expect(target).toHaveCSS('color', css([200, 210, 220]));
+});
