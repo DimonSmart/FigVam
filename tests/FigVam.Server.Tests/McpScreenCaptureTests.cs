@@ -54,6 +54,18 @@ public sealed class McpScreenCaptureTests
     }
 
     [Fact]
+    public async Task CaptureBrowserDisablesLcdSubpixelTextAntialiasing()
+    {
+        await using var renderer = new PlaywrightPreviewBrowser(NullLogger<PlaywrightPreviewBrowser>.Instance);
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var browser = await renderer.GetBrowserAsync(cancellation.Token);
+        var cdp = await browser.NewBrowserCDPSessionAsync();
+        var commandLine = await cdp.SendAsync("Browser.getBrowserCommandLine").WaitAsync(cancellation.Token);
+        Assert.NotNull(commandLine);
+        Assert.Contains(commandLine.Value.GetProperty("arguments").EnumerateArray(), argument => argument.GetString() == "--disable-lcd-text");
+    }
+
+    [Fact]
     public async Task BrowserIsReusedAndRecreatedAfterDisconnect()
     {
         await using var renderer = new PlaywrightPreviewBrowser(NullLogger<PlaywrightPreviewBrowser>.Instance);

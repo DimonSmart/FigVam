@@ -37,6 +37,8 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
                 browser = await playwright.Chromium.LaunchAsync(new()
                 {
                     Headless = true,
+                    // PNG capture must not encode the display's RGB/BGR subpixel order.
+                    Args = ["--disable-lcd-text"],
                     Timeout = 15000,
                     ChromiumSandbox = true
                 });
