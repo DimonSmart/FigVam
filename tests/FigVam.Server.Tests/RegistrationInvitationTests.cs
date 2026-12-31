@@ -4,6 +4,9 @@ using System.Security.Claims;
 using System.Text.Json;
 using FigVam.Server.Authentication;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Configuration;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.DataProtection;
@@ -105,6 +108,195 @@ public sealed class RegistrationInvitationTests
         using var response=await browser.Get("/api/auth/google-callback");
         Assert.Equal(HttpStatusCode.Redirect,response.StatusCode);
         return response.Headers.Location!.OriginalString;
+    }
+
+    private sealed class CapturedEmail : IIdentityEmailSender
+    {
+        public bool IsConfigured => true;
+        public List<(string Recipient, string Link)> Messages { get; } = [];
+        public Task SendAsync(string recipient, string subject, string verificationUrl)
+        {
+            Messages.Add((recipient, verificationUrl));
+            return Task.CompletedTask;
+        }
+    }
+
+    [Fact]
+    public async Task AccountLoginMethodsAndEmailChangesPreserveIdentityAndRevokeOldSessions()
+    {
+        var storage = Path.Combine(Path.GetTempPath(), "figvam-account-" + Guid.NewGuid().ToString("N"));
+        var sender = new CapturedEmail();
+        Directory.CreateDirectory(storage);
+        try
+        {
+            // Real Identity, Kestrel, SQLite and DataProtection; only Google's
+            // proof and outgoing mail delivery are supplied by test fixtures.
+            var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+                { EnvironmentName = "Development", ContentRootPath = storage });
+            builder.Configuration.AddInMemoryCollection(Settings(storage, seed: false)
+                .ToDictionary(p => p.Key.Replace("__", ":"), p => (string?)p.Value));
+            builder.Configuration["Authentication:PublicOrigin"] = "https://figvam.example.invalid";
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+            IdentityBrowserAuthentication.Configure(builder);
+            builder.Services.AddSingleton<IIdentityEmailSender>(sender);
+            await using var app = builder.Build();
+            app.UseAuthentication();
+            app.UseIdentityCsrf();
+            app.UseAuthorization();
+            app.MapIdentityAuth();
+            await app.InitializeIdentityAsync();
+            await app.StartAsync();
+            var origin = new Uri(app.Urls.Single());
+            using var provider = TicketServices(storage);
+            using var google = new Browser(origin);
+            using var secondGoogle = new Browser(origin);
+            using var local = new Browser(origin);
+            using var anonymous = new Browser(origin);
+            const string originalEmail = "bootstrap@example.invalid";
+            const string changedEmail = "changed@example.invalid";
+            const string initialPassword = "InitialPass123!";
+            const string newPassword = "ChangedPass123!";
+            Assert.Equal("/", await Callback(google, provider, await Challenge(google, provider), originalEmail, "bootstrap-key", "Owner"));
+            var id = (await google.Session()).GetProperty("actorId").GetString();
+            Assert.Equal("/", await Callback(secondGoogle, provider, await Challenge(secondGoogle, provider), originalEmail, "bootstrap-key"));
+            var config = await Account(google);
+            Assert.True(config.GetProperty("googleLinked").GetBoolean());
+            Assert.False(config.GetProperty("hasPassword").GetBoolean());
+            Assert.True(config.GetProperty("emailConfirmed").GetBoolean());
+            using (var result = await google.Post("/api/auth/unlink-google", new { currentPassword = initialPassword }))
+                Assert.Equal(HttpStatusCode.Conflict, result.StatusCode);
+            using (var result = await google.Post("/api/auth/change-password", new { currentPassword = (string?)null, newPassword = initialPassword }))
+                result.EnsureSuccessStatusCode();
+            Assert.False((await secondGoogle.Session()).GetProperty("authenticated").GetBoolean());
+            Assert.Equal(id, (await google.Session()).GetProperty("actorId").GetString());
+            await PasswordLogin(local, originalEmail, initialPassword);
+            Assert.Equal(id, (await local.Session()).GetProperty("actorId").GetString());
+
+            using (var result = await google.Post("/api/auth/request-email-change", new { newEmail = changedEmail }))
+                result.EnsureSuccessStatusCode();
+            var emailMessage = Assert.Single(sender.Messages);
+            Assert.Equal(changedEmail, emailMessage.Recipient);
+            Assert.Equal(originalEmail, (await Account(google)).GetProperty("email").GetString());
+            Assert.Equal("/?email_changed=true", await Follow(anonymous, emailMessage.Link));
+            Assert.False((await google.Session()).GetProperty("authenticated").GetBoolean());
+            Assert.False((await local.Session()).GetProperty("authenticated").GetBoolean());
+            await PasswordLogin(local, originalEmail, initialPassword, HttpStatusCode.Unauthorized);
+            await PasswordLogin(local, changedEmail, initialPassword);
+            Assert.Equal(id, (await local.Session()).GetProperty("actorId").GetString());
+            Assert.Equal("/", await Callback(google, provider, await Challenge(google, provider), originalEmail, "bootstrap-key"));
+            Assert.Equal(changedEmail, (await Account(google)).GetProperty("email").GetString());
+            Assert.Equal(id, (await google.Session()).GetProperty("actorId").GetString());
+            using (var replay = await anonymous.Get(new Uri(emailMessage.Link).PathAndQuery))
+                Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+
+            using (var wrong = await local.Post("/api/auth/change-password", new { currentPassword = "wrong", newPassword }))
+                Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
+            using (var changed = await local.Post("/api/auth/change-password", new { currentPassword = initialPassword, newPassword }))
+                changed.EnsureSuccessStatusCode();
+            Assert.False((await google.Session()).GetProperty("authenticated").GetBoolean());
+            Assert.Equal(id, (await local.Session()).GetProperty("actorId").GetString());
+            using (var unlink = await local.Post("/api/auth/unlink-google", new { currentPassword = newPassword }))
+                unlink.EnsureSuccessStatusCode();
+            Assert.False((await Account(local)).GetProperty("googleLinked").GetBoolean());
+            using (var denied = await local.Post("/api/auth/remove-password", new { currentPassword = newPassword }))
+                Assert.Equal(HttpStatusCode.Conflict, denied.StatusCode);
+            Assert.Equal("/?auth_error=invitation_required", await Callback(anonymous, provider, await Challenge(anonymous, provider), originalEmail, "bootstrap-key"));
+            Assert.Equal("/?auth_error=access_denied", await Callback(anonymous, provider, await Challenge(anonymous, provider), changedEmail, "new-google-key"));
+            using (var missingCsrf = await local.Send(HttpMethod.Post, "/api/auth/link-google"))
+                Assert.Equal(HttpStatusCode.BadRequest, missingCsrf.StatusCode);
+            using var challenge = await local.Post("/api/auth/link-google", new { });
+            Assert.Equal(HttpStatusCode.Redirect, challenge.StatusCode);
+            var state = QueryHelpers.ParseQuery(challenge.Headers.Location!.Query)["state"].ToString();
+            var properties = provider.GetRequiredService<IOptionsMonitor<GoogleOptions>>().Get(GoogleDefaults.AuthenticationScheme).StateDataFormat.Unprotect(state)!;
+            Assert.Equal("/?account_status=google_link_failed", await Callback(anonymous, provider, properties, changedEmail, "new-google-key"));
+            Assert.Equal("/?account_status=google_linked", await Callback(local, provider, properties, changedEmail, "new-google-key"));
+            Assert.Equal("/", await Callback(google, provider, await Challenge(google, provider), changedEmail, "new-google-key"));
+            Assert.Equal(id, (await google.Session()).GetProperty("actorId").GetString());
+
+            using (var removed = await local.Post("/api/auth/remove-password", new { currentPassword = newPassword }))
+                removed.EnsureSuccessStatusCode();
+            Assert.False((await Account(local)).GetProperty("hasPassword").GetBoolean());
+            Assert.False((await google.Session()).GetProperty("authenticated").GetBoolean());
+            using (var cannotUnlink = await local.Post("/api/auth/unlink-google", new { currentPassword = newPassword }))
+                Assert.Equal(HttpStatusCode.Conflict, cannotUnlink.StatusCode);
+
+            var count = sender.Messages.Count;
+            using (var unknown = await anonymous.Post("/api/auth/request-password-reset", new { email = "unknown@example.invalid" }))
+                unknown.EnsureSuccessStatusCode();
+            Assert.Equal(count, sender.Messages.Count);
+            using (var recovery = await anonymous.Post("/api/auth/request-password-reset", new { email = changedEmail }))
+                recovery.EnsureSuccessStatusCode();
+            var resetMessage = Assert.Single(sender.Messages.Skip(count));
+            Assert.Equal(changedEmail, resetMessage.Recipient);
+            var reset = QueryHelpers.ParseQuery("?" + new Uri(resetMessage.Link).Fragment.TrimStart('#'));
+            Assert.Equal("", new Uri(resetMessage.Link).Query);
+            var request = new { userId = reset["resetUser"].ToString(), token = reset["resetToken"].ToString(), newPassword = "RecoveryPass123!" };
+            using (var noCsrf = await anonymous.Send(HttpMethod.Post, "/api/auth/reset-password", request))
+                Assert.Equal(HttpStatusCode.BadRequest, noCsrf.StatusCode);
+            using (var recovered = await anonymous.Post("/api/auth/reset-password", request))
+                recovered.EnsureSuccessStatusCode();
+            using (var replay = await anonymous.Post("/api/auth/reset-password", request))
+                Assert.Equal(HttpStatusCode.BadRequest, replay.StatusCode);
+            Assert.False((await local.Session()).GetProperty("authenticated").GetBoolean());
+            await PasswordLogin(local, changedEmail, newPassword, HttpStatusCode.Unauthorized);
+            await PasswordLogin(local, changedEmail, "RecoveryPass123!");
+            Assert.Equal(id, (await local.Session()).GetProperty("actorId").GetString());
+
+            // A new local invitation requires verified email even when the
+            // legacy RequireConfirmedEmail option is false.
+            CreatedInvitation invite;
+            await using (var scope = app.Services.CreateAsyncScope())
+                invite = await scope.ServiceProvider.GetRequiredService<RegistrationInvitations>()
+                    .CreateAsync(id!, "invited@example.invalid", 24, CancellationToken.None);
+            using var invited = new Browser(origin);
+            using (var invalid = await invited.Post("/api/auth/register-password", new { code = invite.Code, email = "wrong@example.invalid", name = "Invitee", password = initialPassword }))
+                Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            using (var weak = await invited.Post("/api/auth/register-password", new { code = invite.Code, email = "invited@example.invalid", name = "Invitee", password = "weak" }))
+                Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
+            using (var registered = await invited.Post("/api/auth/register-password", new { code = invite.Code, email = "invited@example.invalid", name = "Invitee", password = initialPassword }))
+                registered.EnsureSuccessStatusCode();
+            await PasswordLogin(invited, "invited@example.invalid", initialPassword, HttpStatusCode.Unauthorized);
+            Assert.Equal("/?email_confirmed=true", await Follow(invited, sender.Messages.Last().Link));
+            await PasswordLogin(invited, "invited@example.invalid", initialPassword);
+            Assert.NotEqual(id, (await invited.Session()).GetProperty("actorId").GetString());
+            Assert.True((await Account(invited)).GetProperty("emailConfirmed").GetBoolean());
+            using (var reused = await anonymous.Post("/api/auth/register-password", new { code = invite.Code, email = "invited@example.invalid", name = "Invitee", password = initialPassword }))
+                Assert.Equal(HttpStatusCode.BadRequest, reused.StatusCode);
+            string legacyId;
+            await using (var scope = app.Services.CreateAsyncScope())
+            {
+                var users = scope.ServiceProvider.GetRequiredService<UserManager<FigVamIdentityUser>>();
+                var legacy = new FigVamIdentityUser { Id = Guid.NewGuid().ToString("N"),
+                    UserName = "legacy@example.invalid", Email = "legacy@example.invalid" };
+                Assert.True((await users.CreateAsync(legacy)).Succeeded);
+                legacyId = legacy.Id;
+            }
+            using var legacyBrowser = new Browser(origin);
+            Assert.Equal("/", await Callback(legacyBrowser, provider, await Challenge(legacyBrowser, provider),
+                "legacy@example.invalid", "legacy-google-key"));
+            Assert.Equal(legacyId, (await legacyBrowser.Session()).GetProperty("actorId").GetString());
+            Assert.True((await Account(legacyBrowser)).GetProperty("emailConfirmed").GetBoolean());
+            await app.StopAsync();
+        }
+        finally { if (Directory.Exists(storage)) Directory.Delete(storage, true); }
+
+        static async Task<JsonElement> Account(Browser browser)
+        {
+            using var response = await browser.Get("/api/auth/account");
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonElement>();
+        }
+        static async Task PasswordLogin(Browser browser, string email, string password, HttpStatusCode expected = HttpStatusCode.OK)
+        {
+            using var login = await browser.Post("/api/auth/password-login", new { userName = email, password });
+            Assert.Equal(expected, login.StatusCode);
+        }
+        static async Task<string> Follow(Browser browser, string link)
+        {
+            using var response = await browser.Get(new Uri(link).PathAndQuery);
+            Assert.Equal(HttpStatusCode.Redirect, response.StatusCode);
+            return response.Headers.Location!.OriginalString;
+        }
     }
 
     [Fact]
@@ -369,7 +561,7 @@ public sealed class RegistrationInvitationTests
                 using var command=legacy.CreateCommand();
                 // Simulate the prior database version: its existing Identity tables
                 // and user remain, but there is no invitation table yet.
-                command.CommandText="DROP TABLE RegistrationInvitations; ALTER TABLE AspNetUsers DROP COLUMN About";
+                command.CommandText="DROP TABLE RegistrationInvitations; ALTER TABLE AspNetUsers DROP COLUMN About; ALTER TABLE AspNetUsers DROP COLUMN RequiresEmailConfirmation";
                 await command.ExecuteNonQueryAsync();
             }
             await using(var server=new ServerProcess(Settings(legacyStorage,seed:false)))

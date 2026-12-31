@@ -350,6 +350,7 @@ test('quota status bar updates to read-only and maintenance restores usage', asy
 
 test('profile is editable without a document and admin usage shows charged storage',async({page})=>{
   const profile={email:'admin@example.test',name:'Initial Name',about:null};
+  await page.route('**/api/auth/account',route=>route.fulfill({json:{email:profile.email,emailConfirmed:true,googleLinked:true,googleEnabled:true,passwordEnabled:true,csrfToken:'test-csrf'}}));
   await page.route('**/api/auth/config',route=>route.fulfill({json:{mode:'google'}}));
   await page.route('**/api/auth/session',route=>route.fulfill({json:{authenticated:true,csrfToken:'test-csrf',actorId:'google:admin',email:profile.email,name:profile.name,admin:true}}));
   await page.route('**/api/v1/documents?*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
