@@ -75,3 +75,51 @@ test('Composite Button has one functional surface in Design and Preview', async 
   expect(read.ok()).toBeTruthy();
   expect((await read.json()).revision).toBe(pinned);
 });
+
+test('Text-only Button follows main and cross alignment in Design and Preview', async ({page,request}) => {
+  const documentId=randomUUID(),pageId=randomUUID(),screenId=randomUUID();
+  const base='/api/v1/documents/'+documentId,headers={Authorization:'Bearer '+bearer};
+  async function post(path,data) {
+    const r=await request.post(path,{headers,data});expect(r.ok(),await r.text()).toBeTruthy();return r.json();
+  }
+  await post('/api/v1/documents',{documentId,name:'Text button alignment'});
+  await post(base+'/commands/add-page',{commandId:randomUUID(),pageId});
+  await post(base+'/commands/add-screen',{commandId:randomUUID(),pageId,screenId,dimensions:{width:800,height:500}});
+  const cases=[
+    {main:'Start',cross:'Center',flow:'Horizontal',horizontal:'Start',vertical:'Center'},
+    {main:'End',cross:'Center',flow:'Horizontal',horizontal:'End',vertical:'Center'},
+    {main:'Start',cross:'End',flow:'Vertical',horizontal:'End',vertical:'Start'},
+    {main:'Center',cross:'Center',flow:'Horizontal',horizontal:'Center',vertical:'Center'}
+  ].map(c=>({...c,id:randomUUID()}));
+  for (const [i,c] of cases.entries()) {
+    await post(base+'/commands/add-node',{commandId:randomUUID(),nodeId:c.id,parentId:screenId,kind:'Button',
+      properties:{text:s('Label'),x:n(24),y:n(20+i*100),width:n(200),height:n(80),layout:e(c.flow),
+        mainAlignment:e(c.main),crossAlignment:e(c.cross)}});
+  }
+  await page.setViewportSize({width:1500,height:1000});
+  await page.goto('/documents/'+documentId);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await page.locator('#screens .screen-select[data-screen-id="'+screenId+'"]').click();
+  async function assertAlignment(root) {
+    for(const c of cases) {
+      const button=root.locator(visual(c.id)+' > button.visual-surface');
+      await expect(button).toHaveText('Label');
+      const offsets=await button.evaluate(el=>{
+        const r=document.createRange();r.selectNodeContents(el);
+        const b=el.getBoundingClientRect(),t=r.getBoundingClientRect();
+        return {left:t.left-b.left,right:b.right-t.right,top:t.top-b.top,bottom:b.bottom-t.bottom};
+      });
+      const check=(a,b,align)=>{
+        if(align==='Start') expect(a).toBeLessThan(b/2);
+        else if(align==='End') expect(b).toBeLessThan(a/2);
+        else expect(Math.abs(a-b)).toBeLessThan(4);
+      };
+      check(offsets.left,offsets.right,c.horizontal);
+      check(offsets.top,offsets.bottom,c.vertical);
+    }
+  }
+  await assertAlignment(page.locator('#screen-boundary'));
+  await page.getByRole('button',{name:'Preview',exact:true}).click();
+  await assertAlignment(page.locator('#preview-viewport'));
+});
