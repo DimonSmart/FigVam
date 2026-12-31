@@ -283,8 +283,10 @@ public sealed class AtomicNodeCommandTests : IDisposable
         }
     }
 
-    [Fact]
-    public async Task TemplatePageIsSharedWithTabHeaderAndSurvivesJournalReplayAndUndo()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TemplatePageIsSharedWithTabHeaderAndSurvivesJournalReplayAndUndo(bool batched)
     {
         var journal = Journal();
         var handler = await Initialize(journal);
@@ -298,10 +300,15 @@ public sealed class AtomicNodeCommandTests : IDisposable
         var before = (await Journal().ReadAsync(documentId))!.Document;
         var original = Assert.Single(before.Pages, p => p.Name == "Control Templates");
         var tab = new AddNodeCommand(documentId, Guid.NewGuid(), screenId, Guid.NewGuid(), "TabControl");
-        var added = await handler.HandleAsync(tab, owner);
+        async Task<CommandResult> AddTab() => batched
+            ? await executor.ExecuteAsync(documentId, tab.CommandId, revision + 1, owner,
+                async scope => new BatchExecution((await scope.Handler.HandleAsync(tab with { CommandId = Guid.NewGuid() }, owner)).Code,
+                    new(BatchResultKind.CommandSequence)))
+            : await handler.HandleAsync(tab, owner);
+        var added = await AddTab();
         Assert.True(added.Accepted, added.Code);
-        Assert.Equal(tab.NodeId, added.NodeId);
-        Assert.Equal(added, await handler.HandleAsync(tab, owner));
+        if (!batched) Assert.Equal(tab.NodeId, added.NodeId);
+        Assert.Equal(added, await AddTab());
         var after = (await Journal().ReadAsync(documentId))!.Document;
         var shared = Assert.Single(after.Pages, p => p.Name == "Control Templates");
         Assert.Equal(original.Id, shared.Id);
