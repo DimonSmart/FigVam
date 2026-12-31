@@ -848,6 +848,19 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
       } else {
         surface.textContent = label;
         if (!surface.textContent) surface.setAttribute('aria-label', node.name || translate("Кнопка"));
+        // A text-only Button has one intrinsic content item. Honor the same
+        // flow axes as its structural content without changing legacy centered
+        // native controls or introducing another interactive/visual node.
+        if (node.kind === 'Button') {
+          const flow = value('layout'), main = value('mainAlignment'), cross = value('crossAlignment');
+          if ((flow === 'Horizontal' || flow === 'Vertical') && (main !== 'Center' || cross !== 'Center')) {
+            button.style.display = 'flex';
+            button.style.flexDirection = flow === 'Vertical' ? 'column' : 'row';
+            button.style.justifyContent = main === 'Start' || main === 'SpaceBetween' ? 'flex-start' :
+              main === 'End' ? 'flex-end' : 'center';
+            button.style.alignItems = cross === 'Start' ? 'flex-start' : cross === 'End' ? 'flex-end' : 'center';
+          }
+        }
       }
     } else if (role === 'TextInput') {
       const input = value('multiline') ? document.createElement('textarea') : document.createElement('input');
