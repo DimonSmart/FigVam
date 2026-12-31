@@ -1,0 +1,89 @@
+name: Bootstrap local rendering verification
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize]
+permissions:
+  contents: read
+jobs:
+  compare:
+    if: github.head_ref == 'experiment/bootstrap-local-verification'
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: experiment
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f0271678355300285fcf31fe17ca2ac15cfa7f6
+          path: baseline
+      - uses: actions/checkout@v4
+        with:
+          ref: 1a45cb131f76b72d46dfd28b1fe99c9b7297388d
+          path: patched
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: experiment/global.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure npm 11
+        run: npm install --global npm@11
+      - name: Download exact Bootstrap CSS
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force "$env:RUNNER_TEMP/bootstrap-fixture" | Out-Null
+          Push-Location "$env:RUNNER_TEMP/bootstrap-fixture"
+          npm pack bootstrap@5.3.9
+          tar -xf bootstrap-5.3.9.tgz package/dist/css/bootstrap.min.css
+          "FIGVAM_BOOTSTRAP_CSS=$env:RUNNER_TEMP/bootstrap-fixture/package/dist/css/bootstrap.min.css" >> $env:GITHUB_ENV
+          Pop-Location
+      - name: Build and verify baseline
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Copy-Item experiment/tests/FigVam.Ui.Tests/bootstrap-local-experiment.spec.js baseline/tests/FigVam.Ui.Tests/
+          New-Item -ItemType Directory -Force baseline/tests/FigVam.Ui.Tests/fixtures | Out-Null
+          Copy-Item experiment/tests/FigVam.Ui.Tests/fixtures/bootstrap-font.json baseline/tests/FigVam.Ui.Tests/fixtures/
+          Push-Location baseline
+          dotnet restore src/FigVam.Server/FigVam.Server.csproj --locked-mode
+          dotnet build src/FigVam.Server/FigVam.Server.csproj --no-restore
+          pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
+          Push-Location tests/FigVam.Ui.Tests
+          npm ci
+          npx playwright install chromium
+          $env:FIGVAM_KIT_VARIANT = 'baseline'
+          npx playwright test bootstrap-local-experiment.spec.js --trace retain-on-failure --output=test-results/bootstrap
+          Pop-Location
+          Pop-Location
+      - name: Build and verify patched
+        if: always()
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          Copy-Item experiment/tests/FigVam.Ui.Tests/bootstrap-local-experiment.spec.js patched/tests/FigVam.Ui.Tests/
+          New-Item -ItemType Directory -Force patched/tests/FigVam.Ui.Tests/fixtures | Out-Null
+          Copy-Item experiment/tests/FigVam.Ui.Tests/fixtures/bootstrap-font.json patched/tests/FigVam.Ui.Tests/fixtures/
+          Push-Location patched
+          dotnet restore src/FigVam.Server/FigVam.Server.csproj --locked-mode
+          dotnet build src/FigVam.Server/FigVam.Server.csproj --no-restore
+          pwsh src/FigVam.Server/bin/Debug/net10.0/playwright.ps1 install chromium
+          Push-Location tests/FigVam.Ui.Tests
+          npm ci
+          npx playwright install chromium
+          $env:FIGVAM_KIT_VARIANT = 'patched'
+          npx playwright test bootstrap-local-experiment.spec.js --trace retain-on-failure --output=test-results/bootstrap
+          Pop-Location
+          Pop-Location
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bootstrap-local-comparison
+          path: |
+            baseline/tests/FigVam.Ui.Tests/test-results/bootstrap/
+            patched/tests/FigVam.Ui.Tests/test-results/bootstrap/
+          retention-days: 7
