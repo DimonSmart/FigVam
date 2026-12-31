@@ -138,9 +138,11 @@ public sealed class DocumentBatchScope : IStagedDocumentCommandExecutionContext,
             throw new InvalidOperationException("Batch command identity mismatch.");
         if (change.Result.Accepted)
         {
+            // A structural command may describe its change with a patch. Staging
+            // keeps only the resulting state; the outer batch journals one final patch.
             if (change.State is not { } next || next.Document.Id != documentId || next.Revision != checked(State.Revision + 1) ||
                 change.Result.Revision != next.Revision || change.Version is not null || change.AssetContent is not null ||
-                change.Event is null or DocumentDeleted or VersionSaved or VersionRestored or HistoryCompensated or BatchApplied)
+                change.Event is null or DocumentDeleted or VersionSaved or VersionRestored or HistoryCompensated)
                 throw new InvalidOperationException("Unsupported batch command change.");
             State = next;
         }

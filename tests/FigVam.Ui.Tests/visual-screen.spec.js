@@ -121,6 +121,8 @@ async function expectLayout(page, selector, layout) {
 }
 
 test('the inspector and Design/Preview share themed spacing without changing the document', async ({ page, request }) => {
+  // This scenario reopens the editor repeatedly to verify both independent themes.
+  test.setTimeout(60_000);
   const { documentId, screen, frame, stack, input, hidden, command, read } = await seed(request);
   const tokenId = randomUUID(), aliasId = randomUUID();
   const spacing = value => ({ expression: 'literal', value: { type: 'spacing', value } });
