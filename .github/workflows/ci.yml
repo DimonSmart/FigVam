@@ -783,6 +783,7 @@ jobs:
           fi
           if [ ! -e .env ]; then install -m 600 /dev/null .env; fi
           compose=(docker compose --env-file github.env --env-file dashboard.env --env-file .env -f "$release/docker-compose.yaml" -p figvam)
+          if [ -f server.override.yml ]; then compose+=(-f server.override.yml); fi
           "${compose[@]}" config -q
           "${compose[@]}" up -d --no-build
           for attempt in $(seq 1 36); do
