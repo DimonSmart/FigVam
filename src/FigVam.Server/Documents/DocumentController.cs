@@ -17,13 +17,18 @@ public sealed class DocumentController(IDocumentAccessService access, IDocumentL
     /// <summary>List documents accessible to the authenticated actor, ordered by document ID.</summary>
     [HttpGet, ProducesResponseType<DocumentListResponse>(200)]
     [EndpointSummary("List accessible documents")]
-    [EndpointDescription("Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total charged to the stable storage owner, independently of pagination.")]
+    [EndpointDescription("Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total charged to the stable storage owner, independently of pagination. Pass folder=/ for the root or a slash-separated folder name for direct children; first page includes immediate folder names. Search matches full document names across all folders.")]
     public async Task<ActionResult<DocumentListResponse>> List(
         [FromQuery, System.ComponentModel.DataAnnotations.Range(1, 100)] int limit = 50,
-        [FromQuery] Guid? cursor = null, [FromQuery] bool includeStorageUsage = false, CancellationToken cancellationToken = default)
+        [FromQuery] Guid? cursor = null, [FromQuery] bool includeStorageUsage = false,
+        [FromQuery, System.ComponentModel.DataAnnotations.StringLength(256)] string? folder = null,
+        [FromQuery, System.ComponentModel.DataAnnotations.StringLength(256)] string? search = null,
+        CancellationToken cancellationToken = default)
     {
         if (cursor == Guid.Empty) return BadRequest(ApiErrors.Create(400, "INVALID_CURSOR"));
-        var result = await documents.ListAsync(User.GetDocumentActor(), limit, cursor, cancellationToken, includeStorageUsage);
+        if (folder is not null && folder != "/" && folder.Split('/').Any(string.IsNullOrWhiteSpace))
+            return BadRequest(ApiErrors.Create(400, "INVALID_FOLDER"));
+        var result = await documents.ListAsync(User.GetDocumentActor(), limit, cursor, cancellationToken, includeStorageUsage, folder, search);
         return Ok(includeStorageUsage ? result with { UserQuotaBytes = quota.Bytes } : result);
     }
     [HttpGet("storage-usage"), ProducesResponseType<DocumentStorageUsage>(200)]

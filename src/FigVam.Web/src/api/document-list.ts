@@ -18,6 +18,7 @@ export type DocumentListItem = Pick<WireDocumentListItem, 'documentId' | 'name' 
 
 export type DocumentListResponse = Pick<WireDocumentListResponse, 'nextCursor'> & {
   items: DocumentListItem[];
+  folders: string[];
   ownedStorageBytes: number | null;
   userQuotaBytes: number | null;
 };
@@ -80,6 +81,7 @@ export function parseDocumentList(value: unknown): DocumentListResponse {
         compatibilityIssue: optionalString(item.compatibilityIssue),
       };
     }),
+    folders: Array.isArray(response.folders) ? response.folders.map(string) : [],
     ...parseUserStorageUsage(response),
     nextCursor: optionalString(response.nextCursor),
   };

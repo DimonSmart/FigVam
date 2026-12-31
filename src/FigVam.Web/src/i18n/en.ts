@@ -1,5 +1,11 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Папки документов": "Document folders",
+  "Поиск документов": "Search documents",
+  "Переименовать / переместить": "Rename / move",
+  "Разделяйте папки символом /. Удалите путь, чтобы вернуть документ в корень.": "Separate folders with /. Remove the path to return the document to the root.",
+  "Полное имя документа": "Full document name",
+  "Укажите непустые части имени через /.": "Enter nonempty name segments separated by /.",
   "Google": "Google",
   "Способы входа": "Sign-in methods",
   "Google подключён.": "Google is connected.",

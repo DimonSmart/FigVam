@@ -18,7 +18,7 @@ interface Options {
   replaceCatalogRoute(): void;
   transition(id:string|null): void;
   showCatalog(): void;
-  publishCatalog(items:DocumentListItem[],index:number,canGoBack:boolean,canGoForward:boolean,ownedStorageBytes:number|null,userQuotaBytes:number|null):void;
+  publishCatalog(items:DocumentListItem[],folders:string[],index:number,canGoBack:boolean,canGoForward:boolean,ownedStorageBytes:number|null,userQuotaBytes:number|null):void;
   prepareDocument(name:string,role:ReturnType<ReturnType<typeof createDocumentShellModel>['getSnapshot']>['role']):void;
   readPages(signal:AbortSignal):Promise<true | undefined>;
   showDocument():void;
@@ -36,8 +36,8 @@ export function createWorkspaceNavigation(o:Options){
     await o.run(()=>loadList(index,cursor),async(signal,current)=>{
       const result=await o.catalog.read(o.request,index,cursor,o.pageSize,signal,current);
       if(!result)return;
-      o.publishCatalog(result.items,index,o.catalog.canGoBack,o.catalog.canGoForward,result.ownedStorageBytes,result.userQuotaBytes);
-      o.message(result.items.length ? translate("Документов на странице: {0}",result.items.length) : translate("Доступных документов нет. Создайте документ или запросите права у владельца."));
+      o.publishCatalog(result.items,result.folders,index,o.catalog.canGoBack,o.catalog.canGoForward,result.ownedStorageBytes,result.userQuotaBytes);
+      o.message(result.items.length || result.folders.length ? translate("Документов на странице: {0}",result.items.length) : translate("Доступных документов нет. Создайте документ или запросите права у владельца."));
     });
   }
   async function openDocument(id:string):Promise<void>{

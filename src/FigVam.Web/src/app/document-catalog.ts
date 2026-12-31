@@ -10,8 +10,15 @@ export function createDocumentCatalog() {
   let pageIndex = 0;
   let nextCursor: Cursor = null;
   let loadVersion = 0;
+  let folder = '';
+  let search = '';
+  function resetPaging() { cursors = [null]; pageIndex = 0; nextCursor = null; loadVersion++; }
 
   return {
+    get folder() { return folder; },
+    get search() { return search; },
+    selectFolder(path: string) { folder = path; search = ''; resetPaging(); },
+    selectSearch(value: string) { search = value.trim(); resetPaging(); },
     get canGoBack() { return pageIndex > 0; },
     get canGoForward() { return Boolean(nextCursor); },
     previous(): Page | null {
@@ -21,12 +28,14 @@ export function createDocumentCatalog() {
       return nextCursor ? { index: pageIndex + 1, cursor: nextCursor } : null;
     },
     beginLoad() { nextCursor = null; loadVersion++; },
-    reset() { cursors = [null]; pageIndex = 0; nextCursor = null; loadVersion++; },
+    reset() { folder = ""; search = ""; resetPaging(); },
     async read(request: (...args: Parameters<ApiClient>) => ReturnType<ApiClient>, index: number, cursor: Cursor, pageSize: number,
       signal: AbortSignal, current: () => boolean) {
       const version = loadVersion;
       const query = new URLSearchParams({ limit: String(pageSize), includeStorageUsage: "true" });
       if (cursor) query.set('cursor', cursor);
+      if (search) query.set('search', search);
+      else query.set('folder', folder || '/');
       const result = parseDocumentList(await request(`/api/v1/documents?${query}`, {}, signal));
       if (signal.aborted || !current() || version !== loadVersion) return null;
       pageIndex = index;

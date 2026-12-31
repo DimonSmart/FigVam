@@ -3,11 +3,12 @@ import { t as translate } from "../i18n/language";
 import { CatalogStorageUsage } from '../features/home/storage-usage';
 import { GuidedBanner } from '../features/guided/guided-banner';
 import { memo, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, PanelRight, Ellipsis, X, LogOut } from 'lucide-react';
+import { ArrowDownRight, ArrowLeft, RefreshCw, SlidersHorizontal, PanelRight, Ellipsis, X, LogOut, Folder, ChevronRight, Search } from 'lucide-react';
 import { Dialog } from '@base-ui/react/dialog';
 import { Menu } from '@base-ui/react/menu';
 import { ImagePickerContext } from '../features/assets/image-picker';
 import { Button } from '../ui/Button';
+import { pathSegments, folderPath } from '../core/resource-folders';
 import { ConfirmationDialog } from '../ui/ConfirmationDialog';
 import { RenderFeedback } from '../features/editor/render-feedback';
 import { TextInput } from '../ui/Inputs';
@@ -383,6 +384,8 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
   const assetContext=useSyncExternalStore(shell.assetContext.subscribe,shell.assetContext.getSnapshot);
   const [homeDialog,setHomeDialog]=useState<'create'|'import'|null>(null);
   const [createAttempted,setCreateAttempted]=useState(false);
+  const [catalogSearch,setCatalogSearch]=useState('');
+  useEffect(()=>{if(catalog)setCatalogSearch(catalog.search);},[catalog?.search]);
   const onHome=state.authenticated&&state.view==='documents';
   const homeActive=onHome&&state.homeView==='documents';
   const catalogStatus=onHome&&(state.status===translate("Документов на странице: {0}",catalog?.count)||state.homeView!=='documents'&&state.status===translate("Доступных документов нет. Создайте документ или запросите права у владельца."));
@@ -448,7 +451,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                       </Dialog.Popup>
                     </Dialog.Portal>
                   </Dialog.Root>
-                  <Dialog.Root open={createOpen} onOpenChange={open=>{if(open)setCreateAttempted(false);setHomeDialog(open?'create':null);}}>
+                  <Dialog.Root open={createOpen} onOpenChange={open=>{if(open){setCreateAttempted(false);if(catalog?.folder&&!catalog.search&&!state.documentName)actions.changeDocumentName(catalog.folder+'/');}setHomeDialog(open?'create':null);}}>
                     <Dialog.Trigger render={<Button id="open-create-document" className="home-primary" disabled={quotaFull}/>}>{translate("+ Новый документ")}</Dialog.Trigger>
                     <Dialog.Portal>
                       <Dialog.Backdrop className="home-dialog-backdrop"/>
@@ -472,9 +475,27 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
               {!importOpen&&(state.importStatus||state.importError)&&<div className="home-import-feedback" role="status">{state.importError||state.importStatus} <Button onClick={()=>setHomeDialog('import')}>{translate("Открыть импорт")}</Button></div>}
               {catalog && <CatalogStorageUsage usage={catalog}/>}
               <section className="home-projects" aria-label={translate("Все документы")}>
-                <ul id="document-list" aria-label={translate("Доступные документы")}><views.documentList.Component/></ul>
-                <div id="home-empty" className="home-empty" hidden={!catalog || catalog.count > 0 || catalog.index > 0}>
-                  <strong>{translate("Пока нет документов")}</strong>
+                <div className="catalog-navigation">
+                  <nav className="catalog-breadcrumbs" aria-label={translate("Папки документов")}>
+                    <Button disabled={state.controlsDisabled} onClick={()=>actions.openFolder('')}>{translate("Все документы")}</Button>
+                    {!catalog?.search&&pathSegments(catalog?.folder??'').map((part,index,parts)=><span key={index}>
+                      <ChevronRight size={14} aria-hidden="true"/><Button disabled={state.controlsDisabled} onClick={()=>actions.openFolder(folderPath(parts.slice(0,index+1)))}>{part}</Button>
+                    </span>)}
+                  </nav>
+                  <form className="catalog-search" onSubmit={event=>{event.preventDefault();actions.searchDocuments(catalogSearch);}}>
+                    <TextInput type="search" maxLength={256} aria-label={translate("Поиск документов")} placeholder={translate("Поиск документов")} value={catalogSearch} onChange={event=>setCatalogSearch(event.currentTarget.value)}/>
+                    <Button type="submit" disabled={state.controlsDisabled} aria-label={translate("Найти")}><Search size={16} aria-hidden="true"/></Button>
+                    {!!catalog?.search&&<Button type="button" disabled={state.controlsDisabled} aria-label={translate("Очистить поиск")} onClick={()=>{setCatalogSearch('');actions.searchDocuments('');}}><X size={16} aria-hidden="true"/></Button>}
+                  </form>
+                </div>
+                <ul id="document-list" aria-label={translate("Доступные документы")}>
+                  {catalog?.folders.map(folder=><li key={'folder:'+folder}><button type="button" className="catalog-folder-card" onClick={()=>actions.openFolder(folderPath([...pathSegments(catalog.folder),folder]))}>
+                    <span className="document-art"><Folder size={72} aria-hidden="true"/></span><span className="document-card-meta">{folder}</span>
+                  </button></li>)}
+                  <views.documentList.Component/>
+                </ul>
+                <div id="home-empty" className="home-empty" hidden={!catalog || catalog.count > 0 || catalog.folders.length > 0 || catalog.index > 0}>
+                  <strong>{catalog?.search ? translate("Ничего не найдено") : translate("Пока нет документов")}</strong>
                   <p>{translate("Создайте документ или откройте существующий файл.")}</p>
                 </div>
                 <nav id="home-pagination" className="pagination home-pagination" aria-label={translate("Страницы списка")} hidden={!catalog || (catalog.index === 0 && !catalog.canGoForward)}>

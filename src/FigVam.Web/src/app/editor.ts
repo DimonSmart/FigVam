@@ -122,12 +122,20 @@ mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views
   createDocument: () => { void documentCreation.createDocument(); }, changeDocumentName: documentName => shellState.patch({ documentName }),
   chooseImportFile: importFile => shellState.patch({ importFile }), importDocument: () => { void documentCreation.importDocument(); },
   refresh: () => { void loadList(); },
+  openFolder: path => { catalog.selectFolder(path); shellState.patch({documentName:''}); void loadList(); },
+  searchDocuments: query => { catalog.selectSearch(query); void loadList(); },
   previous: () => { const page = catalog.previous(); if (page) void loadList(page.index, page.cursor); },
   next: () => { const page = catalog.next(); if (page) void loadList(page.index, page.cursor); },
   retry: () => { void requestRunner.retry(); },
 } }));
 const authenticationView = createAuthenticationView(views.authentication, submitBearerToken);
-const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument, (path,signal)=>request.readPng(path,{},signal));
+const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument, (path,signal)=>request.readPng(path,{},signal),
+  async (item, name, commandId) => {
+    const epoch=sessionState.navigationEpoch;
+    await request('/api/v1/documents/'+encodeURIComponent(item.documentId)+'/commands/rename-document',
+      {method:'POST',body:JSON.stringify({name,commandId})}, sessionState.navigationSignal);
+    if(epoch===sessionState.navigationEpoch&&shellState.getSnapshot().view==='documents')await loadList();
+  });
 const homeNavigation = createHomeNavigation(views.homeNavigation, selectHomeView);
 const userAdmin = createUserAdmin(views.userAdmin, auth);
 function selectHomeView(view: HomeView) {
@@ -951,9 +959,9 @@ const workspaceNavigation = createWorkspaceNavigation({
     shellState.patch({view:'documents'});selectHomeView('documents');documentListView.clear();
     shellState.patch({catalog:null});document.title=translate("FigVam — документы");
   },
-  publishCatalog:(items,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes)=>{
+  publishCatalog:(items,folders,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes)=>{
     pendingBearerSignIn = false;
-    documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes}});
+    documentListView.render(items,catalog.search ? null : catalog.folder);shellState.patch({catalog:{count:items.length,folders,folder:catalog.folder,search:catalog.search,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes}});
   },
   prepareDocument:(name,role)=>{
     pendingBearerSignIn = false;
