@@ -20,7 +20,7 @@ jobs:
           path: baseline
       - uses: actions/checkout@v4
         with:
-          ref: 1a45cb131f76b72d46dfd28b1fe99c9b7297388d
+          ref: d5e87af0c17d11039023f400db5fa12b25c6a1ba
           path: patched
       - uses: actions/setup-dotnet@v4
         with:
