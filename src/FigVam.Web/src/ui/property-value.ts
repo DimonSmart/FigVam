@@ -61,6 +61,7 @@ const labels:Record<string,string> = {
   minimumDate: translate("Минимальная дата"), maximumDate: translate("Максимальная дата"), weekStartsOn: translate("Первый день недели"),
   minimumTime: translate("Минимальное время"), maximumTime: translate("Максимальное время"), minuteStep: translate("Шаг в минутах"), hourCycle: translate("Формат времени"),
   trackColor: translate("Цвет дорожки"), activeColor: translate("Активный цвет"), invalid: translate("Некорректное состояние"), designState: translate("Состояние в Design"),
+  hoverTextColor: translate("Цвет текста при наведении"), pressedTextColor: translate("Цвет текста при нажатии"), focusTextColor: translate("Цвет текста при фокусе"),
   hoverBackgroundColor: translate("Фон при наведении"), pressedBackgroundColor: translate("Фон при нажатии"), invalidBorderColor: translate("Цвет рамки ошибки"),
   showAlpha: translate("Редактировать прозрачность"), swatches: translate("Образцы цветов")
 };
