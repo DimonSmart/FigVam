@@ -24,6 +24,14 @@ const errors: Readonly<Partial<Record<number, string>>> = {
   429: translate("Слишком много запросов. Повторите позже."),
 };
 const codes: Readonly<Partial<Record<string, string>>> = {
+  EMAIL_UNAVAILABLE: translate("Отправка писем на сервере не настроена."),
+  EMAIL_IN_USE: translate("Этот email уже используется другим аккаунтом."),
+  INVALID_EMAIL: translate("Укажите корректный email."),
+  EMAIL_UNCHANGED: translate("Укажите новый email."),
+  EMAIL_NOT_CONFIRMED: translate("Сначала подтвердите email."),
+  PASSWORD_CHANGE_FAILED: translate("Проверьте текущий пароль и требования к новому: не менее 8 символов, буквы разного регистра и цифра."),
+  LAST_LOGIN_METHOD: translate("Нельзя отключить последний доступный способ входа."),
+  GOOGLE_ALREADY_LINKED: translate("Google уже подключён."),
   INVALID_USER_PROFILE: translate("Укажите имя до 100 символов и описание до 300 символов."),
   STORAGE_QUOTA_EXCEEDED: translate("Квота хранилища не позволяет выполнить запись. Освободите место."),
   STORAGE_OWNER_REQUIRED: translate("Другой владелец должен принять хранилище, удалив или изменив роль прежнего владельца."),

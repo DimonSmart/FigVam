@@ -21,7 +21,7 @@ p { line-height: 1.6; }
 #authentication { width: min(100% - 2rem, 440px); margin: 4rem auto; padding: 2rem; background: var(--ui-surface); border: 1px solid var(--ui-base-border); border-radius: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / 8%); }
 #authentication h1 { font-size: 1.5rem; margin: 0 0 .5rem; }
 #authentication-help { margin: 0 0 1.5rem; color: var(--ui-muted); }
-#authentication :is(#authentication-form, #local-login-form, #resend-confirmation-form) { display: grid; gap: .65rem; }
+#authentication :is(#authentication-form, #local-login-form, #resend-confirmation-form, #register-password-form, #forgot-password-form, #reset-password-form) { display: grid; gap: .65rem; }
 #authentication :is(input, button, #google-login) { width: 100%; }
 #authentication label { font-size: .9rem; font-weight: 600; }
 #authentication :is(#local-login-form, #authentication-form) input + label { margin-top: .5rem; }
@@ -249,3 +249,5 @@ p { line-height: 1.6; }
 .canvas-path-anchor:hover,.canvas-path-handle:hover { stroke-width:3; }
 .path-editor-actions { display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
 }
+
+#authentication .password-recovery { display: grid; gap: .65rem; margin-top: .75rem; }

@@ -47,11 +47,11 @@ export function InvitationsPanel({list,created,feedback,create,revoke,refresh}:{
   }
   return <section aria-label={translate("Приглашения")} className="invitations-panel">
     <h3>{translate("Ссылки для регистрации")}</h3>
-    <p>{translate("Одно приглашение позволяет зарегистрировать один новый Google-аккаунт до истечения выбранного срока.")}</p>
-    {list?.enabled===false?<p>{translate("Для регистрации по ссылке включите вход через Google.")}</p>:
+    <p>{translate("Одно приглашение позволяет зарегистрировать один новый аккаунт до истечения выбранного срока.")}</p>
+    {list?.enabled===false?<p>{translate("Для регистрации по ссылке включите Google или парольный вход с доставкой писем.")}</p>:
       <form id="user-invite" onSubmit={event=>{event.preventDefault();void run(async()=>{if(await create(email.trim(),lifetime))setEmail('');});}}>
         <label htmlFor="user-email">{translate("Email (необязательно)")}<input id="user-email" type="email" autoComplete="off" maxLength={254}
-          placeholder={translate("Любой Google-аккаунт")} value={email} onChange={event=>setEmail(event.target.value)}/></label>
+          placeholder={translate("Любой email")} value={email} onChange={event=>setEmail(event.target.value)}/></label>
         <label htmlFor="invitation-lifetime">{translate("Действует")}<select id="invitation-lifetime" value={lifetime} onChange={event=>setLifetime(Number(event.target.value))}>
             <option value={1}>{translate("1 час")}</option><option value={24}>{translate("1 день")}</option><option value={168}>{translate("7 дней")}</option><option value={720}>{translate("30 дней")}</option>
           </select></label>
@@ -71,7 +71,7 @@ export function InvitationsPanel({list,created,feedback,create,revoke,refresh}:{
     <div className="invitation-list-toolbar"><h3>{translate("Последние приглашения")}</h3><Button disabled={busy} onClick={()=>void run(refresh)}>{translate("Обновить")}</Button></div>
     {list&&list.invitations.length===0&&<p>{translate("Приглашений пока нет.")}</p>}
     <ul className="invitation-list">{list?.invitations.map(i=><li key={i.id}>
-      <div><strong>{i.email||translate("Любой Google-аккаунт")}</strong>
+      <div><strong>{i.email||translate("Любой email")}</strong>
         <span>{statuses[i.status]}{translate(" · до ")}{new Date(i.expiresUtc).toLocaleString(applicationLanguage,{dateStyle:'medium',timeStyle:'short'})}</span></div>
       {i.status==='active'&&<Button disabled={busy} onClick={()=>void run(()=>revoke(i.id))}>{translate("Отозвать")}</Button>}
     </li>)}</ul>
