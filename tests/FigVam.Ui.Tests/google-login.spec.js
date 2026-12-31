@@ -33,6 +33,7 @@ test('Google cookie session restores workspace and logout sends CSRF header', as
   } }));
   await page.route('**/api/v1/documents?*', route => route.fulfill({ json: { items: [], nextCursor: null } }));
   await page.route('**/api/users/me', route => route.fulfill({ json: { email:'test@example.com', name:'Test User', about:null } }));
+  await page.route('**/api/auth/account', route => route.fulfill({json:{email:'test@example.com',emailConfirmed:true,googleLinked:true,googleEnabled:true,passwordEnabled:true,csrfToken:'controlled-test-csrf'}}));
   await page.route('**/api/auth/logout', route => {
     logoutCsrf = route.request().headers()['x-csrf-token'];
     return route.fulfill({ json: { signedOut: true } });
@@ -57,6 +58,7 @@ test('profile shows the current Google identity, fits long email and retains sig
     : { authenticated: false } }));
   await page.route('**/api/auth/logout', route => { account = null; return route.fulfill({ json: { signedOut: true } }); });
   await page.route('**/api/users/me', route => route.fulfill({ json: account }));
+  await page.route('**/api/auth/account', route => route.fulfill({json:{email:account?.email??'',emailConfirmed:true,googleLinked:true,googleEnabled:true,passwordEnabled:true,csrfToken:'test-csrf'}}));
   await page.goto('/');
   await openCreateDocument(page); await page.getByLabel('Имя нового документа').fill('Account menu test');
   await page.getByRole('button', { name: 'Создать документ', exact: true }).click();
@@ -81,4 +83,76 @@ test('profile shows the current Google identity, fits long email and retains sig
   await expect(identity.locator('#profile-email')).toHaveValue('second@example.com');
   await expect(identity.locator('#profile-name')).toHaveValue('');
   await expect(signout).toBeVisible();
+});
+
+test('Google-only user can add a password and request confirmed email change from profile',async({page})=>{
+  const account={email:'member@example.com',emailConfirmed:true,hasPassword:false,googleLinked:true,
+    googleEnabled:true,passwordEnabled:true,emailDeliveryEnabled:true,canUnlinkGoogle:false,canRemovePassword:false,csrfToken:'test-csrf'};
+  const posts=[];
+  await page.route('**/api/auth/config',route=>route.fulfill({json:{mode:'google',...account}}));
+  await page.route('**/api/auth/session',route=>route.fulfill({json:{authenticated:true,csrfToken:'test-csrf',actorId:'member',email:account.email,admin:false}}));
+  await page.route('**/api/v1/documents?*',route=>route.fulfill({json:{items:[],nextCursor:null}}));
+  await page.route('**/api/users/me',route=>route.fulfill({json:{email:account.email,name:'Member',about:null}}));
+  await page.route('**/api/auth/account',route=>route.fulfill({json:account}));
+  await page.route('**/api/auth/change-password',route=>{
+    posts.push({body:route.request().postDataJSON(),csrf:route.request().headers()['x-csrf-token']});
+    account.hasPassword=true;account.canUnlinkGoogle=true;account.canRemovePassword=true;
+    return route.fulfill({json:{changed:true}});
+  });
+  await page.route('**/api/auth/request-email-change',route=>{
+    posts.push({body:route.request().postDataJSON(),csrf:route.request().headers()['x-csrf-token']});
+    return route.fulfill({json:{requested:true}});
+  });
+  await page.goto('/');
+  await page.locator('#home-profile').click();
+  const login=page.getByRole('region',{name:'Способы входа'});
+  await expect(login.getByText('Локальный пароль не настроен')).toBeVisible();
+  await expect(login.locator('#account-current-password')).toHaveCount(0);
+  await expect(login.getByRole('button',{name:'Отключить Google'})).toHaveCount(0);
+  await login.locator('#account-new-password').fill('TestPass123!');
+  await login.locator('#account-confirm-password').fill('TestPass123!');
+  await login.getByRole('button',{name:'Установить пароль'}).click();
+  await expect(login.getByText('Локальный пароль настроен',{exact:true})).toBeVisible();
+  expect(posts[0]).toEqual({body:{currentPassword:null,newPassword:'TestPass123!'},csrf:'test-csrf'});
+  await login.locator('#account-new-email').fill('new@example.com');
+  await login.getByRole('button',{name:'Изменить email'}).click();
+  await expect(login.getByRole('status')).toContainText('После подтверждения');
+  await expect(page.locator('#profile-email')).toHaveValue(account.email);
+  expect(posts[1]).toEqual({body:{newEmail:'new@example.com'},csrf:'test-csrf'});
+});
+
+test('password recovery and invitation forms send secrets only in CSRF posts',async({page})=>{
+  const invitation='abcdefghijklmnopqrstuvwxyz0123456789_-ABCDE';
+  const posts=[];
+  await page.route('**/api/auth/config',r=>r.fulfill({json:{mode:'google',googleEnabled:true,passwordEnabled:true,emailDeliveryEnabled:true}}));
+  await page.route('**/api/auth/session',r=>r.fulfill({json:{authenticated:false,csrfToken:'test-csrf'}}));
+  for(const endpoint of ['register-password','request-password-reset','reset-password'])
+    await page.route('**/api/auth/'+endpoint,r=>{
+      posts.push({endpoint,body:r.request().postDataJSON(),csrf:r.request().headers()['x-csrf-token']});
+      return r.fulfill({json:{registered:true,confirmationSent:true,requested:true,changed:true}});
+    });
+  await page.goto('/#invite='+invitation);
+  await expect(page.locator('#register-password-form')).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  await page.locator('#register-name').fill('Invitee');
+  await page.locator('#register-email').fill('user@example.com');
+  await page.locator('#register-password').fill('TestPass123!');
+  await page.getByRole('button',{name:'Зарегистрироваться по email'}).click();
+  await expect(page.getByText('Проверьте почту и подтвердите email перед входом.')).toBeVisible();
+  expect(posts[0]).toEqual({endpoint:'register-password',body:{code:invitation,email:'user@example.com',name:'Invitee',password:'TestPass123!'},csrf:'test-csrf'});
+  await page.getByRole('button',{name:'Забыли пароль?'}).click();
+  await page.locator('#reset-email').fill('user@example.com');
+  await page.locator('#forgot-password-form').getByRole('button',{name:'Отправить письмо'}).click();
+  await expect(page.locator('#forgot-password-form [role=status]')).toContainText('письмо восстановления');
+  expect(posts[1]).toEqual({endpoint:'request-password-reset',body:{email:'user@example.com'},csrf:'test-csrf'});
+  await page.goto('about:blank');
+  await page.goto('/#resetUser=actor&resetToken=opaque%2Btest');
+  await expect(page.locator('#reset-password-form')).toBeVisible();
+  expect(new URL(page.url()).hash).toBe('');
+  await expect(page.locator('#local-login-form')).toBeHidden();
+  await page.locator('#reset-new-password').fill('RecoveryPass123!');
+  await page.locator('#reset-repeat-password').fill('RecoveryPass123!');
+  await page.getByRole('button',{name:'Сохранить пароль'}).click();
+  await expect(page.getByText('Пароль сохранён. Теперь можно войти по email и паролю.')).toBeVisible();
+  expect(posts[2]).toEqual({endpoint:'reset-password',body:{userId:'actor',token:'opaque+test',newPassword:'RecoveryPass123!'},csrf:'test-csrf'});
 });

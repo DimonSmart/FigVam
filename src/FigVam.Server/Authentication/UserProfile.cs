@@ -29,11 +29,19 @@ internal static class UserProfile
         {
             await using var command = db.Database.GetDbConnection().CreateCommand();
             command.CommandText = "PRAGMA table_info('AspNetUsers')";
+            var columns = new HashSet<string>(StringComparer.Ordinal);
             await using (var reader = await command.ExecuteReaderAsync())
-                while (await reader.ReadAsync())
-                    if (reader.GetString(1) == nameof(FigVamIdentityUser.About)) return;
-            command.CommandText = "ALTER TABLE AspNetUsers ADD COLUMN About TEXT NULL";
-            await command.ExecuteNonQueryAsync();
+                while (await reader.ReadAsync()) columns.Add(reader.GetString(1));
+            if (!columns.Contains(nameof(FigVamIdentityUser.About)))
+            {
+                command.CommandText = "ALTER TABLE AspNetUsers ADD COLUMN About TEXT NULL";
+                await command.ExecuteNonQueryAsync();
+            }
+            if (!columns.Contains(nameof(FigVamIdentityUser.RequiresEmailConfirmation)))
+            {
+                command.CommandText = "ALTER TABLE AspNetUsers ADD COLUMN RequiresEmailConfirmation INTEGER NOT NULL DEFAULT 0";
+                await command.ExecuteNonQueryAsync();
+            }
         }
         finally { await db.Database.CloseConnectionAsync(); }
     }

@@ -2,6 +2,7 @@ import { t as translate } from "../../i18n/language";
 import { useEffect, useState } from 'react';
 import { createViewModel } from '../../app/view-model';
 import { Button } from '../../ui/Button';
+import { AccountLogin } from './account-login';
 import { TextInput } from '../../ui/Inputs';
 import type { ApiClient } from '../../api/api-client';
 import { errorMessage, requiredRecord, text } from '../../api/decode';
@@ -35,7 +36,7 @@ function AccountProfile({request,signal}:{request:ApiClient;signal:AbortSignal})
   }
   if(!profile)return <div>{error?<><p role="alert">{error}</p><Button disabled={pending} onClick={()=>void load()}>{translate("Повторить")}</Button></>:<p>{translate("Загрузка профиля…")}</p>}</div>;
   const changed=name.trim()!==(profile.name??'')||about.trim()!==(profile.about??'');
-  return <form className="account-profile-form" onSubmit={e=>{e.preventDefault();void save();}}>
+  return <div className="account-profile-settings"><form className="account-profile-form" onSubmit={e=>{e.preventDefault();void save();}}>
     <label htmlFor="profile-email">{translate("Email")}</label>
     <TextInput id="profile-email" readOnly value={profile.email}/>
     <label htmlFor="profile-name">{translate("Отображаемое имя")}</label>
@@ -45,7 +46,7 @@ function AccountProfile({request,signal}:{request:ApiClient;signal:AbortSignal})
     <div className="account-profile-actions"><Button type="submit" className="home-primary" disabled={pending||!changed||!name.trim()}>{translate("Сохранить")}</Button>
       <span role="status">{saved?translate("Профиль сохранён."):''}</span></div>
     {error&&<p role="alert">{error}</p>}
-  </form>;
+  </form><AccountLogin request={request} signal={signal}/></div>;
 }
 export function createAccountProfileModel(){return createViewModel(AccountProfile);}
 export function createAccountProfile(model:ReturnType<typeof createAccountProfileModel>,request:ApiClient){

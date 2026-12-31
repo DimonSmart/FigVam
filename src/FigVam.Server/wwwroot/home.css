@@ -257,7 +257,7 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 #home-mcp-content .mcp-account-documents label span{overflow-wrap:anywhere}
 
 #home-settings-content,#home-profile-content{max-width:560px;min-width:0}
-.home-settings-card,.account-session,.account-profile-form{display:grid;padding:20px;border:1px solid var(--ui-border);border-radius:var(--ui-card-radius);background:var(--ui-surface)}
+.home-settings-card,.account-session,.account-profile-form,.account-login-settings{display:grid;padding:20px;border:1px solid var(--ui-border);border-radius:var(--ui-card-radius);background:var(--ui-surface)}
 .home-settings-card,.account-session{gap:16px}
 .home-settings-block{display:grid;gap:8px;justify-items:start;min-width:0}
 .home-settings-block+.home-settings-block{border-top:1px solid var(--ui-border);padding-top:16px}
@@ -267,11 +267,18 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 .account-signout{margin-top:16px}
 .account-signout button,.account-session button{display:inline-flex;align-items:center;gap:8px;justify-self:start;border-color:var(--ui-border);color:var(--ui-text)}
 #home-profile-content h1{font-size:24px;margin:0 0 16px}
-.account-profile-form{gap:8px}
-.account-profile-form label{font-size:13px;font-weight:600;margin-top:8px}
+.account-profile-form,.account-login-settings{gap:8px}
+.account-profile-form label,.account-login-settings label{font-size:13px;font-weight:600;margin-top:8px}
 .account-profile-form label span{display:block;color:var(--ui-muted);font-weight:400;font-size:12px}
-.account-profile-form :is(input,textarea){width:100%;min-width:0;box-sizing:border-box}
+.account-profile-form :is(input,textarea),.account-login-settings input{width:100%;min-width:0;box-sizing:border-box}
 .account-profile-form textarea{resize:vertical;font:inherit;color:var(--ui-text);background:var(--ui-surface);border:1px solid var(--ui-border);border-radius:6px;padding:8px}
+.account-profile-settings { display: grid; gap: 16px; }
+.account-login-fields { display: grid; gap: 8px; }
+.account-login-settings h2,.account-login-settings h3,.account-login-settings p { margin: 0; overflow-wrap: anywhere; }
+.account-login-settings h3 { margin-top: 12px; border-top: 1px solid var(--ui-border); padding-top: 12px; }
+.account-login-settings form button { justify-self: start; }
+.account-login-note { color: var(--ui-muted); font-size: .9rem; }
+
 .account-profile-actions,.user-list-toolbar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .account-profile-actions{margin-top:8px}
 .account-profile-actions span{font-size:12px;color:var(--ui-muted)}
@@ -293,7 +300,7 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 @media(max-width:600px){
   #documents-view .user-row-label{flex-basis:100%}
   #documents-view .user-row-usage,.user-row-dates{flex:1 1 120px}
-  .home-settings-card,.account-session,.account-profile-form{padding:14px}
+  .home-settings-card,.account-session,.account-profile-form,.account-login-settings{padding:14px}
 }
 @media(max-width:768px) {
   #documents-view .home-navigation button, #documents-view .home-toolbar button { min-height:44px; }

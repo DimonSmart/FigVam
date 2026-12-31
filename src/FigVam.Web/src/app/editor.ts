@@ -1098,7 +1098,7 @@ if (mcpAuthorize?.startsWith('/connect/authorize?')) sessionStorage.setItem('fig
 async function initializeAuthentication() {
   const epoch = sessionState.sessionEpoch;
   try {
-    const { mode, googleEnabled, passwordEnabled, developerAuthentication, developerUserName, developerUserPassword } = await readAuthenticationMode();
+    const { mode, googleEnabled, passwordEnabled, developerAuthentication, developerUserName, developerUserPassword, emailDeliveryEnabled } = await readAuthenticationMode();
     if (epoch !== sessionState.sessionEpoch) return;
     auth.configureAuth(mode);
     shellState.patch({authenticationMode:mode});
@@ -1107,9 +1107,10 @@ async function initializeAuthentication() {
       return;
     }
     authenticationView.setMode('google');
-    authenticationView.setMethods(googleEnabled, passwordEnabled, developerAuthentication, developerUserName, developerUserPassword);
+    authenticationView.setMethods(googleEnabled, passwordEnabled, developerAuthentication, developerUserName, developerUserPassword, emailDeliveryEnabled);
     const authError = new URLSearchParams(location.search).get('auth_error');
     if (authError) authenticationView.setError(authError==='invitation_required'?translate("Для регистрации нового аккаунта нужна ссылка-приглашение от администратора."):authError==='invalid_invitation'?translate("Приглашение недействительно, уже использовано, истекло или предназначено для другого email. Запросите новую ссылку."):translate("Google-аккаунт не подтверждён или доступ к FigVam не разрешён."));
+    if(authenticationView.hasPendingReset()&&passwordEnabled)return;
     const session = await restoreGoogleSession();
     if (!session || epoch !== sessionState.sessionEpoch) return;
     const resumeOAuth = sessionStorage.getItem('figvam-mcp-authorize');
@@ -1122,6 +1123,7 @@ async function initializeAuthentication() {
     shellState.patch({ authenticated: true });
     route();
     homeNavigation.setAdmin(session.admin === true);
+    if(new URLSearchParams(location.search).has('account_status'))selectHomeView('profile');
   } catch (error) {
     if (epoch === sessionState.sessionEpoch) authenticationView.setError(errorMessage(error));
   }

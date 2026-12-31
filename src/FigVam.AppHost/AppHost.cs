@@ -13,6 +13,14 @@ if (builder.ExecutionContext.IsPublishMode)
     var bootstrapAdminEmail = builder.AddParameter("bootstrap-admin-email", secret: true);
     var publicOrigin = builder.AddParameter("public-origin");
 
+    // Optional SMTP delivery; the release still works without mail configuration.
+    // These values come from the deployment host's protected .env, not source.
+    var smtpHost = builder.AddParameter("smtp-host", "", publishValueAsDefault: true);
+    var smtpFrom = builder.AddParameter("smtp-from", "", publishValueAsDefault: true);
+    var smtpPort = builder.AddParameter("smtp-port", "587", publishValueAsDefault: true);
+    var smtpUserName = builder.AddParameter("smtp-user-name", "", publishValueAsDefault: true);
+    var smtpPassword = builder.AddParameter("smtp-password", "", secret: true);
+
     builder.AddDockerComposeEnvironment("compose").WithDashboard(dashboard =>
     {
         dashboard.PublishAsDockerComposeService((_, service) =>
@@ -37,6 +45,11 @@ if (builder.ExecutionContext.IsPublishMode)
         .WithEnvironment("Authentication__Google__ClientSecret", googleClientSecret)
         .WithEnvironment("Authentication__Google__BootstrapAdminEmail", bootstrapAdminEmail)
         .WithEnvironment("Authentication__PublicOrigin", publicOrigin)
+        .WithEnvironment("Authentication__Email__Smtp__Host", smtpHost)
+        .WithEnvironment("Authentication__Email__Smtp__From", smtpFrom)
+        .WithEnvironment("Authentication__Email__Smtp__Port", smtpPort)
+        .WithEnvironment("Authentication__Email__Smtp__UserName", smtpUserName)
+        .WithEnvironment("Authentication__Email__Smtp__Password", smtpPassword)
         .WithEnvironment("Mcp__PublicEndpoint", ReferenceExpression.Create($"{publicOrigin}/mcp"))
         .WithEnvironment("Mcp__OAuth__Enabled", "true")
         .WithEnvironment("Mcp__OAuth__UseStorageCertificates", "true")

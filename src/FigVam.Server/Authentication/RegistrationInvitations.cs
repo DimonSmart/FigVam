@@ -104,17 +104,41 @@ public sealed class RegistrationInvitations(FigVamIdentityDbContext db, UserMana
         };
         if (!bootstrap)
         {
-            if (string.IsNullOrEmpty(hash)) return null;
-            var invitation = await Active(hash, now).AsNoTracking().SingleOrDefaultAsync(ct);
-            if (invitation is null || invitation.Email is not null &&
-                !string.Equals(users.NormalizeEmail(invitation.Email), users.NormalizeEmail(email), StringComparison.Ordinal)) return null;
-            // Guard against expiry, revocation or another redemption inside the same transaction.
-            if (await Active(hash, DateTime.UtcNow).ExecuteUpdateAsync(setters => setters
-                .SetProperty(i => i.UsedBy, user.Id).SetProperty(i => i.UsedUtc, now), ct) != 1) return null;
+            if (!await RedeemAsync(hash, email, user.Id, now, ct)) return null;
         }
         if (!(await users.CreateAsync(user)).Succeeded || !(await users.AddLoginAsync(user, info)).Succeeded) return null;
         await transaction.CommitAsync(ct);
         return user;
+    }
+
+    public async Task<(FigVamIdentityUser? User, IdentityResult? Result)> RegisterPasswordAsync(string hash,
+        string email, string name, string password, CancellationToken ct)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await users.FindByEmailAsync(email) is not null || await users.FindByNameAsync(email) is not null)
+            return (null, null);
+        var now = DateTime.UtcNow;
+        var user = new FigVamIdentityUser
+        {
+            Id = Guid.NewGuid().ToString("N"), UserName = email, Email = email,
+            DisplayName = name, RequiresEmailConfirmation = true
+        };
+        if (!await RedeemAsync(hash, email, user.Id, now, ct)) return (null, null);
+        var result = await users.CreateAsync(user, password);
+        if (!result.Succeeded) return (null, result);
+        await transaction.CommitAsync(ct);
+        return (user, result);
+    }
+
+    private async Task<bool> RedeemAsync(string? hash, string email, string userId, DateTime now, CancellationToken ct)
+    {
+        if (string.IsNullOrEmpty(hash)) return false;
+        var invitation = await Active(hash, now).AsNoTracking().SingleOrDefaultAsync(ct);
+        if (invitation is null || invitation.Email is not null &&
+            !string.Equals(users.NormalizeEmail(invitation.Email), users.NormalizeEmail(email), StringComparison.Ordinal)) return false;
+        // The user and invitation are committed together.
+        return await Active(hash, DateTime.UtcNow).ExecuteUpdateAsync(setters => setters
+            .SetProperty(i => i.UsedBy, userId).SetProperty(i => i.UsedUtc, now), ct) == 1;
     }
 
     // EnsureCreated cannot extend an existing Identity database. This additive,

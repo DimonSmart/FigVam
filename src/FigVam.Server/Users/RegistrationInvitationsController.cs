@@ -16,6 +16,9 @@ public sealed class RegistrationInvitationsController(IServiceProvider services,
     }
     private bool IsIsolated => services.GetService<UserManager<FigVamIdentityUser>>() is null;
     private RegistrationInvitations Invitations => services.GetRequiredService<RegistrationInvitations>();
+    private bool RegistrationEnabled => IdentityBrowserAuthentication.GoogleEnabled(configuration) ||
+        configuration.GetValue("Authentication:PasswordEnabled", true) &&
+        services.GetRequiredService<IIdentityEmailSender>().IsConfigured;
 
     [HttpGet, ProducesResponseType<InvitationListResponse>(200)]
     public async Task<IActionResult> List(CancellationToken ct)
@@ -23,7 +26,7 @@ public sealed class RegistrationInvitationsController(IServiceProvider services,
         if (IsIsolated) return NotFound();
         if (await AdminAsync() is null) return Forbid();
         Response.Headers.CacheControl = "no-store";
-        return Ok(new InvitationListResponse(IdentityBrowserAuthentication.GoogleEnabled(configuration), await Invitations.ListAsync(ct)));
+        return Ok(new InvitationListResponse(RegistrationEnabled, await Invitations.ListAsync(ct)));
     }
 
     [HttpPost, ProducesResponseType<CreatedInvitation>(201)]
@@ -31,7 +34,7 @@ public sealed class RegistrationInvitationsController(IServiceProvider services,
     {
         if (IsIsolated) return NotFound();
         if (await AdminAsync() is not { } admin) return Forbid();
-        if (!IdentityBrowserAuthentication.GoogleEnabled(configuration)) return BadRequest(new { code = "GOOGLE_DISABLED" });
+        if (!RegistrationEnabled) return BadRequest(new { code = "REGISTRATION_DISABLED" });
         Response.Headers.CacheControl = "no-store";
         if (!RegistrationInvitations.ValidLifetime(request.LifetimeHours)) return BadRequest(new { code = "INVALID_INVITATION_LIFETIME" });
         try { return StatusCode(201, await Invitations.CreateAsync(admin, request.Email, request.LifetimeHours, ct)); }

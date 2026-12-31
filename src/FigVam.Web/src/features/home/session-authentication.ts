@@ -2,13 +2,14 @@ import { t as translate } from "../../i18n/language";
 import type { AuthPolicy } from '../../api/auth-client';
 import { requiredRecord, text } from '../../api/decode';
 
-export async function readAuthenticationMode(): Promise<{ mode: 'bearer' | 'google'; googleEnabled: boolean; passwordEnabled: boolean; developerAuthentication: boolean; developerUserName: string; developerUserPassword: string }> {
+export async function readAuthenticationMode(): Promise<{ mode: 'bearer' | 'google'; googleEnabled: boolean; passwordEnabled: boolean; emailDeliveryEnabled: boolean; developerAuthentication: boolean; developerUserName: string; developerUserPassword: string }> {
   const config = await fetch('/api/auth/config', { credentials: 'same-origin', cache: 'no-store' });
   if (!config.ok) throw new Error(translate("Режим аутентификации недоступен."));
   const info = requiredRecord(await config.json());
   if (info.mode !== 'bearer' && info.mode !== 'google') throw new TypeError(translate("Некорректный режим аутентификации."));
   return { mode: info.mode, googleEnabled: info.googleEnabled !== false,
     passwordEnabled: info.passwordEnabled !== false,
+    emailDeliveryEnabled: info.emailDeliveryEnabled === true,
     developerAuthentication: info.developerAuthentication === true,
     developerUserName: typeof info.developerUserName === 'string' ? text(info.developerUserName) : '',
     developerUserPassword: typeof info.developerUserPassword === 'string' ? text(info.developerUserPassword) : '' };

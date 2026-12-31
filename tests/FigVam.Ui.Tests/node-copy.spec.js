@@ -22,14 +22,29 @@ test('copies selected nodes across screens from the copied revision and duplicat
   await layer(button).locator('.layer-label').click({modifiers:['Control']});
   await expect(layer(text)).toHaveAttribute('aria-selected','true');
   await expect(layer(button)).toHaveAttribute('aria-selected','true');
-  await page.locator('#viewport').focus();
+  // The tree selection can update before the canvas model and selection
+  // actions. Wait for the actual keyboard action to become available.
+  const trigger=page.getByRole('button',{name:'Действия с выделением'});
+  const menu=page.getByRole('menu',{name:'Действия с выделением'});
+  async function readyForShortcut(name){
+    await expect(trigger).toBeEnabled();
+    await trigger.click();
+    await expect(menu.getByRole('menuitem',{name,exact:true})).toBeEnabled();
+    // Closing the menu restores focus on the next animation frame.
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(trigger).toBeFocused();
+    const viewport=page.locator('#viewport');
+    await viewport.focus();
+    await expect(viewport).toBeFocused();
+  }
+  await readyForShortcut('Копировать элементы');
   await page.keyboard.press('Control+c');
   await page.locator(`.screen-select[data-screen-id="${b}"]`).click();
   await expect(page.locator(`.screen-select[data-screen-id="${b}"]`)).toHaveAttribute('aria-pressed','true');
   await expect(layer(text)).toHaveCount(0);
-  // Wait for the new screen's model/clipboard action, not an arbitrary sleep.
-  await expect(page.getByRole('button',{name:'Действия с выделением'})).toBeEnabled();
-  await page.locator('#viewport').focus();
+  // Paste availability proves the clipboard and new screen's model are ready.
+  await readyForShortcut('Вставить элементы');
   const pending=page.waitForResponse(r=>r.url().endsWith('/commands/copy-nodes')&&r.request().method()==='POST');
   await page.keyboard.press('Control+v');
   const response=await pending;expect(response.ok(),await response.text()).toBeTruthy();
@@ -38,7 +53,7 @@ test('copies selected nodes across screens from the copied revision and duplicat
   for(const node of copied)await expect(layer(node)).toHaveAttribute('aria-selected','true');
   const original=await (await request.get(base+'/nodes/'+copied[0]+'?fields=properties',{headers})).json();
   expect(original.items[0].properties.text.value).toBe('Original');
-  await page.locator('#viewport').focus();
+  await readyForShortcut('Дублировать элементы');
   const again=page.waitForResponse(r=>r.url().endsWith('/commands/copy-nodes')&&r.request().method()==='POST');
   await page.keyboard.press('Control+d');
   const second=await again;expect(second.ok(),await second.text()).toBeTruthy();
