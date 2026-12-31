@@ -120,28 +120,59 @@ async function expectLayout(page, selector, layout) {
   }
 }
 
-test('the inspector and Design/Preview share themed spacing without changing the document', async ({ page, request }) => {
-  // This scenario reopens the editor repeatedly to verify both independent themes.
-  test.setTimeout(60_000);
-  const { documentId, screen, frame, stack, input, hidden, command, read } = await seed(request);
+async function seedThemedSpacing(request, bind = false) {
+  const source = await seed(request);
+  const { command, stack } = source;
   const tokenId = randomUUID(), aliasId = randomUUID();
   const spacing = value => ({ expression: 'literal', value: { type: 'spacing', value } });
   const alias = { expression: 'alias', tokenId };
   await command('add-token', { tokenId, name: 'Spacing scale', type: 1, values: { Light: spacing(14), Dark: spacing(28) } });
   await command('add-token', { tokenId: aliasId, name: 'Field spacing', type: 1, values: { Light: alias, Dark: alias } });
-  const layoutPath = `screens/${screen}/layout`;
-  await page.setViewportSize({ width: 1400, height: 900 });
-  await openScreen(page, documentId);
+  const savedToken = { type: 'token', tokenId: aliasId };
+  if (bind) await command('set-node-properties', { nodeId: stack, properties: { gap: savedToken } });
+  return { ...source, savedToken };
+}
+
+function themedEditor(page, { documentId, frame, stack, input }) {
   const design = page.locator('#screen-boundary');
-  await expect(design.locator(visual(input))).toHaveCSS('top', '33px');
-  // Select the nested container through its layer tree: descendants may
-  // legitimately cover parts of the container's surface on the canvas.
-  await page.locator(`#layers [data-id="${frame}"] > .layer-label`).click();
-  await page.locator(`#layers [data-id="${stack}"] > .layer-label`).click();
   const inspector = page.locator('#visual-inspector');
   const gap = inspector.locator('.node-property--token').filter({
     has: page.locator('.token-value-label', { hasText: 'Между элементами' })
   });
+  async function selectStack() {
+    // Descendants may legitimately cover the container on the canvas.
+    await page.locator(`#layers [data-id="${frame}"] > .layer-label`).click();
+    await page.locator(`#layers [data-id="${stack}"] > .layer-label`).click();
+  }
+  async function checkDesignTheme(theme, change = false) {
+    await show(page,'canvas-view');
+    const control=page.locator('#design-theme').locator('[data-theme="'+theme+'"]');
+    if(change) await control.click();
+    await expect(control).toHaveAttribute('aria-pressed','true');
+    await page.keyboard.press('Escape');
+  }
+  async function setAppTheme(theme) {
+    await show(page,'settings');
+    await page.locator('#application-theme-settings').locator('[data-theme="'+theme+'"]').click();
+    await page.locator('#home-documents').click();
+    await page.locator('#document-list a[href="/documents/'+documentId+'"]').click();
+    await expect(page.locator('#editor-view')).toBeVisible();
+    await page.locator('#screens button.screen-select').first().click();
+    await selectStack();
+    await expect(page.locator('#screen-boundary').locator(visual(input))).toBeVisible();
+  }
+  return { design, inspector, gap, selectStack, checkDesignTheme, setAppTheme };
+}
+
+test('the inspector and Design share themed spacing across application themes and version history', async ({ page, request }) => {
+  const source = await seedThemedSpacing(request);
+  const { documentId, screen, stack, input, read, savedToken } = source;
+  const { design, inspector, gap, selectStack, checkDesignTheme, setAppTheme } = themedEditor(page, source);
+  const layoutPath = `screens/${screen}/layout`;
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openScreen(page, documentId);
+  await expect(design.locator(visual(input))).toHaveCSS('top', '33px');
+  await selectStack();
   await expect(gap.getByRole('spinbutton', { name: 'Между элементами' })).toHaveValue('8');
   await expect(gap.getByText('Источник')).toHaveCount(0);
   await gap.getByRole('button', { name: 'Привязать токен' }).click();
@@ -154,29 +185,9 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await expect(design.locator(visual(input))).toHaveCSS('top', '39px');
   await expectLayout(page, '#screen-boundary', await read(layoutPath));
 
-  const savedToken = { type: 'token', tokenId: aliasId };
   const before = await read('document.json');
   expect(before.document.nodes.find(node => node.id === stack).properties.gap).toEqual(savedToken);
-  async function checkDesignTheme(theme,change=false) {
-    await show(page,'canvas-view');
-    const control=page.locator('#design-theme').locator('[data-theme="'+theme+'"]');
-    if(change) await control.click();
-    await expect(control).toHaveAttribute('aria-pressed','true');
-    await page.keyboard.press('Escape');
-  }
   await checkDesignTheme('Light');
-  const appTheme = page.locator('#application-theme-settings');
-  async function setAppTheme(theme) {
-    await show(page,'settings');
-    await appTheme.locator('[data-theme="'+theme+'"]').click();
-    await page.locator('#home-documents').click();
-    await page.locator('#document-list a[href="/documents/'+documentId+'"]').click();
-    await expect(page.locator('#editor-view')).toBeVisible();
-    await page.locator('#screens button.screen-select').first().click();
-    await page.locator(`#layers [data-id="${frame}"] > .layer-label`).click();
-    await page.locator(`#layers [data-id="${stack}"] > .layer-label`).click();
-    await expect(inputSurface).toBeVisible();
-  }
   const inputSurface = design.locator(visual(input) + ' > .visual-surface');
   const designColors = () => inputSurface.evaluate(element => {
     const style = getComputedStyle(element);
@@ -196,9 +207,41 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await setAppTheme('Light');
   expect(await designColors()).toEqual(darkDocumentColors);
   await checkDesignTheme('Dark');
-  await setAppTheme('Dark');
-  expect(await designColors()).toEqual(darkDocumentColors);
   expect(await read('document.json')).toEqual(before);
+  await checkDesignTheme('Light', true);
+  await expect(design.locator(visual(input))).toHaveCSS('top', '39px');
+  await expect(gap.locator('.token-value-resolved')).toContainText('14 px · Light');
+  await show(page, 'version');
+  await page.getByLabel('Имя версии (необязательно)').fill('Spacing reference');
+  const saving = page.waitForResponse(response => response.url().endsWith('/commands/save'));
+  await page.getByRole('button', { name: 'Создать версию', exact: true }).click();
+  const response = await saving;
+  expect(response.ok(), await response.text()).toBeTruthy();
+  const { versionId } = await response.json();
+  const snapshot = await read(`document.json?versionId=${versionId}`);
+  expect(snapshot.document.nodes.find(node => node.id === stack).properties.gap).toEqual(savedToken);
+
+  await openScreen(page, documentId);
+  await expect(design.locator(visual(input))).toHaveCSS('top', '39px');
+  await design.locator(`${visual(stack)} > .visual-surface`).click({ position: { x: 174, y: 113 } });
+  await expect(gap.getByRole('button', { name: 'Изменить привязку токена' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(gap.locator('.token-value-name')).toHaveText('Field spacing');
+  await expect(gap.locator('.token-value-resolved')).toContainText('14 px · Light');
+});
+
+test('Preview shares themed spacing with Design without changing the document', async ({ page, request }) => {
+  // Start with a bound token; the separate inspector scenario verifies authoring.
+  const source = await seedThemedSpacing(request, true);
+  const { documentId, screen, input, hidden, read } = source;
+  const { design, gap, selectStack, checkDesignTheme, setAppTheme } = themedEditor(page, source);
+  const layoutPath = `screens/${screen}/layout`;
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await openScreen(page, documentId);
+  await selectStack();
+  await checkDesignTheme('Dark', true);
+  await expect(design.locator(visual(input))).toHaveCSS('top', '53px');
+  await setAppTheme('Dark');
+  const before = await read('document.json');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const preview = `#preview-viewport [data-preview-screen="${screen}"]`;
   await expect(page.locator(preview).locator(visual(input))).toHaveCSS('top', '53px');
@@ -251,22 +294,7 @@ test('the inspector and Design/Preview share themed spacing without changing the
   await checkDesignTheme('Light');
   await expect(design.locator(visual(input))).toHaveCSS('top', '39px');
   await expect(gap.locator('.token-value-resolved')).toContainText('14 px · Light');
-  await show(page, 'version');
-  await page.getByLabel('Имя версии (необязательно)').fill('Spacing reference');
-  const saving = page.waitForResponse(response => response.url().endsWith('/commands/save'));
-  await show(page, 'version'); await page.getByRole('button', { name: 'Создать версию', exact: true }).click();
-  const response = await saving;
-  expect(response.ok(), await response.text()).toBeTruthy();
-  const { versionId } = await response.json();
-  const snapshot = await read(`document.json?versionId=${versionId}`);
-  expect(snapshot.document.nodes.find(node => node.id === stack).properties.gap).toEqual(savedToken);
-
-  await openScreen(page, documentId);
-  await expect(design.locator(visual(input))).toHaveCSS('top', '39px');
-  await design.locator(`${visual(stack)} > .visual-surface`).click({ position: { x: 174, y: 113 } });
-  await expect(gap.getByRole('button', { name: 'Изменить привязку токена' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(gap.locator('.token-value-name')).toHaveText('Field spacing');
-  await expect(gap.locator('.token-value-resolved')).toContainText('14 px · Light');
+  expect(await read('document.json')).toEqual(before);
 });
 
 test('Design and Preview use the server bounds, clipping, typed styling and local controls', async ({ page, request }) => {
