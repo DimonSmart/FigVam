@@ -17,9 +17,9 @@ public static class TabControlDocument
         params (string Key, NodePropertyValue Value)[] values) =>
         values.ToImmutableSortedDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
 
-    public static DocumentStructure Initialize(DocumentStructure document, Guid nodeId)
+    public static DocumentStructure Initialize(DocumentStructure document, Guid nodeId, bool sharedTemplatePage = true)
     {
-        document = DefaultHeader(document, out var assignment);
+        document = DefaultHeader(document, out var assignment, sharedTemplatePage: sharedTemplatePage);
         var tabs = new[] { "Overview", "Details", "Settings" }
             .Select((title, index) => new TabItem(Derive(nodeId, $"tab-{index}"), title)).ToArray();
         var content = tabs.SelectMany(tab =>
@@ -43,7 +43,7 @@ public static class TabControlDocument
         };
     }
 
-    internal static DocumentStructure DefaultHeader(DocumentStructure document, out ControlTemplateAssignment assignment, Guid? excludedDefinition = null)
+    internal static DocumentStructure DefaultHeader(DocumentStructure document, out ControlTemplateAssignment assignment, Guid? excludedDefinition = null, bool sharedTemplatePage = true)
     {
         for (var generation = 0; ; generation++)
         {
@@ -141,7 +141,7 @@ public static class TabControlDocument
             };
             return document with
             {
-                Pages = [.. document.Pages, new PageStructure(pageId, [screenId]) { Name = "Control Templates" }],
+                Pages = ControlTemplatePages.AddScreen(document, pageId, screenId, sharedTemplatePage),
                 Screens = [.. document.Screens, new ScreenStructure(screenId, [rootId], new(400, 200)) { Name = "Tab Header" }],
                 Nodes = [.. document.Nodes, root, label],
                 Tokens = [.. document.Tokens, .. tokens],

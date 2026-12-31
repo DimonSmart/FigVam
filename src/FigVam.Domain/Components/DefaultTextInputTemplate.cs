@@ -46,7 +46,7 @@ public static class DefaultTextInputTemplate
         var screen = DefaultNumericTemplate.StableId(componentId, "text-input:screen");
         return document with
         {
-            Pages = [.. document.Pages, new PageStructure(page, [screen]) { Name = "Control Templates" }],
+            Pages = ControlTemplatePages.AddScreen(document, page, screen),
             Screens = [.. document.Screens, new ScreenStructure(screen, [copy.Definition.RootNodeId], new(400, 200)) { Name = "TextInput template" }],
             Nodes = [.. document.Nodes.Select(n => n.Id == nodeId ? n with { ControlTemplate = copy.Configuration } : n), .. copy.Nodes],
             ComponentDefinitions = [.. document.ComponentDefinitions, copy.Definition]

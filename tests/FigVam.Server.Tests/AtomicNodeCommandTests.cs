@@ -284,6 +284,37 @@ public sealed class AtomicNodeCommandTests : IDisposable
     }
 
     [Fact]
+    public async Task TemplatePageIsSharedWithTabHeaderAndSurvivesJournalReplayAndUndo()
+    {
+        var journal = Journal();
+        var handler = await Initialize(journal);
+        Assert.True((await handler.HandleAsync(new AddNodeCommand(documentId, Guid.NewGuid(), screenId, nodeId, "NumericInput"), owner)).Accepted);
+        var revision = (await journal.ReadAsync(documentId))!.Revision;
+        var templateId = Guid.NewGuid();
+        var executor = new DocumentBatchExecutor(journal, journal, profile);
+        Assert.True((await executor.ExecuteAsync(documentId, Guid.NewGuid(), revision, owner,
+            async scope => new BatchExecution((await scope.Handler.HandleAsync(new CopyDefaultControlTemplateCommand(documentId, Guid.NewGuid(), nodeId, templateId), owner)).Code,
+                new(BatchResultKind.CommandSequence)))).Accepted);
+        var before = (await Journal().ReadAsync(documentId))!.Document;
+        var original = Assert.Single(before.Pages, p => p.Name == "Control Templates");
+        var tab = new AddNodeCommand(documentId, Guid.NewGuid(), screenId, Guid.NewGuid(), "TabControl");
+        var added = await handler.HandleAsync(tab, owner);
+        Assert.True(added.Accepted, added.Code);
+        Assert.Equal(tab.NodeId, added.NodeId);
+        Assert.Equal(added, await handler.HandleAsync(tab, owner));
+        var after = (await Journal().ReadAsync(documentId))!.Document;
+        var shared = Assert.Single(after.Pages, p => p.Name == "Control Templates");
+        Assert.Equal(original.Id, shared.Id);
+        Assert.Equal(2, shared.ScreenIds.Count);
+        Assert.Equal(original.ScreenIds[0], shared.ScreenIds[0]);
+        Assert.Empty(DocumentStructureValidator.Validate(after, profile));
+        Assert.True((await handler.HandleAsync(new UndoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        Assert.True(DocumentStructuralEquality.Equal(before, (await Journal().ReadAsync(documentId))!.Document));
+        Assert.True((await handler.HandleAsync(new RedoDocumentCommand(documentId, Guid.NewGuid()), owner)).Accepted);
+        Assert.True(DocumentStructuralEquality.Equal(after, (await Journal().ReadAsync(documentId))!.Document));
+    }
+
+    [Fact]
     public async Task TabConfigurationAndDuplicationAreDurableAndUndoable()
     {
         var journal = Journal();

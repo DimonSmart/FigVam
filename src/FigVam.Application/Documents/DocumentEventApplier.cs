@@ -190,7 +190,7 @@ public sealed class DocumentEventApplier(INodeProfile profile)
                 if (node.Name is not null && !NodeMetadataValidator.IsValidName(node.Name)) throw new InvalidDataException("Invalid node name in creation event.");
                 if (!document.Screens.Any(s => s.Id == node.ParentId) && !document.Nodes.Any(n => n.Id == node.ParentId))
                     throw new InvalidDataException("Node event references a missing parent.");
-                document = DocumentStructureEditor.AddNode(document, node.ParentId, node.NodeId, node.Kind, node.Properties, node.Name);
+                document = DocumentStructureEditor.AddNode(document, node.ParentId, node.NodeId, node.Kind, node.Properties, node.Name, sharedTemplatePage: false);
                 if (validateIntermediate && node.Properties is not null) Validate(document);
                 break;
             case NodeNameSet name:

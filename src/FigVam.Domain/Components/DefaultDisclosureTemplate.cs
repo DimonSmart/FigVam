@@ -408,7 +408,7 @@ public static class DefaultDisclosureTemplate
         var screenId = DefaultNumericTemplate.StableId(componentId, "disclosure:screen");
         return document with
         {
-            Pages = [.. document.Pages, new PageStructure(pageId, [screenId]) { Name = "Control Templates" }],
+            Pages = ControlTemplatePages.AddScreen(document, pageId, screenId),
             Screens = [.. document.Screens, new ScreenStructure(screenId, [copy.Definition.RootNodeId], new(420, 260))
                 { Name = owner.Kind + " template" }],
             Nodes = [.. document.Nodes.Select(n => n.Id == nodeId ? n with { ControlTemplate = copy.Configuration } : n), .. copy.Nodes],
