@@ -3,6 +3,15 @@ const { test, expect, bearer } = require('./fixtures');
 const { show } = require('./ui-panels');
 const { verifyLoginVisual } = require('./login-visual');
 
+// Layout/renderer parity compares native Preview with server PNG capture.
+// Use the same grayscale text rasterization for these tests only; preserve
+// the existing browser launch options and the strict pixel comparison.
+const parityTest = test.extend({
+  launchOptions: [async ({ launchOptions }, use) => {
+    await use({ ...launchOptions, args: [...(launchOptions.args ?? []), '--disable-lcd-text'] });
+  }, { scope: 'worker' }]
+});
+
 async function connect(request, endpoint, token) {
   let id = 0;
   let protocolVersion;
@@ -290,7 +299,7 @@ async function compareNativePreview(page, image) {
   expect(difference.average).toBeLessThanOrEqual(0.5);
 }
 
-test('Autonomous MCP rendering uses both themes and screens without changing editor state', async ({ page, request, server }, testInfo) => {
+parityTest('Autonomous MCP rendering uses both themes and screens without changing editor state', async ({ page, request, server }, testInfo) => {
   test.setTimeout(300000);
   // Even if requested accidentally, the native tab picker must never be used.
   await page.addInitScript(() => {
@@ -558,7 +567,7 @@ test('Autonomous MCP rendering uses both themes and screens without changing edi
 });
 
 
-test('MCP-uploaded resource renders in an already open editor, Preview and screen capture', async ({ page, request, server }) => {
+parityTest('MCP-uploaded resource renders in an already open editor, Preview and screen capture', async ({ page, request, server }) => {
   await page.setViewportSize({ width: 1700, height: 1100 });
   await signIn(page, server);
   await createDocument(page, 'MCP Resource Prototype');
@@ -621,7 +630,7 @@ test('MCP-uploaded resource renders in an already open editor, Preview and scree
 });
 
 
-test('TextInput placeholders and values use the correct text, mask and theme color in Design, Preview and MCP capture', async ({ page, request, server }) => {
+parityTest('TextInput placeholders and values use the correct text, mask and theme color in Design, Preview and MCP capture', async ({ page, request, server }) => {
   test.setTimeout(120000);
   await page.setViewportSize({ width: 1500, height: 1000 });
   await signIn(page, server);
@@ -730,7 +739,7 @@ test('TextInput placeholders and values use the correct text, mask and theme col
   }
 });
 
-test('Server simulation matches variants, dataset bindings, overlays and multiline input', async ({ page, request, server }) => {
+parityTest('Server simulation matches variants, dataset bindings, overlays and multiline input', async ({ page, request, server }) => {
   test.setTimeout(120000);
   await page.setViewportSize({ width: 1500, height: 1000 });
   await signIn(page, server);
@@ -810,7 +819,7 @@ test('Server simulation matches variants, dataset bindings, overlays and multili
   await compareNativePreview(page, result.content.find(block => block.type === 'image'));
 });
 
-test('Uploaded variable font is loaded for native Preview and detached screenshots', async ({ page, request, server }) => {
+parityTest('Uploaded variable font is loaded for native Preview and detached screenshots', async ({ page, request, server }) => {
   test.setTimeout(120000);
   const uuid = require('node:crypto').randomUUID;
   await page.setViewportSize({ width: 1500, height: 1000 });

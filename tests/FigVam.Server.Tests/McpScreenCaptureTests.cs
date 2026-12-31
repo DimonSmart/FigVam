@@ -54,6 +54,50 @@ public sealed class McpScreenCaptureTests
     }
 
     [Fact]
+    public async Task CapturedBlackTextUsesNeutralGrayscaleAntialiasing()
+    {
+        await using var renderer = new PlaywrightPreviewBrowser(NullLogger<PlaywrightPreviewBrowser>.Instance);
+        const int width = 320, height = 64;
+        var screen = Guid.NewGuid();
+        var text = Guid.NewGuid();
+        var snapshot = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            documentId = Guid.NewGuid(), fonts = Array.Empty<object>(), assets = Array.Empty<object>(), tokens = Array.Empty<object>(),
+            assetData = new { }, values = new { },
+            kinds = new[] { new { kind = "Text", semanticRole = "Text", canContainChildren = false, previewEvents = Array.Empty<int>(),
+                properties = new { text = new { type = "String" }, textColor = new { type = "Color" },
+                    fontSize = new { type = "Number" }, backgroundColor = new { type = "Color" } } } },
+            surfaces = new[] { new { screen, theme = "Light",
+                nodes = new[] { new { id = text, parentId = screen, kind = "Text", properties = new
+                {
+                    text = new { type = "string", value = "Ant Design — UI Kit" },
+                    textColor = new { type = "color", red = 0, green = 0, blue = 0, alpha = 255 },
+                    backgroundColor = new { type = "color", red = 255, green = 255, blue = 255, alpha = 255 },
+                    fontSize = new { type = "number", value = 24 }
+                } } },
+                boxes = new[] { new { objectId = screen, bounds = new { x = 0, y = 0, width, height } },
+                    new { objectId = text, bounds = new { x = 8, y = 8, width = width - 16, height = height - 16 } } } } }
+        });
+        using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
+        var png = await renderer.ScreenshotAsync(snapshot, width, height, cancellation.Token);
+        var image = SafeRasterImage.InspectCapture(png);
+        Assert.NotNull(image);
+        var rgba = SafeRasterImage.DecodeRgba(image, png, cancellation.Token);
+        Assert.NotNull(rgba);
+
+        // A neutral text sample must have only neutral pixels, but retain
+        // intermediate coverage levels rather than disabling antialiasing.
+        var intermediate = 0;
+        for (var i = 0; i < rgba.Length; i += 4)
+        {
+            Assert.Equal(rgba[i], rgba[i + 1]);
+            Assert.Equal(rgba[i], rgba[i + 2]);
+            if (rgba[i] is > 0 and < 255) intermediate++;
+        }
+        Assert.True(intermediate > 0);
+    }
+
+    [Fact]
     public async Task BrowserIsReusedAndRecreatedAfterDisconnect()
     {
         await using var renderer = new PlaywrightPreviewBrowser(NullLogger<PlaywrightPreviewBrowser>.Instance);
