@@ -80,7 +80,7 @@ internal static class ComponentPropertyBindings
                     (ComponentParameterType.Asset, NodePropertyType.Asset) => true,
                     (ComponentParameterType.StyleReference, NodePropertyType.StyleReference) =>
                         parameter.StyleType is not null && parameter.StyleType == property.StyleType,
-                    (ComponentParameterType.TokenReference, NodePropertyType.TokenReference or NodePropertyType.Color or NodePropertyType.Number or NodePropertyType.String or NodePropertyType.Enum) =>
+                    (ComponentParameterType.TokenReference, NodePropertyType.TokenReference or NodePropertyType.Color or NodePropertyType.Number or NodePropertyType.String or NodePropertyType.Enum or NodePropertyType.Shadow) =>
                         parameter.TokenType is not null &&
                             (parameter.TokenType == property.TokenType && parameter.TokenCategory == property.TokenCategory ||
                              parameter.TokenType == property.LegacyTokenType && parameter.TokenCategory is null),
