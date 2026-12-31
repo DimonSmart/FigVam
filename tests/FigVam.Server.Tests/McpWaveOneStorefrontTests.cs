@@ -321,6 +321,20 @@ public sealed class McpWaveOneStorefrontTests
         await Scenario(searchButton, new { type = "collectionAction", repeaterId = cardsList, operation = "SetSearch", expression = Literal("Keyboard") });
         await Scenario(demoButton, new { type = "setDemoValue", nodeId = demo, value = "example" });
         await Scenario(resetButton, new { type = "resetControlValue", nodeId = demo });
+        var addScreen = await Screen(pageId, "Add product form", 420, 260);
+        var openAdd = await Node(cardsScreen, "Button", new { text = "Open Add" });
+        var addTitle = await Node(addScreen, "TextInput", new { });
+        var saveAdd = await Node(addScreen, "Button", new { text = "Save" });
+        await Scenario(openAdd, new { type = "openOverlay", screenId = addScreen, configuration = new { modal = true } });
+        await Call("create_scenario", new { screenId = addScreen, nodeId = saveAdd, @event = "Click", actions = new object[]
+        {
+            new { type = "collectionAction", repeaterId = cardsList, operation = "InsertItem", changes = new[]
+            {
+                Field("title", new { type = "controlValue", nodeId = addTitle }),
+                Field("price", new { type = "literal", value = new { type = "Number", number = 15 } })
+            } },
+            new { type = "closeOverlay" }
+        } });
         var cardRevision = await Revision();
         var discovered = await Call("simulate_preview", new { screenId = cardsScreen, revision = cardRevision, datasetId, events = Array.Empty<object>(),
             responseMode = "Inspection", includeFunctionalParts = true });
@@ -353,6 +367,18 @@ public sealed class McpWaveOneStorefrontTests
         Assert.Equal("SetSearch", steps[4].GetProperty("behaviorTrace")[0].GetProperty("operation").GetString());
         Assert.Equal("setDemoValue", steps[5].GetProperty("executedActions")[0].GetProperty("type").GetString());
         Assert.Equal("resetControlValue", steps[6].GetProperty("executedActions")[0].GetProperty("type").GetString());
+        var addOpened = await Call("simulate_preview", new { screenId = cardsScreen, revision = cardRevision,
+            events = new[] { new { nodeId = openAdd, @event = "Click" } } });
+        var addSurface = addOpened.GetProperty("overlayInstances")[0].GetProperty("id").GetGuid();
+        var addSaved = await Call("simulate_preview", new { sessionId = addOpened.GetProperty("sessionId").GetGuid(),
+            sessionVersion = addOpened.GetProperty("sessionVersion").GetInt64(), operationId = Guid.NewGuid(), includeBehaviorTrace = true,
+            events = new object[] { new { nodeId = addTitle, @event = "Change", value = "Overlay product", targetSurfaceId = addSurface },
+                new { nodeId = saveAdd, @event = "Click", targetSurfaceId = addSurface } } });
+        Assert.Equal("Completed", addSaved.GetProperty("simulationStatus").GetString());
+        Assert.Equal(0, addSaved.GetProperty("overlayCount").GetInt32());
+        var added = await Call("discover_preview_collections", new { sessionId = addSaved.GetProperty("sessionId").GetGuid(),
+            sessionVersion = addSaved.GetProperty("sessionVersion").GetInt64(), repeaterId = cardsList, itemKey = "s:Overlay product" });
+        Assert.Equal("Overlay product", added.GetProperty("inspection").GetProperty("records")[0].GetProperty("fields").GetProperty("title").GetString());
         Assert.Equal(cardRevision, await Revision());
     }
 }

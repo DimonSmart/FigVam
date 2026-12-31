@@ -579,23 +579,39 @@ public sealed class PreviewSession
         return ClearSelectedItemDrafts(state, state with { CollectionSelections = selections });
     }
 
-    private (PreviewControlAddress Address, RepeaterCollectionInfo Info) CollectionTarget(PreviewSnapshot state, Guid repeaterId, Guid? owner, Guid? origin, bool requireInteractive = true)
+    private (PreviewControlAddress Address, RepeaterCollectionInfo Info) CollectionTarget(PreviewSnapshot state, Guid repeaterId, Guid? owner, Guid? origin,
+        bool requireInteractive = true, bool allowAncestor = false)
     {
         var surface = owner ?? runtimeSurfaceId ?? Guid.Empty;
-        var id = repeaterId;
-        if (origin is Guid node)
+        var sourceSurface = surface;
+        Guid ResolveOccurrence(Guid candidateSurface, Guid? candidateOrigin)
         {
-            for (var item = SurfaceItems(surface).GetValueOrDefault(node); item is not null; item = item.Parent)
-                if (item.RepeaterId == repeaterId || SourceNodeId(item.RepeaterId) == repeaterId)
-                { id = item.RepeaterId; break; }
-            if (id == repeaterId && GroupContext(surface, node) is { } group && (group.RepeaterId == repeaterId || SourceNodeId(group.RepeaterId) == repeaterId))
-                id = group.RepeaterId;
-            if (id == repeaterId && definition.ControlReferenceScopes.TryGetValue(node, out var references))
-                id = references.GetValueOrDefault(repeaterId, repeaterId);
+            var id = repeaterId;
+            if (candidateOrigin is Guid node)
+            {
+                for (var item = SurfaceItems(candidateSurface).GetValueOrDefault(node); item is not null; item = item.Parent)
+                    if (item.RepeaterId == repeaterId || SourceNodeId(item.RepeaterId) == repeaterId)
+                    { id = item.RepeaterId; break; }
+                if (id == repeaterId && GroupContext(candidateSurface, node) is { } group && (group.RepeaterId == repeaterId || SourceNodeId(group.RepeaterId) == repeaterId))
+                    id = group.RepeaterId;
+                if (id == repeaterId && definition.ControlReferenceScopes.TryGetValue(node, out var references))
+                    id = references.GetValueOrDefault(repeaterId, repeaterId);
+            }
+            return id;
+        }
+        var id = ResolveOccurrence(surface, origin);
+        // Authored dataset mutations in a form can address a collection on the surface
+        // that opened it, even when a modal temporarily blocks user input there.
+        while (!surfaces.IsNodeOnSurface(state, surface, id) && allowAncestor && surface != Guid.Empty &&
+               state.OverlayInstances.FirstOrDefault(o => o.Id == surface) is { } overlay)
+        {
+            surface = overlay.ParentId ?? Guid.Empty;
+            id = ResolveOccurrence(surface, overlay.TriggerNodeId);
         }
         if (!surfaces.IsNodeOnSurface(state, surface, id))
             throw new BehaviorEvaluationException("INVALID_COLLECTION_ACTION", "Collection occurrence is not on this surface.");
-        var address = requireInteractive ? surfaces.Address(state, id, surface) : new PreviewControlAddress(PreviewNavigationState.StateSurface(state, surface), id);
+        var address = requireInteractive && surface == sourceSurface ? surfaces.Address(state, id, surface)
+            : new PreviewControlAddress(PreviewNavigationState.StateSurface(state, surface), id);
         var info = definition.CollectionContexts.GetValueOrDefault(address) ??
             (!definition.SurfaceMembers.ContainsKey(surface) ? definition.CollectionContexts.GetValueOrDefault(new(Guid.Empty, id)) : null);
         if (info is null || !info.Keyed || info.Diagnostic is not null)
@@ -839,7 +855,7 @@ public sealed class PreviewSession
             if (currentItem is null) throw new BehaviorEvaluationException("ITEM_CONTEXT_UNAVAILABLE", "The requested record context is unavailable.");
         }
         (PreviewControlAddress Address, RepeaterCollectionInfo Info)? resolved = currentItem is null
-            ? CollectionTarget(state, action.RepeaterId, owner, origin) : null;
+            ? CollectionTarget(state, action.RepeaterId, owner, origin, allowAncestor: true) : null;
         var collection = currentItem?.Collection ?? resolved?.Info.RuntimeAddress ??
             throw new BehaviorEvaluationException("INVALID_COLLECTION_TARGET", "The collection requires a stable keyed address.");
         var datasets = state.Datasets;
@@ -901,7 +917,7 @@ public sealed class PreviewSession
                     destination = new(source.Collection.DatasetId, parents, config.Items.Path, field);
                 }
                 else if (action.DestinationRepeaterId == action.RepeaterId) destination = collection;
-                else destination = CollectionTarget(state, action.DestinationRepeaterId!.Value, owner, origin).Info.RuntimeAddress ??
+                else destination = CollectionTarget(state, action.DestinationRepeaterId!.Value, owner, origin, allowAncestor: true).Info.RuntimeAddress ??
                     throw new BehaviorEvaluationException("INVALID_COLLECTION_TARGET", "The destination has no stable address.");
                 datasets = datasets.Move(source, destination, EvaluateKey(action.BeforeKey));
                 itemKey = source.Key; affected = 1;
