@@ -54,7 +54,7 @@ const labels:Record<string,string> = {
   borderLeftWidth: translate("Толщина левой стороны"), borderLeftColor: translate("Цвет левой стороны"),
   radiusTopLeft: translate("Верхний левый радиус"), radiusTopRight: translate("Верхний правый радиус"),
   radiusBottomRight: translate("Нижний правый радиус"), radiusBottomLeft: translate("Нижний левый радиус"),
-  asset: translate("Ассет"), altText: translate("Альтернативное описание"), fit: translate("Режим отображения"),
+  asset: translate("Ассет"), tintColor: translate("Цвет SVG"), altText: translate("Альтернативное описание"), fit: translate("Режим отображения"),
   checked: translate("Выбран"), allowIndeterminate: translate("Разрешить неопределённое состояние"), indeterminate: translate("Неопределённое состояние"),
   group: translate("Группа выбора"), options: translate("Варианты (id=подпись)"), allowEmpty: translate("Разрешить отсутствие выбора"), allowCustom: translate("Разрешить произвольный ввод"),
   minimum: translate("Минимум"), maximum: translate("Максимум"), step: translate("Шаг"), orientation: translate("Ориентация"),

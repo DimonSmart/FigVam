@@ -273,6 +273,7 @@ public sealed class VisualNodeProfile : INodeProfile
         Kind("Image", NodeSemanticRole.Image, 160, 120, properties:
         [
             ("asset", new(NodePropertyType.Asset)),
+            ("tintColor", new(NodePropertyType.Color, TokenType: TokenType.Color) { DiscoveryHint = "SVG only." }),
             ("fit", Options("Contain", "Cover", "Stretch")),
             ("focalX", Number(0.5, 0, 1)),
             ("focalY", Number(0.5, 0, 1)),

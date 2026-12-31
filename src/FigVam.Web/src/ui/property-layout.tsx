@@ -24,6 +24,7 @@ export interface FieldPresentation {
   resetVariant?():void;resetStyle?():void;resetLocal?():void;onLeave?():void;onKey?(event:KeyboardEvent<HTMLDivElement>):void;
   shadow?:{active:boolean;toggle?:()=>void};
   gradient?:{active:boolean;toggle?:()=>void};
+  tint?:{active:boolean;toggle?:()=>void};
 }
 function PropertyRow({entry,displayLabel,placeholder,compact=false,compactValue=false,typographyFormat}:{entry:FieldPresentation;displayLabel?:string;placeholder?:string;compact?:boolean;compactValue?:boolean;typographyFormat?:FormattingProperty}){
   const {field,name}=entry,state=useSyncExternalStore(field.store.subscribe,field.store.getSnapshot);
@@ -31,7 +32,7 @@ function PropertyRow({entry,displayLabel,placeholder,compact=false,compactValue=
   const row=<div className={'node-property'+(field.spec.kind==='reference'?' node-property--token':'')+(isGeometryField(name,field.spec)?' node-property--geometry':'')}
       data-variant-override={entry.variantOverride===undefined?undefined:String(entry.variantOverride)}
       data-style-override={entry.styleOverride===undefined?undefined:String(entry.styleOverride)}
-      hidden={entry.shadow?!entry.shadow.active:entry.gradient?!entry.gradient.active:undefined}
+      hidden={entry.shadow?!entry.shadow.active:entry.gradient?!entry.gradient.active:entry.tint?!entry.tint.active:undefined}
       onBlur={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))entry.onLeave?.();}}
       onKeyDown={entry.onKey}>
     {typographyFormat?<InspectorFormatting entry={entry} name={typographyFormat}/>:<FieldValue field={field} displayLabel={displayLabel} describedBy={feedbackId} placeholder={placeholder} compact={compactValue} inheritedFrom={entry.inheritedFrom}/>}
@@ -43,6 +44,7 @@ function PropertyRow({entry,displayLabel,placeholder,compact=false,compactValue=
     {entry.resetLocal&&<Button className="style-override-reset" aria-label={translate("Сбросить свойство: ")+propertyLabel(name)} disabled={state.actionsDisabled} onClick={entry.resetLocal} title={translate("Сбросить")}>{compact?<RotateCcw size={12}/>:translate("Сбросить")}</Button>}
     {entry.resetVariant&&<Button className="variant-override-reset" disabled={state.actionsDisabled} onClick={entry.resetVariant} aria-label={translate("Reset Override")} title={translate("Reset Override")}>{compact?<RotateCcw size={12}/>:translate("Reset Override")}</Button>}
   </div>;
+  if(entry.tint)return <section className="gradient-effects">{row}<Button type="button" hidden={!entry.tint.toggle} disabled={state.actionsDisabled} onClick={entry.tint.toggle}>{entry.tint.active?translate("Убрать цвет SVG"):translate("Задать цвет SVG")}</Button></section>;
   if(entry.gradient)return <section className="gradient-effects">{row}<Button type="button" hidden={!entry.gradient.toggle} disabled={state.actionsDisabled} onClick={entry.gradient.toggle}>{entry.gradient.active?translate("Удалить градиент"):translate("Добавить градиент")}</Button></section>;
   return entry.shadow?<section className="shadow-effects" data-effect-kind={name}>{row}<Button className="shadow-action" hidden={!entry.shadow.toggle} disabled={state.actionsDisabled} onClick={entry.shadow.toggle}>{name==='innerShadow'?(entry.shadow.active?translate("Удалить внутреннюю тень"):translate("Добавить внутреннюю тень")):(entry.shadow.active?translate("Remove drop shadow"):translate("Add drop shadow"))}</Button></section>:row;
 }
