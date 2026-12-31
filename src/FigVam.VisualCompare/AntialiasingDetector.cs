@@ -9,6 +9,11 @@ internal static class AntialiasingDetector
     {
         int x0 = Math.Max(0, x - 1), x1 = Math.Min(image.Width - 1, x + 1);
         int y0 = Math.Max(0, y - 1), y1 = Math.Min(image.Height - 1, y + 1);
+        // A uniform one-pixel border can sit between brighter and darker
+        // colors too. Pixelmatch's slope heuristic alone mislabels a border
+        // recolor; keep a continued horizontal/vertical stroke as residual.
+        if (Continues(image, other, x, y, 1, 0) || Continues(image, other, x, y, 0, 1))
+            return false;
         int center = Luminance(image, x, y);
         int equal = x == x0 || x == x1 || y == y0 || y == y1 ? 1 : 0;
         int min = 0, max = 0;
@@ -33,6 +38,18 @@ internal static class AntialiasingDetector
 
         bool FlatInBoth((int X, int Y) p) =>
             HasEqualNeighbors(image, p.X, p.Y) && HasEqualNeighbors(other, p.X, p.Y);
+    }
+
+    private static bool Continues(RgbScreen image, RgbScreen other, int x, int y, int dx, int dy)
+    {
+        if (x - dx < 0 || x + dx >= image.Width || y - dy < 0 || y + dy >= image.Height)
+            return false;
+        return SameStroke(image) && SameStroke(other);
+        bool SameStroke(RgbScreen screen)
+        {
+            int value = Pixel(screen, x, y);
+            return Pixel(screen, x - dx, y - dy) == value && Pixel(screen, x + dx, y + dy) == value;
+        }
     }
 
     private static bool HasEqualNeighbors(RgbScreen image, int x, int y)

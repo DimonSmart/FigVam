@@ -113,6 +113,33 @@ public sealed class ScreenComparisonTests
     }
 
     [Fact]
+    public void ActualOnePixelBorderRecolorIsNotClassifiedAsAntialiasing()
+    {
+        const int width = 48, height = 32;
+        byte[] Draw(byte border)
+        {
+            var bytes = Enumerable.Repeat((byte)255, width * height * 3).ToArray();
+            for (int y = 8; y <= 24; y++)
+                for (int x = 8; x <= 40; x++)
+                {
+                    var color = x is 8 or 40 || y is 8 or 24 ? border : (byte)100;
+                    int p = (y * width + x) * 3;
+                    bytes[p] = bytes[p + 1] = bytes[p + 2] = color;
+                }
+            return bytes;
+        }
+        var a = new RgbScreen(width, height, Draw(80));
+        var b = new RgbScreen(width, height, Draw(120));
+        foreach (var result in new[] { ScreenComparison.Compare(a, b), ScreenComparison.Compare(b, a) })
+        {
+            Assert.Equal(96, result.Summary.ChangedPixels);
+            Assert.Equal(1, result.Mask[8 * width + 24]);
+            Assert.Equal(1, result.Mask[16 * width + 8]);
+            Assert.True(result.Summary.ResidualPixels >= 88);
+        }
+    }
+
+    [Fact]
     public void RealChromiumLcdAndGrayAntialiasingRemainVisibleButArePartlyClassified()
     {
         // 180x60 crops from the controlled Roboto experiment #224, same exact
