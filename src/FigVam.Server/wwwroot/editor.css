@@ -29,6 +29,7 @@ p { line-height: 1.6; }
 #authentication #resend-confirmation-form { margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid var(--ui-base-border); }
 #resend-confirmation-form p { margin: 0; font-size: .9rem; }
 #resend-confirmation-form p:empty, #authentication-error:empty { display: none; }
+#authentication .password-recovery { display: grid; gap: .65rem; margin-top: .75rem; }
 #authentication .registration-actions { display:grid; gap:8px; margin:0 0 16px; }
 #authentication .registration-primary { background:var(--ui-base-accent); color:var(--ui-on-accent); border-color:var(--ui-base-accent); }
 #authentication #google-login { display: block; text-align: center; margin-bottom: 1rem; }
@@ -249,5 +250,3 @@ p { line-height: 1.6; }
 .canvas-path-anchor:hover,.canvas-path-handle:hover { stroke-width:3; }
 .path-editor-actions { display:flex; gap:4px; align-items:center; flex-wrap:wrap; }
 }
-
-#authentication .password-recovery { display: grid; gap: .65rem; margin-top: .75rem; }
