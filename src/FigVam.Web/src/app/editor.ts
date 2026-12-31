@@ -122,12 +122,27 @@ mountApplicationRoot(createElement(ApplicationShell, { shell: editorShell, views
   createDocument: () => { void documentCreation.createDocument(); }, changeDocumentName: documentName => shellState.patch({ documentName }),
   chooseImportFile: importFile => shellState.patch({ importFile }), importDocument: () => { void documentCreation.importDocument(); },
   refresh: () => { void loadList(); },
+  openFolder: path => { catalog.selectFolder(path); shellState.patch({documentName:''}); void loadList(); },
+  searchDocuments: query => { catalog.selectSearch(query); void loadList(); },
   previous: () => { const page = catalog.previous(); if (page) void loadList(page.index, page.cursor); },
   next: () => { const page = catalog.next(); if (page) void loadList(page.index, page.cursor); },
   retry: () => { void requestRunner.retry(); },
 } }));
 const authenticationView = createAuthenticationView(views.authentication, submitBearerToken);
-const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument, (path,signal)=>request.readPng(path,{},signal));
+const documentListView = createDocumentListView(views.documentList, deleteCatalogDocument, (path,signal)=>request.readPng(path,{},signal),
+  async operation => {
+    const session=sessionState.sessionEpoch;
+    let epoch=sessionState.navigationEpoch;
+    const active=()=>sessionState.sessionEpoch===session&&sessionState.navigationEpoch===epoch&&shellState.getSnapshot().view==='documents';
+    const result=await operation.execute({request,isCurrent:active,synchronize:async()=>{
+      const loading=loadList();epoch=sessionState.navigationEpoch;await loading;
+      return active()&&shellState.getSnapshot().catalog!==null;
+    }});
+    if(!active())return;
+    if(result.kind==='confirmed'){
+      if(result.synchronization!=='synced')message('',translate("Команда подтверждена. Повторите обновление документа."));
+    }else if(result.kind==='uncertain'||result.kind==='rejected'||result.kind==='conflict')throw result.error;
+  });
 const homeNavigation = createHomeNavigation(views.homeNavigation, selectHomeView);
 const userAdmin = createUserAdmin(views.userAdmin, auth);
 function selectHomeView(view: HomeView) {
@@ -951,9 +966,9 @@ const workspaceNavigation = createWorkspaceNavigation({
     shellState.patch({view:'documents'});selectHomeView('documents');documentListView.clear();
     shellState.patch({catalog:null});document.title=translate("FigVam — документы");
   },
-  publishCatalog:(items,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes)=>{
+  publishCatalog:(items,folders,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes)=>{
     pendingBearerSignIn = false;
-    documentListView.render(items);shellState.patch({catalog:{count:items.length,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes}});
+    documentListView.render(items,catalog.search ? null : catalog.folder);shellState.patch({catalog:{count:items.length,folders,folder:catalog.folder,search:catalog.search,index,canGoBack,canGoForward,ownedStorageBytes,userQuotaBytes}});
   },
   prepareDocument:(name,role)=>{
     pendingBearerSignIn = false;

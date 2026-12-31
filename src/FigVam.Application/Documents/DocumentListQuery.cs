@@ -16,6 +16,8 @@ public sealed record DocumentListItem(Guid DocumentId, string Name, string Role)
 }
 public sealed record DocumentListResponse(IReadOnlyList<DocumentListItem> Items, Guid? NextCursor)
 {
+    /// <summary>Immediate virtual folder names at the selected catalog level (first page only).</summary>
+    public IReadOnlyList<string>? Folders { get; init; }
     /// <summary>Total database file size charged to the storage owner, including retained tombstones, across all pages.
     /// Null when not requested or a size is unavailable. Used for the quota calculation.</summary>
     public long? OwnedStorageBytes { get; init; }
@@ -25,5 +27,5 @@ public sealed record DocumentListResponse(IReadOnlyList<DocumentListItem> Items,
 public interface IDocumentListQuery
 {
     Task<DocumentListResponse> ListSelectedAsync(DocumentActor actor, IReadOnlyCollection<Guid> selected, int limit, Guid? cursor, CancellationToken cancellationToken);
-    Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default, bool includeStorageUsage = false);
+    Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default, bool includeStorageUsage = false, string? folder = null, string? search = null);
 }

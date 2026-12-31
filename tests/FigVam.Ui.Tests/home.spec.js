@@ -445,3 +445,46 @@ test('regular account has a profile but no administration tab',async({page})=>{
   await page.locator('#home-profile').click();
   await expect(page.getByLabel('Отображаемое имя')).toHaveValue('');
 });
+
+test('slash-separated names form nested folders and rename moves the same document', async ({ page }) => {
+  await login(page);
+  async function create(name) {
+    await openCreateDocument(page);
+    await page.getByLabel('Имя нового документа').fill(name);
+    await page.getByRole('button', {name:'Создать документ'}).click();
+    await expect(page.getByRole('heading', {name, exact:true})).toBeVisible();
+    const url = page.url();
+    await page.getByRole('link', {name:'← Документы'}).click();
+    await expect(page.locator('#home-count')).not.toHaveText('');
+    return new URL(url).pathname;
+  }
+  const id = await create('Libraries/UI/Ant');
+  await create('Root document');
+  await expect(page.getByRole('link',{name:'Root document',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Libraries',exact:true}).click();
+  await page.getByRole('button',{name:'UI',exact:true}).click();
+  await expect(page.getByRole('link',{name:'Ant',exact:true})).toHaveAttribute('href',id);
+  await page.getByRole('link',{name:'Ant',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Libraries/UI/Ant',exact:true})).toBeVisible();
+  await page.getByRole('link',{name:'← Документы'}).click();
+  await expect(page.getByRole('link',{name:'Ant',exact:true})).toHaveAttribute('href',id);
+  await openCreateDocument(page);
+  await expect(page.getByLabel('Имя нового документа')).toHaveValue('Libraries/UI/');
+  await page.getByRole('button',{name:'Создать документ'}).click();
+  await expect(page.getByRole('dialog',{name:'Новый документ'}).getByRole('alert')).toHaveText('Укажите непустые части имени через /.');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'Действия с документом «Libraries/UI/Ant»'}).click();
+  await page.getByRole('menuitem',{name:'Переименовать / переместить'}).click();
+  await page.getByLabel('Полное имя документа').fill('Ant');
+  await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+  await expect(page.getByRole('dialog',{name:'Переименовать / переместить'})).toBeHidden();
+  await page.getByRole('navigation',{name:'Папки документов'}).getByRole('button',{name:'Все документы'}).click();
+  await expect(page.getByRole('button',{name:'Libraries',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'Ant',exact:true})).toHaveAttribute('href',id);
+  await page.getByRole('searchbox',{name:'Поиск документов'}).fill('Ant');
+  await page.getByRole('button',{name:'Найти',exact:true}).click();
+  await expect(page.getByRole('link',{name:'Root document',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'Ant',exact:true})).toBeVisible();
+  await page.getByRole('button',{name:'Очистить поиск'}).click();
+  await expect(page.getByRole('link',{name:'Root document',exact:true})).toBeVisible();
+});

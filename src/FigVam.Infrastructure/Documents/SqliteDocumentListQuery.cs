@@ -18,7 +18,7 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
         }
         return Task.FromResult(new DocumentListResponse(items, null));
     }
-    public Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default, bool includeStorageUsage = false)
+    public Task<DocumentListResponse> ListAsync(DocumentActor actor, int limit = 50, Guid? cursor = null, CancellationToken cancellationToken = default, bool includeStorageUsage = false, string? folder = null, string? search = null)
     {
         ArgumentNullException.ThrowIfNull(actor);
         if (limit is < 1 or > 100) throw new ArgumentOutOfRangeException(nameof(limit));
@@ -30,11 +30,16 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
             Guid? nextCursor = null;
             if (string.IsNullOrWhiteSpace(actor.Id)) return new DocumentListResponse(items, null);
             var after = cursor?.ToString("N");
+            // Null preserves the legacy flat catalog. "/" explicitly selects the root.
+            string[]? parent = folder is null ? null : folder == "/" ? [] : folder.Split('/');
+            var grouped = parent is not null && string.IsNullOrWhiteSpace(search);
+            var collectFolders = grouped && cursor is null;
+            var folders = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
             var paths = Directory.EnumerateFiles(directory, "*.sqlite")
                 .Select(Path.GetFileNameWithoutExtension)
                 .Where(name => name is not null && Guid.TryParseExact(name, "N", out var id) && id != Guid.Empty &&
                     string.Equals(name, id.ToString("N"), StringComparison.Ordinal) &&
-                    (after is null || string.CompareOrdinal(name, after) > 0))
+                    (collectFolders || after is null || string.CompareOrdinal(name, after) > 0))
                 .Order(StringComparer.Ordinal);
             foreach (var name in paths)
             {
@@ -42,17 +47,30 @@ public sealed partial class SqliteDocumentJournal : IDocumentListQuery
                 var id = Guid.ParseExact(name!, "N");
                 var item = ReadCatalogItem(id, actor.Id);
                 if (item is null) continue;
-                item = item with { StorageBytes = ReadStorageBytes(id) };
-
+                if (!string.IsNullOrWhiteSpace(search) && !item.Name.Contains(search, StringComparison.OrdinalIgnoreCase)) continue;
+                if (grouped && parent is not null)
+                {
+                    var segments = item.Name.Split('/');
+                    // Malformed legacy names remain visible, unchanged, in the root.
+                    if (segments.Any(string.IsNullOrWhiteSpace)) segments = [item.Name];
+                    if (segments.Length <= parent.Length ||
+                        !parent.SequenceEqual(segments.Take(parent.Length), StringComparer.OrdinalIgnoreCase)) continue;
+                    if (segments.Length > parent.Length + 1)
+                    {
+                        if (collectFolders) folders.Add(segments[parent.Length]);
+                        continue;
+                    }
+                }
                 if (after is not null && string.CompareOrdinal(name, after) <= 0) continue;
                 if (items.Count == limit)
                 {
                     nextCursor = items[^1].DocumentId;
-                    break;
+                    if (!collectFolders) break;
+                    continue;
                 }
-                items.Add(item);
+                items.Add(item with { StorageBytes = ReadStorageBytes(id) });
             }
-            return new DocumentListResponse(items, nextCursor) { OwnedStorageBytes = ownedStorageBytes };
+            return new DocumentListResponse(items, nextCursor) { OwnedStorageBytes = ownedStorageBytes, Folders = grouped ? folders.ToArray() : null };
         }, cancellationToken);
     }
 

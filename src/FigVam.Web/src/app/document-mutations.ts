@@ -1,3 +1,4 @@
+import { validDocumentCatalogName } from '../core/document-name';
 import { t as translate } from "../i18n/language";
 import { ApiError, type ApiClient } from '../api/api-client';
 import { errorMessage } from '../api/decode';
@@ -136,8 +137,8 @@ async function renameDocument(retry=false) {
   const name=documentShell.getSnapshot().renameName.trim();
   if(!renames.has(id)){
     if(name===documentShell.getSnapshot().title)return;
-    if(!name||name.length>256||/[\u0000-\u001f\u007f-\u009f]/.test(name)){
-      documentShell.patch({renameError:translate("Укажите непустое имя без управляющих символов.")});return;
+    if(!validDocumentCatalogName(name)){
+      documentShell.patch({renameError:translate("Укажите непустые части имени через /.")});return;
     }
   }
   const previous=renames.get(id);

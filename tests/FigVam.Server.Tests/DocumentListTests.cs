@@ -49,6 +49,53 @@ public sealed class DocumentListTests
     }
 
     [Fact]
+    public async Task VirtualFoldersRespectMembershipPaginationAndExistingNames()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "figvam-folders-" + Guid.NewGuid());
+        try
+        {
+            var profile = new EmptyNodeProfile();
+            var store = new SqliteDocumentJournal(directory, profile);
+            var owner = new DocumentActor("owner");
+            var viewer = new DocumentActor("viewer");
+            var names = new[] { "Root", "Second", "Libraries/Fluent", "libraries/UI/Ant", "Private/Hidden", "Legacy//Name", "Root/Sub" };
+            var ids = names.Select((_, index) => Guid.Parse($"00000000-0000-0000-0000-{index + 1:D12}")).ToArray();
+            for (var i = 0; i < ids.Length; i++)
+            {
+                Assert.True((await store.CreateAsync(new(ids[i], names[i]), owner)).Accepted);
+                if (i != 4) await store.SetMemberAsync(ids[i], viewer.Id, DocumentRole.Viewer, owner);
+            }
+            var flat = await store.ListAsync(viewer);
+            Assert.Null(flat.Folders);
+            Assert.Equal(names.Where((_, i) => i != 4), flat.Items.Select(x => x.Name));
+            var first = await store.ListAsync(viewer, limit: 1, folder: "/");
+            Assert.Equal(new[] { "Libraries", "Root" }, first.Folders);
+            Assert.Equal("Root", Assert.Single(first.Items).Name);
+            Assert.Equal(ids[0], first.NextCursor);
+            var second = await store.ListAsync(viewer, 1, first.NextCursor, folder: "/");
+            Assert.Equal("Second", Assert.Single(second.Items).Name);
+            var third = await store.ListAsync(viewer, 1, second.NextCursor, folder: "/");
+            Assert.Equal("Legacy//Name", Assert.Single(third.Items).Name);
+            Assert.Null(third.NextCursor);
+            var libraries = await store.ListAsync(viewer, folder: "Libraries");
+            Assert.Equal(new[] { "UI" }, libraries.Folders);
+            Assert.Equal("Libraries/Fluent", Assert.Single(libraries.Items).Name);
+            var match = await store.ListAsync(viewer, folder: "/", search: "ant");
+            Assert.Equal(ids[3], Assert.Single(match.Items).DocumentId);
+            Assert.Empty((await store.ListAsync(new("outsider"), folder: "/")).Folders!);
+            var handler = new DocumentCommandHandler(store, store, profile);
+            Assert.False((await handler.HandleAsync(new RenameDocumentCommand(ids[3], Guid.NewGuid(), "Ant"), viewer)).Accepted);
+            Assert.True((await handler.HandleAsync(new RenameDocumentCommand(ids[3], Guid.NewGuid(), "Ant"), owner)).Accepted);
+            Assert.Empty((await store.ListAsync(viewer, folder: "Libraries")).Folders!);
+            var moved = Assert.Single((await store.ListAsync(viewer, folder: "/", search: "Ant")).Items);
+            Assert.Equal(ids[3], moved.DocumentId);
+            Assert.Equal("Ant", moved.Name);
+            Assert.Equal("Viewer", moved.Role);
+        }
+        finally { if (Directory.Exists(directory)) Directory.Delete(directory, true); }
+    }
+
+    [Fact]
     public async Task StorageSizeReflectsDatabaseFilesAndOwnerTotalAcrossPages()
     {
         var directory = Path.Combine(Path.GetTempPath(), "figvam-storage-" + Guid.NewGuid());
@@ -227,7 +274,16 @@ public sealed class DocumentListTests
         Assert.Equal((long?)usage["ownedStorageBytes"], (long?)editorUsage["ownedStorageBytes"]);
         Assert.True((long?)editorUsage["ownedStorageBytes"] < (long?)editorUsage["userQuotaBytes"]);
         Assert.Equal(200, (int)(await client.PostAsJsonAsync($"/api/v1/documents/{id}/commands/rename-document", new { commandId = Guid.NewGuid(), name = "Still editable" })).StatusCode);
+        Assert.Equal(200, (int)(await client.PostAsJsonAsync($"/api/v1/documents/{id}/commands/rename-document", new { commandId = Guid.NewGuid(), name = "Libraries/Still editable" })).StatusCode);
         Actor("viewer");
+        var root = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?folder=%2F"))!;
+        Assert.Empty(root["items"]!.AsArray());
+        Assert.Equal("Libraries", (string?)root["folders"]![0]);
+        var nested = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?folder=Libraries"))!;
+        Assert.Equal("Libraries/Still editable", (string?)nested["items"]![0]!["name"]);
+        Assert.Equal(400, (int)(await client.GetAsync("/api/v1/documents?folder=Libraries%2F%2FUI")).StatusCode);
+        var search = JsonNode.Parse(await client.GetStringAsync("/api/v1/documents?search=editable"))!;
+        Assert.Equal("Libraries/Still editable", (string?)search["items"]![0]!["name"]);
         using var schemaDoc = System.Text.Json.JsonDocument.Parse(await client.GetStringAsync("/api/v1/schemas/DocumentListResponse.json"));
         Assert.True(JsonSchema.Build(schemaDoc.RootElement.Clone()).EvaluateNode(json).IsValid);
         Actor("outsider"); Assert.Empty(JsonNode.Parse(await client.GetStringAsync("/api/v1/documents"))!["items"]!.AsArray());

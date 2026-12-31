@@ -750,14 +750,16 @@ export interface paths {
         };
         /**
          * List accessible documents
-         * @description Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total charged to the stable storage owner, independently of pagination.
+         * @description Reads catalog metadata independently of document contents. Incompatible documents remain visible with their stored profile and compatibility issue. Legacy timestamps may be unknown; unreadable metadata is reported when membership can be verified. Only owners can delete documents, including unavailable documents whose revision cannot be determined. Storage size measures the persisted database file. includeStorageUsage also returns the total charged to the stable storage owner, independently of pagination. Pass folder=/ for the root or a slash-separated folder name for direct children; first page includes immediate folder names. Search matches full document names across all folders.
          */
         get: {
             parameters: {
                 query?: {
                     cursor?: string;
+                    folder?: string;
                     includeStorageUsage?: boolean;
                     limit?: number | string;
+                    search?: string;
                 };
                 header?: never;
                 path?: never;
@@ -22015,6 +22017,7 @@ export interface components {
             updatedAt?: null | string;
         };
         DocumentListResponse: {
+            folders?: null | string[];
             items: components["schemas"]["DocumentListItem"][];
             /** Format: uuid */
             nextCursor: null | string;

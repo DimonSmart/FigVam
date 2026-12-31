@@ -7,7 +7,11 @@ import type { DocumentListItem } from '../../api/document-list';
 import { Menu } from '@base-ui/react/menu';
 import { Dialog } from '@base-ui/react/dialog';
 import { Button } from '../../ui/Button';
-import { Ellipsis, Info, Trash2 } from 'lucide-react';
+import { Ellipsis, Info, Trash2, Pencil } from 'lucide-react';
+import { TextInput } from '../../ui/Inputs';
+import { errorMessage } from '../../api/decode';
+import { validDocumentCatalogName } from '../../core/document-name';
+import { createDocumentCommand, type DocumentCommandOperation } from '../../api/document-commands';
 
 export interface DeleteCatalogCommand {
   commandId: string;
@@ -15,6 +19,7 @@ export interface DeleteCatalogCommand {
 }
 
 type LoadCover = (path:string, signal:AbortSignal)=>Promise<Blob>;
+type RenameDocument = (operation: DocumentCommandOperation) => Promise<void>;
 type DeleteDocument = (item: DocumentListItem, command: DeleteCatalogCommand) => Promise<void>;
 
 const roleLabels: Readonly<Partial<Record<string, string>>> = {
@@ -54,10 +59,37 @@ function DocumentCover({item,loadCover}:{item:DocumentListItem;loadCover:LoadCov
   </div>;
 }
 
-function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; onDelete: DeleteDocument;loadCover:LoadCover }) {
+function DocumentCard({ item, onDelete, onRename, loadCover, folder }: { item: DocumentListItem; onDelete: DeleteDocument;onRename: RenameDocument;loadCover:LoadCover;folder:string|null }) {
   const command = useRef<DeleteCatalogCommand | null>(null);
   const [busy, setBusy] = useState(false);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const [renameOpen,setRenameOpen] = useState(false);
+  const [renameName,setRenameName] = useState(item.name);
+  const [renameError,setRenameError] = useState('');
+  const renameInput = useRef<HTMLInputElement>(null);
+  const renameCommand = useRef<{name:string;operation:DocumentCommandOperation}|null>(null);
+  const displayName = folder ? item.name.slice(folder.length+1) : item.name;
+  const canRename = !item.compatibilityIssue && (item.role==='Owner'||item.role==='Editor');
+  function startRename(){
+    setRenameName(item.name);setRenameError('');renameCommand.current=null;setRenameOpen(true);
+  }
+  async function rename(){
+    const name=renameName.trim();
+    if(!validDocumentCatalogName(name)){
+      setRenameError(translate("Укажите непустые части имени через /."));
+      return;
+    }
+    if(name===item.name){setRenameOpen(false);return;}
+    if(!renameCommand.current||renameCommand.current.name!==name)renameCommand.current={name,operation:createDocumentCommand(item.documentId,'rename-document',{name})};
+    setBusy(true);setRenameError('');
+    try{await onRename(renameCommand.current.operation);setRenameOpen(false);}
+    catch(error){
+      const result=renameCommand.current.operation.getSnapshot();
+      if(result.kind==='rejected'||result.kind==='conflict')renameCommand.current=null;
+      setRenameError(result.kind==='uncertain'?translate("Результат неизвестен. Повторите сохранение с исходным именем."):errorMessage(error));
+    }
+    finally{setBusy(false);}
+  }
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const revision = item.revision;
   const isOwner = item.role === 'Owner';
@@ -75,8 +107,8 @@ function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; on
     <DocumentCover key={item.documentId+':'+item.coverAssetId+':'+item.revision} item={item} loadCover={loadCover}/>
     <div className="document-card-meta">
       {item.compatibilityIssue
-        ? <span className="document-unavailable-name">{item.name}</span>
-        : <a href={`/documents/${encodeURIComponent(item.documentId)}`} data-navigation="">{item.name}</a>}
+        ? <span className="document-unavailable-name" title={item.name}>{displayName}</span>
+        : <a href={`/documents/${encodeURIComponent(item.documentId)}`} data-navigation="" title={item.name}>{displayName}</a>}
       <span className="document-role">
         {!isOwner && <>{role} · </>}
         <span className="document-size" title={translate("Размер базы документа, включая историю")}>{item.storageBytes === null ? translate("Размер недоступен") : formatBytes(item.storageBytes)}</span>
@@ -94,6 +126,7 @@ function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; on
         <Menu.Positioner className="document-card-menu-positioner" align="end" sideOffset={4}>
           <Menu.Popup className="document-card-menu">
             <Menu.Item className="document-card-menu-item" onClick={()=>setDetailsOpen(true)}><Info size={16} aria-hidden="true"/>{translate("Сведения о документе")}</Menu.Item>
+            {canRename && <Menu.Item className="document-card-menu-item" disabled={busy} onClick={startRename}><Pencil size={16} aria-hidden="true"/>{translate("Переименовать / переместить")}</Menu.Item>}
             {isOwner && <Menu.Item className="document-card-menu-delete" disabled={busy}
               onClick={() => void remove()}>
               <Trash2 size={16} aria-hidden="true"/>{translate("Удалить документ")}</Menu.Item>}
@@ -102,6 +135,21 @@ function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; on
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+    <Dialog.Root open={renameOpen} onOpenChange={open=>{if(!busy)setRenameOpen(open);}}>
+      <Dialog.Portal>
+        <Dialog.Backdrop className="home-dialog-backdrop"/>
+        <Dialog.Popup className="home-dialog" initialFocus={renameInput} finalFocus={menuTrigger}>
+          <Dialog.Title className="home-dialog-title">{translate("Переименовать / переместить")}</Dialog.Title>
+          <Dialog.Description>{translate("Разделяйте папки символом /. Удалите путь, чтобы вернуть документ в корень.")}</Dialog.Description>
+          <form onSubmit={event=>{event.preventDefault();void rename();}}>
+            <label htmlFor={'catalog-rename-'+item.documentId}>{translate("Полное имя документа")}</label>
+            <TextInput id={'catalog-rename-'+item.documentId} ref={renameInput} value={renameName} onChange={event=>setRenameName(event.currentTarget.value)} required maxLength={256} disabled={busy}/>
+            <p role="alert">{renameError}</p>
+            <div className="home-dialog-actions"><Dialog.Close render={<Button disabled={busy}/>}>{translate("Отмена")}</Dialog.Close><Button type="submit" disabled={busy}>{translate("Сохранить")}</Button></div>
+          </form>
+        </Dialog.Popup>
+      </Dialog.Portal>
+    </Dialog.Root>
     <Dialog.Root open={detailsOpen} onOpenChange={setDetailsOpen}>
       <Dialog.Portal>
         <Dialog.Backdrop className="home-dialog-backdrop"/>
@@ -121,11 +169,11 @@ function DocumentCard({ item, onDelete,loadCover }: { item: DocumentListItem; on
   </li>;
 }
 
-function DocumentList({items,onDelete,loadCover}:{items:DocumentListItem[];onDelete:DeleteDocument;loadCover:LoadCover}){
-  return <>{items.map(item=><DocumentCard key={item.documentId} item={item} onDelete={onDelete} loadCover={loadCover}/>)}</>;
+function DocumentList({items,onDelete,onRename,folder,loadCover}:{items:DocumentListItem[];onDelete:DeleteDocument;onRename:RenameDocument;folder:string|null;loadCover:LoadCover}){
+  return <>{items.map(item=><DocumentCard key={item.documentId} item={item} onDelete={onDelete} onRename={onRename} folder={folder} loadCover={loadCover}/>)}</>;
 }
 export function createDocumentListModel(){return createViewModel(DocumentList);}
-export function createDocumentListView(model: ReturnType<typeof createDocumentListModel>, onDelete: DeleteDocument,loadCover:LoadCover) {
-  const render = (items: DocumentListItem[]) => model.publish({items,onDelete,loadCover});
+export function createDocumentListView(model: ReturnType<typeof createDocumentListModel>, onDelete: DeleteDocument,loadCover:LoadCover,onRename:RenameDocument) {
+  const render = (items: DocumentListItem[],folder:string|null=null) => model.publish({items,onDelete,onRename,folder,loadCover});
   return { render, clear: () => render([]) };
 }

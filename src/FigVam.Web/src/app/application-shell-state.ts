@@ -8,7 +8,7 @@ export interface ApplicationShellState {
   authenticationMode: 'bearer' | 'google';
   busy: boolean;
   controlsDisabled: boolean;
-  catalog: { count: number; index: number; canGoBack: boolean; canGoForward: boolean; ownedStorageBytes: number | null; userQuotaBytes: number | null } | null;
+  catalog: { count: number; folders: string[]; folder: string; search: string; index: number; canGoBack: boolean; canGoForward: boolean; ownedStorageBytes: number | null; userQuotaBytes: number | null } | null;
   status: string;
   error: string;
   canRetry: boolean;
@@ -47,6 +47,8 @@ export interface ApplicationShellActions {
   chooseImportFile(file: File | null): void;
   importDocument(): void;
   refresh(): void;
+  openFolder(path: string): void;
+  searchDocuments(query: string): void;
   previous(): void;
   next(): void;
   retry(): void;
