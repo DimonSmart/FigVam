@@ -143,3 +143,39 @@ test('empty layer stacks mask legacy values and the existing reset restores them
  await expect(preview.locator(':scope > .visual-surface')).toHaveCSS('background-color','rgb(10, 20, 30)');
  await expect(preview).toHaveCSS('filter','blur(2px)');
 });
+
+test('SVG tint is optional and its Color token follows the Preview theme',async({page,request})=>{
+ const doc=randomUUID(),pageId=randomUUID(),screenId=randomUUID(),nodeId=randomUUID(),tokenId=randomUUID(),assetId=randomUUID();
+ const base=`/api/v1/documents/${doc}`,num=value=>({type:'number',value});
+ const cmd=(name,data)=>post(request,`${base}/commands/${name}`,{commandId:randomUUID(),...data});
+ await post(request,'/api/v1/documents',{documentId:doc,name:'SVG tint'});
+ await cmd('add-page',{pageId});await cmd('add-screen',{pageId,screenId,dimensions:{width:400,height:300}});
+ const svg='<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect x="4" y="4" width="24" height="24" fill="red"/></svg>';
+ const uploaded=await request.put(`${base}/assets/${assetId}?commandId=${randomUUID()}`,{headers:{...headers,'Content-Type':'image/svg+xml'},data:Buffer.from(svg)});
+ expect(uploaded.ok(),await uploaded.text()).toBeTruthy();
+ const ink=(red,green,blue)=>({expression:'literal',value:{type:'color',...color(red,green,blue)}});
+ await cmd('add-token',{tokenId,name:'Icon ink',type:0,values:{Light:ink(17,34,51),Dark:ink(102,204,255)}});
+ await cmd('add-node',{nodeId,parentId:screenId,kind:'Image',properties:{width:num(32),height:num(32),
+   asset:{type:'asset',assetId},tintColor:{type:'token',tokenId},altText:{type:'string',value:'Example icon'}}});
+ await page.goto(`/documents/${doc}`);await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+ await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+ await page.locator('#screens button.screen-select').first().click();await show(page,'layers');
+ await page.locator(`[role=treeitem][data-id="${nodeId}"]`).press('Enter');
+ const design=page.locator(`#screen-boundary [data-visual-node="${nodeId}"] > img.visual-surface`);
+ const filter=(r,g,b)=>new RegExp(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><filter id="tint" color-interpolation-filters="sRGB"><feFlood flood-color="rgb('+[r,g,b].join(',')+')" flood-opacity="1"/><feComposite in2="SourceAlpha" operator="in"/></filter></svg>').toString('base64').replace(/[.*+?^${}()|[\]\\]/g,'\\$&'));
+ await expect(design).toHaveAttribute('alt','Example icon');
+ await expect(design).toHaveCSS('filter',filter(17,34,51));
+ const inspector=page.locator('#visual-inspector');
+ await inspector.getByRole('button',{name:'Убрать цвет SVG',exact:true}).click();
+ await expect(design).toHaveCSS('filter','none');
+ await inspector.getByRole('button',{name:'Задать цвет SVG',exact:true}).click();
+ await expect(design).toHaveCSS('filter',filter(0,0,0));
+ await cmd('set-node-properties',{nodeId,properties:{tintColor:{type:'token',tokenId}}});
+ await expect(design).toHaveCSS('filter',filter(17,34,51));
+ await page.locator('#open-preview').click();
+ const preview=page.locator(`#preview-viewport [data-visual-node="${nodeId}"] > img.visual-surface`);
+ await expect(preview).toHaveCSS('filter',filter(17,34,51));
+ await page.locator('#preview-theme button[data-theme=Dark]').click();
+ await expect(preview).toHaveCSS('filter',filter(102,204,255));
+ await expect(preview).toHaveAttribute('alt','Example icon');
+});

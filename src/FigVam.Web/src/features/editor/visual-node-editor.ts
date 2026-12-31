@@ -347,7 +347,7 @@ export function createVisualNodeEditor({
           }
           field.lastRaw = raw;
           const inFlight = queue.findAutomatic(state)?.sent.has(name);
-          if (sameRaw(field.readBaseline(), raw) && !inFlight && !((name === 'shadow' || name === 'innerShadow' || name === 'linearGradient') && !field.hasValue && state.values.has(name))) state.values.delete(name);
+          if (sameRaw(field.readBaseline(), raw) && !inFlight && !((name === 'shadow' || name === 'innerShadow' || name === 'linearGradient' || name === 'tintColor') && !field.hasValue && state.values.has(name))) state.values.delete(name);
           else state.values.set(name, raw);
           if (state === inspector && (name === 'x' || name === 'y')) {
             if (state.values.has('x') || state.values.has('y')) state.coordinateParentId??=node?.parentId;
@@ -441,14 +441,14 @@ export function createVisualNodeEditor({
           const current=getContext();if(!current.variantId||!node||!canEdit(current.documentRole))return;
           begin('remove-screen-variant-override',{screenId:current.screen,variantId:current.variantId,nodeId:node.id,property:name,expectedRevision:current.revision},inspector);
         };
-        if(name==='shadow'||name==='innerShadow'||name==='linearGradient'){
+        if(name==='shadow'||name==='innerShadow'||name==='linearGradient'||name==='tintColor'){
           const active=values?.[name]!==undefined||Boolean(state?.values.has(name));
           const inherited=active&&context.variantId&&values?.[name]!==undefined&&!overridden&&!state?.values.has(name);
-          entry[name==='linearGradient'?'gradient':'shadow']={active,toggle:!state||inherited?undefined:()=>{
+          entry[name==='linearGradient'?'gradient':name==='tintColor'?'tint':'shadow']={active,toggle:!state||inherited||name==='tintColor'&&!!boundParameter(node?.id,name)?undefined:()=>{
             const current=getContext();
             if(!node||!model||!canEdit(current.documentRole)||Boolean(queue.getOperation(scopeKey(current)??''))||resolvedModelKey!==modelKey)return;
             if(!active){
-              const preset=createNodeValueSpec(name,controlDefinition,model,name==='linearGradient'?gradientPreset:shadowPreset,prefix).initial;
+              const preset=createNodeValueSpec(name,controlDefinition,model,name==='linearGradient'?gradientPreset:name==='tintColor'?{type:'color',red:0,green:0,blue:0,alpha:255}:shadowPreset,prefix).initial;
               state.values.set(name,preset);render();scheduleApply(state,name,inspectorFields.get(name),true);
             }else if(current.variantId){
               if(model?.overridden?.get(node?.id??'')?.has(name))begin('remove-screen-variant-override',{screenId:current.screen,variantId:current.variantId,nodeId:node.id,property:name,expectedRevision:current.revision},state);

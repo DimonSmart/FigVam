@@ -1,5 +1,8 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Цвет SVG": "SVG tint",
+  "Задать цвет SVG": "Set SVG tint",
+  "Убрать цвет SVG": "Remove SVG tint",
   "Верхняя сторона": "Top",
   "Правая сторона": "Right",
   "Нижняя сторона": "Bottom",
