@@ -86,7 +86,7 @@ public static class DefaultNumericTemplate
         var screenId = StableId(componentId, "screen");
         return document with
         {
-            Pages = [.. document.Pages, new PageStructure(pageId, [screenId]) { Name = "Control Templates" }],
+            Pages = ControlTemplatePages.AddScreen(document, pageId, screenId),
             Screens = [.. document.Screens, new ScreenStructure(screenId, [copy.Definition.RootNodeId], new(400, 200)) { Name = "NumericInput template" }],
             Nodes = [.. document.Nodes.Select(n => n.Id == nodeId ? n with { ControlTemplate = copy.Configuration } : n), .. copy.Nodes],
             ComponentDefinitions = [.. document.ComponentDefinitions, copy.Definition]

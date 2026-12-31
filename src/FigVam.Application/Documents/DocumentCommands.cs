@@ -1199,8 +1199,12 @@ internal sealed partial class DocumentCommandOperations(IDocumentAuthorization a
                 return new(WithReferenceDiagnostic(Result(NodePropertyDiagnosticCode(invalid, properties), diagnostic: invalid),
                     invalid, properties), null);
             var revision = checked(state.Revision + 1);
+            // Persist the exact generated header and page changes rather than reinterpret
+            // an older NodeAdded event that originally allocated a separate page.
             return new(Result("ACCEPTED", revision), new(updated, revision),
-                new NodeAdded(command.ParentId, command.NodeId, command.Kind, properties, command.Name));
+                command.Kind == "TabControl" && updated.Screens.Count != document.Screens.Count
+                    ? new BatchApplied(DocumentPatch.Between(document, updated))
+                    : new NodeAdded(command.ParentId, command.NodeId, command.Kind, properties, command.Name));
         }, cancellationToken, authorize: async () =>
             await authorization.CanEditAsync(actor, command.DocumentId, cancellationToken) ? null : Result("FORBIDDEN"));
     }

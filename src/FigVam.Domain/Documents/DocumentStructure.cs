@@ -279,7 +279,7 @@ public static class DocumentStructureEditor
         };
 
     public static DocumentStructure AddNode(DocumentStructure document, Guid parentId, Guid nodeId, string kind,
-        ImmutableSortedDictionary<string, NodePropertyValue>? properties = null, string? name = null)
+        ImmutableSortedDictionary<string, NodePropertyValue>? properties = null, string? name = null, bool sharedTemplatePage = true)
     {
         var changed = document with
         {
@@ -293,7 +293,7 @@ public static class DocumentStructureEditor
                     Properties = properties ?? ImmutableSortedDictionary<string, NodePropertyValue>.Empty
                 }).ToArray()
         };
-        if (kind == "TabControl") changed = TabControlDocument.Initialize(changed, nodeId);
+        if (kind == "TabControl") changed = TabControlDocument.Initialize(changed, nodeId, sharedTemplatePage);
         return TabControlDocument.Reconcile(changed);
     }
 
