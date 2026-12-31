@@ -358,9 +358,11 @@ test('Component Playground Gallery generator creates eight usable demo screens',
   await page.locator('#close-preview').click();
   await show(page,'layers');
   await instanceInspector.getByRole('button',{name:'Перейти к исходному компоненту',exact:true}).click();
-  const sourcePlayground=page.getByRole('button',{name:'Открыть Playground',exact:true});
-  await expect(sourcePlayground).toBeVisible();
-  await sourcePlayground.click();
+  // Wait for source authoring rather than clicking the outgoing instance inspector.
+  const sourceInspector=page.getByRole('region',{name:'Свойства компонента'});
+  await expect(sourceInspector.getByRole('heading',{name:'Gallery / Card',exact:true})).toBeVisible();
+  await page.getByText('Варианты и дополнительные настройки',{exact:true}).click();
+  await page.locator('#visual-inspector').getByRole('button',{name:'Открыть Playground',exact:true}).click();
   await expect(page.locator('#preview-title')).toContainText('Gallery / Card');
   await page.locator('#close-preview').click();
   await show(page,'layers');
