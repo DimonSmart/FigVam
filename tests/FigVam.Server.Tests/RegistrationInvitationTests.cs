@@ -278,7 +278,12 @@ public sealed class RegistrationInvitationTests
             Assert.True((await Account(legacyBrowser)).GetProperty("emailConfirmed").GetBoolean());
             await app.StopAsync();
         }
-        finally { if (Directory.Exists(storage)) Directory.Delete(storage, true); }
+        finally
+        {
+            // The in-process host is disposed, but SQLite retains pooled file handles on Windows.
+            SqliteConnection.ClearAllPools();
+            if (Directory.Exists(storage)) Directory.Delete(storage, true);
+        }
 
         static async Task<JsonElement> Account(Browser browser)
         {
