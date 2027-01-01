@@ -64,6 +64,13 @@ public sealed class GeometryScreenComparisonTests
         var recolored = ScreenComparison.Compare(a, new(w, h, tinted), geometry: geometry);
         Assert.True(recolored.Summary.ResidualPixels > 0);
 
+        // A coherent foreground hue change can preserve the scalar luminance
+        // mass and create opposing channel deltas; it is not LCD AA.
+        int[] contrast = [250, 232, 214];
+        var hueShift = lcd.Select((p, i) => (byte)(255 - Math.Round((255 - p) * contrast[i % 3] / 232d))).ToArray();
+        var hue = ScreenComparison.Compare(a, new(w, h, hueShift), geometry: geometry);
+        Assert.True(hue.Summary.ResidualPixels > 0);
+
         // Delete a detached i-dot in the narrow Roboto line from the actual
         // LCD image. The test discovers the coordinate in the captured fixture
         // below; the region is a real two-by-two glyph component, not a global mask.

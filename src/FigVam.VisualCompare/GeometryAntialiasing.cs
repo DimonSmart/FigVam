@@ -51,6 +51,7 @@ internal static class GeometryAntialiasing
         var outOfColor = new bool[n];
         bool chromatic = false, changed = false;
         double massA = 0, massB = 0;
+        var channelMassDelta = new double[3];
         for (int y = 0; y < h; y++)
         {
             ct.ThrowIfCancellationRequested();
@@ -63,6 +64,9 @@ internal static class GeometryAntialiasing
                 changed |= mask[screen] == 1;
                 encodedA[i] = encoded.Project(a.Pixels, p); encodedB[i] = encoded.Project(b.Pixels, p);
                 massA += encodedA[i]; massB += encodedB[i];
+                for (int c = 0; c < 3; c++)
+                    if (Math.Abs(f[c] - bg[c]) >= 24)
+                        channelMassDelta[c] += (double)(b.Pixels[p + c] - a.Pixels[p + c]) / (f[c] - bg[c]);
                 delta[i] = linear.Project(a.Pixels, p) - linear.Project(b.Pixels, p);
                 // Channels with known identical foreground/background color are
                 // still required to stay within their physically possible range.
@@ -90,7 +94,14 @@ internal static class GeometryAntialiasing
             return;
         }
         // A real recolor or a missing stroke must not be averaged into AA.
-        bool blockMassChanged = Math.Abs(massA - massB) > Math.Max(.4, .02 * Math.Max(massA, massB));
+        double blockBudget = Math.Max(.4, .02 * Math.Max(massA, massB));
+        var chromaBalance = Enumerable.Range(0, 3).Where(c => Math.Abs(f[c] - bg[c]) >= 24)
+            .Select(c => channelMassDelta[c]).ToArray();
+        // LCD fringes redistribute channel coverage along an edge; persistent
+        // chromatic bias across the entire element is a real color change,
+        // even when mean scalar coverage is nearly identical.
+        bool blockMassChanged = Math.Abs(massA - massB) > blockBudget ||
+            (chromaBalance.Length > 1 && chromaBalance.Max() - chromaBalance.Min() > blockBudget);
         var componentLoss = ComponentMassChanges(geometry.Coverage, encodedA, encodedB, w, h, ct);
         var fine = Gaussian(delta, w, h, .75, ct);
         var coarse = Gaussian(delta, w, h, 1.5, ct);
