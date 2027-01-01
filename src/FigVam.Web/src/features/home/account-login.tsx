@@ -34,6 +34,16 @@ export function AccountLogin({request,signal}:{request:ApiClient;signal:AbortSig
   const [newPassword,setNewPassword]=useState(''),[confirmPassword,setConfirmPassword]=useState('');
   const [unlinkPassword,setUnlinkPassword]=useState(''),[removePassword,setRemovePassword]=useState('');
   const [pending,setPending]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState(initialStatus);
+  type LoginAction='email'|'password'|'remove'|'unlink';
+  const [action,setAction]=useState<LoginAction|null>(null);
+  function clearAction(){
+    setAction(null);setEmail('');setCurrentPassword('');setNewPassword('');setConfirmPassword('');setUnlinkPassword('');setRemovePassword('');
+  }
+  function toggleAction(next:LoginAction){
+    if(pending)return;
+    clearAction();setError('');
+    if(action!==next)setAction(next);
+  }
   async function load(){
     const current=decode(await request('/api/auth/account',{},signal));
     if(!signal.aborted)setAccount(current);
@@ -56,20 +66,22 @@ export function AccountLogin({request,signal}:{request:ApiClient;signal:AbortSig
     <div><strong>{translate("Email для входа")}</strong><p>{account.email} · {account.emailConfirmed?translate("Подтверждён"):translate("Не подтверждён")}</p></div>
     {!account.emailDeliveryEnabled&&<p className="account-login-note">{translate("Отправка писем на сервере не настроена. Смена email и восстановление пароля недоступны.")}</p>}
     {!account.emailConfirmed&&<Button disabled={pending||!account.emailDeliveryEnabled} onClick={()=>void mutation('request-email-confirmation',{},translate("Письмо подтверждения отправлено."),false)}>{translate("Подтвердить email")}</Button>}
-    <form className="account-login-fields" onSubmit={async e=>{e.preventDefault();if(await mutation('request-email-change',{newEmail:email.trim()},translate("Письмо отправлено на новый адрес. После подтверждения войдите снова с новым email."),false))setEmail('');}}>
+    <Button className="account-login-action" aria-expanded={action==='email'} disabled={pending||!account.emailDeliveryEnabled} onClick={()=>toggleAction('email')}>{translate("Изменить email")}</Button>
+    {action==='email'&&<form className="account-login-fields" onSubmit={async e=>{e.preventDefault();if(await mutation('request-email-change',{newEmail:email.trim()},translate("Письмо отправлено на новый адрес. После подтверждения войдите снова с новым email."),false))clearAction();}}>
       <label htmlFor="account-new-email">{translate("Новый email")}</label>
       <TextInput id="account-new-email" type="email" autoComplete="email" required maxLength={254} value={email} onChange={e=>setEmail(e.currentTarget.value)} disabled={pending||!account.emailDeliveryEnabled}/>
-      <Button type="submit" disabled={pending||!account.emailDeliveryEnabled||!email.trim()}>{translate("Изменить email")}</Button>
-    </form>
+      <Button type="submit" disabled={pending||!account.emailDeliveryEnabled||!email.trim()}>{translate("Отправить подтверждение")}</Button>
+    </form>}
     <h3>{translate("Пароль")}</h3>
     <p>{account.hasPassword?translate("Локальный пароль настроен"):translate("Локальный пароль не настроен")}</p>
     {!account.passwordEnabled?<p>{translate("Вход по паролю отключён администратором.")}</p>:
       !account.hasPassword&&!account.emailConfirmed?<p>{translate("Сначала подтвердите email.")}</p>:
-      <form className="account-login-fields" onSubmit={async e=>{
+      <><Button className="account-login-action" aria-expanded={action==='password'} disabled={pending} onClick={()=>toggleAction('password')}>{account.hasPassword?translate("Сменить пароль"):translate("Установить пароль")}</Button>
+      {action==='password'&&<form className="account-login-fields" onSubmit={async e=>{
         e.preventDefault();
         if(newPassword!==confirmPassword){setError(translate("Пароли не совпадают."));return;}
         if(await mutation('change-password',{currentPassword:currentPassword||null,newPassword},translate("Пароль сохранён. Теперь можно войти по email и паролю."))){
-          setCurrentPassword('');setNewPassword('');setConfirmPassword('');
+          clearAction();
         }
       }}>
         {account.hasPassword&&<><label htmlFor="account-current-password">{translate("Текущий пароль")}</label>
@@ -78,25 +90,27 @@ export function AccountLogin({request,signal}:{request:ApiClient;signal:AbortSig
         <TextInput id="account-new-password" type="password" autoComplete="new-password" minLength={8} required value={newPassword} onChange={e=>setNewPassword(e.currentTarget.value)} disabled={pending}/>
         <label htmlFor="account-confirm-password">{translate("Повторите пароль")}</label>
         <TextInput id="account-confirm-password" type="password" autoComplete="new-password" minLength={8} required value={confirmPassword} onChange={e=>setConfirmPassword(e.currentTarget.value)} disabled={pending}/>
-        <Button type="submit" disabled={pending}>{account.hasPassword?translate("Сменить пароль"):translate("Установить пароль")}</Button>
-      </form>}
-    {account.canRemovePassword&&<form className="account-login-fields" onSubmit={async e=>{
-      e.preventDefault();if(await mutation('remove-password',{currentPassword:removePassword},translate("Пароль удалён. Вход через Google остаётся доступен.")))setRemovePassword('');
+        <Button type="submit" disabled={pending}>{translate("Сохранить пароль")}</Button>
+      </form>}</>}
+    {account.canRemovePassword&&<><Button className="account-login-action" aria-expanded={action==='remove'} disabled={pending} onClick={()=>toggleAction('remove')}>{translate("Удалить пароль")}</Button>
+    {action==='remove'&&<form className="account-login-fields" onSubmit={async e=>{
+      e.preventDefault();if(await mutation('remove-password',{currentPassword:removePassword},translate("Пароль удалён. Вход через Google остаётся доступен.")))clearAction();
     }}>
       <label htmlFor="account-remove-password">{translate("Текущий пароль для удаления")}</label>
       <TextInput id="account-remove-password" type="password" autoComplete="current-password" required value={removePassword} onChange={e=>setRemovePassword(e.currentTarget.value)} disabled={pending}/>
-      <Button type="submit" disabled={pending}>{translate("Удалить пароль")}</Button>
-    </form>}
+      <Button type="submit" disabled={pending}>{translate("Подтвердить удаление")}</Button>
+    </form>}</>}
     <h3>{translate("Google")}</h3>
     <p>{account.googleLinked?translate("Google подключён."):translate("Google не подключён.")}</p>
     {!account.googleEnabled&&<p>{translate("Вход через Google отключён администратором.")}</p>}
     {account.googleLinked?
       account.canUnlinkGoogle?
-        <form className="account-login-fields" onSubmit={async e=>{e.preventDefault();if(await mutation('unlink-google',{currentPassword:unlinkPassword},translate("Google отключён. Вход по email и паролю остаётся доступен.")))setUnlinkPassword('');}}>
+        <><Button className="account-login-action" aria-expanded={action==='unlink'} disabled={pending} onClick={()=>toggleAction('unlink')}>{translate("Отключить Google")}</Button>
+        {action==='unlink'&&<form className="account-login-fields" onSubmit={async e=>{e.preventDefault();if(await mutation('unlink-google',{currentPassword:unlinkPassword},translate("Google отключён. Вход по email и паролю остаётся доступен.")))clearAction();}}>
           <label htmlFor="account-unlink-password">{translate("Текущий пароль")}</label>
           <TextInput id="account-unlink-password" type="password" autoComplete="current-password" required value={unlinkPassword} onChange={e=>setUnlinkPassword(e.currentTarget.value)} disabled={pending}/>
-          <Button type="submit" disabled={pending}>{translate("Отключить Google")}</Button>
-        </form>:<p>{translate("Чтобы отключить Google, сначала настройте вход по паролю.")}</p>:
+          <Button type="submit" disabled={pending}>{translate("Подтвердить отключение")}</Button>
+        </form>}</>:<p>{translate("Чтобы отключить Google, сначала настройте вход по паролю.")}</p>:
       account.googleEnabled&&<form method="post" action="/api/auth/link-google">
         <input type="hidden" name="__RequestVerificationToken" value={account.csrfToken}/>
         <Button type="submit" disabled={pending}>{translate("Подключить Google")}</Button>

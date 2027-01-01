@@ -25,15 +25,13 @@ test('size editor stays a single row and edits screen and Playground dimensions 
 
   await show(page,'screen');
   const create=page.locator('#screen-create');
-  await expect(create.locator('.size-editor-popup')).toBeHidden();
-  await openSize(page,create);
+  await expect(create.locator('.size-editor-popup')).toHaveCount(0);
+  await expect(create.getByLabel('Ширина экрана')).toBeVisible();
   await create.locator('[data-preset="390x844"]').click();
   await expect(create.locator('[data-preset="390x844"]')).toHaveAttribute('aria-pressed','true');
   await create.getByRole('button',{name:'Поменять ширину и высоту'}).click();
   await expect(page.locator('#screen-width')).toHaveValue('844');
   await expect(page.locator('#screen-height')).toHaveValue('390');
-  await closeSize(page,create);
-  await expect(create.locator('.size-editor-trigger')).toHaveText('844 × 390');
   await create.getByRole('button',{name:'Создать экран',exact:true}).click();
   await expect(page.locator('#screens button.screen-select[aria-pressed=true]')).toContainText('844 × 390');
   const source=await (await request.get(base+'/components/'+kit.productCard,{headers})).json();

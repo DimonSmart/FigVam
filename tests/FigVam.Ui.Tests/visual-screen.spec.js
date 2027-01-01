@@ -885,6 +885,7 @@ test('plain Text typography, line limits and logical direction persist and rende
   await assertAppearance(design);
   await page.locator('#layers [data-id="'+label+'"] > .layer-label').click();
   const inspector = page.locator('#visual-inspector');
+  await inspector.locator('[data-inspector-section=text] > details.inspector-group-details > summary').click();
   const digits = inspector.getByRole('combobox', { name: 'Ширина цифр', exact: true });
   await expect(digits).toHaveValue('Tabular');
   await digits.selectOption('Proportional');
@@ -934,6 +935,7 @@ test('native graphic effects preserve layout and shared preview rendering', asyn
   await check(page.locator('#screen-boundary'));
   await page.locator('#layers [data-id="'+frame+'"] > .layer-label').click();
   const inspector = page.locator('#visual-inspector');
+  await inspector.locator('[data-inspector-section=effects] > details.inspector-group-details > summary').click();
   await expect(inspector.getByRole('spinbutton',{name:'Размытие фона',exact:true})).toHaveValue('12');
   await expect(inspector.locator('[data-effect-kind="innerShadow"]').getByRole('spinbutton',{name:'Внутренняя тень: X',exact:true})).toHaveValue('0');
   await page.getByRole('button', { name: 'Preview', exact: true }).click();

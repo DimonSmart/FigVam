@@ -1,7 +1,7 @@
 import { applicationLanguage, t as translate } from "../../i18n/language";
 import { requestConfirmation } from '../../ui/confirmation';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import { ArrowLeft, Database, Plus, Ellipsis, Copy, Check, ChevronDown, ChevronRight, Table2, Pencil, Link2, Upload, Download, Trash2 } from 'lucide-react';
+import { ArrowLeft, Database, Plus, Ellipsis, Copy, Check, ChevronDown, ChevronRight, Table2, Pencil, Link2, Upload, Download, Trash2, Undo2, Redo2 } from 'lucide-react';
 import { Button } from '../../ui/Button';
 import { Menu } from '@base-ui/react/menu';
 import { IconButton } from '../../ui/IconButton';
@@ -228,8 +228,10 @@ function TableEditor({rows,sourcePath,editable,change}:{rows:Row[];sourcePath:Se
   return <div className="dataset-table-editor">
     <div className="dataset-toolbar"><TextInput aria-label={translate("Поиск по содержимому")} placeholder={translate("Поиск по содержимому…")} value={query} onChange={event=>setQuery(event.currentTarget.value)}/>
       <Button disabled={!editable} onClick={addField}>{translate("+ Поле")}</Button><Button disabled={!editable} onClick={()=>change([...rows,Object.fromEntries(fields.map(k=>[k,'']))])}>{translate("+ Добавить запись")}</Button>
-      <Button disabled={!editable||!fields.length} onClick={paste}>{translate("Вставить TSV")}</Button>
-      <Button disabled={!fields.length} onClick={()=>copy([fields.join('\t'),...visible.map(({row})=>fields.map(k=>Object.hasOwn(row,k)?JSON.stringify(row[k]):'').join('\t'))].join('\n'))}>{translate("Копировать TSV")}</Button>
+      <GridMenu label={translate("Операции с таблицей")} triggerClass="dataset-toolbar-menu-trigger">
+        <Menu.Item disabled={!editable||!fields.length} onClick={paste}>{translate("Вставить TSV")}</Menu.Item>
+        <Menu.Item disabled={!fields.length} onClick={()=>copy([fields.join('\t'),...visible.map(({row})=>fields.map(k=>Object.hasOwn(row,k)?JSON.stringify(row[k]):'').join('\t'))].join('\n'))}>{translate("Копировать TSV")}</Menu.Item>
+      </GridMenu>
       <TableDimensions rowCount={rows.length} columnCount={fields.length}/>
       <small className="dataset-grid-hint"><span className="dataset-pointer-hint">{editable?translate("Двойной клик / Enter — правка · ПКМ — тип и значение"):translate("Enter — полное значение")}</span><span className="dataset-touch-hint">{translate("Коснитесь ячейки, чтобы открыть значение и тип.")}</span></small>
       <small role="status">{copied?translate("Скопировано"):''}</small>
@@ -372,10 +374,14 @@ function Editor({props,requestedTab,showList}:{props:Props;requestedTab:{tab:Tab
     <div className="dataset-mobile-feedback"><DatasetFeedback props={props} mobile/></div>
     <header className="dataset-editor-header"><div><h2 id="dataset-title">{state.detail?.name??translate("Локальный черновик")}</h2><small>{state.detail?.connectorId?translate("Удалённый источник · локальная фикстура"):translate("Локальный JSON")}</small></div>
       <div className="dataset-toolbar">
-        <Button disabled={!canEdit} onClick={()=>setImportOpen(true)}>{translate("Импорт")}</Button>
-        <Button onClick={()=>download((state.detail?.name??'dataset')+'.json',text,'application/json')} disabled={!parsed.valid}>{translate("Экспорт JSON")}</Button>
-        <Button disabled={!safeRows} title={safeRows?translate("Экспорт выбранного массива"):translate("CSV доступен для массива объектов без потери точности")} onClick={exportCsv}>CSV</Button>
-        <Button onClick={undo} disabled={!canEdit||!history.past.length}>{translate("Undo")}</Button><Button onClick={redo} disabled={!canEdit||!history.future.length}>{translate("Redo")}</Button><Button onClick={save} disabled={!canSave}>{translate("Сохранить")}</Button>
+        <IconButton icon={Undo2} label={translate("Undo")} title={translate("Отменить правку черновика")} onClick={undo} disabled={!canEdit||!history.past.length}/>
+        <IconButton icon={Redo2} label={translate("Redo")} title={translate("Повторить правку черновика")} onClick={redo} disabled={!canEdit||!history.future.length}/>
+        <Button className="primary-action" onClick={save} disabled={!canSave}>{translate("Сохранить")}</Button>
+        <GridMenu label={translate("Импорт и экспорт")} triggerClass="dataset-toolbar-menu-trigger">
+          <Menu.Item disabled={!canEdit} onClick={()=>setImportOpen(true)}>{translate("Импорт")}</Menu.Item>
+          <Menu.Item onClick={()=>download((state.detail?.name??'dataset')+'.json',text,'application/json')} disabled={!parsed.valid}>{translate("Экспорт JSON")}</Menu.Item>
+          <Menu.Item disabled={!safeRows} title={safeRows?translate("Экспорт выбранного массива"):translate("CSV доступен для массива объектов без потери точности")} onClick={exportCsv}>{translate("Экспорт CSV")}</Menu.Item>
+        </GridMenu>
       </div>
     </header>
     <div className="dataset-tabs" role="tablist" aria-label={translate("Представление датасета")}>

@@ -324,4 +324,7 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 .catalog-folder-card .document-art { color:var(--ui-accent); }
 .catalog-folder-card .document-card-meta { overflow-wrap:anywhere; font-weight:600; }
 .catalog-folder-card:focus-visible { outline:3px solid var(--ui-focus); outline-offset:-4px; }
+
+.account-login-settings > .account-login-action { justify-self:start; }
+.account-login-settings > .account-login-action[aria-expanded=true] { background:var(--ui-selected); color:var(--ui-selected-text); }
 }

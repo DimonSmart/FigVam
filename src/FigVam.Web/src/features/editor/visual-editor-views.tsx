@@ -20,7 +20,7 @@ import {
 } from 'lucide-react';
 interface Feedback {status:string;error:string;retryHidden:boolean;retry():void}
 interface PaletteViewProps extends Feedback {hidden:boolean;formHidden:boolean;blocked:boolean;addDisabled:boolean;kind:string;kinds:string[];parent:string;parents:{value:string;text:string}[];optionalHidden:boolean;optionalOpen:boolean;loadRetryHidden:boolean;Required:ComponentType;Optional:ComponentType;changeKind(kind:string):void;changeParent(parent:string):void;toggleOptional(open:boolean):void;submit():void;loadRetry():void}
-interface InspectorViewProps extends Feedback {retrySync:boolean;repeaterInspector?:RepeaterInspectorProps;tabInspector?:TabInspectorProps;controlTemplateInspector?:ControlTemplateInspectorProps;componentSource?:ComponentInspectorProps;hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
+interface InspectorViewProps extends Feedback {selectionKey:string;retrySync:boolean;repeaterInspector?:RepeaterInspectorProps;tabInspector?:TabInspectorProps;controlTemplateInspector?:ControlTemplateInspectorProps;componentSource?:ComponentInspectorProps;hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
 function PaletteView(p:PaletteViewProps){return (              <section id="visual-palette" aria-labelledby="visual-palette-title" hidden={p.hidden}>
                 <h2 id="visual-palette-title">{translate("Добавить элемент")}</h2>
                 <form id="visual-palette-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>

@@ -1,6 +1,6 @@
 const { openCreateDocument } = require('./home-dialogs');
 const { test, expect, bearer } = require('./fixtures');
-const { show, openSize, closeSize} = require('./ui-panels');
+const { show, openSize } = require('./ui-panels');
 
 async function openEditor(page) {
   await page.goto('/');
@@ -213,11 +213,10 @@ for (const viewport of [{ width: 1200, height: 800 }, { width: 390, height: 500 
     await expectUnclipped('.screen-options-body');
     await page.locator('#pages > li > .navigator-context-menu > summary').click({ trial: true });
     await openSize(page,'#screen-create');
-    await expectUnclipped('.size-editor-popup');
+    await expect(page.getByLabel('Ширина экрана')).toBeVisible();
     await page.locator('#screen-preset [data-preset="390x844"]').click();
     await expect(page.getByLabel('Ширина экрана')).toHaveValue('390');
     await expect(page.getByLabel('Высота экрана')).toHaveValue('844');
-    await closeSize(page,'#screen-create');
     await page.locator('#screen-create button[type=submit]').click();
     await expect(page.locator('#screens .screen-select')).toHaveCount(1);
 

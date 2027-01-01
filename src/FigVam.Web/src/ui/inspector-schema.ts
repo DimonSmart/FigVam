@@ -48,7 +48,8 @@ export const inspectorSections:readonly InspectorSection[]=[
   ]},
   {id:'text',title:translate("Текст"),groups:[
     {id:'typography',fields:['textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','underline','strikethrough','lineHeight','letterSpacing','textColor','fontFallback']},
-    {id:'textLayout',fields:['textAlignment','textDirection','digitWidth','wrap','breakLongWords','maxLines','textOverflow','placeholderColor']}
+    {id:'textLayout',fields:['textAlignment','wrap','maxLines','textOverflow','placeholderColor']},
+    {id:'advancedText',fields:['textDirection','digitWidth','breakLongWords'],details:translate("Дополнительно")}
   ]},
   {id:'fill',title:translate("Заливка"),groups:[
     {id:'fill',fields:['fills','backgroundColor','linearGradient','trackColor','tintColor']}
@@ -59,7 +60,8 @@ export const inspectorSections:readonly InspectorSection[]=[
     {id:'border',fields:['borderColor','borderWidth','borderPattern','pathStrokeAlignment','cornerRadius','borderTopWidth','borderTopColor','borderRightWidth','borderRightColor','borderBottomWidth','borderBottomColor','borderLeftWidth','borderLeftColor','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'],when:corners}
   ]},
   {id:'effects',title:translate("Эффекты"),groups:[
-    {id:'effects',fields:['effects','opacity','blendMode','shadow','innerShadow','layerBlur','backgroundBlur']}
+    {id:'effects',fields:['effects','opacity','shadow','innerShadow']},
+    {id:'advancedEffects',fields:['blendMode','layerBlur','backgroundBlur'],details:translate("Дополнительно")}
   ]},
   {id:'states',title:translate("Состояния"),groups:[
     {id:'state',fields:['enabled','invalid','designState']},
@@ -103,6 +105,7 @@ const sectionPriority:Readonly<Record<string,readonly string[]>>={
   TextInput:['content','text','fill','border','states','geometry'],
   Checkbox:['content','text','fill','border','states','geometry'],
   RadioButton:['content','text','fill','border','states','geometry'],
+  Switch:['content','text','fill','border','states','geometry'],
   Frame:['fill','border','layout','geometry'],
   Line:['border','content','geometry'],
   Ellipse:['fill','border','geometry'],
