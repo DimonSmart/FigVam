@@ -3,6 +3,7 @@ import type { LayoutParameters } from './screen-layout';
 
 export interface Screen {
   id: string;
+  name?: string | null;
   dimensions: { width: number; height: number };
 }
 export type SourceNodes = ScreenSourceNode[] | { nodes: Promise<ScreenSourceNode[]>; signal: AbortSignal };

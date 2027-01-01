@@ -649,7 +649,6 @@ ul.presence-members { display:grid; gap:4px; list-style:none; margin:0 0 8px; pa
 #editor-preview:not(.playground-mode) #preview-presentation { overflow: auto; }
 #editor-preview:not(.playground-mode) #preview-display { position: relative; overflow: clip; margin-inline: auto; }
 #editor-preview:not(.playground-mode) #preview-viewport { position: absolute; top: 0; left: 0; max-width: none; margin: 0; }
-#editor-preview.responsive-mode #preview-display { margin-inline: 0; }
 #preview-responsive-handle { position: absolute; z-index: 2; right: 0; top: 50%; transform: translateY(-50%);
   width: 12px; height: 48px; max-height: 100%; display: grid; place-items: center; cursor: ew-resize; touch-action: none; user-select: none;
   background: var(--ui-surface); border: 1px solid var(--ui-border); border-radius: 5px 0 0 5px; }
@@ -2281,7 +2280,7 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 #editor-preview > .document-panel.preview-header { display:grid; grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr); align-items:center; gap:8px; padding:6px 12px; min-height:48px; }
 .preview-header-start, .preview-header-controls, .preview-header-end, .preview-presentation-controls { display:flex; align-items:center; gap:8px; min-width:0; }
 .preview-header-end { justify-content:flex-end; }
-#editor-preview > .preview-header h1 { margin:0; padding-inline-start:12px; border-inline-start:1px solid var(--ui-border); font-size:15px; }
+#editor-preview > .preview-header h1 { margin:0; padding-inline-start:12px; border-inline-start:1px solid var(--ui-border); font-size:15px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .preview-header button, .preview-inspector-heading button { display:inline-flex; align-items:center; justify-content:center; gap:6px; min-height:30px; padding:4px 9px; font-size:13px; white-space:nowrap; border-color:var(--ui-border); color:var(--ui-text); }
 .preview-header button:disabled { color:var(--ui-control-disabled-text); background:var(--ui-control-disabled-bg); }
 .preview-header button:not(:disabled):hover, .preview-inspector-heading button:hover { background:var(--ui-selected); }

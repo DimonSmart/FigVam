@@ -836,10 +836,14 @@ test('Preview fits an oversized screen without clipping and Actual size scrolls 
   await expect(root).toHaveCSS('width', '390px');
   await page.setViewportSize({width:1000,height:700});
   await expect(root).toHaveCSS('width', '390px');
+  await expect.poll(async()=>host.evaluate(el=>{
+    const a=el.getBoundingClientRect(),b=el.querySelector('#preview-display').getBoundingClientRect();
+    return Math.abs((a.left+a.right)-(b.left+b.right))<=2;
+  })).toBe(true);
   const grip=await handle.boundingBox();
   await page.mouse.move(grip.x+grip.width/2,grip.y+grip.height/2);
   await page.mouse.down();
-  await page.mouse.move(grip.x+grip.width/2+80,grip.y+grip.height/2,{steps:8});
+  await page.mouse.move(grip.x+grip.width/2+40,grip.y+grip.height/2,{steps:8});
   await page.mouse.up();
   await expect(root).toHaveCSS('width', '470px');
   await expect(width).toHaveValue('470');

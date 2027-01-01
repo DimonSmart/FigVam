@@ -21,13 +21,30 @@ import {
 interface Feedback {status:string;error:string;retryHidden:boolean;retry():void}
 interface PaletteViewProps extends Feedback {hidden:boolean;formHidden:boolean;blocked:boolean;addDisabled:boolean;kind:string;kinds:string[];parent:string;parents:{value:string;text:string}[];optionalHidden:boolean;optionalOpen:boolean;loadRetryHidden:boolean;Required:ComponentType;Optional:ComponentType;changeKind(kind:string):void;changeParent(parent:string):void;toggleOptional(open:boolean):void;submit():void;loadRetry():void}
 interface InspectorViewProps extends Feedback {selectionKey:string;retrySync:boolean;repeaterInspector?:RepeaterInspectorProps;tabInspector?:TabInspectorProps;controlTemplateInspector?:ControlTemplateInspectorProps;componentSource?:ComponentInspectorProps;hidden:boolean;formHidden:boolean;blocked:boolean;resetHidden:boolean;loadRetryHidden:boolean;Fields:ComponentType;submit():void;reset():void;loadRetry():void}
-function PaletteView(p:PaletteViewProps){return (              <section id="visual-palette" aria-labelledby="visual-palette-title" hidden={p.hidden}>
+const commonKinds=['Frame','Text','Button','TextInput','Image','Checkbox'];
+function PaletteView(p:PaletteViewProps){
+  const [query,setQuery]=useState('');
+  useEffect(()=>{if(p.hidden||p.formHidden)setQuery('');},[p.hidden,p.formHidden]);
+  const needle=query.trim().toLocaleLowerCase();
+  const matches=p.kinds.filter(kind=>kind.toLocaleLowerCase().includes(needle));
+  const common=commonKinds.filter(kind=>matches.includes(kind));
+  const others=matches.filter(kind=>!commonKinds.includes(kind));
+  const current=p.kind&&p.kinds.includes(p.kind)&&!matches.includes(p.kind)?p.kind:null;
+  return (              <section id="visual-palette" aria-labelledby="visual-palette-title" hidden={p.hidden}>
                 <h2 id="visual-palette-title">{translate("Добавить элемент")}</h2>
                 <form id="visual-palette-form" noValidate hidden={p.formHidden} onSubmit={event=>{event.preventDefault();p.submit();}}>
+                  <input type="search" aria-label={translate("Поиск по типу элемента")} placeholder={translate("Поиск по типу элемента")}
+                    value={query} disabled={p.blocked} onChange={event=>setQuery(event.currentTarget.value)}
+                    onKeyDown={event=>{if(event.key==='Enter')event.preventDefault();}}/>
                   <label>
                     {translate("Вид элемента ")}
-                    <select id="visual-kind" disabled={p.blocked} value={p.kind} onChange={event=>p.changeKind(event.currentTarget.value)}>{p.kinds.map(kind=><option key={kind}>{kind}</option>)}</select>
+                    <select id="visual-kind" disabled={p.blocked} value={p.kind} onChange={event=>{p.changeKind(event.currentTarget.value);setQuery('');}}>
+                      {current&&<optgroup label={translate("Текущий выбор")}><option>{current}</option></optgroup>}
+                      {common.length>0&&<optgroup label={translate("Часто используемые")} >{common.map(kind=><option key={kind}>{kind}</option>)}</optgroup>}
+                      {others.length>0&&<optgroup label={translate("Другие элементы")}>{others.map(kind=><option key={kind}>{kind}</option>)}</optgroup>}
+                    </select>
                   </label>
+                  {needle&&!matches.length&&<small role="status">{translate("Ничего не найдено")}</small>}
                   <label>
                     {translate("Куда добавить ")}
                     <select id="visual-parent" disabled={p.blocked} value={p.parent} onChange={event=>p.changeParent(event.currentTarget.value)}>{p.parents.map(parent=><option key={parent.value} value={parent.value}>{parent.text}</option>)}</select>
