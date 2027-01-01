@@ -21,12 +21,12 @@ test('document dashboard preserves the primary create and import actions', async
   await openImportDocument(page);
   await expect(page.getByRole('dialog',{name:'Импорт документа'})).toBeVisible();
   await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toBeFocused();
-  await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toHaveAccessibleDescription(/Импорт сохраняет идентификатор документа.*копия не создаётся/);
+  await expect(page.getByLabel('Файл документа (document.json или .figvam)')).toHaveAccessibleDescription(/Повторный импорт того же документа не создаёт копию/);
 
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog',{name:'Импорт документа'})).toBeHidden();
   await expect(page.locator('#open-import-document')).toBeFocused();
-  await openCreateDocument(page);
+  await page.locator('#home-empty').getByRole('button',{name:'Создать первый документ'}).click();
   await expect(page.getByLabel('Имя нового документа')).toBeFocused();
   await page.getByLabel('Имя нового документа').fill('My first design');
   await page.getByRole('button', { name: 'Создать документ' }).click();

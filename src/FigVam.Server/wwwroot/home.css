@@ -91,6 +91,7 @@ body:has(#documents-view:not([hidden])) > #figvam-app > .brand {
   border-radius: var(--ui-card-radius); background: var(--ui-surface); padding: 38px 28px;
   display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; }
 #documents-view .home-empty strong { font-size: 15px; color: var(--ui-text); }
+#documents-view .home-empty button { margin-top:12px; }
 #documents-view .home-empty p { margin: 8px 0 0; font-size: 13px; color: var(--ui-home-muted); }
 #documents-view .home-pagination { padding: 24px 0; }
 #documents-view .home-pagination button { padding: 8px 11px; font-size: 12px;

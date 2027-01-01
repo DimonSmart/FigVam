@@ -1,5 +1,15 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Экран: {0}": "Screen: {0}",
+  "Общий лимит действует без личной настройки. Снижение сохраняет выбранные документы; новые доступны после освобождения места.": "The default limit applies without a personal override. Lowering it keeps selected documents; free up space to add new ones.",
+  "Документы, созданные через MCP, добавляются автоматически.": "Documents created through MCP are added automatically.",
+  "Выбрано {0} из {1}": "Selected {0} of {1}",
+  "Подключения аккаунта получают доступ только к выбранным документам.": "Account connections can access only selected documents.",
+  "JSON-данные": "JSON data",
+  "Изменения сохраняются автоматически. Версия — именованная точка возврата.": "Changes are saved automatically. A version is a named restore point.",
+  "Создать первый документ": "Create first document",
+  "Повторный импорт того же документа не создаёт копию.": "Importing the same document again does not create a copy.",
+  "Например, Новый проект": "For example, New project",
   "Подтвердить отключение": "Confirm unlink",
   "Подтвердить удаление": "Confirm removal",
   "Отправить подтверждение": "Send confirmation",

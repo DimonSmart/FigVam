@@ -135,7 +135,7 @@ function UserRow({ user, save, defaultLimit, maxLimit, saveMcpLimit }: { user: U
 function UserAdmin({ users, feedback, invitations, created, invitationFeedback, invite, revoke, refreshInvitations, refreshUsers, save, defaultMcpDocumentLimit, maxMcpDocumentLimit, saveMcpLimit }: Props) {
   const [tab,setTab]=useState<'users'|'invitations'>('users');
   return <>
-    <h2 id="user-admin-title">{translate("Пользователи FigVam")}</h2>
+    <h2 id="user-admin-title" className="visually-hidden">{translate("Пользователи FigVam")}</h2>
     <nav className="user-admin-tabs" aria-label={translate("Управление пользователями")}>
       <Button aria-pressed={tab==='users'} onClick={()=>{setTab('users');void refreshUsers();}}>{translate("Пользователи")}</Button>
       <Button aria-pressed={tab==='invitations'} onClick={()=>{setTab('invitations');void refreshInvitations();}}>{translate("Приглашения")}</Button>
@@ -144,7 +144,7 @@ function UserAdmin({ users, feedback, invitations, created, invitationFeedback, 
       <div className="user-list-toolbar"><p id="user-admin-status" role="status">{feedback||translate("Документы и объём учитываются по владельцу хранилища.")}</p><Button onClick={()=>void refreshUsers()}>{translate("Обновить")}</Button></div>
       <div className="mcp-default-limit">
         <McpLimitEditor key={defaultMcpDocumentLimit} value={defaultMcpDocumentLimit} defaultLimit={defaultMcpDocumentLimit} maxLimit={maxMcpDocumentLimit} userId={null} save={saveMcpLimit}/>
-        <p>{translate("Применяется к новым пользователям и ко всем пользователям без личного лимита. При уменьшении лимита ранее выбранные документы сохраняются, но новые недоступны до освобождения места.")}</p>
+        <p>{translate("Общий лимит действует без личной настройки. Снижение сохраняет выбранные документы; новые доступны после освобождения места.")}</p>
       </div>
       <ul id="user-admin-list" aria-label={translate("Пользователи приложения")}>{users.map(user => <UserRow key={user.id} user={user} save={save} defaultLimit={defaultMcpDocumentLimit} maxLimit={maxMcpDocumentLimit} saveMcpLimit={saveMcpLimit}/>)}</ul>
     </>:<InvitationsPanel list={invitations} created={created} feedback={invitationFeedback} create={invite} revoke={revoke} refresh={refreshInvitations}/>}

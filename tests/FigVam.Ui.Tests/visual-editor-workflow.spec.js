@@ -165,7 +165,7 @@ test('creates, previews, saves and reopens a visual design after a server restar
   expect(saved.ok(), await saved.text()).toBeTruthy();
   const { versionId, revision: savedRevision } = await saved.json();
   expect(savedRevision).toBe(beforePreview.revision + 1);
-  await expect(page.locator('#version-result')).toHaveText(`Версия создана: ${versionId}`);
+  await expect(page.locator('#version-result')).toHaveText(`Версия создана: ${versionName}`);
   await page.close();
   await server.restart();
 

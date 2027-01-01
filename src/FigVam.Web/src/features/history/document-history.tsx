@@ -38,13 +38,14 @@ function VersionForm({operation,draft,setDraft}:{operation:SaveOperation|undefin
   return <>
     <label htmlFor="version-name">{translate("Имя версии (необязательно)")}</label><input id="version-name" maxLength={256} autoComplete="off" value={draft} readOnly={blocked(operation)} onChange={e=>setDraft(e.target.value)}/>
     <Button type="submit" disabled={operation?.state==='pending'}>{operation?.state==='sync'?translate("Повторить обновление"):operation?.state==='uncertain'?translate("Повторить создание версии"):translate("Создать версию")}</Button>
-    <StatusMessage id="version-result">{(operation?.state==='success'||operation?.state==='sync')&&operation.versionId?translate("Версия создана: ")+operation.versionId:operation?.state==='pending'?translate("Создание версии…"):''}</StatusMessage>
+    <StatusMessage id="version-result">{(operation?.state==='success'||operation?.state==='sync')&&operation.versionId?translate("Версия создана: ")+(operation.body.name?.trim()||translate("Без имени")):operation?.state==='pending'?translate("Создание версии…"):''}</StatusMessage>
     <InlineError id="version-error">{operation?.error??''}</InlineError>
   </>;
 }
 function VersionList({state,operation,canEdit,restore,refresh,next,retry}:{state:ListState;operation:RestoreOperation|undefined;canEdit:boolean;restore(v:Version):void;refresh():void;next():void;retry():void}){
   return <>
     <div className="operation-panel-header"><h3 id="versions-title">{translate("Сохранённые версии")}</h3><Button id="versions-refresh" onClick={refresh}>{translate("Обновить историю")}</Button></div>
+    <small>{translate("Изменения сохраняются автоматически. Версия — именованная точка возврата.")}</small>
     <StatusMessage id="versions-status">{state.status}</StatusMessage><InlineError id="versions-error">{state.error}</InlineError>
     <ul id="versions-list" aria-label={translate("История сохранённых версий")}>{state.versions.map((v,index)=>{
       const date=new Date(v.timestamp),name=v.name?.trim()||translate("Без имени");

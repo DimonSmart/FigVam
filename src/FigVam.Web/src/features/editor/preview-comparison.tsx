@@ -88,6 +88,8 @@ export function PreviewComparison({shell,active}:{shell:EditorShellController;ac
   const design=result?png(result.previewPngBase64):'',external=result?png(result.externalPngBase64):'';
   const actual=result?.comparison.referenceSide==='External'?design:external;
   const target=result?.comparison.referenceSide==='External'?external:design;
+  const selectedAsset=assets.find(a=>a.id===assetId);
+  const externalName=source==='file'?file?.name??translate('Внешний снимок'):selectedAsset?assetName(selectedAsset):translate('Внешний снимок');
   const c=result?.comparison;
   return <>
     <Button id="preview-compare" onClick={()=>setOpen(true)} title={translate('Сравнить Preview со снимком')}>
@@ -127,8 +129,8 @@ export function PreviewComparison({shell,active}:{shell:EditorShellController;ac
             {mode==='overlay'&&<label>{translate('Прозрачность')} <input type="range" min="0" max="100" value={opacity} onChange={e=>setOpacity(Number(e.target.value))}/></label>}
           </div>
           {mode==='side'?<div className="preview-compare-images side">
-            <figure><figcaption>{translate('Исправляемый экран')}</figcaption><img src={actual} alt={translate('Исправляемый экран')}/></figure>
-            <figure><figcaption>{translate('Эталон')}</figcaption><img src={target} alt={translate('Эталон')}/></figure>
+            <figure><figcaption>{translate('Исправляемый экран')} · {result.comparison.referenceSide==='External'?translate('Текущий Preview'):externalName}</figcaption><img src={actual} alt={translate('Исправляемый экран')}/></figure>
+            <figure><figcaption>{translate('Эталон')} · {result.comparison.referenceSide==='Preview'?translate('Текущий Preview'):externalName}</figcaption><img src={target} alt={translate('Эталон')}/></figure>
           </div>:mode==='overlay'?<div className="preview-compare-images">
             <figure><div className="preview-compare-overlay"><img src={actual} alt={translate('Исправляемый экран')}/><img src={target} alt={translate('Эталон')} style={{opacity:opacity/100}}/></div></figure>
           </div>:<div className="preview-compare-images">

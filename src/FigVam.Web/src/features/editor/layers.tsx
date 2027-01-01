@@ -550,7 +550,7 @@ export function createLayers({
       onSelectionCleared();
     }
     renderLayers();
-    setLayerStatus(screen ? (layerRoots.length ? translate("Стрелки перемещают выбор, Enter выбирает слой.") : translate("На экране нет слоёв.")) : translate("Выберите экран."));
+    setLayerStatus(screen ? (layerRoots.length ? "" : translate("На экране нет слоёв.")) : translate("Выберите экран."));
   }
 
   function selectFromCanvas(id:string,mode:'replace'|'toggle'|'preserve'='replace',confirmed=false) {

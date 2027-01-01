@@ -404,7 +404,7 @@ function applyQuotaReadOnly(value:boolean){
 function resetWorkspaceViews(previousDocument: string | null) {
   editorShell.assetContext.publish(null);
   editorShell.showEditor();
-  editorShell.settingsSection.publish('collaboration');
+  editorShell.settingsSection.publish('general');
   componentNavigation.reset();
   requestRunner.clearRetry();
   message();
