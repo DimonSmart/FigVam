@@ -52,6 +52,26 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   const preview=newView(viewport,chrome.preview);
   let context:Context|null=null,contextKey:string|null=null,controller:AbortController|null=null;
   let isPreview=false,playback:Playback|null=null;
+  let titleKey='',titleRead:AbortController|null=null;
+  function clearPreviewTitle(){
+    titleRead?.abort();titleRead=null;titleKey='';chrome.patch({screenName:undefined});
+  }
+  function updatePreviewTitle(screenId:string){
+    if(!context||guidedSource||playgrounds.active)return;
+    const {documentId,revision,screen}=context;
+    const key=`${documentId}:${revision}:${screenId}`;
+    if(key===titleKey)return;
+    clearPreviewTitle();titleKey=key;
+    if(screen.id===screenId){chrome.patch({screenName:screen.name??undefined});return;}
+    const abort=titleRead=new AbortController();
+    const url=`/api/v1/documents/${encodeURIComponent(documentId)}/screens/${encodeURIComponent(screenId)}?fields=name&revision=${revision}`;
+    void request(url,{},abort.signal).then(raw=>{
+      if(abort.signal.aborted||titleKey!==key||!isPreview)return;
+      const response=requiredRecord(raw);
+      const item=requiredRecord(Array.isArray(response.items)?response.items[0]:null);
+      if(response.revision===revision&&item.id===screenId&&typeof item.name==='string')chrome.patch({screenName:item.name});
+    }).catch(()=>{}); // Metadata is optional; never block the actual preview.
+  }
   let guidedSource:{context:Context|null;key:string|null;cancel:AbortController;focus:HTMLElement|null}|null=null;
   const modelReader = createScreenModelReader({ request, getContext, getActiveContext: () => context, documentSignal,
     isPlayground: () => playgrounds.active !== null,
@@ -248,6 +268,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       context=old.context;contextKey=old.key;
     }
     isPreview = next;
+    if(!next)clearPreviewTitle();
     publishMode(next);
     onDesignChange();
     if (!next) {
@@ -796,6 +817,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
       for(const id of numericOwners)if(id.startsWith(overlay.id+'|'))numericOwners.delete(id);
     }
     playback=nextPlayback;
+    updatePreviewTitle(nextPlayback.selection.screenId);
     if(playgrounds.active)publishPlayground(playgrounds.active,{journal:result.playgroundEvents??[],inspecting:result.playgroundInspecting===true,
       forcedStates:result.playgroundInspecting?result.partStates:[],inspectControl:result.playgroundInspectControl,inspectVariant:result.playgroundInspectVariant,
       controlContext:result.preview.playgroundContext as Schema['PlaygroundControlContext']|undefined,
@@ -856,6 +878,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
   function startPreview(resetNotice=false) {
     if(!context||!isPreview)return;
     if(playgrounds.active){void playgrounds.flush(playgrounds.active);return;}
+    updatePreviewTitle(context.screen.id);
     const size=sizePreview();
     requestedPresentationKey = presentationKey(activeTheme, size);
     const selection:Schema['PreviewSelection']={
@@ -1481,6 +1504,7 @@ export function createVisualScreens({ chrome, publishMode, element, request, get
     modelReader.disposeFonts();
   }
   function dispose() {
+    clearPreviewTitle();
     guide.stop();guidedSource?.cancel.abort();guidedSource=null;
     closeComparison();cancelDesignSplit();clearSplitPreviewTimer();
     inspectionAbort?.abort();inspectionAbort=null;

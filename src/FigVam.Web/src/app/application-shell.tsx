@@ -37,26 +37,27 @@ function ResponsiveWidthSelect({shell,preview}:{shell:EditorShellController;prev
 }
 
 function ResponsiveWidthHandle({shell,preview}:{shell:EditorShellController;preview:PreviewChromeState}) {
-  const drag=useRef<{pointer:number;x:number;width:number;moved:boolean}|null>(null);
+  const drag=useRef<{pointer:number;x:number;width:number;available:number;moved:boolean}|null>(null);
   const width=preview.responsiveViewportWidth??1;
   function move(pointer:number,x:number){
     const start=drag.current;
     if(start?.pointer!==pointer)return;
     if(!start.moved&&x===start.x)return;
     start.moved=true;
-    shell.changeResponsiveWidth?.(start.width+x-start.x);
+    const rightEdge=Math.max(start.width,(start.available+start.width)/2)+x-start.x;
+    shell.changeResponsiveWidth?.(rightEdge>=start.available?rightEdge:2*rightEdge-start.available);
   }
   return <div id="preview-responsive-handle" role="slider" tabIndex={0} aria-label={translate("Изменить ширину Preview")}
     aria-orientation="horizontal" aria-valuemin={1} aria-valuemax={maxResponsiveWidth} aria-valuenow={width}
     aria-valuetext={width+' px'} title={translate("Перетащите для изменения ширины. Двойной щелчок — 100%.")}
     onPointerDown={event=>{
       if(event.button!==0||!event.isPrimary)return;
-      const screen=document.getElementById('preview-viewport');
-      if(!screen)return;
+      const screen=document.getElementById('preview-viewport'),host=document.getElementById('preview-presentation');
+      if(!screen||!host)return;
       event.preventDefault();
       event.currentTarget.focus({preventScroll:true});
       event.currentTarget.setPointerCapture(event.pointerId);
-      drag.current={pointer:event.pointerId,x:event.clientX,width:screen.offsetWidth,moved:false};
+      drag.current={pointer:event.pointerId,x:event.clientX,width:screen.offsetWidth,available:host.clientWidth,moved:false};
     }}
     onPointerMove={event=>move(event.pointerId,event.clientX)}
     onPointerUp={event=>{move(event.pointerId,event.clientX);drag.current=null;}}
@@ -280,7 +281,7 @@ function DocumentPreview({shell,preview}:{shell:EditorShellController;preview:Pr
     </header>:<header className="document-panel preview-header">
       <div className="preview-header-start">
         <Button id="close-preview" aria-label={translate("Вернуться в редактор")} title={translate("Вернуться в редактор")} onClick={shell.closePreview}><ArrowLeft size={16} aria-hidden="true"/>{translate("Редактор")}</Button>
-        <h1 id="preview-title">Preview</h1>
+        <h1 id="preview-title" title={preview.screenName}>Preview{preview.screenName?' / '+preview.screenName:''}</h1>
       </div>
       <div className="preview-header-controls">
         <Button id="preview-back" disabled={!preview.canGoBack} title={translate("Назад по истории переходов")} onClick={shell.previewBack}><ArrowLeft size={16} aria-hidden="true"/>{translate("Назад")}</Button>

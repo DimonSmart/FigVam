@@ -755,3 +755,17 @@ test('guided component instance fills and clicks its compiled functional occurre
   await launchGuide(page,name,{speed:2.25});
   await expect(guide).toContainText('Сценарий завершён',{timeout:15000});
 });
+
+test('ordinary Preview names the current screen during navigation and back',async({page,request})=>{
+  const f=await seed(request);
+  await page.goto('/documents/'+f.documentId);
+  await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
+  await page.getByRole('button',{name:'Продолжить',exact:true}).click();
+  await page.locator('#screens .screen-select').filter({hasText:'Каталог'}).click();
+  await page.locator('#open-preview').click();
+  await expect(page.locator('#preview-title')).toHaveText('Preview / Каталог');
+  await page.locator('#preview-viewport').getByRole('button',{name:'Новый заказ'}).click();
+  await expect(page.locator('#preview-title')).toHaveText('Preview / Форма');
+  await page.locator('#preview-back').click();
+  await expect(page.locator('#preview-title')).toHaveText('Preview / Каталог');
+});
