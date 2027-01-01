@@ -31,8 +31,7 @@ test('publish and install immutable version from the real editor, then detach', 
   await page.getByLabel('Bearer-токен',{exact:true}).fill(bearer);
   await page.getByRole('button',{name:'Продолжить',exact:true}).click();
   await show(page,'components');
-  await page.getByRole('button',{name:'Операции с каталогом компонентов'}).click();
-  await page.getByRole('menuitem',{name:'Общие библиотеки',exact:true}).click();
+  await page.getByRole('button',{name:'Общие библиотеки',exact:true}).click();
   const panel=page.getByRole('region',{name:'Общие библиотеки'});
   await panel.getByLabel('Доступные версии').selectOption({label:'Cards kit · 1.0'});
   await panel.getByRole('button',{name:'Анализировать',exact:true}).click();
@@ -42,8 +41,7 @@ test('publish and install immutable version from the real editor, then detach', 
   await expect(panel.getByRole('button',{name:'Отсоединить библиотеку'})).toBeEnabled();
   await panel.getByRole('button',{name:'Закрыть'}).click();
   await expect(page.locator('#components-list')).toContainText('Только чтение');
-  await page.getByRole('button',{name:'Операции с каталогом компонентов'}).click();
-  await page.getByRole('menuitem',{name:'Общие библиотеки',exact:true}).click();
+  await page.getByRole('button',{name:'Общие библиотеки',exact:true}).click();
   await panel.getByRole('button',{name:'Отсоединить библиотеку'}).click();
   await expect(panel.getByText('Нет установленных библиотек.')).toBeVisible();
   await panel.getByRole('button',{name:'Закрыть'}).click();

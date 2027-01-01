@@ -48,7 +48,8 @@ export const inspectorSections:readonly InspectorSection[]=[
   ]},
   {id:'text',title:translate("Текст"),groups:[
     {id:'typography',fields:['textStyle','typography','fontFamily','fontSize','fontWeight','fontStyle','underline','strikethrough','lineHeight','letterSpacing','textColor','fontFallback']},
-    {id:'textLayout',fields:['textAlignment','textDirection','digitWidth','wrap','breakLongWords','maxLines','textOverflow','placeholderColor']}
+    {id:'textLayout',fields:['textAlignment','wrap','maxLines','textOverflow','placeholderColor']},
+    {id:'advancedText',fields:['textDirection','digitWidth','breakLongWords'],details:translate("Дополнительно")}
   ]},
   {id:'fill',title:translate("Заливка"),groups:[
     {id:'fill',fields:['fills','backgroundColor','linearGradient','trackColor','tintColor']}
@@ -59,7 +60,8 @@ export const inspectorSections:readonly InspectorSection[]=[
     {id:'border',fields:['borderColor','borderWidth','borderPattern','pathStrokeAlignment','cornerRadius','borderTopWidth','borderTopColor','borderRightWidth','borderRightColor','borderBottomWidth','borderBottomColor','borderLeftWidth','borderLeftColor','radiusTopLeft','radiusTopRight','radiusBottomRight','radiusBottomLeft'],when:corners}
   ]},
   {id:'effects',title:translate("Эффекты"),groups:[
-    {id:'effects',fields:['effects','opacity','blendMode','shadow','innerShadow','layerBlur','backgroundBlur']}
+    {id:'effects',fields:['effects','opacity','shadow','innerShadow']},
+    {id:'advancedEffects',fields:['blendMode','layerBlur','backgroundBlur'],details:translate("Дополнительно")}
   ]},
   {id:'states',title:translate("Состояния"),groups:[
     {id:'state',fields:['enabled','invalid','designState']},
@@ -95,8 +97,26 @@ const fieldConditions:Readonly<Record<string,(context:InspectorContext)=>boolean
   ...Object.fromEntries(['splitOrientation','splitRatio','splitterThickness','splitterColor'].map(name=>[name,(c:InspectorContext)=>c.value('layout')==='Split'])),
   headerScrollbarVisibility:c=>scroll(c.value('headerOverflow'))
 };
+// The catalog is the single source of field ownership. Only presentation order
+// changes by the selected element; restricted instance anchors retain geometry.
+const sectionPriority:Readonly<Record<string,readonly string[]>>={
+  Text:['content','text','geometry'],
+  Button:['content','text','fill','border','states','geometry'],
+  TextInput:['content','text','fill','border','states','geometry'],
+  Checkbox:['content','text','fill','border','states','geometry'],
+  RadioButton:['content','text','fill','border','states','geometry'],
+  Switch:['content','text','fill','border','states','geometry'],
+  Frame:['fill','border','layout','geometry'],
+  Line:['border','content','geometry'],
+  Ellipse:['fill','border','geometry'],
+  Rectangle:['fill','border','geometry'],
+  Image:['content','geometry','border']
+};
 export function inspectorGroups(context:InspectorContext,available:ReadonlySet<string>){
-  return inspectorSections.flatMap(section=>{
+  const priority=context.instance?[]:sectionPriority[context.kind??'']??[];
+  const rank=(id:string)=>{const index=priority.indexOf(id);return index<0?priority.length:index;};
+  const ordered=[...inspectorSections].sort((a,b)=>rank(a.id)-rank(b.id));
+  return ordered.flatMap(section=>{
     const groups=section.groups.flatMap(group=>{
       if(context.instance&&!group.instance||group.when&&!group.when(context))return [];
       const fields=group.fields.filter(name=>available.has(name)&&(!fieldConditions[name]||fieldConditions[name](context)));

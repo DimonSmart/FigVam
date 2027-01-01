@@ -28,7 +28,7 @@ import type { CanvasChrome } from '../../app/canvas-chrome';
 import type { PreviewChrome } from '../../app/preview-chrome';
 import type { Theme } from '../../core/tokens/token-model';
 import { TextInput } from '../../ui/Inputs';
-import { SizeEditor, SizeNumberField, screenSizePresets, sizeSummary } from '../../ui/SizeEditor';
+import { SizeEditorFields, SizeNumberField, SizePresetChoices, screenSizePresets } from '../../ui/SizeEditor';
 import { Menu } from '@base-ui/react/menu';
 import { Popover } from '@base-ui/react/popover';
 import { DocumentSearchPanel, type SearchActions } from './document-search';
@@ -197,6 +197,9 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   const mode=useSyncExternalStore(shell.mode.subscribe,shell.mode.getSnapshot);
   const settingsSection=useSyncExternalStore(shell.settingsSection.subscribe,shell.settingsSection.getSnapshot);
   const variant=useSyncExternalStore(views.screenVariants.subscribe,views.screenVariants.getSnapshot);
+  const inspectorSelection=useSyncExternalStore(views.propertyFields.inspectorPanel.subscribe,()=>views.propertyFields.inspectorPanel.getSnapshot()?.selectionKey);
+  const designInspector=useRef<HTMLDivElement>(null);
+  useLayoutEffect(()=>{if(designInspector.current)designInspector.current.scrollTop=0;},[inspectorSelection]);
   const selectedScreenOnly=useSyncExternalStore(views.screenResize.subscribe,()=>views.screenResize.getSnapshot()?.visible===true);
   const [propertyPicker,setPropertyPicker]=useState<ComponentPropertyPicker|null>(null);
   const pickPropertyLayer=authoring&&mode==='editor'&&!preview.active?propertyPicker:null;
@@ -211,8 +214,8 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
   const [split,setSplit]=useState(42);
   const dragging=useRef(false),layersPage=useRef<HTMLDivElement>(null);
   const screenWidth=useRef<HTMLInputElement>(null),screenHeight=useRef<HTMLInputElement>(null);
-  const [screenSubmitAttempted,setScreenSubmitAttempted]=useState(false),[screenSizeOpen,setScreenSizeOpen]=useState(false);
-  useEffect(()=>{if(activeMenu!=='screen-create'){setScreenSubmitAttempted(false);setScreenSizeOpen(false);}},[activeMenu]);
+  const [screenSubmitAttempted,setScreenSubmitAttempted]=useState(false);
+  useEffect(()=>{if(activeMenu!=='screen-create')setScreenSubmitAttempted(false);},[activeMenu]);
   const invalidScreenWidth=parseNewScreenDimension(state.screenWidth)===null,invalidScreenHeight=parseNewScreenDimension(state.screenHeight)===null;
   const showScreenDimensionError=screenSubmitAttempted&&(invalidScreenWidth||invalidScreenHeight);
   const [palettePosition,setPalettePosition]=useState<{left:number;top:number;maxHeight:number}>();
@@ -425,14 +428,12 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
                             event.preventDefault();
                             if(invalidScreenWidth||invalidScreenHeight){
                               setScreenSubmitAttempted(true);
-                              setScreenSizeOpen(true);
                               requestAnimationFrame(()=>{(invalidScreenWidth?screenWidth:screenHeight).current?.focus();});
                               return;
                             }
                             shell.createScreen();
                           }}>
-                          <SizeEditor label={translate("Размер экрана")} summary={sizeSummary(state.screenWidth,state.screenHeight)} open={screenSizeOpen} onOpenChange={setScreenSizeOpen} keepOpenOnSubmit initialFocus={showScreenDimensionError?(invalidScreenWidth?screenWidth:screenHeight):undefined} side="right" disabled={!state.hasPage} feedback={screenSizeOpen&&showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>} preset={{id:'screen-preset',label:translate("Типовой размер экрана"),value:state.screenPreset,
-                            options:screenSizePresets,onChange:shell.document.setScreenPreset}}
+                          <SizeEditorFields disabled={!state.hasPage}
                             onSwap={()=>{shell.document.setScreenDimension('screenWidth',state.screenHeight);shell.document.setScreenDimension('screenHeight',state.screenWidth);}}
                             width={<SizeNumberField label={translate("Ширина")} aria-label={translate("Ширина экрана")} id="screen-width" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenWidth} ref={screenWidth} disabled={!state.hasPage}
                               aria-invalid={screenSubmitAttempted&&invalidScreenWidth||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
@@ -440,7 +441,8 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
                             height={<SizeNumberField label={translate("Высота")} aria-label={translate("Высота экрана")} id="screen-height" min={NEW_SCREEN_MINIMUM_DIMENSION} required value={state.screenHeight} ref={screenHeight} disabled={!state.hasPage}
                               aria-invalid={screenSubmitAttempted&&invalidScreenHeight||undefined} aria-describedby={showScreenDimensionError?'screen-create-error':undefined}
                               onChange={event=>shell.document.setScreenDimension('screenHeight',event.currentTarget.value)}/>}/>
-                          {!screenSizeOpen&&showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>}
+                          {showScreenDimensionError&&<p id="screen-create-error" role="alert">{NEW_SCREEN_DIMENSION_ERROR}</p>}
+                          <SizePresetChoices disabled={!state.hasPage} preset={{id:'screen-preset',label:translate("Типовой размер экрана"),value:state.screenPreset,options:screenSizePresets,onChange:shell.document.setScreenPreset}}/>
                           <Button type="submit" disabled={!state.hasPage}>{translate("Создать экран")}</Button>
                         </form>
                       </div>
@@ -513,7 +515,11 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
           ]}>
           <div className="canvas-blank" id="canvas-empty" hidden={state.hasScreen || state.structureLoading}>
             <h2>{state.hasPage?translate("На странице нет экранов"):translate("В документе нет страниц")}</h2>
-            {canEdit&&<p>{state.hasPage?translate("Добавьте экран в панели «Страницы и экраны»."):translate("Добавьте первую страницу в панели «Страницы и экраны».")}</p>}
+            {canEdit&&<Button type="button" disabled={state.pageBusy} onClick={()=>{
+              if(!state.hasPage){shell.createPage();return;}
+              panels.setCollapsed('left',false);selectLeft('layers');shell.menu.publish('screen-create');
+              requestAnimationFrame(()=>{positionNavigatorMenu();screenWidth.current?.focus();});
+            }}>{state.hasPage?translate("Добавить первый экран"):translate("Добавить первую страницу")}</Button>}
           </div>
           <div id="viewport" tabIndex={0} role="region" aria-label={translate("Область холста")} aria-describedby="canvas-help"
             onPointerDownCapture={event=>{if(pickPropertyLayer&&event.button===0){event.preventDefault();event.stopPropagation();}}}
@@ -538,7 +544,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
             <div className="component-inspector-content"><views.components.InspectorComponent/></div>
           </div>
           <div className="panel-stage" hidden={componentInspector}>
-            <div className="inspector-page panel-page" id="shell-design" role="tabpanel" aria-labelledby="tab-design" hidden={rightTab!=="design"}>
+            <div ref={designInspector} className="inspector-page panel-page" id="shell-design" role="tabpanel" aria-labelledby="tab-design" hidden={rightTab!=="design"}>
               <h2 id="inspector-title">{translate("Инспектор")}</h2>
               {variantInInspector&&<views.screenVariants.Component/>}
               <div className="inspector-selection-header">
@@ -571,6 +577,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
         <nav className="document-library-nav" aria-label={translate("Разделы библиотеки")}>
           <h2>{translate("Библиотека")}</h2>
           {libraryTabs.map(([key,label])=><Button key={key} id={'library-'+key} aria-pressed={librarySection===key} aria-controls={'library-panel-'+key} onClick={()=>selectLibrarySection(key)}>{label}</Button>)}
+          <Button id="library-components" onClick={()=>{selectMode('editor');panels.setCollapsed('left',false);selectLeft('components');}}>{translate("Компоненты")}</Button>
         </nav>
         <div id="library-panel-styles" className="document-library-panel library-styles" hidden={librarySection!=='styles'} aria-labelledby="library-styles"><views.styles.panel.Component key={assetContext?.scope}/></div>
         <div id="library-panel-tokens" className="document-library-panel" hidden={librarySection!=='tokens'} aria-labelledby="library-tokens"><TokenWorkspace active={mode==='library'&&librarySection==='tokens'} views={views}/></div>

@@ -459,6 +459,7 @@ test('slash-separated names form nested folders and rename moves the same docume
     return new URL(url).pathname;
   }
   const id = await create('Libraries/UI/Ant');
+  await expect(page.getByText(/Папок: \d+/)).toBeVisible();
   await create('Root document');
   await expect(page.getByRole('link',{name:'Root document',exact:true})).toBeVisible();
   await page.getByRole('button',{name:'Libraries',exact:true}).click();

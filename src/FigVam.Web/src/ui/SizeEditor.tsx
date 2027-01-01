@@ -32,31 +32,29 @@ export function SizeEditorFields({width,height,onSwap,disabled=false}:{
       disabled={disabled} onClick={onSwap}><ArrowLeftRight size={15} aria-hidden="true"/></Button>}
   </div>;
 }
-export function SizeEditor({label,summary,width,height,preset,onSwap,disabled=false,children,feedback,open:controlledOpen,onOpenChange,initialFocus,keepOpenOnSubmit=false,side='bottom'}:{
+interface SizePresetSelection {id?:string;label:string;value:string;options:readonly SizePreset[];onChange(value:string):void}
+export function SizePresetChoices({preset,disabled=false}:{preset:SizePresetSelection;disabled?:boolean}){
+  return <div className="size-editor-presets" id={preset.id} role="group" aria-label={preset.label}>
+    <span className="size-editor-presets-title">{translate("Типовые размеры")}</span>
+    {preset.options.map(option=><Button type="button" key={option.value} className="size-editor-preset"
+      data-preset={option.value} aria-pressed={preset.value===option.value} disabled={disabled}
+      onClick={()=>preset.onChange(option.value)}>
+      <span>{option.label}</span>{preset.value===option.value&&<Check size={15} aria-hidden="true"/>}
+    </Button>)}
+  </div>;
+}
+export function SizeEditor({label,summary,width,height,preset,onSwap,disabled=false,children,feedback,open:controlledOpen,onOpenChange}:{
   label:string;summary:string;width:ReactNode; height:ReactNode;
-  preset?:{id?:string;label:string;value:string;options:readonly SizePreset[];onChange(value:string):void};
+  preset?:SizePresetSelection;
   onSwap?:()=>void; disabled?:boolean;children?:ReactNode;feedback?:ReactNode;
-  open?:boolean;onOpenChange?(open:boolean):void;side?:'bottom'|'right';
-  initialFocus?:Popover.Popup.Props['initialFocus'];keepOpenOnSubmit?:boolean;
+  open?:boolean;onOpenChange?(open:boolean):void;
 }){
   const [internalOpen,setInternalOpen]=useState(false);
   const open=controlledOpen??internalOpen;
   const host=useRef<HTMLDivElement>(null),trigger=useRef<HTMLButtonElement>(null);
   function setOpen(next:boolean){setInternalOpen(next);onOpenChange?.(next);}
-  function changeOpen(next:boolean,details:Popover.Root.ChangeEventDetails){
-    if(!next&&keepOpenOnSubmit){
-      const form=host.current?.closest('form');
-      const event=details.event;
-      const isSubmit=(target:EventTarget|null)=>target instanceof Element&&
-        target.closest('button[type="submit"],input[type="submit"]')?.closest('form')===form;
-      if(form&&(isSubmit(event.target)||event instanceof FocusEvent&&isSubmit(event.relatedTarget))){
-        details.cancel();return;
-      }
-    }
-    setOpen(next);
-  }
   return <div className="size-editor">
-    <Popover.Root open={open} onOpenChange={changeOpen}>
+    <Popover.Root open={open} onOpenChange={setOpen}>
       <div className="size-editor-row">
         <span className="size-editor-label">{label}</span>
         <Popover.Trigger type="button" ref={trigger} className="size-editor-trigger"
@@ -64,25 +62,18 @@ export function SizeEditor({label,summary,width,height,preset,onSwap,disabled=fa
           <span>{summary}</span><ChevronDown size={14} aria-hidden="true"/>
         </Popover.Trigger>
       </div>
-      {/* Keep the popup within its owning form, including the navigator's top-layer menu. */}
+      {/* Keep the popup within its owning form, so its normal blur/submit semantics are preserved. */}
       <div className="size-editor-portal-host" ref={host}/>
       <Popover.Portal container={host}>
-        <Popover.Positioner positionMethod="fixed" side={side} align={side==='right'?'start':'end'} sideOffset={4}
+        <Popover.Positioner positionMethod="fixed" side="bottom" align="end" sideOffset={4}
           collisionPadding={8} className="size-editor-positioner">
-          <Popover.Popup aria-label={label+translate(" — настройка")} className="size-editor-popup" initialFocus={initialFocus}
+          <Popover.Popup aria-label={label+translate(" — настройка")} className="size-editor-popup"
             onKeyDown={event=>{if(event.key==='Escape'&&!event.nativeEvent.isComposing){
               event.preventDefault();event.stopPropagation();setOpen(false);trigger.current?.focus();
             }}}>
             <SizeEditorFields width={width} height={height} onSwap={onSwap} disabled={disabled}/>
             {feedback}
-            {preset&&<div className="size-editor-presets" id={preset.id} role="group" aria-label={preset.label}>
-              <span className="size-editor-presets-title">{translate("Типовые размеры")}</span>
-              {preset.options.map(option=><Button type="button" key={option.value} className="size-editor-preset"
-                data-preset={option.value} aria-pressed={preset.value===option.value} disabled={disabled}
-                onClick={()=>preset.onChange(option.value)}>
-                <span>{option.label}</span>{preset.value===option.value&&<Check size={15} aria-hidden="true"/>}
-              </Button>)}
-            </div>}
+            {preset&&<SizePresetChoices preset={preset} disabled={disabled}/>}
             {children}
           </Popover.Popup>
         </Popover.Positioner>

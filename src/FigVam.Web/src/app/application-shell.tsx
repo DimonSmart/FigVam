@@ -411,11 +411,6 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
         <div className="home-layout">
           <aside className="home-sidebar" aria-label={translate("Основные разделы")}>
             <nav id="home-navigation" className="home-navigation" aria-label={translate("Навигация")}><views.homeNavigation.Component/></nav>
-            <div className="home-sidebar-footer">
-              {"FigVam"}
-              <br/>
-              {translate("Редактор интерфейсов")}
-            </div>
           </aside>
           <div className="home-main">
             <section id="home-documents-content" aria-labelledby="home-documents-title" hidden={state.homeView !== 'documents'}>
@@ -423,6 +418,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                 <div className="home-heading-title">
                   <h1 id="home-documents-title">{translate("Документы")}</h1>
                   <span className="home-count" id="home-count" title={translate("Документов на странице")} aria-label={translate("Документов на странице")}>{catalog?.count ?? ''}</span>
+                  {!!catalog?.folders.length&&<span className="home-count">{translate("Папок: {0}",catalog.folders.length)}</span>}
                 </div>
                 <div className="home-toolbar" aria-label={translate("Действия с документами")} role="group">
                   <Button id="refresh" className="home-refresh" aria-label={translate("Обновить список")} title={translate("Обновить список")} onClick={actions.refresh}><RefreshCw size={17} aria-hidden="true"/></Button>

@@ -116,9 +116,10 @@ export function PreviewComparison({shell,active}:{shell:EditorShellController;ac
         {error&&<p role="alert" className="preview-compare-error">{error}</p>}
         {c&&result&&<>
           <div className="preview-compare-stats" role="status">
-            <strong>{Number(c.exactChangedPixels)===0?translate('Точное совпадение'):translate('Отличается {0}% пикселей',(100*Number(c.exactChangedPixels)/(Number(c.width)*Number(c.height))).toFixed(2))}</strong>
+            <strong>{Number(c.exactChangedPixels)===0?translate('Точное совпадение'):translate('Строгое сравнение: отличается {0}% пикселей',(100*Number(c.exactChangedPixels)/(Number(c.width)*Number(c.height))).toFixed(2))}</strong>
             <span>{c.width}×{c.height} · {c.theme} · {translate('Ревизия {0}',c.revision)}</span>
-            <span>{translate('Смещений: {0}; сглаживание: {1}; остаток: {2} пикселей',c.totalMotionRegions,c.antialiasingPixels??0,c.residualPixels)}</span>
+            <span>{translate('Смещений: {0}; пикселей сглаживания: {1}',c.totalMotionRegions,c.antialiasingPixels??0)}</span>
+            <strong>{translate('Остаток без смещений и сглаживания: {0} пикселей ({1}%)',c.residualPixels,(100*Number(c.residualPixels)/(Number(c.width)*Number(c.height))).toFixed(2))}</strong>
           </div>
           <div className="preview-compare-modes" role="group" aria-label={translate('Вид сравнения')}>
             {(['side','overlay','motion'] as const).map((value,i)=><Button key={value} aria-pressed={mode===value} onClick={()=>setMode(value)}>

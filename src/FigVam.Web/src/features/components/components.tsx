@@ -142,12 +142,12 @@ function View(p: ViewProps) {
               <Menu.Item disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'import'})}>{translate("Импорт пакета…")}</Menu.Item>
               <Menu.Item disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'export'})}>{translate("Экспорт пакета…")}</Menu.Item>
               <Menu.Item disabled={!p.editor.canCreate||!p.packageContext} onClick={()=>setPackagePanel({mode:'publish'})}>{translate("Опубликовать библиотеку")}</Menu.Item>
-              <Menu.Item disabled={!p.packageContext} onClick={()=>setPackagePanel({mode:'libraries'})}>{translate("Общие библиотеки")}</Menu.Item>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>
       </Menu.Root>
     </div>
+    <Button className="shared-libraries-action" aria-expanded={packagePanel?.mode==='libraries'} disabled={!p.packageContext||!!packagePanel} onClick={()=>setPackagePanel({mode:'libraries'})}>{translate("Общие библиотеки")}</Button>
     {packagePanel?.mode==='libraries'&&p.packageContext&&<SharedLibraryPanel key={p.packageContext.documentId} context={p.packageContext} editable={!!p.editor.canCreate} request={p.request} synchronize={p.synchronizePackage} close={()=>setPackagePanel(null)}/>}
     {packagePanel&&packagePanel.mode!=='libraries'&&p.packageContext&&<ComponentPackagePanel key={p.packageContext.documentId+':'+packagePanel.mode+':'+(packagePanel.root??'')} mode={packagePanel.mode} initialRoot={packagePanel.root} context={p.packageContext} editable={!!p.editor.canCreate} request={p.request} synchronize={p.synchronizePackage} close={()=>setPackagePanel(null)}/>}
     {creating&&<fieldset disabled={saving||!p.editor.canCreate}><legend>{translate("Новый компонент")}</legend>

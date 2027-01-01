@@ -63,6 +63,24 @@ test('table and JSON share one draft; save, rename, duplicate and delete',async 
  await expect(page.locator('#datasets-list')).not.toContainText('Copy');
  await create(page,'CSV','name\nC','csv');await expect(page.locator('#dataset-title')).toHaveText('CSV');await expect(await json(page)).toHaveValue('[{"name":"C"}]');
 });
+test('dataset common actions stay visible and transfer tools are available through compact menus',async({page})=>{
+ await open(page);await create(page,'Example','[{"name":"Ana"}]');
+ await expect(page.locator('#dataset-title')).toHaveText('Example');
+ await page.getByRole('button',{name:'Импорт и экспорт',exact:true}).click();
+ await expect(page.getByRole('menuitem',{name:'Импорт',exact:true})).toBeVisible();
+ const downloaded=page.waitForEvent('download');await page.getByRole('menuitem',{name:'Экспорт JSON',exact:true}).click();
+ expect((await downloaded).suggestedFilename()).toBe('Example.json');
+ await page.getByRole('button',{name:'Операции с таблицей'}).click();
+ await expect(page.getByRole('menuitem',{name:'Вставить TSV'})).toBeEnabled();
+ await page.keyboard.press('Escape');
+ await editText(page,'name 1','Anna');
+ await page.getByRole('button',{name:'Отменить',exact:true}).click();
+ await expect(cell(page,'name 1')).toHaveText('Ana');
+ await page.getByRole('button',{name:'Повторить',exact:true}).click();
+ await expect(cell(page,'name 1')).toHaveText('Anna');
+ await page.getByRole('button',{name:'Сохранить',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Сохранить',exact:true})).toBeDisabled();
+});
 test('table dimensions describe the selected array, not the JSON root',async({page})=>{
  await open(page);
  await create(page,'Nested inventory','{"rows":[{"id":1,"name":"Ana"},{"id":2,"active":true},{"id":3}]}');

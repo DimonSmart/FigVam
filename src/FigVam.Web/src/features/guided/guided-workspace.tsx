@@ -289,18 +289,13 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions,tit
     {catalogError&&<p role="alert">{catalogError} <Button onClick={()=>setRefresh(n=>n+1)}>{translate("Обновить список")}</Button></p>}
     {error&&<p role="alert">{error}</p>}
     {!draft&&<>
-      <div className="guided-list-toolbar"><Button aria-pressed={showGraph} onClick={()=>setShowGraph(value=>!value)}>{translate("Transition graph")}</Button></div>
+      <div className="guided-list-toolbar">
+        {editable&&<Button disabled={checking||loading||!screens.length} onClick={newScenario}>
+          <Plus size={16} aria-hidden="true"/>{translate(" Новый сценарий")}</Button>}
+        <Button aria-pressed={showGraph} onClick={()=>setShowGraph(value=>!value)}>{translate("Transition graph")}</Button>
+      </div>
       <div className={'guided-catalog-layout'+(showGraph?' with-transition-graph':'')}><div className="guided-catalog-pane">
-      <fieldset className="guided-show-settings">
-        <legend>{translate("Параметры показа")}</legend>
-        <label><Checkbox checked={settings.manual} onChange={e=>updatePlayback({manual:e.currentTarget.checked})}/>{translate(" По щелчку")}</label>
-        <SpeedSelect speed={settings.speed} disabled={settings.manual} change={speed=>updatePlayback({speed})}/>
-        <label>{translate("Пауза по умолчанию ")}<select aria-label={translate("Пауза по умолчанию")} disabled={settings.manual} value={settings.pauseMs}
-          onChange={event=>updatePlayback({pauseMs:readGuidedPause(Number(event.currentTarget.value))})}>
-          {guidedPausesMs.map(ms=><option key={ms} value={ms}>{ms===0?translate("Без паузы"):(ms/1000).toLocaleString(applicationLanguage)+translate(" с")}</option>)}
-        </select></label>
-        <label><Checkbox checked={settings.highlights} onChange={e=>updatePlayback({highlights:e.currentTarget.checked})}/>{translate(" Подсветка")}</label>
-      </fieldset>
+
       {loading&&items.length===0?<p>{translate("Загружаются сценарии…")}</p>:items.length===0?<p>{translate("Сценариев пока нет")}</p>:
         <table className="guided-step-table guided-catalog" aria-label={translate("Список сценариев")}>
           <thead><tr><th className="guided-catalog-name">{translate("Название")}</th><th>{translate("Стартовый экран")}</th></tr></thead>
@@ -313,8 +308,17 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions,tit
             </div></td><td>{screen?.label??translate("Экран недоступен")}</td></tr>;
           })}</tbody>
         </table>}
-      {editable&&<div className="guided-list-toolbar"><Button disabled={checking||loading||!screens.length} onClick={newScenario}>
-        <Plus size={16} aria-hidden="true"/>{translate(" Новый сценарий")}</Button></div>}
+
+      <fieldset className="guided-show-settings">
+        <legend>{translate("Параметры показа")}</legend>
+        <label><Checkbox checked={settings.manual} onChange={e=>updatePlayback({manual:e.currentTarget.checked})}/>{translate(" По щелчку")}</label>
+        <SpeedSelect speed={settings.speed} disabled={settings.manual} change={speed=>updatePlayback({speed})}/>
+        <label>{translate("Пауза по умолчанию ")}<select aria-label={translate("Пауза по умолчанию")} disabled={settings.manual} value={settings.pauseMs}
+          onChange={event=>updatePlayback({pauseMs:readGuidedPause(Number(event.currentTarget.value))})}>
+          {guidedPausesMs.map(ms=><option key={ms} value={ms}>{ms===0?translate("Без паузы"):(ms/1000).toLocaleString(applicationLanguage)+translate(" с")}</option>)}
+        </select></label>
+        <label><Checkbox checked={settings.highlights} onChange={e=>updatePlayback({highlights:e.currentTarget.checked})}/>{translate(" Подсветка")}</label>
+      </fieldset>
       </div>{showGraph&&active&&<TransitionGraphView actions={actions} revision={revision} title={title} startScreenId={items[0]?.startScreenId}/>}</div>
     </>}
     {draft&&<section className="guided-form guided-open" aria-label={translate("Редактор сценария")}>
@@ -326,6 +330,7 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions,tit
           <Button aria-pressed={mode==='visual'} disabled={checking} onClick={()=>switchMode('visual')}>{translate("Визуально")}</Button>
           <Button aria-pressed={mode==='markdown'} disabled={checking} onClick={()=>switchMode('markdown')}>Markdown</Button>
         </div>}
+        {editable&&<Button disabled={checking||!dirty} onClick={()=>save()}>{translate("Сохранить сценарий")}</Button>}
       </header>
       <fieldset className="guided-authoring-fields" disabled={checking||!editable}>
       {mode==='markdown'&&source?<><ScreenChoice label={translate("Стартовый экран")} value={draft.startScreenId} options={screens} change={startScreenId=>{
@@ -350,9 +355,8 @@ export function GuidedWorkspace({documentId,revision,active,editable,actions,tit
           {addOpen&&<div className="guided-actions" role="group" aria-label={translate("Тип шага")}>{newActions.map(([action,label])=><Button key={action} onClick={()=>addStep(action)}>{label}</Button>)}</div>}
         </div>
       </>}
-      {editable&&<div className="guided-actions">
-        <Button disabled={!dirty} onClick={()=>save()}>{translate("Сохранить сценарий")}</Button>
-        {base&&<Button onClick={removeGuide}>{translate("Удалить сценарий")}</Button>}
+      {editable&&base&&<div className="guided-actions">
+        <Button onClick={removeGuide}>{translate("Удалить сценарий")}</Button>
       </div>}
       </fieldset>
     </section>}

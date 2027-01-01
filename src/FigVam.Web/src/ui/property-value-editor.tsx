@@ -145,9 +145,11 @@ function ValueEditor(p:EditorProps){
       const update=(i:number,j:number,next:RawValue,kind:EditKind)=>onEdit(replace(raw,i,replace(rows[i]??null,j,next)),kind);
       if(!Array.isArray(raw))return <div><label>{spec.label}<textarea {...propsFor(p)} aria-label={spec.label} value={rawText(raw)} onChange={e=>onEdit(e.currentTarget.value,'input')} onBlur={e=>onEdit(e.currentTarget.value,'commit')}/></label>
         <Button disabled={p.disabled} onClick={()=>onEdit([[rawText(raw),null,null,null,'','','']],'discrete')}>{translate("Format text")}</Button></div>;
-      return <div>{rows.map((row,i)=>{const [content,bold,italic,underline,size,color,token]=rawArray(row);return <fieldset key={i} disabled={p.disabled}>
+      return <div className="rich-text-editor">{rows.map((row,i)=>{const [content,bold,italic,underline,size,color,token]=rawArray(row);return <fieldset className="rich-text-fragment" key={i} disabled={p.disabled}>
         <textarea aria-label={spec.label+' '+(i+1)} value={rawText(content)} onChange={e=>update(i,0,e.currentTarget.value,'input')} onBlur={e=>update(i,0,e.currentTarget.value,'commit')}/>
-        {([['B',bold],['I',italic],['U',underline]] as const).map(([label,v],j)=><Button key={label} aria-pressed={v===true} onClick={()=>update(i,j+1,v!==true,'discrete')}>{label}</Button>)}
+        <div className="rich-text-formatting" role="group" aria-label={translate("Начертание")}>
+          {([['B',bold,translate("Жирный")],['I',italic,translate("Курсив")],['U',underline,translate("Подчёркнутый")]] as const).map(([label,v,description],j)=><Button key={label} type="button" aria-pressed={v===true} title={description} onClick={()=>update(i,j+1,v!==true,'discrete')}>{label}</Button>)}
+        </div>
         <label>{translate("Font size")}<NumberInput min={1} max={512} value={rawText(size)} onChange={e=>update(i,4,e.currentTarget.value,'input')} onBlur={e=>update(i,4,e.currentTarget.value,'commit')}/></label>
         <label>{translate("Color")}<TextInput value={rawText(color)} disabled={!!token} placeholder="#112233" onChange={e=>update(i,5,e.currentTarget.value,'input')} onBlur={e=>update(i,5,e.currentTarget.value,'commit')}/></label>
         <select value={rawText(token)} onChange={e=>{const next=replace(row,5,'');onEdit(replace(raw,i,replace(next,6,e.currentTarget.value)),'discrete');}}><option value="">{translate("Color")}</option>{spec.tokens.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>

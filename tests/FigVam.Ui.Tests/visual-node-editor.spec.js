@@ -1479,7 +1479,7 @@ test('every profile property has one explicit inspector presentation', async ({r
   expect(inspectorSections.flatMap(s=>s.groups.flatMap(g=>g.fields)).concat(internalInspectorFields).filter(n=>!names.includes(n))).toEqual([]);
 });
 
-test('inspector sections follow a fixed order and reveal only relevant layout controls',async({page,request},testInfo)=>{
+test('inspector prioritizes common properties for the selected kind and reveals relevant layout controls',async({page,request},testInfo)=>{
   const {documentId,screenId,nodeId,base}=await seedText(request);
   const button=randomUUID(),frame=randomUUID();
   await post(request,base+'/commands/add-node',{commandId:randomUUID(),nodeId:button,parentId:screenId,kind:'Button',properties:{x:number(200),text:{type:'string',value:'Continue'}}});
@@ -1490,7 +1490,10 @@ test('inspector sections follow a fixed order and reveal only relevant layout co
   const select=async id=>page.locator('[role=treeitem][data-id="'+id+'"]').press('Enter');
   const sections=()=>panel.locator('[data-inspector-section]').evaluateAll(els=>els.map(e=>e.dataset.inspectorSection));
   await select(button);
-  await expect.poll(sections).toEqual(['content','geometry','text','fill','border','effects','states']);
+  await expect.poll(sections).toEqual(['content','text','fill','border','states','geometry','effects']);
+  await page.setViewportSize({width:1440,height:900});
+  await page.locator('#shell-design').evaluate(el=>el.scrollTop=0);
+  await page.screenshot({path:testInfo.outputPath('button-common-properties.png')});
   await expect(panel.locator('.typography-editor')).toBeVisible();
   await expect(panel.locator('.border-editor')).toBeVisible();
   await expect(panel.locator('#visual-property-layout')).toHaveCount(0);
@@ -1501,10 +1504,20 @@ test('inspector sections follow a fixed order and reveal only relevant layout co
   await page.setViewportSize({width:1440,height:1550});
   await panel.screenshot({path:testInfo.outputPath('button-structured-inspector.png')});
   await page.setViewportSize({width:1440,height:950});
+  const scroll=page.locator('#shell-design');
+  await scroll.evaluate(el=>el.scrollTop=el.scrollHeight);
+  await expect.poll(()=>scroll.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
   await select(nodeId);
-  await expect.poll(sections).toEqual(['content','geometry','text','effects']);
+  await expect.poll(sections).toEqual(['content','text','geometry','effects']);
+  await expect.poll(()=>scroll.evaluate(el=>el.scrollTop)).toBe(0);
+  const advancedText=panel.locator('[data-inspector-section=text] > details.inspector-group-details');
+  await expect(advancedText).toHaveCount(1);
+  await expect(advancedText.locator('summary')).toBeVisible();
+  await expect(advancedText.locator('#visual-property-digitWidth')).toBeHidden();
+  await advancedText.locator('summary').click();
+  await expect(advancedText.locator('#visual-property-digitWidth')).toBeVisible();
   await select(frame);
-  await expect.poll(sections).toEqual(['geometry','layout','fill','border','effects']);
+  await expect.poll(sections).toEqual(['fill','border','layout','geometry','effects']);
   await expect(panel.getByLabel('Полосы прокрутки',{exact:true})).toHaveCount(0);
   await expect(panel.getByLabel('Между элементами',{exact:true})).toHaveCount(0);
   await panel.getByLabel('Переполнение',{exact:true}).selectOption('ScrollVertical');

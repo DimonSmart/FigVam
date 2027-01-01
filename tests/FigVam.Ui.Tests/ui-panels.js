@@ -116,6 +116,8 @@ async function renameRow(row, kind) {
 }
 async function openSize(page, selector) {
   const scope=typeof selector==='string'?page.locator(selector):selector;
+  const inline=scope.locator(':scope > .size-editor-fields');
+  if(await inline.count()){await expect(inline).toBeVisible();return;}
   const trigger=scope.locator('.size-editor-trigger').first();
   await expect(trigger).toBeVisible();
   if(await trigger.getAttribute('aria-expanded')!=='true')await trigger.click();
