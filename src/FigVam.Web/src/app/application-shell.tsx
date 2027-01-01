@@ -390,6 +390,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
   const homeActive=onHome&&state.homeView==='documents';
   const catalogStatus=onHome&&(state.status===translate("Документов на странице: {0}",catalog?.count)||state.homeView!=='documents'&&state.status===translate("Доступных документов нет. Создайте документ или запросите права у владельца."));
   const createOpen=homeActive&&homeDialog==='create', importOpen=homeActive&&homeDialog==='import';
+  function openCreate(){setCreateAttempted(false);if(catalog?.folder&&!catalog.search&&!state.documentName)actions.changeDocumentName(catalog.folder+'/');setHomeDialog('create');}
   const nameInput=useRef<HTMLInputElement>(null),fileInput=useRef<HTMLInputElement>(null);
   useEffect(()=>{if(!homeActive)setHomeDialog(null);},[homeActive]);
   return <ApplicationThemeProvider><ImagePickerContext.Provider value={assetContext}><DatasetNavigationContext.Provider value={shell.openDataset}>
@@ -428,7 +429,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                       <Dialog.Backdrop className="home-dialog-backdrop"/>
                       <Dialog.Popup className="home-dialog" initialFocus={fileInput}>
                         <Dialog.Title className="home-dialog-title">{translate("Импорт документа")}</Dialog.Title>
-                        <Dialog.Description id="import-help">{translate("Импорт сохраняет идентификатор документа. Если такой документ уже есть в каталоге, копия не создаётся.")}</Dialog.Description>
+                        <Dialog.Description id="import-help">{translate("Повторный импорт того же документа не создаёт копию.")}</Dialog.Description>
                         <form id="import-form" onSubmit={event => { event.preventDefault(); actions.importDocument(); }}>
                           <label id="import-file-label" htmlFor="import-file">{translate("Файл документа (document.json или .figvam)")}</label>
                           <div className="home-file-picker">
@@ -447,7 +448,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                       </Dialog.Popup>
                     </Dialog.Portal>
                   </Dialog.Root>
-                  <Dialog.Root open={createOpen} onOpenChange={open=>{if(open){setCreateAttempted(false);if(catalog?.folder&&!catalog.search&&!state.documentName)actions.changeDocumentName(catalog.folder+'/');}setHomeDialog(open?'create':null);}}>
+                  <Dialog.Root open={createOpen} onOpenChange={open=>open?openCreate():setHomeDialog(null)}>
                     <Dialog.Trigger render={<Button id="open-create-document" className="home-primary" disabled={quotaFull}/>}>{translate("+ Новый документ")}</Dialog.Trigger>
                     <Dialog.Portal>
                       <Dialog.Backdrop className="home-dialog-backdrop"/>
@@ -455,7 +456,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                         <Dialog.Title className="home-dialog-title">{translate("Новый документ")}</Dialog.Title>
                         <form id="create-form" onSubmit={event=>{event.preventDefault();setCreateAttempted(true);actions.createDocument();}}>
                           <label htmlFor="document-name">{translate("Имя нового документа")}</label>
-                          <TextInput id="document-name" ref={nameInput} value={state.documentName} onChange={event=>actions.changeDocumentName(event.currentTarget.value)} required maxLength={256} autoComplete="off" placeholder={translate("Например, LoginDialog")}/>
+                          <TextInput id="document-name" ref={nameInput} value={state.documentName} onChange={event=>actions.changeDocumentName(event.currentTarget.value)} required maxLength={256} autoComplete="off" placeholder={translate("Например, Новый проект")}/>
                           <p className="home-create-feedback" role="status">{createAttempted&&state.busy?state.status:''}</p>
                           <p className="home-create-feedback" role="alert">{createAttempted?state.error:''}</p>
                           <div className="home-dialog-actions">
@@ -492,7 +493,7 @@ export function ApplicationShell({shell,views,model,actions}:{shell:EditorShellC
                 </ul>
                 <div id="home-empty" className="home-empty" hidden={!catalog || catalog.count > 0 || catalog.folders.length > 0 || catalog.index > 0}>
                   <strong>{catalog?.search ? translate("Ничего не найдено") : translate("Пока нет документов")}</strong>
-                  <p>{translate("Создайте документ или откройте существующий файл.")}</p>
+                  {!catalog?.search&&<Button disabled={quotaFull||state.controlsDisabled} onClick={openCreate}>{translate("Создать первый документ")}</Button>}
                 </div>
                 <nav id="home-pagination" className="pagination home-pagination" aria-label={translate("Страницы списка")} hidden={!catalog || (catalog.index === 0 && !catalog.canGoForward)}>
                   <Button id="previous" type="button" disabled={state.controlsDisabled || !catalog?.canGoBack} onClick={actions.previous}>{translate("Предыдущая")}</Button>

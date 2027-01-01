@@ -886,6 +886,8 @@ test('settings tab contains only document settings; application preferences and 
   await expect(settings).toBeVisible();
   await expect(settings.getByRole('navigation').getByRole('heading')).toHaveText(['Документ']);
   await expect(settings.getByRole('navigation').getByRole('button')).toHaveText(['Общие','Совместная работа']);
+  await expect(page.locator('#settings-panel-general')).toBeVisible();
+  await page.locator('#settings-section-collaboration').click();
   await expect(page.locator('#member-management')).toBeVisible();
   await expect(page.getByLabel('Роль участника')).toHaveValue('Viewer');
   await expect(page.getByLabel('Ваше имя для участников')).toBeVisible();

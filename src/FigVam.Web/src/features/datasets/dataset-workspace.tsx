@@ -372,7 +372,7 @@ function Editor({props,requestedTab,showList}:{props:Props;requestedTab:{tab:Tab
   return <main className="dataset-editor" onKeyDown={keyDown}>
     <Button className="dataset-mobile-list" onClick={showList}><ArrowLeft size={18} aria-hidden="true"/>{translate("Датасеты")}</Button>
     <div className="dataset-mobile-feedback"><DatasetFeedback props={props} mobile/></div>
-    <header className="dataset-editor-header"><div><h2 id="dataset-title">{state.detail?.name??translate("Локальный черновик")}</h2><small>{state.detail?.connectorId?translate("Удалённый источник · локальная фикстура"):translate("Локальный JSON")}</small></div>
+    <header className="dataset-editor-header"><div><h2 id="dataset-title">{state.detail?.name??translate("Локальный черновик")}</h2><small>{state.detail?.connectorId?translate("Удалённый источник · локальная фикстура"):translate("JSON-данные")}</small></div>
       <div className="dataset-toolbar">
         <IconButton icon={Undo2} label={translate("Undo")} title={translate("Отменить правку черновика")} onClick={undo} disabled={!canEdit||!history.past.length}/>
         <IconButton icon={Redo2} label={translate("Redo")} title={translate("Повторить правку черновика")} onClick={redo} disabled={!canEdit||!history.future.length}/>

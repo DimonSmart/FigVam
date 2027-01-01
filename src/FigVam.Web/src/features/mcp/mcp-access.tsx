@@ -73,13 +73,13 @@ function McpView({request, signal}: {request: ApiClient; signal: AbortSignal}) {
   }
   if (!status) return <div>{error?<><p role="alert">{error}</p><Button onClick={()=>void load()}>{translate("Повторить")}</Button></>:<p>{translate("Загрузка MCP-доступа…")}</p>}</div>;
   const chosen = new Set(status.documentIds);
-  const shown = documents.filter(d=>chosen.has(d.id)||d.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
+  const shown = documents.filter(d=>chosen.has(d.id)||d.name.toLocaleLowerCase().includes(search.toLocaleLowerCase())).sort((a,b)=>Number(chosen.has(b.id))-Number(chosen.has(a.id)));
   function toggleDocument(id:string) {
     void change('/documents/'+encodeURIComponent(id),'PUT',{enabled:!chosen.has(id)});
   }
   return <div className="mcp-access-content" aria-busy={pending}>
     <section className="mcp-access-panel">
-      <div className="mcp-access-heading"><div><strong>{translate("Разрешить MCP-доступ")}</strong><p className="mcp-access-hint">{translate("Общий доступ к выбранным документам для всех подключений аккаунта.")}</p></div>
+      <div className="mcp-access-heading"><div><strong>{translate("Разрешить MCP-доступ")}</strong><p className="mcp-access-hint">{translate("Подключения аккаунта получают доступ только к выбранным документам.")}</p></div>
         <Switch.Root className="mcp-access-switch" aria-label={translate("Разрешить MCP-доступ")} checked={status.enabled}
           disabled={pending||(!status.endpoint&&!status.enabled)} onCheckedChange={enabled=>void change('','PUT',{enabled})}>
           <span aria-hidden="true">{status.enabled?translate("Включён"):translate("Выключен")}</span>
@@ -94,8 +94,8 @@ function McpView({request, signal}: {request: ApiClient; signal: AbortSignal}) {
           onClick={async()=>{try{await navigator.clipboard.writeText(status.endpoint!);setAddressCopied(true);}catch(e){setError(errorMessage(e));}}}/></div>}
     </section>
     <section className="mcp-access-panel">
-      <div className="mcp-access-heading"><strong>{translate("Разрешённые документы")}</strong><span>{chosen.size} / {status.documentLimit}</span></div>
-      <p className="mcp-access-hint">{translate("Агент может создавать новые документы, даже если список пуст. Созданные через MCP документы добавляются сюда автоматически.")}</p>
+      <div className="mcp-access-heading"><strong>{translate("Разрешённые документы")}</strong><span>{translate("Выбрано {0} из {1}",chosen.size,status.documentLimit)}</span></div>
+      <p className="mcp-access-hint">{translate("Документы, созданные через MCP, добавляются автоматически.")}</p>
       <input type="search" aria-label={translate("Найти документ")} placeholder={translate("Найти документ")} value={search} onChange={e=>setSearch(e.currentTarget.value)}/>
       {!documents.length&&<p>{translate("Нет редактируемых документов.")}</p>}
       <div className="mcp-account-documents">

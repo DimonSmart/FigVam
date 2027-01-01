@@ -70,7 +70,7 @@ export function createEditorShell(actions:ShellActions) {
   const inspectorTarget=createPanelStore<'layer'|'component'>('layer');
   const assetContext=createPanelStore<ImageLibraryContext|null>(null);
   const librarySection=createPanelStore<LibraryTab>('styles');
-  const settingsSection=createPanelStore<SettingsSection>('collaboration');
+  const settingsSection=createPanelStore<SettingsSection>('general');
   const mode=createPanelStore<DocumentMode>('editor'),rightTab=createPanelStore<RightTab>('design'),menu=createEditorMenu(),documentPanel=createPanelStore<'rename'|'history'|'details'|'search'|null>(null);
   return {...actions, componentLibraryIntent, inspectorTarget, drawingTools, assetContext, librarySection, settingsSection, mode,rightTab,menu,documentPanel, showEditor:()=>mode.publish('editor'), showDatasets:()=>mode.publish('datasets'),
     setDrawingTools(available:readonly string[]){
@@ -461,7 +461,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
                 <section aria-labelledby="layers-title" className="layer-tree-group">
                   <h2 id="layers-title">{state.layersTitle}</h2>
                   <views.layers.status.Component/>
-                  <div id="layers" className={state.layerMoveEnabled ? "layer-move-enabled" : undefined} role="tree" aria-multiselectable="true" aria-label={translate("Слои экрана")}
+                  <div id="layers" className={state.layerMoveEnabled ? "layer-move-enabled" : undefined} role="tree" aria-multiselectable="true" aria-label={translate("Слои экрана")} aria-description={translate("Стрелки перемещают выбор, Enter выбирает слой.")} title={translate("Стрелки перемещают выбор, Enter выбирает слой.")}
                     onClickCapture={event=>{
                       if(!pickPropertyLayer||!(event.target instanceof Element)||event.target.closest('button'))return;
                       const row=event.target.closest<HTMLElement>('[role=treeitem]');if(!row?.dataset.id)return;
@@ -545,7 +545,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
           </div>
           <div className="panel-stage" hidden={componentInspector}>
             <div ref={designInspector} className="inspector-page panel-page" id="shell-design" role="tabpanel" aria-labelledby="tab-design" hidden={rightTab!=="design"}>
-              <h2 id="inspector-title">{translate("Инспектор")}</h2>
+              <h2 id="inspector-title">{selectedScreenOnly&&state.screenName?translate("Экран: {0}",state.screenName):translate("Инспектор")}</h2>
               {variantInInspector&&<views.screenVariants.Component/>}
               <div className="inspector-selection-header">
                 <views.layers.caption.Component/>
