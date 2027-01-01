@@ -1,5 +1,9 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Папок: {0}": "Carpetas: {0}",
+  "Normal": "Normal",
+  "Добавить первую страницу": "Añadir la primera página",
+  "Добавить первый экран": "Añadir la primera pantalla",
   "Папки документов": "Carpetas de documentos",
   "Поиск документов": "Buscar documentos",
   "Переименовать / переместить": "Renombrar / mover",
@@ -2345,7 +2349,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Подтвердить обновление": "Confirme la actualización",
   "Подтвердить операцию над компонентом?": "¿Confirmar la operación en el componente?",
   "Подтверждение не получено. Повторите ту же команду.": "No hay confirmación recibida. Repita el mismo comando.",
-  "Подчёркнутый": "Subsidio",
+  "Подчёркнутый": "Subrayado",
   "Позиционирование": "Posición",
   "Позиция": "Posición",
   "Позиция (0–1)": "Posición (0-1)",

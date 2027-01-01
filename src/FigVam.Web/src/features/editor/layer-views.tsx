@@ -58,12 +58,12 @@ function MetadataView(p:MetadataViewProps) {
     <p id="node-metadata-error" role="alert">{p.error}</p>
     {(['name','key'] as const).map(kind=><form key={kind} id={'node-'+kind+'-form'} onSubmit={event=>{event.preventDefault();p.submit(kind);}}>
       <label>{kind==='name'?translate("Имя слоя "):translate("Метка ")}
-        <TextInput id={'node-'+kind} maxLength={256} aria-describedby={kind==='key'?'node-key-help':undefined}
+        <TextInput id={'node-'+kind} maxLength={256} aria-describedby={kind==='key'?'node-key-help':undefined} title={kind==='key'?translate("Метка для поиска и сценариев. Может совпадать у разных слоёв. Для автоматической привязки нужна одна цель на экране. Пустое значение удаляет метку."):undefined}
           value={kind==='name'?p.name:p.keyValue} readOnly={p.readOnly}
           onChange={event=>p.change(kind,event.currentTarget.value)} onBlur={()=>p.submit(kind)}
           onKeyDown={event=>{if(event.nativeEvent.isComposing)return;if(event.key==='Enter'){event.preventDefault();p.submit(kind);}else if(event.key==='Escape')p.cancel(kind);}}/>
       </label>
-      {kind==='key'&&<p id="node-key-help">{translate("Метка для поиска и сценариев. Может совпадать у разных слоёв. Для автоматической привязки нужна одна цель на экране. Пустое значение удаляет метку.")}</p>}
+      {kind==='key'&&<p id="node-key-help" className="visually-hidden">{translate("Метка для поиска и сценариев. Может совпадать у разных слоёв. Для автоматической привязки нужна одна цель на экране. Пустое значение удаляет метку.")}</p>}
     </form>)}
     <Button id="node-metadata-retry" type="button" hidden={p.retryHidden} onClick={p.retry}>{translate("Повторить неподтверждённую команду")}</Button>
   </div>;

@@ -18,6 +18,17 @@ describe('explicit inspector presentation',()=>{
     expect(groups('Frame',{layout:'Horizontal',overflow:'ScrollVertical'})).toContain('gap');
     expect(groups('Frame',{layout:'Horizontal',overflow:'ScrollVertical'})).toContain('scrollbar');
   });
+  it('prioritizes frequently edited properties without hiding any valid fields',()=>{
+    const available=new Set(['text','fontFamily','fontSize','textColor','x','width','backgroundColor','borderColor','designState','opacity','layout','paddingTop']);
+    const sections=(kind:string)=>inspectorGroups({kind,value:()=>undefined},available).map(s=>s.id);
+    expect(sections('Text').slice(0,3)).toEqual(['content','text','geometry']);
+    expect(sections('Button').slice(0,5)).toEqual(['content','text','fill','border','states']);
+    expect(sections('Frame').slice(0,4)).toEqual(['fill','border','layout','geometry']);
+    expect(sections('Line')[0]).toBe('border');
+    const inputs=inspectorGroups({kind:'Text',value:()=>undefined},available).flatMap(s=>s.groups.flatMap(g=>g.fields));
+    expect(new Set(inputs)).toEqual(new Set(available));
+    expect(inputs.length).toBe(available.size);
+  });
   it('requires an explicit decision for a newly defined property',()=>{
     expect(inspectorCoverage(['text','newProperty','rotationOrigin'])).toEqual({missing:['newProperty'],duplicate:[]});
   });

@@ -2010,7 +2010,7 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .guided-target-choice summary { cursor:pointer; padding:4px; }
 .guided-target-choice label { margin:4px 0; }
 .guided-target-choice:not([open]) { min-width:8rem; }
-.guided-list-toolbar { display:flex; margin-top:12px; }
+.guided-list-toolbar { display:flex; flex-wrap:wrap; gap:8px; margin-block:12px; }
 .guided-open { max-width:none; border:0; padding:0; }
 .guided-open-heading { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
 .guided-open-heading > input { flex:1 1 14rem; min-width:10rem; }
@@ -2025,7 +2025,7 @@ body:has(#editor-view:not([hidden])) .feedback > :empty { display: none; }
 .guided-catalog td { overflow-wrap:anywhere; vertical-align:middle; }
 .guided-step-table.guided-catalog tbody td:last-child { width:auto; }
 .guided-show-settings { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; padding:6px 12px 10px;
-  margin:0 0 12px; border:1px solid var(--ui-border); border-radius:8px; }
+  margin:12px 0 0; border:1px solid var(--ui-border); border-radius:8px; }
 .guided-show-settings legend { color:var(--ui-muted); font-size:.85rem; padding-inline:4px; }
 .guided-show-settings label { display:inline-flex; align-items:center; gap:6px; white-space:nowrap; }
 .guided-show-settings label:has(select:disabled) { color:var(--ui-muted); }
@@ -2528,3 +2528,8 @@ body:has(.editor-storage-indicator[data-severity=exceeded]) #history-access { di
 .app-shell .layer-intent-mark { color: #b68b32; flex: none; font-weight: 700; }
 
 }
+
+/* Keep the inline formatting controls together instead of occupying three full rows. */
+.app-shell .rich-text-formatting { display:flex; flex-wrap:wrap; gap:4px; }
+.app-shell .rich-text-formatting > button { width:auto; min-width:30px; flex:0 0 auto; }
+.app-shell .rich-text-formatting > button[aria-pressed=true] { background:var(--ui-selected); color:var(--ui-selected-text); }

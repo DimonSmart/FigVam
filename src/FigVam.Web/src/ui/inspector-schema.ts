@@ -95,8 +95,25 @@ const fieldConditions:Readonly<Record<string,(context:InspectorContext)=>boolean
   ...Object.fromEntries(['splitOrientation','splitRatio','splitterThickness','splitterColor'].map(name=>[name,(c:InspectorContext)=>c.value('layout')==='Split'])),
   headerScrollbarVisibility:c=>scroll(c.value('headerOverflow'))
 };
+// The catalog is the single source of field ownership. Only presentation order
+// changes by the selected element; restricted instance anchors retain geometry.
+const sectionPriority:Readonly<Record<string,readonly string[]>>={
+  Text:['content','text','geometry'],
+  Button:['content','text','fill','border','states','geometry'],
+  TextInput:['content','text','fill','border','states','geometry'],
+  Checkbox:['content','text','fill','border','states','geometry'],
+  RadioButton:['content','text','fill','border','states','geometry'],
+  Frame:['fill','border','layout','geometry'],
+  Line:['border','content','geometry'],
+  Ellipse:['fill','border','geometry'],
+  Rectangle:['fill','border','geometry'],
+  Image:['content','geometry','border']
+};
 export function inspectorGroups(context:InspectorContext,available:ReadonlySet<string>){
-  return inspectorSections.flatMap(section=>{
+  const priority=context.instance?[]:sectionPriority[context.kind??'']??[];
+  const rank=(id:string)=>{const index=priority.indexOf(id);return index<0?priority.length:index;};
+  const ordered=[...inspectorSections].sort((a,b)=>rank(a.id)-rank(b.id));
+  return ordered.flatMap(section=>{
     const groups=section.groups.flatMap(group=>{
       if(context.instance&&!group.instance||group.when&&!group.when(context))return [];
       const fields=group.fields.filter(name=>available.has(name)&&(!fieldConditions[name]||fieldConditions[name](context)));

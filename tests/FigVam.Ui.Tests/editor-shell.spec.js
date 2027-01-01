@@ -44,7 +44,7 @@ test('editor shell gives the canvas first-screen priority and retains existing t
 
   await expect(page.getByRole('tab', { name: 'Слои' })).toHaveAttribute('aria-selected', 'true');
   await expect(page.locator('#canvas-empty')).toContainText('В документе нет страниц');
-  await expect(page.locator('#canvas-empty button')).toHaveCount(0);
+  await expect(page.locator('#canvas-empty').getByRole('button',{name:'Добавить первую страницу'})).toBeEnabled();
   const previewButton = page.getByRole('button', { name: 'Preview', exact: true });
   await expect(previewButton).toBeDisabled();
   await expect(previewButton).toHaveAccessibleDescription('Создайте или выберите экран, чтобы открыть Preview.');
@@ -61,12 +61,10 @@ test('editor shell gives the canvas first-screen priority and retains existing t
   await expect(page.locator('#export-json')).toBeHidden();
   await page.screenshot({ path: testInfo.outputPath('editor-shell-empty.png') });
 
-  await page.getByRole('button', { name: 'Создать страницу', exact: true }).click();
+  await page.locator('#canvas-empty').getByRole('button',{name:'Добавить первую страницу'}).click();
   await expect(page.locator('#pages button.page-select')).toHaveCount(1);
   await expect(page.locator('#canvas-empty')).toContainText('На странице нет экранов');
-  await expect(page.locator('#canvas-empty button')).toHaveCount(0);
-  const screenTrigger=page.locator('.screen-options > summary');
-  if(!await page.locator('#screen-create').isVisible()) await screenTrigger.press('Enter');
+  await page.locator('#canvas-empty').getByRole('button',{name:'Добавить первый экран'}).click();
   await expect(page.locator('#screen-create')).toBeVisible();
   await openSize(page,'#screen-create'); await page.getByLabel('Ширина экрана').fill('800');
   await page.getByLabel('Высота экрана').fill('600');
@@ -274,7 +272,7 @@ test('document library owns the four catalogs and preserves the last section', a
   await expect(page.getByRole('tablist',{name:'Режим документа'}).getByRole('tab')).toHaveText(['Редактор','Библиотека','Датасеты','Сценарии','Настройки']);
   await expect(page.getByRole('tablist',{name:'Разделы документа'}).getByRole('tab')).toHaveText(['Слои','Компоненты']);
   await page.locator('#document-mode-library').click();
-  await expect(page.getByRole('navigation',{name:'Разделы библиотеки'}).getByRole('button')).toHaveText(['Стили','Токены','Изображения','Шрифты']);
+  await expect(page.getByRole('navigation',{name:'Разделы библиотеки'}).getByRole('button')).toHaveText(['Стили','Токены','Изображения','Шрифты','Компоненты']);
   await expect(page.getByRole('heading', { name: 'Стили оформления', exact: true })).toBeVisible();
   await show(page,'tokens');
   await page.locator('#document-mode-editor').click();
@@ -282,6 +280,11 @@ test('document library owns the four catalogs and preserves the last section', a
   await page.locator('#document-mode-library').click();
   await expect(page.locator('#token-workspace')).toBeVisible();
   await show(page,'fonts');
+  await expect(page.getByText('Загруженных семейств нет.')).toBeVisible();
+  await page.locator('#library-components').click();
+  await expect(page.getByRole('tab',{name:'Компоненты'})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByRole('button',{name:'Общие библиотеки',exact:true})).toBeVisible();
+  await page.locator('#document-mode-library').click();
   await expect(page.getByText('Загруженных семейств нет.')).toBeVisible();
 });
 

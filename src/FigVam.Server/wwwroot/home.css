@@ -30,8 +30,6 @@ body:has(#documents-view:not([hidden])) > #figvam-app > .brand {
   color: var(--ui-selected-text); border-color: var(--ui-border); }
 #documents-view .home-nav-icon { display: block; width: 20px; height: 20px;
   fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
-#documents-view .home-sidebar-footer { margin-top: auto; padding: 20px 13px 0;
-  color: var(--ui-catalog-muted); font-size: 11px; line-height: 1.5; }
 #documents-view .home-main { min-width: 0; max-width: 1560px; width: 100%;
   margin: 0 auto; padding: 36px clamp(22px, 3.34vw, 48px) 52px; box-sizing: border-box; }
 #documents-view .home-heading { display: flex; align-items: center; justify-content: space-between;
@@ -41,7 +39,7 @@ body:has(#documents-view:not([hidden])) > #figvam-app > .brand {
 #documents-view .home-heading .eyebrow { margin: 0 0 9px; color: var(--ui-muted); font-size: 10px;
   font-weight: 750; letter-spacing: .12em; line-height: 1.5; }
 #documents-view .home-description { margin: 9px 0 0; color: var(--ui-muted); font-size: 13px; line-height: 1.45; }
-#documents-view .home-heading-title { display: flex; align-items: center; gap: 11px; }
+#documents-view .home-heading-title { display: flex; flex-wrap: wrap; align-items: center; gap: 11px; }
 #documents-view .home-count { display: inline-flex; padding: 2px 8px; border-radius: 6px;
   background: var(--ui-border); color: var(--ui-muted); font-size: 13px; line-height: 20px; }
 #documents-view .home-count:empty { display: none; }
@@ -189,7 +187,7 @@ body:has(#documents-view:not([hidden])) .feedback #retry { padding: 7px 11px; fo
 @media (max-width: 800px) {
   #documents-view .home-layout { display: block; }
   #documents-view .home-sidebar { padding: 9px 18px; border-right: 0; border-bottom: 1px solid var(--ui-border); }
-  #documents-view .home-sidebar-title, #documents-view .home-sidebar-footer { display: none; }
+  #documents-view .home-sidebar-title { display: none; }
   #documents-view .home-navigation { display: flex; flex-wrap: wrap; gap: 8px; }
   #documents-view .home-navigation button { width: auto; padding: 9px 12px; }
   #documents-view .home-main { padding: 26px 20px 50px; }

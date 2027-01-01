@@ -208,7 +208,7 @@ function scalarSpec(name:string,definition:ControlDefinition,model:PropertyModel
     case 'Asset':choices=assets.map(a=>[a.id,`${a.contentType?.split('/')[1]?.replace('+xml','').toUpperCase() ?? 'Image'} ${a.width} × ${a.height} · ${a.id}`]);placeholder=assets.length?translate("Выберите ассет"):translate("В документе нет ассетов");break;
     case 'TokenReference':choices=[...model.tokens.values()].filter(t=>definition.tokenType==null||t.type===definition.tokenType).map(t=>[t.id,t.name]);placeholder=choices.length?translate("Выберите токен"):translate("Нет доступных токенов");break;
     case 'StyleReference':choices=styleReferenceChoices(model,definition.styleType);placeholder=choices.length?translate("Выберите стиль"):translate("Нет стилей данного типа");break;
-    case 'Enum':choices=(definition.enumValues??[]).map(v=>[v,v]);break;
+    case 'Enum':choices=(definition.enumValues??[]).map(v=>[v,translate(v)]);break;
   }
   if (name === 'validationPattern') placeholder = '[0-9]{5}';
   if (name === 'iconName') choices = Object.keys(catalog).sort().map(name => [name, name]);

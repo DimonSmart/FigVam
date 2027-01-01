@@ -1,5 +1,6 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Normal": "Обычный",
   "Папки документов": "Папки документов",
   "Поиск документов": "Поиск документов",
   "Очистить поиск": "Очистить поиск",

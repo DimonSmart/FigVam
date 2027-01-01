@@ -513,7 +513,11 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
           ]}>
           <div className="canvas-blank" id="canvas-empty" hidden={state.hasScreen || state.structureLoading}>
             <h2>{state.hasPage?translate("На странице нет экранов"):translate("В документе нет страниц")}</h2>
-            {canEdit&&<p>{state.hasPage?translate("Добавьте экран в панели «Страницы и экраны»."):translate("Добавьте первую страницу в панели «Страницы и экраны».")}</p>}
+            {canEdit&&<Button type="button" disabled={state.pageBusy} onClick={()=>{
+              if(!state.hasPage){shell.createPage();return;}
+              panels.setCollapsed('left',false);selectLeft('layers');shell.menu.publish('screen-create');
+              requestAnimationFrame(()=>{positionNavigatorMenu();screenMenuBody.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus();});
+            }}>{state.hasPage?translate("Добавить первый экран"):translate("Добавить первую страницу")}</Button>}
           </div>
           <div id="viewport" tabIndex={0} role="region" aria-label={translate("Область холста")} aria-describedby="canvas-help"
             onPointerDownCapture={event=>{if(pickPropertyLayer&&event.button===0){event.preventDefault();event.stopPropagation();}}}
@@ -571,6 +575,7 @@ export function EditorShell({shell,views,active}:{shell:EditorShellController;vi
         <nav className="document-library-nav" aria-label={translate("Разделы библиотеки")}>
           <h2>{translate("Библиотека")}</h2>
           {libraryTabs.map(([key,label])=><Button key={key} id={'library-'+key} aria-pressed={librarySection===key} aria-controls={'library-panel-'+key} onClick={()=>selectLibrarySection(key)}>{label}</Button>)}
+          <Button id="library-components" onClick={()=>{selectMode('editor');panels.setCollapsed('left',false);selectLeft('components');}}>{translate("Компоненты")}</Button>
         </nav>
         <div id="library-panel-styles" className="document-library-panel library-styles" hidden={librarySection!=='styles'} aria-labelledby="library-styles"><views.styles.panel.Component key={assetContext?.scope}/></div>
         <div id="library-panel-tokens" className="document-library-panel" hidden={librarySection!=='tokens'} aria-labelledby="library-tokens"><TokenWorkspace active={mode==='library'&&librarySection==='tokens'} views={views}/></div>

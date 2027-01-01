@@ -437,7 +437,7 @@ export function DatasetWorkspace(props:Props){
           <Menu.Item className="dataset-menu-destructive" disabled={!editable||busy} onClick={()=>props.remove(item.id,()=>showTab(item.id,'usages'))}><Trash2 size={15} aria-hidden="true"/>{translate("Удалить датасет")}</Menu.Item>
         </GridMenu>
       </li>)}{state.orphanDrafts.filter(d=>d.name.toLocaleLowerCase().includes(query.toLocaleLowerCase())).map(d=><li key={d.id}><Button className="dataset-select" aria-pressed={state.selection===d.id} onClick={()=>open(d.id)}><Database size={16}/><span><strong>{d.name} •</strong><small>{translate("Удалённый датасет · локальный черновик")}</small></span></Button></li>)}</ul>
-      {!list.length&&<p className="dataset-empty">{query?translate("Нет результатов поиска."):translate("Датасетов пока нет.")}</p>}
+      {query&&!list.length&&<p className="dataset-empty">{translate("Нет результатов поиска.")}</p>}
       <DatasetFeedback props={props}/>
       {editable&&<small className="dataset-session-note">{translate("Черновики сохраняются при переключении в текущей сессии.")}</small>}
     </aside>

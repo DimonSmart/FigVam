@@ -1,5 +1,8 @@
 // UI messages only. Protocol values and authored document content are not translated.
 export const messages: Readonly<Record<string,string>> = {
+  "Папок: {0}": "Folders: {0}",
+  "Добавить первую страницу": "Add first page",
+  "Добавить первый экран": "Add first screen",
   "Папки документов": "Document folders",
   "Поиск документов": "Search documents",
   "Переименовать / переместить": "Rename / move",
