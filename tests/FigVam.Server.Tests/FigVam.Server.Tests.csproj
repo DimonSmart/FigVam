@@ -23,4 +23,8 @@
     <ProjectReference Include="..\..\src\FigVam.Server\FigVam.Server.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Fixtures/GeometryAa/**/*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
