@@ -265,8 +265,7 @@ public static class ScreenComparison
             {
                 int i = y * actual.Width + x;
                 if (mask[i] != 1) continue;
-                if (!AntialiasingDetector.IsLikelyEdge(actual, reference, x, y) &&
-                    !AntialiasingDetector.IsLikelyEdge(reference, actual, x, y)) continue;
+                if (!AntialiasingDetector.IsLikelyEdge(actual, reference, x, y)) continue;
                 mask[i] = 3;
                 count++;
             }
