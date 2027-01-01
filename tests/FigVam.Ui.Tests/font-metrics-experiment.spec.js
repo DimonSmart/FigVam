@@ -168,24 +168,32 @@ test('Controlled native typography: identical bytes, Chromium, coordinates and C
   console.log(JSON.stringify({diffs,measured},null,2));
   // Research: rasterize the very same FigVam scene at higher device density.
   // This is geometry evidence independent of the DPR1 LCD/gray screenshots.
-  const session = await context.newCDPSession(page);
   const high = [];
   for (const scale of [4, 8]) {
-    await session.send('Emulation.setDeviceMetricsOverride', {
-      width:1600,height:1000,deviceScaleFactor:scale,mobile:false
-    });
-    await page.evaluate(async () => { await document.fonts.ready; await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); });
-    expect(await page.evaluate(()=>devicePixelRatio)).toBe(scale);
-    const geometry = [];
-    for (const c of cases) geometry.push({case:c.key,family:c.family,figvam:await metrics(viewport.locator(selector(c)))});
-    const buffer = await page.screenshot({clip:{x:0,y:0,width,height},scale:'device',animations:'disabled',caret:'hide',
-      path:info.outputPath('figvam-dpr'+scale+'.png')});
-    expect(buffer.readUInt32BE(16)).toBe(width*scale);
-    expect(buffer.readUInt32BE(20)).toBe(height*scale);
-    high.push({scale,geometry});
+    const densityContext = await context.browser().newContext({viewport:{width:1600,height:1000},deviceScaleFactor:scale});
+    try {
+      const highPage = await densityContext.newPage();
+      await highPage.goto(new URL('/documents/' + documentId, page.url()).href);
+      await highPage.getByLabel('Bearer-токен', { exact: true }).fill(bearer);
+      await highPage.getByRole('button', { name: 'Продолжить', exact: true }).click();
+      await highPage.locator('#screens .screen-select[data-screen-id="' + screenId + '"]').click();
+      await highPage.getByRole('button', { name: 'Preview', exact: true }).click();
+      const highViewport = highPage.locator('#preview-viewport');
+      for (const c of cases) await expect(highViewport.locator(selector(c))).toHaveText(c.text);
+      await highViewport.evaluate((el,{width,height})=>Object.assign(el.style,{position:'fixed',left:'0px',top:'0px',
+        margin:'0',width:width+'px',height:height+'px',zIndex:'1000',transform:'none'}),{width,height});
+      await highPage.mouse.move(width + 10, height + 10);
+      await highPage.evaluate(async () => { document.activeElement?.blur(); await document.fonts.ready; await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))); });
+      expect(await highPage.evaluate(()=>devicePixelRatio)).toBe(scale);
+      const geometry = [];
+      for (const c of cases) geometry.push({case:c.key,family:c.family,figvam:await metrics(highViewport.locator(selector(c)))});
+      const buffer = await highPage.screenshot({clip:{x:0,y:0,width,height},scale:'device',animations:'disabled',caret:'hide',
+        path:info.outputPath('figvam-dpr'+scale+'.png')});
+      expect(buffer.readUInt32BE(16)).toBe(width*scale);
+      expect(buffer.readUInt32BE(20)).toBe(height*scale);
+      high.push({scale,geometry});
+    } finally { await densityContext.close(); }
   }
   await fs.writeFile(info.outputPath('high-density-geometry.json'),JSON.stringify(high,null,2));
-  await session.send('Emulation.clearDeviceMetricsOverride');
-  await session.detach();
   await ref.close();
 });
