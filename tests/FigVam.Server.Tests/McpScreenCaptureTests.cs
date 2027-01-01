@@ -54,32 +54,43 @@ public sealed class McpScreenCaptureTests
     }
 
     [Fact]
-    public async Task CapturedBlackTextUsesNeutralGrayscaleAntialiasing()
+    public async Task ScreenComparisonCaptureUsesNeutralGrayscaleAntialiasingAndKnownGeometry()
     {
         await using var renderer = new PlaywrightPreviewBrowser(NullLogger<PlaywrightPreviewBrowser>.Instance);
-        const int width = 320, height = 64;
+        const int width = 320, height = 96;
         var screen = Guid.NewGuid();
         var text = Guid.NewGuid();
+        var line = Guid.NewGuid();
         var snapshot = System.Text.Json.JsonSerializer.Serialize(new
         {
             documentId = Guid.NewGuid(), fonts = Array.Empty<object>(), assets = Array.Empty<object>(), tokens = Array.Empty<object>(),
             assetData = new { }, values = new { },
-            kinds = new[] { new { kind = "Text", semanticRole = "Text", canContainChildren = false, previewEvents = Array.Empty<int>(),
+            kinds = new object[] { new { kind = "Text", semanticRole = "Text", canContainChildren = false, previewEvents = Array.Empty<int>(),
                 properties = new { text = new { type = "String" }, textColor = new { type = "Color" },
-                    fontSize = new { type = "Number" }, backgroundColor = new { type = "Color" } } } },
+                    fontSize = new { type = "Number" }, backgroundColor = new { type = "Color" } } },
+                new { kind = "Line", semanticRole = "Line", canContainChildren = false, previewEvents = Array.Empty<int>(),
+                    properties = new { strokeColor = new { type = "Color" }, strokeWidth = new { type = "Number" }, lineDirection = new { type = "String" } } } },
             surfaces = new[] { new { screen, theme = "Light",
-                nodes = new[] { new { id = text, parentId = screen, kind = "Text", properties = new
+                nodes = new object[] { new { id = text, parentId = screen, kind = "Text", properties = new
                 {
                     text = new { type = "string", value = "Ant Design — UI Kit" },
                     textColor = new { type = "color", red = 0, green = 0, blue = 0, alpha = 255 },
                     backgroundColor = new { type = "color", red = 255, green = 255, blue = 255, alpha = 255 },
                     fontSize = new { type = "number", value = 24 }
-                } } },
+                } }, new { id = line, parentId = screen, kind = "Line", properties = new {
+                    strokeColor = new { type = "color", red = 0, green = 0, blue = 0, alpha = 255 },
+                    strokeWidth = new { type = "number", value = 1 },
+                    lineDirection = new { type = "string", value = "Horizontal" } } } },
                 boxes = new[] { new { objectId = screen, bounds = new { x = 0, y = 0, width, height } },
-                    new { objectId = text, bounds = new { x = 8, y = 8, width = width - 16, height = height - 16 } } } } }
+                    new { objectId = text, bounds = new { x = 8, y = 8, width = width - 16, height = 48 } },
+                    new { objectId = line, bounds = new { x = 20, y = 70, width = 240, height = 12 } } } } }
         });
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(45));
-        var png = await renderer.ScreenshotAsync(snapshot, width, height, cancellation.Token);
+        var captured = await renderer.ScreenshotWithFontsAsync(snapshot, width, height, [], cancellation.Token, comparisonGeometry: true);
+        Assert.Equal(2, captured.Geometry.Count);
+        Assert.All(captured.Geometry, region => Assert.Contains(region.Coverage, value => value == 0));
+        Assert.Contains(captured.Geometry.SelectMany(region => region.Coverage), value => value > 0 && value < 1);
+        var png = captured.Png;
         var image = SafeRasterImage.InspectCapture(png);
         Assert.NotNull(image);
         var rgba = SafeRasterImage.DecodeRgba(image, png, cancellation.Token);

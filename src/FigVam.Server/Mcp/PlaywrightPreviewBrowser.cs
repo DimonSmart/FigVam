@@ -5,6 +5,7 @@ using Microsoft.Playwright;
 using FigVam.Domain.Documents;
 using FigVam.Server.Documents;
 using FigVam.Application.Documents;
+using FigVam.VisualCompare;
 
 namespace FigVam.Server.Mcp;
 
@@ -66,8 +67,8 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
     public async Task<byte[]> ScreenshotAsync(string snapshot, int width, int height, CancellationToken ct)
         => (await ScreenshotWithFontsAsync(snapshot, width, height, [], ct)).Png;
 
-    internal async Task<(byte[] Png, IReadOnlyList<string> FontDiagnostics, IReadOnlyList<DesignTextMeasurement> TextMeasurements, IReadOnlyList<LayoutDiagnostic> RenderDiagnostics)> ScreenshotWithFontsAsync(
-        string snapshot, int width, int height, IReadOnlyCollection<string> externalFontUrls, CancellationToken ct, bool measureText = false)
+    internal async Task<(byte[] Png, IReadOnlyList<string> FontDiagnostics, IReadOnlyList<DesignTextMeasurement> TextMeasurements, IReadOnlyList<LayoutDiagnostic> RenderDiagnostics, IReadOnlyList<AntialiasGeometryRegion> Geometry, IReadOnlyList<BrowserGeometryRegion> Regions)> ScreenshotWithFontsAsync(
+        string snapshot, int width, int height, IReadOnlyCollection<string> externalFontUrls, CancellationToken ct, bool measureText = false, bool comparisonGeometry = false, int density = 1)
     {
         var allowed = externalFontUrls.Where(ExternalFontSource.IsAllowed).ToHashSet(StringComparer.Ordinal);
         using var fontDownloader = new ExternalImageDownloader();
@@ -76,7 +77,7 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
         await using var context = await instance.NewContextAsync(new()
         {
             ViewportSize = new() { Width = width, Height = height },
-            DeviceScaleFactor = 1,
+            DeviceScaleFactor = density,
             ColorScheme = ColorScheme.Light,
             ReducedMotion = ReducedMotion.Reduce,
             ServiceWorkers = ServiceWorkerPolicy.Block,
@@ -173,14 +174,102 @@ public sealed class PlaywrightPreviewBrowser(ILogger<PlaywrightPreviewBrowser> l
             {
                 throw new InvalidOperationException("Text measurement has an invalid shape.");
             }
-            return ([], diagnostics, measurements, renderDiagnostics);
+            return ([], diagnostics, measurements, renderDiagnostics, [], []);
         }
         var png = await page.ScreenshotAsync(new()
         {
-            Type = ScreenshotType.Png, Scale = ScreenshotScale.Css,
+            Type = ScreenshotType.Png, Scale = density == 1 ? ScreenshotScale.Css : ScreenshotScale.Device,
             Animations = ScreenshotAnimations.Disabled, Caret = ScreenshotCaret.Hide
         }).WaitAsync(ct);
-        return (png, diagnostics, [], renderDiagnostics);
+        IReadOnlyList<BrowserGeometryRegion> regions = [];
+        IReadOnlyList<AntialiasGeometryRegion> geometry = [];
+        if (comparisonGeometry || density > 1)
+        {
+            try
+            {
+                regions = await MeasureGeometryRegionsAsync(page, width, height, ct);
+                int highDensity = ComparisonGeometryCapture.Density(width, height);
+                if (comparisonGeometry && density == 1 && highDensity > 1 && regions.Count > 0 && diagnostics.Length == 0 && externalFontUrls.Count == 0)
+                {
+                    // Optional additional capture, with its own budget. Same authorized
+                    // immutable snapshot and CSS viewport. No upload limit is relaxed.
+                    using var optional = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    optional.CancelAfter(TimeSpan.FromSeconds(15));
+                    var high = await ScreenshotWithFontsAsync(snapshot, width, height, externalFontUrls,
+                        optional.Token, density: highDensity);
+                    if (high.FontDiagnostics.Count == 0)
+                        geometry = ComparisonGeometryCapture.Build(high.Png, width, height, highDensity,
+                            regions, high.Regions, optional.Token);
+                }
+            }
+            catch (Exception ex) when (ex is PlaywrightException or IOException or InvalidOperationException or
+                ArgumentException or TimeoutException or JsonException or NotSupportedException or OverflowException ||
+                ex is OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                // Capture and comparison still succeed with the established 5x5 fallback.
+                logger.LogDebug("Optional comparison geometry unavailable ({ExceptionType}).", ex.GetType().Name);
+            }
+        }
+        ct.ThrowIfCancellationRequested();
+        return (png, diagnostics, [], renderDiagnostics, geometry, regions);
+    }
+
+    private static async Task<IReadOnlyList<BrowserGeometryRegion>> MeasureGeometryRegionsAsync(IPage page, int width, int height, CancellationToken ct)
+    {
+        var json = await page.EvaluateAsync<string>("""
+            ({width,height}) => JSON.stringify(Array.from(document.querySelectorAll(
+              '[data-visual-node][data-semantic-role="Text"],[data-visual-node][data-semantic-role="Button"],[data-visual-node][data-semantic-role="Line"]'
+            )).slice(0,256).map((wrapper,index) => {
+              const surface = wrapper.querySelector(':scope > .visual-surface');
+              if (!surface || !surface.getClientRects().length) return null;
+              const parse = color => {
+                const m = /^rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)$/.exec(color);
+                return m ? {rgb:(Number(m[1])<<16)|(Number(m[2])<<8)|Number(m[3]),alpha:m[4]===undefined?1:Number(m[4])} : null;
+              };
+              let background=null;
+              for (let e=surface;e;e=e.parentElement) {
+                const css=getComputedStyle(e);
+                if (css.visibility!=='visible' || css.display==='none' || Number(css.opacity)!==1 ||
+                  css.transform!=='none' || css.filter!=='none' || css.mixBlendMode!=='normal' ||
+                  css.backgroundImage!=='none' || css.boxShadow!=='none') return null;
+                if (background===null) {
+                  const value=parse(css.backgroundColor);
+                  if (!value || value.alpha!==0 && value.alpha!==1) return null;
+                  if (value.alpha===1) background=value.rgb;
+                }
+              }
+              if (background===null) return null;
+              const css=getComputedStyle(surface);
+              const role=wrapper.dataset.semanticRole;
+              let foreground, bounds, margin=2;
+              if (role==='Line') {
+                const line=surface.querySelector('svg > line');
+                if (!line || line.parentElement.children.length!==1) return null;
+                const lineCss=getComputedStyle(line);
+                foreground=parse(lineCss.stroke);
+                if (Number(lineCss.strokeOpacity)!==1) return null;
+                bounds=line.getBoundingClientRect();
+                margin+=Math.ceil(Number.parseFloat(lineCss.strokeWidth)/2);
+              } else {
+                if (surface.children.length!==0 || !surface.textContent?.trim() || css.textShadow!=='none') return null;
+                foreground=parse(css.color);
+                bounds=surface.getBoundingClientRect();
+                // For native buttons ignore surrounding borders and icons.
+                if (role==='Button' && (css.borderTopWidth!=='0px' || css.borderLeftWidth!=='0px' ||
+                  css.borderBottomWidth!=='0px' || css.borderRightWidth!=='0px')) {
+                  const range=document.createRange();range.selectNodeContents(surface);
+                  bounds=range.getBoundingClientRect();
+                }
+              }
+              if (!foreground || foreground.alpha!==1 || foreground.rgb===background || !Number.isFinite(margin)) return null;
+              const x=Math.max(0,Math.floor(bounds.x)-margin),y=Math.max(0,Math.floor(bounds.y)-margin);
+              const right=Math.min(width,Math.ceil(bounds.right)+margin),bottom=Math.min(height,Math.ceil(bounds.bottom)+margin);
+              if (right<=x || bottom<=y) return null;
+              return { nodeId:wrapper.dataset.visualNode+'@'+index,x,y,width:right-x,height:bottom-y,
+                foregroundRgb:foreground.rgb,backgroundRgb:background };
+            }).filter(Boolean))
+            """, new { width, height }).WaitAsync(ct);
+        return JsonSerializer.Deserialize<BrowserGeometryRegion[]>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
     }
 
     internal async Task<byte[]> ScreenshotAssetAsync(byte[] content, string contentType, int width, int height, CancellationToken ct)

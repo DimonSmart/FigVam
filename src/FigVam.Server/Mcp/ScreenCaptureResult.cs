@@ -3,11 +3,13 @@ using FigVam.Domain.Components;
 using FigVam.Domain.Documents;
 using FigVam.Domain.Preview;
 using FigVam.Domain.Layout;
+using FigVam.VisualCompare;
 
 namespace FigVam.Server.Mcp;
 
 public sealed record ScreenCaptureResult(string Code, byte[]? Png = null, int Width = 0, int Height = 0, string? Theme = null, SemanticStateDiagnostic? StateDiagnostic = null)
 {
+    internal IReadOnlyList<AntialiasGeometryRegion> ComparisonGeometry { get; init; } = [];
     internal IReadOnlyList<ScreenCaptureNode> LayoutNodes { get; init; } = [];
     internal IReadOnlyList<DesignTextMeasurement> TextMeasurements { get; init; } = [];
     public IReadOnlyList<string> FontDiagnostics { get; init; } = [];
@@ -32,6 +34,7 @@ public sealed record ScreenCaptureOverrides(
     IReadOnlyList<ControlPartStateOverride>? PartStates = null)
 {
     internal bool MeasureText { get; init; }
+    internal bool MeasureComparisonGeometry { get; init; }
 }
 
 public interface IScreenCaptureService

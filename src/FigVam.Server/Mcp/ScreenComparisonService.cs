@@ -133,10 +133,11 @@ public sealed class ScreenComparisonService(IDocumentStructureQueries queries, I
                 var session = snapshot.Preview.Session;
                 var values = session.Values.ToDictionary(p => p.Key, p =>
                     session.IsSensitiveTextInput(p.Key) && p.Value is not null ? new string('•', p.Value.Length) : p.Value);
-                rendered = await capture.CaptureAsync(grant, revision, session, values, token, new(PartStates: snapshot.PartStates),
+                rendered = await capture.CaptureAsync(grant, revision, session, values, token, new ScreenCaptureOverrides(PartStates: snapshot.PartStates) { MeasureComparisonGeometry = true },
                     snapshot.Preview.OverlaySurfaces, snapshot.Preview.PlaygroundAnchorId is not null ? snapshot.Preview.Data : null);
             }
-            else rendered = await capture.CaptureAsync(grant, screenId, revision, token, theme, width, height);
+            else rendered = await capture.CaptureWithOverridesAsync(grant, screenId, revision,
+                new ScreenCaptureOverrides { MeasureComparisonGeometry = true }, token, theme, width, height);
             if (rendered.Png is not { } previewPng) return new(rendered.Code);
             if (rendered.Width != width || rendered.Height != height || rendered.Theme != theme) return new("CAPTURE_FAILED");
             var previewAsset = SafeRasterImage.InspectCapture(previewPng);
@@ -149,7 +150,7 @@ public sealed class ScreenComparisonService(IDocumentStructureQueries queries, I
             var externalIsReference = request.ReferenceSide == "External";
             var actualRgb = externalIsReference ? previewRgb : externalRgb;
             var targetRgb = externalIsReference ? externalRgb : previewRgb;
-            var result = ScreenComparison.Compare(new(width, height, actualRgb), new(width, height, targetRgb), ct: token);
+            var result = ScreenComparison.Compare(new(width, height, actualRgb), new(width, height, targetRgb), ct: token, geometry: rendered.ComparisonGeometry);
             var summary = result.Summary;
             var motions = summary.Motions.Select(m => new ComparisonMotion(m.Bounds, m.Dx, m.Dy, m.SupportingBlocks,
                 m.MatchedPixels, m.Confidence, FindCandidates(rendered.LayoutNodes,

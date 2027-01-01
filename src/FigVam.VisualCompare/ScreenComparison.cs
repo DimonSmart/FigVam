@@ -150,7 +150,8 @@ public static class ScreenComparison
         return new(block, winner.Key, 1 - winner.Score.Error / baseline.Error);
     }
 
-    public static ComparisonResult Compare(RgbScreen actual, RgbScreen reference, MotionOptions? options = null, CancellationToken ct = default)
+    public static ComparisonResult Compare(RgbScreen actual, RgbScreen reference, MotionOptions? options = null, CancellationToken ct = default,
+        IReadOnlyList<AntialiasGeometryRegion>? geometry = null)
     {
         options ??= new();
         if (actual.Width != reference.Width || actual.Height != reference.Height)
@@ -174,7 +175,7 @@ public static class ScreenComparison
         var actualIndex = new PatchIndex(actual, ct);
         if (referenceIndex.Limited || actualIndex.Limited)
         {
-            int antialiasing = ClassifyAntialiasing(actual, reference, mask, ct);
+            int antialiasing = ClassifyAntialiasing(actual, reference, mask, geometry, ct);
             var unresolved = ResidualRegions(mask, w, h, options.Stride, ct);
             return new(new(w, h, exactChanged, changed, 0, changed - antialiasing, 0, unresolved.Count, [],
                 unresolved.OrderByDescending(r => r.Pixels).Take(options.MaxRegions).ToArray())
@@ -246,7 +247,7 @@ public static class ScreenComparison
 
         int explainedCount = mask.Count(p => p == 2);
         // Motion is stronger evidence. Never reclassify pixels explained by a shift.
-        int antialiasingCount = ClassifyAntialiasing(actual, reference, mask, ct);
+        int antialiasingCount = ClassifyAntialiasing(actual, reference, mask, geometry, ct);
         // Group residuals on a modest tile grid to join nearby glyph fragments.
         var residuals = ResidualRegions(mask, w, h, options.Stride, ct);
         return new(new(w, h, exactChanged, changed, explainedCount, changed - explainedCount - antialiasingCount, motions.Count, residuals.Count,
@@ -255,9 +256,10 @@ public static class ScreenComparison
             { AntialiasingPixels = antialiasingCount }, mask, blockVectors);
     }
 
-    private static int ClassifyAntialiasing(RgbScreen actual, RgbScreen reference, byte[] mask, CancellationToken ct)
+    private static int ClassifyAntialiasing(RgbScreen actual, RgbScreen reference, byte[] mask, IReadOnlyList<AntialiasGeometryRegion>? geometry, CancellationToken ct)
     {
         int count = 0;
+        var decisions = GeometryAntialiasing.Analyze(actual, reference, mask, geometry, ct);
         for (int y = 0; y < actual.Height; y++)
         {
             ct.ThrowIfCancellationRequested();
@@ -265,7 +267,9 @@ public static class ScreenComparison
             {
                 int i = y * actual.Width + x;
                 if (mask[i] != 1) continue;
-                if (!AntialiasingDetector.IsLikelyEdge(actual, reference, x, y)) continue;
+                byte decision = decisions?[i] ?? GeometryAntialiasing.Unknown;
+                if (decision == GeometryAntialiasing.Residual ||
+                    decision == GeometryAntialiasing.Unknown && !AntialiasingDetector.IsLikelyEdge(actual, reference, x, y)) continue;
                 mask[i] = 3;
                 count++;
             }

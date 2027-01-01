@@ -1,0 +1,110 @@
+[
+  {
+    "nodeId": "0",
+    "x": 18,
+    "y": 18,
+    "width": 344,
+    "height": 52,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "1",
+    "x": 18,
+    "y": 83,
+    "width": 345,
+    "height": 57,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "2",
+    "x": 18,
+    "y": 148,
+    "width": 214,
+    "height": 104,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "3",
+    "x": 18,
+    "y": 258,
+    "width": 224,
+    "height": 44,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "4",
+    "x": 18,
+    "y": 338,
+    "width": 69,
+    "height": 44,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "5",
+    "x": 18,
+    "y": 398,
+    "width": 127,
+    "height": 44,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "6",
+    "x": 398,
+    "y": 18,
+    "width": 344,
+    "height": 52,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "7",
+    "x": 398,
+    "y": 83,
+    "width": 345,
+    "height": 57,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "8",
+    "x": 398,
+    "y": 148,
+    "width": 214,
+    "height": 104,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "9",
+    "x": 398,
+    "y": 258,
+    "width": 224,
+    "height": 44,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "10",
+    "x": 398,
+    "y": 338,
+    "width": 69,
+    "height": 44,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  },
+  {
+    "nodeId": "11",
+    "x": 398,
+    "y": 398,
+    "width": 127,
+    "height": 44,
+    "foregroundRgb": 1513239,
+    "backgroundRgb": 16777215
+  }
+]
