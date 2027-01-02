@@ -110,7 +110,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("digitWidth", Options("Default", "Proportional", "Tabular")),
             ("maxLines", Number(0, 0, 4096) with
             {
-                DiscoveryHint = "Visible lines: integer 0..4096 (0=unlimited).",
+                DiscoveryHint = "Visible lines: int 0..4096 (0=unlimited).",
                 ValidateValue = v => v is NodeNumberValue n && n.Value == Math.Truncate(n.Value)
                     ? null : "Maximum lines must be a whole number."
             }),
@@ -530,8 +530,8 @@ public sealed class VisualNodeProfile : INodeProfile
             ("opacity", Number(1, 0, 1)),
             ("layerBlur", Number(0, 0, 256)),
             .. (name is "Frame" or "Ellipse" ? new (string, NodePropertyDefinition)[] {
-                ("fills", new(NodePropertyType.Fills) { DiscoveryHint = "Replace layers (top first; max 16). properties: {fills:[{kind:solid,color:#RRGGBB}]} or {fills:[{tokenId:Fill UUID}]}. Gradient stops: position 0..1, color/tokenId; image: assetId. Omit new IDs; [] clears. No type/layers wrapper." }),
-                ("effects", new(NodePropertyType.Effects) { DiscoveryHint = "Replace layers (max 16). properties: {effects:[{kind:shadow,offsetX:0,offsetY:4,blurRadius:8,spreadRadius:0,color:#00000040}]} or {effects:[{kind:blur,radius:4}]}. inner:true = inner shadow; background:true = background blur. tokenId: Shadow or Radius token. Omit new IDs; [] clears." })
+                ("fills", new(NodePropertyType.Fills) { DiscoveryHint = "Replace up to 16 layers, top first. properties: {fills:[{kind:solid,color:#RRGGBB}]} or {fills:[{tokenId:Fill UUID}]}. Gradient stops: position 0..1, color/tokenId; image: assetId. New layers omit IDs; [] clears. No type/layers wrapper." }),
+                ("effects", new(NodePropertyType.Effects) { DiscoveryHint = "Replace up to 16 layers. properties: {effects:[{kind:shadow,offsetX:0,offsetY:4,blurRadius:8,spreadRadius:0,color:#00000040}]} or {effects:[{kind:blur,radius:4}]}. inner:true=inner shadow; background:true=background blur. tokenId: Shadow/Radius token; omit new IDs; [] clears." })
             } : Array.Empty<(string, NodePropertyDefinition)>()),
             ("blendMode", Options("Normal", "Multiply", "Screen", "Overlay", "Darken", "Lighten",
                 "SoftLight", "HardLight", "Difference", "Exclusion")),

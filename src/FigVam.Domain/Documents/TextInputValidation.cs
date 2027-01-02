@@ -5,8 +5,8 @@ namespace FigVam.Domain.Documents;
 internal static class TextInputValidation
 {
     internal const int MaxPatternLength = 256;
-    internal const string Hint = "Optional .NET regular expression for the whole TextInput value, such as [0-9]{5}. " +
-        "Use non-backtracking syntax (no lookaround or backreferences). Leave empty to disable.";
+    internal const string Hint = "Optional .NET regex for the whole value, e.g. [0-9]{5}. " +
+        "Non-backtracking (no lookaround/backreferences); empty disables.";
     private const RegexOptions Options = RegexOptions.CultureInvariant | RegexOptions.NonBacktracking;
     private static readonly TimeSpan Timeout = TimeSpan.FromMilliseconds(50);
 
