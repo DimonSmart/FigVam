@@ -3125,6 +3125,7 @@ export const messages: Readonly<Record<string,string>> = {
   "Фон при нажатии": "Antecedentes al prensado",
   "Форма обрезки": "Forma de recorte",
   "Формат": "Formato",
+  "Формат даты": "Formato de fecha",
   "Формат времени": "Formato del tiempo",
   "Формат замены": "Formato de sustitución",
   "Формат изображения не соответствует указанному MIME-типу.": "El formato de imagen no corresponde al tipo MIME.",

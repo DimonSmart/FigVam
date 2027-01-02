@@ -1442,6 +1442,7 @@ public static class PreviewTreeProjection
                     };
                     var label = part.Role switch
                     {
+                        "Trigger" when source.Kind == "DatePicker" => "Open calendar",
                         "Trigger" => occurrence.DisplayValue,
                         "InputEditor" => occurrence.DisplayValue,
                         "OptionItem" => "Option",

@@ -25,7 +25,7 @@ internal static class ComponentPlaygroundContext
             "TextInput" => new[] { "inputType" },
             "Select" => new[] { "options", "allowEmpty" },
             "ComboBox" => new[] { "options", "allowCustom" },
-            "DatePicker" => new[] { "minimumDate", "maximumDate", "weekStartsOn" },
+            "DatePicker" => new[] { "minimumDate", "maximumDate", "weekStartsOn", "dateFormat" },
             "TimePicker" => new[] { "minimumTime", "maximumTime", "minuteStep", "hourCycle" },
             "ColorPicker" => new[] { "showAlpha", "swatches" },
             _ => Array.Empty<string>()

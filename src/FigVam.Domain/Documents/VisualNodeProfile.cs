@@ -246,6 +246,7 @@ public sealed class VisualNodeProfile : INodeProfile
             ("minimumDate", String("") with { Pattern = @"^(?:|\d{4}-\d{2}-\d{2})$" }),
             ("maximumDate", String("") with { Pattern = @"^(?:|\d{4}-\d{2}-\d{2})$" }),
             ("weekStartsOn", Options("Monday", "Sunday")),
+            ("dateFormat", Options(DatePickerFormat.Iso, DatePickerFormat.Formats[1..])),
             .. Typography(14, Ink),
             .. Decoration(White, 1, Outline, 6),
             .. ControlState(new(47, 87, 191))

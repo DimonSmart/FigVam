@@ -135,6 +135,62 @@ public sealed class InteractiveControlTests
         Assert.Null(VisualNodeProfile.ValidateControlCombination(profile, goodCombo));
     }
 
+    [Theory]
+    [InlineData("yyyy-MM-dd", "2024-02-29")]
+    [InlineData("dd/MM/yyyy", "29/02/2024")]
+    [InlineData("MM/dd/yyyy", "02/29/2024")]
+    [InlineData("dd.MM.yyyy", "29.02.2024")]
+    [InlineData("dd MMM yyyy", "29 Feb 2024")]
+    [InlineData("d MMM yyyy", "29 Feb 2024")]
+    [InlineData("MMM d, yyyy", "Feb 29, 2024")]
+    [InlineData("MMMM d, yyyy", "February 29, 2024")]
+    public void DatePickerDisplayFormatsRoundTripWithoutChangingCanonicalValue(string format, string display)
+    {
+        var owner = new NodeStructure(Guid.NewGuid(), "DatePicker", [])
+        {
+            Properties = ImmutableSortedDictionary<string, NodePropertyValue>.Empty
+                .Add("dateFormat", new NodeEnumValue(format))
+                .Add("value", new NodeStringValue("2024-02-29"))
+        };
+        Assert.Null(NodePropertyValidator.Validate(profile, "DatePicker", "dateFormat", new NodeEnumValue(format)));
+        var occurrence = DisclosureControlPartOccurrence.Create(owner, profile, null);
+        Assert.Equal("2024-02-29", occurrence.Value);
+        Assert.Equal(display, occurrence.DisplayValue);
+        Assert.Equal(new ComponentText(display), occurrence.Context()["DisplayValue"]);
+        Assert.True(occurrence.TryParseDateInput(display, out var date));
+        Assert.Equal(new DateOnly(2024, 2, 29), date);
+        Assert.True(occurrence.TryParseDateInput("2024-02-29", out date));
+        Assert.Equal(new DateOnly(2024, 2, 29), date);
+        Assert.False(occurrence.TryParseDateInput("2024-02-30", out _));
+        Assert.Equal("", DisclosureControlPartOccurrence.Create(owner, profile, "").DisplayValue);
+        Assert.Equal("incomplete", DisclosureControlPartOccurrence.Create(owner, profile, null,
+            draftValue: "incomplete").DisplayValue);
+    }
+
+    [Fact]
+    public void DatePickerWithoutDisplayFormatOrTriggerRemainsCompatible()
+    {
+        var owner = new NodeStructure(Guid.NewGuid(), "DatePicker", [])
+        {
+            Properties = ImmutableSortedDictionary<string, NodePropertyValue>.Empty
+                .Add("value", new NodeStringValue("2027-01-08"))
+        };
+        Assert.Equal("yyyy-MM-dd", Assert.IsType<NodeEnumValue>(
+            profile.GetProperty("DatePicker", "dateFormat")!.DefaultValue).Value);
+        Assert.NotNull(NodePropertyValidator.Validate(profile, "DatePicker", "dateFormat", new NodeEnumValue("yy")));
+        Assert.Equal("2027-01-08", DisclosureControlPartOccurrence.Create(owner, profile, null).DisplayValue);
+        var implicitTemplate = DefaultDisclosureTemplate.Create(Guid.NewGuid(), owner, profile);
+        Assert.DoesNotContain("Trigger", implicitTemplate.Definition.ControlTemplate!.Roles.Values);
+        var editable = DefaultDisclosureTemplate.Create(Guid.NewGuid(), owner, profile, includeDateTrigger: true);
+        var trigger = editable.Definition.ControlTemplate!.Roles.Single(role => role.Value == "Trigger").Key;
+        var icon = Assert.Single(editable.Nodes.Single(node => node.Id == trigger).ChildIds);
+        Assert.Equal("Icon", editable.Nodes.Single(node => node.Id == icon).Kind);
+        Assert.Equal(new NodeStringValue("calendar"), editable.Nodes.Single(node => node.Id == icon).Properties["iconName"]);
+        Assert.Empty(ControlTemplateContracts.ValidateRoles(ControlTemplateContracts.DatePicker,
+            editable.Definition, editable.Nodes, editable.Definition.ControlTemplate.Roles));
+        Assert.Contains("Click", ControlTemplateContracts.ActionsForRole(ControlTemplateContracts.DatePicker, "Trigger"));
+    }
+
     [Fact]
     public void DemoValueConstraintsRespectOptionsRangesStepsAndScreenVariants()
     {

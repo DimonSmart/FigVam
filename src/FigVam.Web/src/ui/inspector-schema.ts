@@ -24,7 +24,7 @@ const childLayout=(c:InspectorContext)=>c.kind!=='Button'||c.hasChildren===true;
 const corners=(c:InspectorContext)=>c.kind!=='Image'||c.value('imageClip')==='RoundedRectangle';
 export const inspectorSections:readonly InspectorSection[]=[
   {id:'content',title:translate("Содержимое"),groups:[
-    {id:'content',fields:['text','asset','iconName','options','value','minimum','maximum','step','checked','group','placeholder','inputType','allowEmpty','allowCustom','allowIndeterminate','orientation','minimumDate','maximumDate','minimumTime','maximumTime','minuteStep','weekStartsOn','hourCycle','showAlpha','swatches','fit','focalX','focalY','altText','imageClip','lineDirection','startArrow','endArrow']},
+    {id:'content',fields:['text','asset','iconName','options','value','minimum','maximum','step','checked','group','placeholder','inputType','allowEmpty','allowCustom','allowIndeterminate','orientation','minimumDate','maximumDate','dateFormat','minimumTime','maximumTime','minuteStep','weekStartsOn','hourCycle','showAlpha','swatches','fit','focalX','focalY','altText','imageClip','lineDirection','startArrow','endArrow']},
     {id:'plainInput',fields:['multiline','validationPattern'],when:c=>c.value('inputType')!=='Password'},
     {id:'indeterminate',fields:['indeterminate'],when:c=>c.kind!=='Checkbox'||c.value('allowIndeterminate')===true}
   ]},

@@ -704,11 +704,13 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         surface=field;
       } else {
         const button=document.createElement('button');button.type='button';button.disabled=!part.enabled;
-        const label=part.role==='Trigger'&&part.kind==='Select'?'':string(value('text'))||part.label;
+        const calendarTrigger=part.role==='Trigger'&&part.kind==='DatePicker';
+        const label=part.role==='Trigger'&&part.kind==='Select'||calendarTrigger&&parentsWithContent.has(id)
+          ? '' : calendarTrigger ? string(value('text')) : string(value('text'))||part.label;
         button.textContent=label;
         const accessibleLabel=part.role==='Trigger'&&part.kind==='Select'
           ? node.disclosureOwner?.displayValue||node.disclosureOwner?.placeholder||'Select'
-          : node.name||label||part.role;
+          : calendarTrigger ? part.label : node.name||label||part.role;
         button.setAttribute('aria-label',accessibleLabel);
         if(part.role==='Trigger'){
           button.setAttribute('aria-haspopup',part.kind==='Select'?'listbox':'dialog');
@@ -732,7 +734,9 @@ export function renderScreen(model: RenderModel, options: RenderOptions) {
         if(options.preview&&(monthNavigation||['Trigger','OptionItem','CalendarDay','TimeOption','HourOption','MinuteOption'].includes(part.role)))
           button.addEventListener('keydown',event=>{
             // Month navigation uses native Enter/Space clicks, but Escape closes the picker.
-            const keys=monthNavigation?['Escape']:part.role==='Trigger'
+            const keys=monthNavigation?['Escape']:calendarTrigger
+              ? ['ArrowDown','ArrowUp','Escape','Tab']
+              : part.role==='Trigger'
               ? ['ArrowDown','ArrowUp','Home','End','Enter',' ','Escape','Tab']
               : part.role==='CalendarDay'
                 ? ['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Home','End','PageUp','PageDown','Enter',' ','Escape','Tab']

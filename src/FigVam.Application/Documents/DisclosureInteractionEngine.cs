@@ -22,7 +22,10 @@ internal static class DisclosureInteractionEngine
         var contract = ControlTemplateContracts.FullControls.Single(c => c.ControlKind == kind);
         var role = interaction.Role ?? contract.PrimaryVisualRole ?? throw new PreviewInteractionException(
             "CONTROL_ROLE_REQUIRED", "Specify a functional role.");
-        if (role == "Trigger" && kind is ("DatePicker" or "TimePicker")) role = "InputEditor";
+        // Trigger was historically an alias for the date/time input. Prefer a real
+        // authored DatePicker trigger when present; old documents keep their behavior.
+        if (role == "Trigger" && (kind == "TimePicker" ||
+            kind == "DatePicker" && !projection.HasDisclosurePart(id, "Trigger"))) role = "InputEditor";
         if (interaction.TabId is not null)
             throw new PreviewInteractionException("UNSUPPORTED_PREVIEW_ACTION", "Disclosure controls do not accept tabId.");
         var roleDefinition = contract.Parts.FirstOrDefault(part => part.IsFunctional && part.Name == role)
@@ -190,6 +193,10 @@ internal static class DisclosureInteractionEngine
                 throw new PreviewInteractionException("INVALID_KEY", "KeyDown requires a supported key in value.");
             if (!roleDefinition.IsDynamic) Part(role);
             else if (interaction.PartKey is not null) Part(role, interaction.PartKey);
+            // The dedicated calendar button uses native button keyboard semantics.
+            // Legacy Trigger aliases have already been normalized to InputEditor.
+            if (kind == "DatePicker" && role == "Trigger" && interaction.Value is ("Enter" or "Space"))
+                return new(state.Expanded ? Close(session) : Open(session, state), [], role);
             if (kind == "ComboBox" && state.Expanded &&
                 (interaction.Value == "Tab" || interaction.Value == "Enter" && occurrence.FilteredOptions().Count == 0))
             {
@@ -408,9 +415,8 @@ internal static class DisclosureInteractionEngine
                     var cleared = Commit("");
                     return new(cleared.Session, cleared.Scenarios, role);
                 }
-                if (!DateOnly.TryParseExact(proposed, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-                    System.Globalization.DateTimeStyles.None, out var date) || !occurrence.AllowsDate(date))
-                    throw new PreviewInteractionException("INVALID_DATE", "Date must be yyyy-MM-dd and within the configured range.");
+                if (!occurrence.TryParseDateInput(proposed, out var date) || !occurrence.AllowsDate(date))
+                    throw new PreviewInteractionException("INVALID_DATE", "Date must match the configured display format or yyyy-MM-dd and be within the configured range.");
                 var result = Commit(date.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
                 return new(result.Session, result.Scenarios, role);
             }
