@@ -13,7 +13,7 @@ public static class DefaultDisclosureTemplate
 
     private sealed record RoleNode(string Role, string Kind, Guid Id, Guid Parent, string Text = "");
 
-    public static Result Create(Guid componentId, NodeStructure owner, INodeProfile profile, TokenTheme theme = TokenTheme.Light)
+    public static Result Create(Guid componentId, NodeStructure owner, INodeProfile profile, TokenTheme theme = TokenTheme.Light, bool includeDateTrigger = false)
     {
         if (!ControlTemplateContracts.IsDisclosure(owner.Kind))
             throw new InvalidOperationException("Unsupported disclosure control.");
@@ -62,11 +62,11 @@ public static class DefaultDisclosureTemplate
         var roleNodes = new List<RoleNode>();
         var rootChildren = new List<Guid>();
 
-        void AddRole(string role, string kind, Guid parent, string text = "")
+        void AddRole(string role, string kind, Guid parent, string text = "", bool registerRole = true)
         {
             var id = Id("role:" + role);
             roleNodes.Add(new(role, kind, id, parent, text));
-            if (role is not ("LabelContainer" or "ColorContent" or "ColorActions")) roles.Add(id, role);
+            if (registerRole && role is not ("LabelContainer" or "ColorContent" or "ColorActions")) roles.Add(id, role);
             if (parent == root) rootChildren.Add(id);
         }
 
@@ -95,6 +95,11 @@ public static class DefaultDisclosureTemplate
                 break;
             case "DatePicker":
                 AddRole("InputEditor", "TextInput", root);
+                if (includeDateTrigger)
+                {
+                    AddRole("Trigger", "Button", root);
+                    AddRole("CalendarIcon", "Icon", Id("role:Trigger"), registerRole: false);
+                }
                 AddRole("ClearButton", "Button", root, "×");
                 AddRole("CalendarPopup", "Frame", root);
                 AddRole("CalendarHeader", "Frame", Id("role:CalendarPopup"));
@@ -208,6 +213,12 @@ public static class DefaultDisclosureTemplate
                     "shadow", "linearGradient", "fontSize", "fontFamily", "fontFallback", "fontWeight", "fontStyle", "underline", "strikethrough",
                     "textColor", "hoverBackgroundColor", "pressedBackgroundColor", "focusBorderColor",
                     "focusBorderWidth", "focusBorderStyle", "disabledOpacity", "invalidBorderColor", "activeColor", "invalid");
+                if (owner.Kind == "DatePicker")
+                    properties = properties.SetItem("widthMode", new NodeEnumValue("Fixed"))
+                        .SetItem("width", new NodeNumberValue(32))
+                        .SetItem("layout", new NodeEnumValue("Horizontal"))
+                        .SetItem("mainAlignment", new NodeEnumValue("Center"))
+                        .SetItem("crossAlignment", new NodeEnumValue("Center"));
                 if (owner.Kind == "Select")
                     properties = properties.SetItem("layout", new NodeEnumValue("Horizontal"))
                         .SetItem("mainAlignment", new NodeEnumValue("Start"))
@@ -216,6 +227,11 @@ public static class DefaultDisclosureTemplate
                         .SetItem("paddingRight", new NodeNumberValue(8))
                         .SetItem("gap", new NodeNumberValue(4));
             }
+            if (role.Role == "CalendarIcon")
+                properties = properties.SetItem("iconName", new NodeStringValue("calendar"))
+                    .SetItem("width", new NodeNumberValue(16))
+                    .SetItem("height", new NodeNumberValue(16))
+                    .SetItem("strokeColor", owner.Properties.GetValueOrDefault("textColor") ?? ink);
             if (role.Kind == "Text")
             {
                 properties = properties.SetItem("text", new NodeStringValue(role.Text))
@@ -403,7 +419,9 @@ public static class DefaultDisclosureTemplate
         INodeProfile profile)
     {
         var owner = document.Nodes.Single(n => n.Id == nodeId && ControlTemplateContracts.IsDisclosure(n.Kind));
-        var copy = Create(componentId, owner, profile);
+        // Creating an editable template is an explicit opt-in to the separate date trigger.
+        // Implicit rendering and already-authored templates are left unchanged.
+        var copy = Create(componentId, owner, profile, includeDateTrigger: true);
         var pageId = DefaultNumericTemplate.StableId(componentId, "disclosure:page");
         var screenId = DefaultNumericTemplate.StableId(componentId, "disclosure:screen");
         return document with

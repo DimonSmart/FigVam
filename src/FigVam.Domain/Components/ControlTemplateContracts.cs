@@ -188,7 +188,7 @@ public static class ControlTemplateContracts
         }, "InputEditor");
 
     public static ControlTemplateContract DatePicker { get; } = Disclosure("DatePicker",
-        [new("InputEditor", 1, 1, ["TextInput"]), new("PreviousMonth", 1, 1, []),
+        [new("InputEditor", 1, 1, ["TextInput"]), new("Trigger", 0, 1, []), new("PreviousMonth", 1, 1, []),
          new("NextMonth", 1, 1, []), Dynamic("CalendarDay"), new("TodayAction", 1, 1, []),
          new("ClearButton", 0, 1, []), Visual("CalendarPopup"), Visual("CalendarHeader"), Visual("CalendarWeekdays"), Visual("CalendarGrid"), Visual("CalendarFooter"),
          Visual("MonthLabel"), DynamicVisual("WeekdayHeader"), Visual("SelectedIndicator")],

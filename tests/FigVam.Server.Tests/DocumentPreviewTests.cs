@@ -450,6 +450,80 @@ public sealed class DocumentPreviewTests
     }
 
     [Theory]
+    [InlineData(false, TokenTheme.Light)]
+    [InlineData(true, TokenTheme.Dark)]
+    public async Task DatePickerFormattedInputAndOptionalTriggerPreserveIsoState(bool editableTemplate, TokenTheme theme)
+    {
+        var screen = Guid.NewGuid(); var owner = Guid.NewGuid(); var page = Guid.NewGuid();
+        var profile = new VisualNodeProfile();
+        var document = new DocumentStructure(Guid.NewGuid(), [new(page, [screen])],
+            [new(screen, [], new(800, 600))], []);
+        document = DocumentStructureEditor.AddNode(document, screen, owner, "DatePicker");
+        document = document with { Nodes = document.Nodes.Select(n => n.Id != owner ? n : n with
+        {
+            Properties = n.Properties.SetItem("value", new NodeStringValue("2024-02-28"))
+                .SetItem("dateFormat", new NodeEnumValue("dd MMM yyyy"))
+                .SetItem("minimumDate", new NodeStringValue("2024-02-01"))
+                .SetItem("maximumDate", new NodeStringValue("2024-03-31"))
+                .SetItem("width", new NodeNumberValue(260))
+        }).ToArray() };
+        if (editableTemplate)
+            document = DefaultDisclosureTemplate.CreateEditableCopy(document, owner, Guid.NewGuid(), profile);
+        Assert.Empty(DocumentStructureValidator.Validate(document, profile));
+        var original = JsonSerializer.Serialize(document);
+        var created = await new DocumentPreviewFactory(new Authorization(), new Reader(document), profile, new NoRemoteReader())
+            .CreateAsync(document.Id, 7, new(screen, null, null, theme, new(800, 600)), new("viewer"));
+        Assert.Equal("OK", created.Code);
+        var preview = created.Preview!;
+        string Display()
+        {
+            var layout = preview.Data.ReadSessionLayout(preview.Session, 7, screen, null, 0, 100);
+            Assert.Equal("OK", layout.Code);
+            Assert.Empty(layout.Response!.Diagnostics);
+            var editor = Assert.Single(layout.Response.RenderNodes!, n => n.DisclosurePart is { Role: "InputEditor" });
+            Assert.Equal(editableTemplate, layout.Response.RenderNodes!.Any(n => n.DisclosurePart is { Role: "Trigger" }));
+            return editor.DisclosureOwner!.DisplayValue;
+        }
+        Assert.Equal("28 Feb 2024", Display());
+        if (editableTemplate)
+        {
+            preview = Interact(preview, new(owner, "KeyDown", "Space", "Trigger"));
+            Assert.Single(preview.Session.OverlayInstances);
+            preview = Interact(preview, new(owner, "KeyDown", "Enter", "Trigger"));
+            Assert.Empty(preview.Session.OverlayInstances);
+            Assert.False(preview.Session.Values.ContainsKey(owner));
+        }
+        // Trigger is a real separate button in an editable template and a
+        // backwards-compatible alias for InputEditor in a legacy document.
+        preview = Interact(preview, new(owner, "Click", Role: "Trigger"));
+        Assert.Single(preview.Session.OverlayInstances);
+        preview = Interact(preview, new(owner, "Click", Role: "Trigger"));
+        Assert.Empty(preview.Session.OverlayInstances);
+        preview = Interact(preview, new(owner, "Click", Role: "Trigger"));
+        preview = Interact(preview, new(owner, "Click", Role: "CalendarDay", PartKey: "2024-02-29"));
+        Assert.Equal("2024-02-29", preview.Session.Values[owner]);
+        Assert.Equal("29 Feb 2024", Display());
+
+        preview = Interact(preview, new(owner, "Change", "02 Mar 2024", "InputEditor"));
+        Assert.Equal("2024-02-29", preview.Session.Values[owner]);
+        Assert.Equal("02 Mar 2024", Display());
+        preview = Interact(preview, new(owner, "Submit", Role: "InputEditor"));
+        Assert.Equal("2024-03-02", preview.Session.Values[owner]);
+        Assert.Equal("02 Mar 2024", Display());
+        Assert.Equal("INVALID_DATE", Assert.Throws<PreviewInteractionException>(() =>
+            Interact(preview, new(owner, "Submit", "01 Apr 2024", "InputEditor"))).Code);
+        Assert.Equal("INVALID_DATE", Assert.Throws<PreviewInteractionException>(() =>
+            Interact(preview, new(owner, "Change", "03 Mar 2024"))).Code);
+        preview = Interact(preview, new(owner, "Change", "2024-03-03"));
+        Assert.Equal("2024-03-03", preview.Session.Values[owner]);
+        Assert.Equal("03 Mar 2024", Display());
+        preview = Interact(preview, new(owner, "Click", Role: "ClearButton"));
+        Assert.Equal("", preview.Session.Values[owner]);
+        Assert.Equal("", Display());
+        Assert.Equal(original, JsonSerializer.Serialize(document));
+    }
+
+    [Theory]
     [InlineData(7, 56, 9)]
     [InlineData(17, 51, 4)]
     [InlineData(60, 0, 1)]

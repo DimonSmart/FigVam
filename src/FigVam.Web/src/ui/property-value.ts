@@ -58,7 +58,7 @@ const labels:Record<string,string> = {
   checked: translate("Выбран"), allowIndeterminate: translate("Разрешить неопределённое состояние"), indeterminate: translate("Неопределённое состояние"),
   group: translate("Группа выбора"), options: translate("Варианты (id=подпись)"), allowEmpty: translate("Разрешить отсутствие выбора"), allowCustom: translate("Разрешить произвольный ввод"),
   minimum: translate("Минимум"), maximum: translate("Максимум"), step: translate("Шаг"), orientation: translate("Ориентация"),
-  minimumDate: translate("Минимальная дата"), maximumDate: translate("Максимальная дата"), weekStartsOn: translate("Первый день недели"),
+  minimumDate: translate("Минимальная дата"), maximumDate: translate("Максимальная дата"), weekStartsOn: translate("Первый день недели"), dateFormat: translate("Формат даты"),
   minimumTime: translate("Минимальное время"), maximumTime: translate("Максимальное время"), minuteStep: translate("Шаг в минутах"), hourCycle: translate("Формат времени"),
   trackColor: translate("Цвет дорожки"), activeColor: translate("Активный цвет"), invalid: translate("Некорректное состояние"), designState: translate("Состояние в Design"),
   hoverTextColor: translate("Цвет текста при наведении"), pressedTextColor: translate("Цвет текста при нажатии"), focusTextColor: translate("Цвет текста при фокусе"),

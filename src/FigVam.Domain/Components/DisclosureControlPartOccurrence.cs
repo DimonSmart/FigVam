@@ -21,6 +21,11 @@ public sealed record DisclosureControlPartOccurrence(
     string DraftTime, bool ShowAlpha, string DraftColor, double Hue, double Alpha,
     IReadOnlyList<DisclosureOption> Options, IReadOnlyList<string> Swatches)
 {
+    private string DateFormat { get; init; } = DatePickerFormat.Iso;
+
+    public bool TryParseDateInput(string input, out DateOnly date) =>
+        DatePickerFormat.TryParseInput(input, DateFormat, out date);
+
     public bool AllowsDate(DateOnly date)
     {
         var min = DateOnly.TryParseExact(MinimumDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
@@ -64,11 +69,12 @@ public sealed record DisclosureControlPartOccurrence(
             System.Globalization.CultureInfo.InvariantCulture) / 255d;
         var hue = HueFromHex(color);
 
+        var dateFormat = DatePickerFormat.Normalize(Enum("dateFormat", DatePickerFormat.Iso));
         var display = owner.Kind switch
         {
             "Select" => selectedLabel.Length > 0 ? selectedLabel : placeholder,
             "ComboBox" => expanded ? query ?? "" : selectedLabel.Length > 0 ? selectedLabel : current,
-            "DatePicker" => draftValue ?? current,
+            "DatePicker" => draftValue ?? (parsedDate is { } validDate ? DatePickerFormat.Display(validDate, dateFormat) : current),
             "TimePicker" when draftValue is not null => draftValue,
             "TimePicker" when Enum("hourCycle", "24") == "12" && parsedTime is not null =>
                 parsedTime.Value.ToString("hh:mm tt", System.Globalization.CultureInfo.InvariantCulture),
@@ -85,7 +91,8 @@ public sealed record DisclosureControlPartOccurrence(
             activeKey ?? parsedDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) ?? "",
             Text("minimumTime"), Text("maximumTime"), (int)Number("minuteStep", 15),
             Enum("hourCycle", "24"), parsedTime?.Hour ?? 0, parsedTime?.Minute ?? 0,
-            draftValue ?? current, Flag("showAlpha", true), draftColor, hue, alpha, options, swatches);
+            draftValue ?? current, Flag("showAlpha", true), draftColor, hue, alpha, options, swatches)
+        { DateFormat = dateFormat };
     }
 
     public IReadOnlyDictionary<string, ComponentValue> Context()
